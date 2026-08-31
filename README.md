@@ -18,6 +18,7 @@ snooze, or ask for more.
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
+| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, host |
 
 ## Design commitments
 

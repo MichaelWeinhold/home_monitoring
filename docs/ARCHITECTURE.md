@@ -1,0 +1,199 @@
+# Architecture
+
+## The problem this shape solves
+
+You asked for four things today (mail → tasks, briefing, weather, reply drafts),
+named two you want later (knowledge integration, server monitoring), and said the
+LLM choice must be a config switch rather than a rewrite. Those future items are
+what determine the shape now. A design that hardcodes "read Gmail, write Telegram"
+makes each of them a rewrite; a design built on ports makes each of them one new
+class and one config block.
+
+Three abstractions carry that weight:
+
+- **`Signal`** — the universal input. Email, calendar events, and later Pi health
+  alerts all normalise to it. Server monitoring becomes a new `SignalSource`.
+- **`LLMProvider` + router** — provider-agnostic inference with per-task routing
+  and usage-based fallback. Swapping Claude for Gemini for a local model is config.
+- **`KnowledgeStore`** — defined in P0, implemented as a no-op, so retrieval can be
+  wired into the drafting step later without touching the pipeline.
+
+## Language and runtime
+
+Python 3.12 with `uv`, matching `RasperyPi/radio-listener` and
+`RasperyPi/climber-comb-scrapper`. The mail, calendar, and LLM SDKs are all
+Python-first, and the pipeline is I/O-bound rather than CPU-bound, so a single
+asyncio process handles the whole workload comfortably on a Pi.
+
+## Ports
+
+Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
+`adapters/` implement them. The pipeline imports only ports.
+
+| Port | Method surface | Adapters at P5 | Later |
+|---|---|---|---|
+| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource` | `MqttSource` (Pi health) |
+| `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
+| `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
+| `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
+| `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
+| `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `MqttNotifier` (hub bridge) |
+| `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
+| `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
+
+`Notifier` and `Conversation` are separate on purpose. Outbound notification is a
+solved problem on your Pi already — if you later decide the Go hub should own all
+Telegram traffic, `MqttNotifier` publishes to `telegram-out` and only
+`Conversation` needs the direct bot connection.
+
+## Domain model
+
+```
+Signal
+  id, source, kind          # mail | calendar | alert | ...
+  received_at, subject, body_text
+  participants[]            # normalised addresses
+  thread_ref                # provider thread/conversation id
+  raw_ref                   # provider message id, for fetch-on-demand
+  importance, urgency       # filled by triage, 0-100
+  actionable: bool
+
+Task
+  id, title, notes
+  due_at, priority, project, tags[]
+  status                    # open | done | snoozed | dropped
+  source_ref                # -> Signal.id, so a task traces back to its mail
+
+DraftReply
+  id, thread_ref, to[], cc[]
+  subject, body
+  style_used
+  state                     # pending | approved | sent | discarded
+  provider_draft_id         # id in Gmail/Outlook drafts
+
+Briefing
+  date, weather, calendar_items[], top_tasks[],
+  deadlines[], waiting_on[], pending_drafts[]
+```
+
+`Task.source_ref` is what makes `/why <task>` answerable: every task points at the
+signal that produced it.
+
+## The daily pipeline
+
+Nine stages, each a pure-ish function over the previous stage's output. Runs at
+`briefing.send_at`, and on demand via `/briefing`.
+
+1. **Collect** — every enabled `SignalSource.fetch()` runs concurrently. Gmail uses
+   `historyId`, Graph uses `deltaLink`, so each run pulls only what changed.
+2. **Normalise** — provider payloads → `Signal`. Deduplicate across accounts
+   (the same thread often lands in both inboxes), group by `thread_ref`.
+3. **Triage** — rules first: sender allow/blocklists, `List-Unsubscribe` header
+   present → drop. Only survivors reach the LLM, which scores importance and
+   urgency and sets `actionable`. This is the `triage` task class and the bulk of
+   the token volume; it runs on the cheapest available provider.
+4. **Extract** — for actionable signals, pull `Task` candidates as structured JSON:
+   title, due date, priority.
+5. **Reconcile** — match candidates against existing open tasks by `source_ref` and
+   fuzzy title. Never create a second task for a thread that already has one.
+6. **Draft** — for signals needing a reply, generate a `DraftReply` using the
+   matching style card. Recipients are taken from the thread, never from the model.
+7. **Compose** — assemble the `Briefing`: weather, calendar, top tasks by deadline,
+   waiting-on nudges, drafts awaiting review.
+8. **Deliver** — one Telegram message with inline buttons. Drafts are written into
+   the Gmail/Outlook drafts folder in the same step.
+9. **Record** — append to the audit log, update usage counters, advance sync cursors.
+
+A stage failure degrades rather than aborts: if the LLM is unreachable, triage
+falls back to rules-only and the briefing still ships with weather, calendar, and
+existing tasks, flagged as degraded.
+
+## The two-way loop
+
+One process, one asyncio event loop, two concurrent tasks:
+
+- **Scheduler** (APScheduler) fires the pipeline at the configured time.
+- **Telegram long-poll** consumes updates continuously.
+
+Long-polling matters beyond convenience: it means no inbound port, no webhook, no
+TLS certificate, no reverse proxy, and nothing new exposed on the Pi.
+
+Commands and callbacks:
+
+| Input | Effect |
+|---|---|
+| `/briefing` | Re-run the pipeline now |
+| `/tasks [project]` | List open tasks, each with done/snooze buttons |
+| `/why <task-id>` | Show the source mail that produced the task |
+| `/snooze <task-id> <duration>` | Defer |
+| Draft → *Edit* | Bot asks for replacement text, updates the mailbox draft |
+| Draft → *Send* | Runs the send gate (see SECURITY.md), then sends |
+| Draft → *Discard* | Deletes the mailbox draft |
+
+Every update is checked against `TELEGRAM_CHAT_ID` before parsing. Anything else is
+dropped without processing.
+
+## LLM routing
+
+Your requirement was: local, Gemini, or Claude, switchable by config, possibly
+several in play depending on usage limits. The router implements exactly that.
+
+```
+LLMRouter.complete(task="draft", messages, schema)
+  → read config [[llm.route]] where task == "draft"
+  → for each provider in order:
+      skip if daily budget spent (counters in SQLite)
+      skip if circuit breaker open (3 consecutive failures → 15 min)
+      try; on success record tokens + cost, return
+      on error record failure, continue
+  → all exhausted → raise DegradedMode, pipeline continues without this stage
+```
+
+Budgets are per provider per local day, expressed as either euros or request
+count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
+million input/output tokens, Sonnet 5 at $3/$15, Ollama at zero.
+
+Rough daily volume at ~60 mails: triage ~90k input tokens, extraction and drafting
+~25k combined. On Haiku-for-triage plus Sonnet-for-drafting that is a few cents a
+day. Routing triage to Ollama on the Pi drops it further at the cost of ~30–60s per
+generation — which is fine at 06:45 and painful at `/briefing` time. Hence the
+route ordering being config, not code.
+
+**The model never receives a tool.** Every call returns structured JSON validated
+against a schema; the code performs all actions. There is no path from model output
+to an executed side effect that does not pass through Python you wrote.
+
+## Storage
+
+SQLite at `/var/lib/briefing-agent/state.db`, WAL mode, `synchronous=NORMAL`.
+
+Deliberately **not** under `/var/log` — that is Log2Ram-backed on your Pi and
+therefore volatile. Logs go to `/var/log/briefing-agent/` in structlog JSON,
+matching the rest of the monorepo; state does not.
+
+Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
+`waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
+
+Write volume is a few hundred small rows a day — negligible for SD card wear.
+
+## Deployment
+
+Mirrors `RasperyPi/deploy/systemd/`: a `.service` file with a `__ROOT__`
+placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, and
+enables the unit. One service, `briefing-agent.service`, `After=network-online.target`.
+It does not depend on `mosquitto` today; when the MQTT signal source lands, it will.
+
+Hardening directives are in [SECURITY.md](SECURITY.md).
+
+## Future integration points
+
+**Server monitoring.** Your existing Pi services already publish to MQTT. An
+`MqttSource` subscribes to health topics, maps messages to `Signal(kind="alert")`,
+and they flow through the same triage and briefing stages as email. If you want
+alerts to become GitHub issues, that is an `IssueSink` port with a `gh` adapter —
+additive, and it does not touch the pipeline.
+
+**Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
+P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs
+in-process on a Pi, no server) plus an embedding provider behind the existing
+`LLMProvider` port makes drafts context-aware without a pipeline change.

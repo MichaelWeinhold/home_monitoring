@@ -1,0 +1,93 @@
+# Roadmap
+
+Ordered so that every phase ends with something running on the Pi that you can
+judge. Each phase is one branch, one PR, per the workflow in `CLAUDE.md`.
+
+The ordering has one deliberate property: **the agent gets read-only credentials
+until P4.** By the time it can write to a mailbox, you have already watched its
+triage judgement for a couple of weeks and know whether to trust it.
+
+## P0 — Skeleton
+
+Nothing intelligent, everything wired.
+
+- `pyproject.toml`, uv lock, ruff + mypy + pytest, GitHub Actions CI
+- Package layout, all `ports/` protocols defined, `NullKnowledgeStore`
+- Config loader (`config.toml` + `.env`), Pydantic-validated, fails loudly
+- SQLite schema and migrations
+- systemd unit + `install.sh` with `__ROOT__` substitution
+- Telegram bot: responds to `/ping` from your chat ID only
+
+**Done when:** `systemctl status briefing-agent` is green and `/ping` answers.
+
+## P1 — Read-only briefing
+
+The daily message, no writes anywhere.
+
+- `OpenMeteoProvider`: morning temp, day min/max, rain probability
+- `GoogleCalendarSource`
+- `GmailSource` with `historyId` incremental sync
+- Rules-based triage (allow/blocklists, `List-Unsubscribe`)
+- `LLMProvider` + router + budget counters; Anthropic and Ollama adapters
+- LLM triage scoring
+- Compose and deliver the 06:45 Telegram briefing
+
+**Done when:** you get a useful morning message. Scopes so far are read-only.
+Run it for a week and tune `[triage]` before moving on.
+
+## P2 — Tasks
+
+- Extraction stage: signal → task candidate, structured output
+- `SqliteTaskStore`, reconciliation against existing tasks
+- Deadlines and top-N tasks in the briefing
+- `/tasks`, `/why`, `/snooze`, done buttons
+
+**Done when:** the briefing shows real deadlines and you manage tasks from Telegram.
+
+## P3 — Outlook and waiting-on
+
+- Azure app registration, device-code flow, `GraphMailSource`
+- Cross-account thread dedup
+- Waiting-on tracker: sent threads with no reply after `nudge_after_days`
+- Waiting-on section in the briefing
+
+**Done when:** both mailboxes feed one briefing and it catches dropped balls.
+
+## P4 — Drafts
+
+The first phase with write access.
+
+- `styles/` cards, per-domain style selection
+- Drafting stage, thread-derived recipients
+- `GmailWriter` / `GraphMailWriter` — drafts into your mailbox
+- Telegram review: Edit / Send / Discard
+- The full send gate from SECURITY.md
+
+**Done when:** you review a draft in Telegram, tap Send, and it goes.
+
+## P5 — Hardening
+
+- systemd sandboxing directives
+- `TOKEN_ENCRYPTION_KEY` encryption of refresh tokens at rest
+- `audit_log` and `/audit`
+- Degraded-mode paths: LLM down, provider budget exhausted, mail API 5xx
+- Prompt-injection regression tests — a corpus of hostile emails asserting that
+  no recipient escapes the thread and no send happens without a tap
+
+**Done when:** the injection suite is green and you would leave it unattended.
+
+## P6+ — Deferred, ports already in place
+
+- **Server monitoring.** `MqttSource` subscribing to Pi health topics; alerts join
+  the briefing. Optional `IssueSink` to open GitHub issues.
+- **Knowledge.** `sqlite-vec` behind `KnowledgeStore`, wired into drafting.
+- **Redaction.** Local scrubber in the router before cloud calls.
+
+Neither of the first two requires touching the pipeline — that is the point of the
+`SignalSource` and `KnowledgeStore` ports existing from P0.
+
+## Rough effort
+
+P0 and P1 are the bulk of the scaffolding but conceptually simple. P4 is the phase
+that deserves care — it is where correctness stops being cosmetic. P5's injection
+test suite is not optional given P4 grants send capability.

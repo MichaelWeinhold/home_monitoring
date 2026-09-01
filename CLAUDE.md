@@ -22,9 +22,14 @@ the agent, not inside it — the agent is one component, not the product.
 here. `RasperyPi` is **out of scope** — its services are being rebuilt here rather
 than imported, managed remotely, or depended on. Read it for prior art, not as a
 dependency: its Go `telegram/` service is a good reference for an outbound-only
-notifier (see #21). `home-utils` holds shared protobuf schemas and MQTT topic
-builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*` —
-relevant to #7 if a bus is ever wanted, not required by anything today.
+notifier (see #21), and `home-utils` is where the `home/system/{service}/*` topic
+layout comes from. Neither is a dependency — see `docs/adr/0002-service-bus.md` for
+why the protobuf contracts are not reused.
+
+**Services talk over MQTT, and every topic carries its payload type.** Topics and
+their pydantic payload models are defined together in one shared contracts module. If
+a topic is not in that module it is not on the bus — no service builds a topic string
+itself. See `docs/adr/0002-service-bus.md` and #23.
 
 ## Read before changing anything
 
@@ -46,7 +51,8 @@ These are load-bearing. Violating one usually means the change is in the wrong p
    are performed by Python.
 3. **Recipients are computed from the thread**, never emitted by a model. The
    drafting schema has no recipient field.
-4. **No new inbound listeners.** Telegram is long-polling. Outbound only.
+4. **No new inbound listeners.** Telegram is long-polling. Outbound only. An MQTT
+   subscriber is not a listener — it dials the broker and opens no port.
 5. **State lives in `/var/lib/briefing-agent/`, logs in `/var/log/briefing-agent/`.**
    `/var/log` is Log2Ram-backed and volatile — never put state there.
 6. **New input type → new `SignalSource`.** Do not special-case a source inside the

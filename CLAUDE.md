@@ -136,6 +136,22 @@ Four steps are **mandatory** in CI. They run on every PR and on every push to
 None of them may be skipped, marked `continue-on-error`, or made conditional on
 the changed paths. A red pipeline blocks the feature.
 
+They live in **one** file, `.github/workflows/checks.yml`, which is a
+`workflow_call` reusable workflow. The three entry points call it rather than
+copying it, so they cannot drift apart:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `pr.yml` | PR into `main` or `production` | The four checks. This is the green light on a PR. |
+| `main.yml` | push to `main` | The four checks. **Never installs anything.** |
+| `production.yml` | push to `production`, or manual dispatch | The four checks. The install job is commented out pending #12. |
+
+Deployment belongs to `production.yml` alone. That is what makes `main` safe to
+merge into while the Pi keeps running the previous release.
+
+Adding a check means editing `checks.yml`. Adding it to one entry point and not
+the others is the mistake this split exists to prevent.
+
 ## Code style
 
 - Raw code. No inline comments, no docstrings, no block comments.
@@ -213,11 +229,26 @@ cleanly is not an incident.
 when a change is ready to go live. Nothing is committed to `production` directly;
 it only ever moves forward from `main`.
 
+Both branches are covered by a repository ruleset with no bypass, so the rules
+above are enforced by GitHub rather than by good intentions: no direct pushes, no
+force pushes, no deletion, and `checks / check` plus `checks / secrets` green on
+an up-to-date branch before anything merges. Two consequences worth knowing
+before opening a PR: `main` takes **squash or rebase** merges only, `production`
+takes a **merge commit** only — promotion must not rewrite what `main` already
+contains. `docs/MANUAL_STEPS.md` holds the full table and the two settings still
+open.
+
 Deployment is mandatory on `production` alone:
 
 ```bash
 git checkout production && git pull && ./deploy/systemd/install.sh
 ```
+
+That command is run by hand today. Automating it is #12 — how a pipeline reaches
+a Pi that is not exposed to the internet — and until that is answered the install
+job in `production.yml` stays commented out. A deploy step that cannot reach the
+Pi would hold `production` red, and a permanently red `production` is worse than
+no automation at all.
 
 On `production` a failed install is an **error**: the release is broken, and it is
 rolled back to the previous `production` commit rather than left half-applied. The

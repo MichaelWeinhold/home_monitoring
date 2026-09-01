@@ -1,5 +1,20 @@
 # Architecture
 
+## The platform
+
+`home_monitoring` hosts two kinds of thing, and must make a third cheap to add:
+
+- **Agents** — long-running assistants. The daily briefing agent is the first, and
+  the only one with code today. Everything below describes it.
+- **Services** — the units running on the Pi: a registry of what should exist,
+  health, correlated logs, start/stop. Being researched in #7; the UI in #8.
+
+They are peers. Neither imports the other, and anything they come to share moves
+into a common module rather than into one of them. The briefing agent's ports are
+what let service health reach the briefing later without either side knowing about
+the other: an `MqttSource` publishing `Signal(kind="alert")` is an adapter, not a
+change to the pipeline.
+
 ## The problem this shape solves
 
 You asked for four things today (mail → tasks, briefing, weather, reply drafts),
@@ -187,11 +202,18 @@ Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points
 
-**Server monitoring.** Your existing Pi services already publish to MQTT. An
-`MqttSource` subscribes to health topics, maps messages to `Signal(kind="alert")`,
-and they flow through the same triage and briefing stages as email. If you want
-alerts to become GitHub issues, that is an `IssueSink` port with a `gh` adapter —
-additive, and it does not touch the pipeline.
+**Server monitoring.** Your existing Pi services already publish to MQTT, and
+`home-utils` already defines the messages: `SystemStatus` and `SystemLog` on
+`home/system/{service}/status|log`. An `MqttSource` subscribes to those topics,
+maps them to `Signal(kind="alert")`, and they flow through the same triage and
+briefing stages as email. If you want alerts to become GitHub issues, that is an
+`IssueSink` port with a `gh` adapter — additive, and it does not touch the
+pipeline.
+
+The larger question — a service registry, log correlation, and starting and
+stopping units — is platform work rather than agent work, and is under research in
+#7. What that lands on will decide whether the briefing consumes MQTT directly or
+reads from the platform's own store.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

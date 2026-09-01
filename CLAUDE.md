@@ -4,12 +4,24 @@ Guidance for Claude Code when working in this repository.
 
 ## Project overview
 
-A two-way daily briefing agent for a Raspberry Pi. Reads Gmail and Outlook, triages
-mail, creates tasks, drafts replies, and delivers a morning Telegram briefing with
-weather, calendar, deadlines, and waiting-on items. Approval and control happen in
-Telegram.
+`home_monitoring` is a self-hosted platform for running and watching everything on
+a Raspberry Pi. Two kinds of things live on it, and adding a third must be easy:
 
-token; the Go `telegram/` service there stays the outbound MQTT alert hub.
+- **Agents.** The first is the daily briefing agent — reads Gmail and Outlook,
+  triages mail, creates tasks, drafts replies, and delivers a morning Telegram
+  briefing with weather, calendar, deadlines and waiting-on items. Approval and
+  control happen in Telegram.
+- **Services.** The units running on the Pi: which ones should exist, whether they
+  are up, their logs correlated into one stream, starting and stopping them. Under
+  research in #7; the UI that fronts it is under research in #8.
+
+Only the briefing agent has code today. When platform code lands it goes beside
+the agent, not inside it — the agent is one component, not the product.
+
+Sibling repos: `RasperyPi` holds the services already running on the Pi (its Go
+`telegram/` service stays the outbound MQTT alert hub; this repo's agent runs its
+own bot token). `home-utils` holds the shared protobuf schemas and MQTT topic
+builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*`.
 
 ## Read before changing anything
 
@@ -33,6 +45,10 @@ These are load-bearing. Violating one usually means the change is in the wrong p
    `/var/log` is Log2Ram-backed and volatile — never put state there.
 6. **New input type → new `SignalSource`.** Do not special-case a source inside the
    pipeline.
+7. **A new kind of thing on the platform is additive.** Agents and services are
+   peers. Neither imports the other; anything they share moves into a common
+   module. If adding a third kind would mean editing the first two, the shape is
+   wrong.
 
 ## Tooling
 
@@ -53,9 +69,13 @@ A feature is **done** only when every step below has happened, in this order.
 Missing any one of them means the feature is still in progress: it is not
 reported as finished and it is not handed over.
 
-1. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
+1. **It has a GitHub issue.** Every feature starts from one. Either an issue
+   number is handed over and the work follows it, or a description is handed over
+   and the issue is opened first with `gh issue create` — then the work follows
+   it. No branch is cut before the issue exists.
+2. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
    `fix/<shortname>`, or `chore/<shortname>`.
-2. **All four checks pass locally, with no errors:**
+3. **All four checks pass locally, with no errors:**
 
    ```bash
    uv run ruff check .            # lint — no errors
@@ -64,16 +84,16 @@ reported as finished and it is not handed over.
    uv run pytest                  # tests — green
    ```
 
-3. **It is committed in the style defined below** — single line, ticket prefix
-   where one applies, no AI author, no session trailer.
-4. **It is pushed and a PR is open** — `git push -u origin <branch>`, then
-   `gh pr create`.
-5. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
+4. **It is committed in the style defined below** — single line, prefixed with the
+   issue number from step 1, no AI author, no session trailer.
+5. **It is pushed and a PR is open** — `git push -u origin <branch>`, then
+   `gh pr create`, referencing the issue so the merge closes it.
+6. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
    pipeline that is still running is not done. On failure, read
    `gh run view <id> --log`, fix, commit, push, and wait again until green.
 
-Only then is the feature ready, and only then is it reported as finished. Step 2
-exists so that step 5 is a confirmation rather than a discovery — do not use CI
+Only then is the feature ready, and only then is it reported as finished. Step 3
+exists so that step 6 is a confirmation rather than a discovery — do not use CI
 as the first place the checks run.
 
 ## Pipeline
@@ -97,10 +117,13 @@ the changed paths. A red pipeline blocks the feature.
 - Most idiomatic solution for the language.
 - DRY, SOLID, standard security and error handling practices.
 - Minimal boilerplate.
-- **Strict typing, no half measures.** `mypy` runs with `strict`, plus
-  `disallow_any_explicit` and `warn_unreachable`. **No `Any`** — it is an error, not
-  a warning. External payloads (mail APIs, LLM responses) are parsed into typed
-  models at the adapter boundary and never leak as `dict[str, Any]` into the
+- **Strict typing, no half measures.** `mypy` runs with `strict` and
+  `warn_unreachable`. **No `Any` in our own code** — ruff's `ANN401` makes it an
+  error. `disallow_any_explicit` is deliberately *off*: pydantic's base class
+  contains `Any`, so mypy flags every `class X(BaseModel)` line and says nothing
+  about the code we actually wrote. External payloads (mail APIs, Telegram, LLM
+  responses) enter as `object` and are narrowed with `isinstance`, or are parsed
+  into pydantic models at the adapter boundary. Nothing untyped reaches the
   pipeline.
 
 ## Validation at the security boundary
@@ -134,10 +157,11 @@ Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
   `chore/<shortname>`, from `main`. Verify the current branch before starting.
 - Commit as soon as a **meaningful partial implementation** stands.
 - **Single-line commit messages. No long descriptions, no body prose.**
-- **Ticket format:** a commit belonging to a GitHub issue is prefixed with the
-  ticket number — `Fix(#<n>): …` for bugs, `Feat(#<n>): …` for features
-  (e.g. `Fix(#12): drop Telegram updates from unknown chat IDs`). Commits without
-  a ticket stay a plain one-liner with no prefix.
+- **Every feature has an issue**, so every feature commit carries its number:
+  `Fix(#<n>): …` for bugs, `Feat(#<n>): …` for features, `Chore(#<n>): …` for the
+  rest (e.g. `Fix(#12): drop Telegram updates from unknown chat IDs`). The PR
+  closes the issue. Only incidental one-off commits — a typo, a formatting fix —
+  may stay a plain one-liner with no prefix.
 - **No Claude/AI as author or co-author.** The commit author is the human. No
   `Co-Authored-By: Claude`, no "generated with" footer.
 - **No session trailer.** A commit message carries no `Claude-Session:` line and

@@ -94,13 +94,16 @@ Open-Meteo needs no key or account.
 
 ## Automatic deployment to the Pi
 
-Blocked on #12 — how a GitHub-hosted pipeline reaches a Pi that is not exposed to
-the internet. The `install` job in `production.yml` stays inert until these are
-done, so `production` is not held red in the meantime.
+**Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that
+is not exposed to the internet. Deployment is manual until then, and the install
+job in `production.yml` is commented out rather than gated, so `production` shows
+only the checks and a red `production` still means something is actually wrong.
 
-- [ ] Settle #12 and record the decision. The job is currently written for a
-      self-hosted runner because that needs no inbound exposure; a tunnel or a
-      pull-based agent would change the `runs-on` line and the step body.
+The commented-out job assumes a self-hosted runner, because that is the only
+option needing no inbound exposure. If #12 lands elsewhere, ignore the list below
+— it is a sketch, not a plan.
+
+- [ ] Settle #12 and record the decision.
 - [ ] Register a self-hosted runner on the Pi with the labels `self-hosted` and
       `raspberry-pi`. Run it as a user that may `sudo systemctl` — `install.sh`
       needs it.
@@ -108,5 +111,4 @@ done, so `production` is not held red in the meantime.
       directory, holding the real `config.toml` and `.env`. Both are gitignored,
       so `git reset --hard` in the job leaves them alone.
 - [ ] Repository variable `PI_DEPLOY_ROOT` — absolute path to that checkout.
-- [ ] Repository variable `PI_RUNNER_ENABLED` = `true`. This is the switch that
-      arms automatic deployment; leave it unset until the two above are true.
+- [ ] Uncomment the `install` job in `.github/workflows/production.yml`.

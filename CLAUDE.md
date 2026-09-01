@@ -144,9 +144,9 @@ copying it, so they cannot drift apart:
 |---|---|---|
 | `pr.yml` | PR into `main` or `production` | The four checks. This is the green light on a PR. |
 | `main.yml` | push to `main` | The four checks. **Never installs anything.** |
-| `production.yml` | push to `production`, or manual dispatch | The four checks, then `install.sh` on the Pi in a job that `needs` them. |
+| `production.yml` | push to `production`, or manual dispatch | The four checks. The install job is commented out pending #12. |
 
-Deployment lives in `production.yml` alone. That is what makes `main` safe to
+Deployment belongs to `production.yml` alone. That is what makes `main` safe to
 merge into while the Pi keeps running the previous release.
 
 Adding a check means editing `checks.yml`. Adding it to one entry point and not
@@ -235,10 +235,11 @@ Deployment is mandatory on `production` alone:
 git checkout production && git pull && ./deploy/systemd/install.sh
 ```
 
-`production.yml` runs exactly that on the Pi once a self-hosted runner exists and
-`PI_RUNNER_ENABLED` is set — see #12 for how the pipeline reaches a Pi that is
-not exposed to the internet. Until then the command above is run by hand, and
-the install job stays inert rather than holding `production` red.
+That command is run by hand today. Automating it is #12 — how a pipeline reaches
+a Pi that is not exposed to the internet — and until that is answered the install
+job in `production.yml` stays commented out. A deploy step that cannot reach the
+Pi would hold `production` red, and a permanently red `production` is worse than
+no automation at all.
 
 On `production` a failed install is an **error**: the release is broken, and it is
 rolled back to the previous `production` commit rather than left half-applied. The

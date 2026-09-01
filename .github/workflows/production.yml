@@ -16,24 +16,34 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  install:
-    needs: checks
-    if: vars.PI_RUNNER_ENABLED == 'true'
-    runs-on: [self-hosted, raspberry-pi]
-    timeout-minutes: 15
-    env:
-      DEPLOY_ROOT: ${{ vars.PI_DEPLOY_ROOT }}
-    steps:
-      - name: Fast-forward the deployment checkout
-        run: |
-          test -d "$DEPLOY_ROOT/.git" || {
-            echo "PI_DEPLOY_ROOT is not a git checkout: $DEPLOY_ROOT"
-            exit 1
-          }
-          cd "$DEPLOY_ROOT"
-          git fetch --prune origin
-          git checkout production
-          git reset --hard "$GITHUB_SHA"
-
-      - name: Install the systemd unit
-        run: "$DEPLOY_ROOT/deploy/systemd/install.sh"
+# Automatic installation on the Pi belongs to #12 — how a pipeline reaches a Pi
+# that is not exposed to the internet. Until that is answered, `production` is
+# deployed by hand:
+#
+#     git checkout production && git pull && ./deploy/systemd/install.sh
+#
+# The job below is a sketch, not a decision. It assumes a self-hosted runner
+# because that is the only option needing no inbound exposure; a tunnel or a
+# pull-based agent would replace `runs-on` and the step body. Setup steps are in
+# docs/MANUAL_STEPS.md.
+#
+#   install:
+#     needs: checks
+#     runs-on: [self-hosted, raspberry-pi]
+#     timeout-minutes: 15
+#     env:
+#       DEPLOY_ROOT: ${{ vars.PI_DEPLOY_ROOT }}
+#     steps:
+#       - name: Fast-forward the deployment checkout
+#         run: |
+#           test -d "$DEPLOY_ROOT/.git" || {
+#             echo "PI_DEPLOY_ROOT is not a git checkout: $DEPLOY_ROOT"
+#             exit 1
+#           }
+#           cd "$DEPLOY_ROOT"
+#           git fetch --prune origin
+#           git checkout production
+#           git reset --hard "$GITHUB_SHA"
+#
+#       - name: Install the systemd unit
+#         run: "$DEPLOY_ROOT/deploy/systemd/install.sh"

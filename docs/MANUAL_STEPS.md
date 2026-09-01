@@ -62,6 +62,33 @@ repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
 - [ ] BotFather → `/setprivacy` → **Enable**.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
 
+## MQTT broker
+
+The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in
+#23. A broker already runs on the Pi for the sensor nodes; these steps make it safe to
+put platform alerting on it.
+
+- [ ] Confirm the mosquitto version and that `allow_anonymous` is **off**.
+      ⚠️ The broker listens on the LAN so sensors can reach it. While anonymous access
+      is allowed, anything on the LAN can publish to `home/notify/telegram` and make
+      the Pi send Telegram messages.
+- [ ] Create a broker user per platform service (`mosquitto_passwd`), and put the
+      credentials in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`.
+- [ ] Write the ACL file so accounts are confined to their own subtrees:
+      ```
+      user platform
+      topic readwrite home/system/#
+      topic readwrite home/notify/#
+
+      user sensor-<name>
+      topic write home/<room>/<device>/value
+      ```
+- [ ] Restart mosquitto and verify with `mosquitto_sub` that a sensor account is
+      **refused** on `home/notify/telegram`. A rule nobody tested is a rule that
+      is not there.
+- [ ] Decide per topic whether a Python service has taken over a `home/system/` name
+      from its Go counterpart, and stop the Go service first. One owner at a time.
+
 ## Automatic updates on the Pi
 
 Everything here belongs to #12 and is decided in

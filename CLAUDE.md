@@ -136,6 +136,22 @@ Four steps are **mandatory** in CI. They run on every PR and on every push to
 None of them may be skipped, marked `continue-on-error`, or made conditional on
 the changed paths. A red pipeline blocks the feature.
 
+They live in **one** file, `.github/workflows/checks.yml`, which is a
+`workflow_call` reusable workflow. The three entry points call it rather than
+copying it, so they cannot drift apart:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `pr.yml` | PR into `main` or `production` | The four checks. This is the green light on a PR. |
+| `main.yml` | push to `main` | The four checks. **Never installs anything.** |
+| `production.yml` | push to `production`, or manual dispatch | The four checks, then `install.sh` on the Pi in a job that `needs` them. |
+
+Deployment lives in `production.yml` alone. That is what makes `main` safe to
+merge into while the Pi keeps running the previous release.
+
+Adding a check means editing `checks.yml`. Adding it to one entry point and not
+the others is the mistake this split exists to prevent.
+
 ## Code style
 
 - Raw code. No inline comments, no docstrings, no block comments.
@@ -218,6 +234,11 @@ Deployment is mandatory on `production` alone:
 ```bash
 git checkout production && git pull && ./deploy/systemd/install.sh
 ```
+
+`production.yml` runs exactly that on the Pi once a self-hosted runner exists and
+`PI_RUNNER_ENABLED` is set — see #12 for how the pipeline reaches a Pi that is
+not exposed to the internet. Until then the command above is run by hand, and
+the install job stays inert rather than holding `production` red.
 
 On `production` a failed install is an **error**: the release is broken, and it is
 rolled back to the previous `production` commit rather than left half-applied. The

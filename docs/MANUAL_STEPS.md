@@ -76,9 +76,33 @@ Open-Meteo needs no key or account.
 
 ## GitHub
 
-- [ ] Branch protection on `main`: require the CI check, disallow direct pushes.
+- [ ] Branch protection on `main`: require the PR checks, disallow direct pushes.
       This backs the "never merge without review" rule in `CLAUDE.md` at the
       server side rather than by convention alone.
-- [ ] Branch protection on `production`: require the CI check, disallow direct
+- [ ] Branch protection on `production`: require the PR checks, disallow direct
       pushes, and allow only `main` to be merged in. `production` is what the Pi
       runs — see `CLAUDE.md`.
+- [ ] ⚠️ **Re-select the required status checks** after the pipeline split. The
+      checks moved into a reusable workflow, so their names gained a prefix and
+      the old `check` / `secrets` entries no longer match anything. A rule that
+      requires a name nothing reports is a rule that never blocks. Open a PR,
+      let it run once, then pick the names GitHub now lists.
+
+## Automatic deployment to the Pi
+
+Blocked on #12 — how a GitHub-hosted pipeline reaches a Pi that is not exposed to
+the internet. The `install` job in `production.yml` stays inert until these are
+done, so `production` is not held red in the meantime.
+
+- [ ] Settle #12 and record the decision. The job is currently written for a
+      self-hosted runner because that needs no inbound exposure; a tunnel or a
+      pull-based agent would change the `runs-on` line and the step body.
+- [ ] Register a self-hosted runner on the Pi with the labels `self-hosted` and
+      `raspberry-pi`. Run it as a user that may `sudo systemctl` — `install.sh`
+      needs it.
+- [ ] Create a deployment checkout on the Pi, separate from the runner's own work
+      directory, holding the real `config.toml` and `.env`. Both are gitignored,
+      so `git reset --hard` in the job leaves them alone.
+- [ ] Repository variable `PI_DEPLOY_ROOT` — absolute path to that checkout.
+- [ ] Repository variable `PI_RUNNER_ENABLED` = `true`. This is the switch that
+      arms automatic deployment; leave it unset until the two above are true.

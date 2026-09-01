@@ -1,0 +1,39 @@
+name: Production
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  install:
+    needs: checks
+    if: vars.PI_RUNNER_ENABLED == 'true'
+    runs-on: [self-hosted, raspberry-pi]
+    timeout-minutes: 15
+    env:
+      DEPLOY_ROOT: ${{ vars.PI_DEPLOY_ROOT }}
+    steps:
+      - name: Fast-forward the deployment checkout
+        run: |
+          test -d "$DEPLOY_ROOT/.git" || {
+            echo "PI_DEPLOY_ROOT is not a git checkout: $DEPLOY_ROOT"
+            exit 1
+          }
+          cd "$DEPLOY_ROOT"
+          git fetch --prune origin
+          git checkout production
+          git reset --hard "$GITHUB_SHA"
+
+      - name: Install the systemd unit
+        run: "$DEPLOY_ROOT/deploy/systemd/install.sh"

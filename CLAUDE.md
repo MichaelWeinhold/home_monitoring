@@ -18,10 +18,13 @@ a Raspberry Pi. Two kinds of things live on it, and adding a third must be easy:
 Only the briefing agent has code today. When platform code lands it goes beside
 the agent, not inside it — the agent is one component, not the product.
 
-Sibling repos: `RasperyPi` holds the services already running on the Pi (its Go
-`telegram/` service stays the outbound MQTT alert hub; this repo's agent runs its
-own bot token). `home-utils` holds the shared protobuf schemas and MQTT topic
-builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*`.
+**This platform is one repo and one language.** Everything on it is Python and lives
+here. `RasperyPi` is **out of scope** — its services are being rebuilt here rather
+than imported, managed remotely, or depended on. Read it for prior art, not as a
+dependency: its Go `telegram/` service is a good reference for an outbound-only
+notifier (see #21). `home-utils` holds shared protobuf schemas and MQTT topic
+builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*` —
+relevant to #7 if a bus is ever wanted, not required by anything today.
 
 ## Read before changing anything
 
@@ -29,6 +32,9 @@ builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*`.
 - `docs/SECURITY.md` — prompt injection defences and the send gate
 - `docs/ROADMAP.md` — phase order and what each one delivers
 - `docs/MANUAL_STEPS.md` — console steps that cannot be scripted
+- `docs/adr/` — accepted architecture decisions and, just as importantly, what was
+  rejected and the condition that would reopen it. A research issue ends in an ADR,
+  and no implementation starts before that ADR is accepted.
 
 ## Architecture rules
 

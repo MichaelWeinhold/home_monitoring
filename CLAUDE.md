@@ -105,8 +105,10 @@ reported as finished and it is not handed over.
 6. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
    pipeline that is still running is not done. On failure, read
    `gh run view <id> --log`, fix, commit, push, and wait again until green.
+7. **It is merged** — `gh pr merge <n> --squash --delete-branch`, once step 6 is
+   green and only then.
 
-Only then is the feature ready, and only then is it reported as finished. Step 3
+Only then is the feature done, and only then is it reported as finished. Step 3
 exists so that step 6 is a confirmation rather than a discovery — do not use CI
 as the first place the checks run.
 
@@ -223,9 +225,17 @@ Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
 - Push after each commit: `git push -u origin <branch>`.
 - When the feature is done: open a PR with `gh pr create`.
 - **Watch the pipeline**: `gh pr checks <n> --watch`. On failure, read
-  `gh run view <id> --log`, fix, push, repeat until green. Then stop and report.
-- **Never merge.** The task ends at a green PR awaiting human review. This repo can
-  send mail as the account owner — every change gets a human gate.
+  `gh run view <id> --log`, fix, push, repeat until green.
+- **Merge when green**: `gh pr merge <n> --squash --delete-branch`. There is no
+  human review gate on this repo. Green means merge; not green means fix it.
+  Never merge a PR whose pipeline has not finished, and never bypass the ruleset.
+
+  What guards `main` is therefore the ruleset and the four checks, and what guards
+  the mailbox is the **runtime** send gate — `require_confirm_tap`, recipients
+  computed from the thread, no send without a tap in Telegram. That was always
+  true: a merge gate delays code, it never stopped a send. It now carries the
+  weight alone, so weakening it is the one change worth stopping to think about.
+  See `docs/SECURITY.md`.
 
 ## Branches: `main` and `production`
 

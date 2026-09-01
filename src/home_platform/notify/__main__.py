@@ -8,6 +8,7 @@ from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings
 from home_platform.bus.topics import BusError
+from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.port import NotifyError
 from home_platform.notify.service import NotifierService
@@ -34,6 +35,7 @@ def check_config(profile: Profile, broker: BrokerSettings, settings: NotifierSet
     print(f"identifier  {broker.identifier}")
     print(f"telegram    chat {settings.chat_id}, token of {len(settings.bot_token)} characters")
     print("topic       home/notify/telegram")
+    print(f"host        {describe(profile)}")
     return 0
 
 

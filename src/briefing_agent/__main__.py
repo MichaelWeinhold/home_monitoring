@@ -9,6 +9,7 @@ from briefing_agent.app import Application
 from briefing_agent.config import Config, ConfigError, Secrets, load_config, load_secrets
 from briefing_agent.storage import SCHEMA_VERSION
 from briefing_agent.storage.db import open_state
+from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.runtime import install_signal_handlers
@@ -53,6 +54,7 @@ def check_config(profile: Profile, config: Config, secrets: Secrets) -> int:
     print(f"state       {config.state_path(profile)} (schema {SCHEMA_VERSION})")
     print(f"logs        {layout(profile).logs}")
     print(f"telegram    chat {secrets.telegram_chat_id}")
+    print(f"host        {describe(profile)}")
     return 0
 
 

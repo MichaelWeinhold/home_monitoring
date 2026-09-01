@@ -1,5 +1,16 @@
 # Roadmap
 
+Two tracks run in this repo. They are independent — neither blocks the other.
+
+**Agent track (P0–P6 below).** The daily briefing agent, phased so that it holds
+read-only credentials until P4.
+
+**Platform track.** Managing the services on the Pi, and the UI that fronts it.
+Both start as research, and neither gets code before its ADR is accepted:
+
+- #7 — service registry, health, log correlation, start/stop
+- #8 — frontend stack for a Pi 5
+
 Ordered so that every phase ends with something running on the Pi that you can
 judge. Each phase is one branch, one PR, per the workflow in `CLAUDE.md`.
 

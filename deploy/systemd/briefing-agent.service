@@ -1,6 +1,6 @@
 [Unit]
 Description=Daily briefing agent
-Documentation=https://github.com/MichaelWeinhold/daily-briefing-agent
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
 After=network-online.target
 Wants=network-online.target
 

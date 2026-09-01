@@ -4,12 +4,24 @@ Guidance for Claude Code when working in this repository.
 
 ## Project overview
 
-A two-way daily briefing agent for a Raspberry Pi. Reads Gmail and Outlook, triages
-mail, creates tasks, drafts replies, and delivers a morning Telegram briefing with
-weather, calendar, deadlines, and waiting-on items. Approval and control happen in
-Telegram.
+`home_monitoring` is a self-hosted platform for running and watching everything on
+a Raspberry Pi. Two kinds of things live on it, and adding a third must be easy:
 
-token; the Go `telegram/` service there stays the outbound MQTT alert hub.
+- **Agents.** The first is the daily briefing agent — reads Gmail and Outlook,
+  triages mail, creates tasks, drafts replies, and delivers a morning Telegram
+  briefing with weather, calendar, deadlines and waiting-on items. Approval and
+  control happen in Telegram.
+- **Services.** The units running on the Pi: which ones should exist, whether they
+  are up, their logs correlated into one stream, starting and stopping them. Under
+  research in #7; the UI that fronts it is under research in #8.
+
+Only the briefing agent has code today. When platform code lands it goes beside
+the agent, not inside it — the agent is one component, not the product.
+
+Sibling repos: `RasperyPi` holds the services already running on the Pi (its Go
+`telegram/` service stays the outbound MQTT alert hub; this repo's agent runs its
+own bot token). `home-utils` holds the shared protobuf schemas and MQTT topic
+builders, including `SystemStatus` and `SystemLog` on `home/system/{service}/*`.
 
 ## Read before changing anything
 
@@ -33,6 +45,10 @@ These are load-bearing. Violating one usually means the change is in the wrong p
    `/var/log` is Log2Ram-backed and volatile — never put state there.
 6. **New input type → new `SignalSource`.** Do not special-case a source inside the
    pipeline.
+7. **A new kind of thing on the platform is additive.** Agents and services are
+   peers. Neither imports the other; anything they share moves into a common
+   module. If adding a third kind would mean editing the first two, the shape is
+   wrong.
 
 ## Tooling
 

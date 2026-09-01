@@ -69,10 +69,12 @@ A feature is **done** only when every step below has happened, in this order.
 Missing any one of them means the feature is still in progress: it is not
 reported as finished and it is not handed over.
 
-1. **It has a GitHub issue.** Every feature starts from one. Either an issue
-   number is handed over and the work follows it, or a description is handed over
-   and the issue is opened first with `gh issue create` — then the work follows
-   it. No branch is cut before the issue exists.
+1. **It has a GitHub issue, and the issue has been groomed.** Every feature
+   starts from one. Either an issue number is handed over and the work follows
+   it, or a description is handed over and the issue is opened first with
+   `gh issue create` — then the work follows it. A handed-over issue is groomed
+   before anything else happens; see below. No branch is cut before the issue
+   exists and reads correctly.
 2. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
    `fix/<shortname>`, or `chore/<shortname>`.
 3. **All four checks pass locally, with no errors:**
@@ -95,6 +97,29 @@ reported as finished and it is not handed over.
 Only then is the feature ready, and only then is it reported as finished. Step 3
 exists so that step 6 is a confirmation rather than a discovery — do not use CI
 as the first place the checks run.
+
+## Grooming a handed-over issue
+
+An issue arrives as a note to self, not as a specification. Before any branch is
+cut, read it, investigate what it points at, and rewrite it in place with
+`gh issue edit`:
+
+- **Title** — states the outcome, prefixed like a commit: `Feat:`, `Fix:`,
+  `Chore:`, or `Research:`.
+- **Description** — the original wording kept verbatim under an
+  `## Original request` heading, then the actual scope, then a **Done when**
+  line naming how the issue is verified. Anything inferred rather than stated is
+  marked as an assumption, so a wrong guess is visible instead of buried.
+- **Labels** — applied from the existing set. A new label is created only when
+  nothing fits.
+
+If the issue points at something — a failing build, another repo, a linked PR —
+reading it is part of grooming, and what it turns out to say belongs in the
+description. That is usually where the scope changes: what looks like one line of
+work is often a different problem than the title suggests.
+
+The grooming is reported back before the work starts, so a misread is caught
+while it is still cheap. Then the work follows the groomed issue.
 
 ## Pipeline
 

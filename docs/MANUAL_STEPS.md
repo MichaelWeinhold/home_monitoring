@@ -85,8 +85,12 @@ Open-Meteo needs no key or account.
 - [ ] ⚠️ **Re-select the required status checks** after the pipeline split. The
       checks moved into a reusable workflow, so their names gained a prefix and
       the old `check` / `secrets` entries no longer match anything. A rule that
-      requires a name nothing reports is a rule that never blocks. Open a PR,
-      let it run once, then pick the names GitHub now lists.
+      requires a name nothing reports is a rule that never blocks. The two names
+      to require on both branches are now:
+      ```
+      checks / check
+      checks / secrets
+      ```
 
 ## Automatic deployment to the Pi
 

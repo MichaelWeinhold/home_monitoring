@@ -12,7 +12,7 @@ from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, layout, resolve
-from home_platform.runtime import install_signal_handlers
+from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -74,7 +74,7 @@ def main() -> int:
         return 2
     if arguments.command == "check-config":
         return check_config(profile, config, secrets)
-    return asyncio.run(run(profile, config, secrets))
+    return run_until_complete(run(profile, config, secrets))
 
 
 if __name__ == "__main__":

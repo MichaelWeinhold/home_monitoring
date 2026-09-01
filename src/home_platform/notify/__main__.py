@@ -16,7 +16,7 @@ from home_platform.notify.settings import SERVICE, NotifierSettings, notifier_se
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.runtime import install_signal_handlers
+from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -79,7 +79,7 @@ def main() -> int:
         return 2
     if arguments.command == "check-config":
         return check_config(profile, broker, settings)
-    return asyncio.run(run(broker, settings))
+    return run_until_complete(run(broker, settings))
 
 
 if __name__ == "__main__":

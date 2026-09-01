@@ -129,14 +129,19 @@ per ADR 0001 and is being rebuilt here in Python.
 ### D5 — The topic layout is kept; alerting gets new names
 
 `home/system/{service}/status|log` stays as `home-utils` defines it. The layout is
-sound, #7 wants exactly it, and keeping it means no rename when a Go service is
-replaced. A Python service takes over one of those names only once its Go counterpart
-is stopped.
+sound and #7 wants exactly it.
 
 Platform alerting uses **new** topics (`home/notify/telegram`) rather than the existing
-`telegram/out/+/message`. During the rebuild both notifiers would otherwise subscribe to
-the same filter and both act on the same message. A new name costs nothing and makes
-the overlap impossible rather than merely unlikely.
+`telegram/out/+/message`. `home/notify/*` says what the message is for rather than which
+API happens to deliver it, which is what lets a second channel be added later without
+the topic lying about itself.
+
+> **Amended 2026-09-01.** This decision originally also argued that a new name prevents
+> the Go notifier and the Python one from both acting on the same message during the
+> rebuild. That premise is gone: there is no space on the Pi for `RasperyPi`, so none of
+> its services run and none may be depended on. The decision stands on the naming
+> argument alone. The sentence about a Python service taking over a `home/system/` name
+> "once its Go counterpart is stopped" is withdrawn — there is no counterpart running.
 
 ### D6 — QoS 1; status retained, alerts not
 

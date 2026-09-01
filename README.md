@@ -22,6 +22,8 @@ the briefing normalises to one `Signal` type.
 | Area | State |
 |---|---|
 | Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
+| Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
+| Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Service management | **Research.** See [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7) — registry, health, log aggregation, start/stop. |
 | Platform UI | **Research.** See [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8) — frontend stack for a Pi 5. |
 
@@ -33,7 +35,8 @@ The design is in `docs/`:
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
-| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, host |
+| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, broker, host |
+| [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
 
 ## Design commitments
 
@@ -55,25 +58,96 @@ requires you to tap a button in Telegram, and the recipient set is locked to the
 original thread participants.
 
 **Nothing listens on a port.** Telegram runs on long-polling; every other
-connection is outbound. When the platform UI arrives it will change this — that is
-exactly why #8 has to decide how it is served and reached.
+connection is outbound, including the MQTT subscribers, which dial the broker. When
+the platform UI arrives it will change this — that is exactly why #8 has to decide
+how it is served and reached.
+
+## The bus
+
+Services talk to each other over MQTT, and **every topic carries its payload type**.
+Topics and their payload models are defined together in one module,
+`src/home_platform/bus/contracts.py`. If a topic is not in that module it is not on
+the bus — no service builds a topic string by hand.
+
+```python
+def service_status(service: str) -> Topic[SystemStatus]:
+    return SERVICE_STATUS.topic(service=service)
+
+
+ALL_SERVICE_STATUS: Subscription[str, SystemStatus] = SERVICE_STATUS.keyed(
+    lambda params: params["service"]
+)
+```
+
+Publishing and subscribing then carry the payload type with them:
+
+```python
+await bus.publish(service_status("notifier"), SystemStatus(...))
+
+
+async def on_status(service: str, status: SystemStatus) -> None: ...
+
+
+await bus.subscribe(ALL_SERVICE_STATUS, on_status)
+```
+
+Four kinds of cross-service mistake are `mypy --strict` errors rather than runtime
+surprises in another process: a payload on a topic it does not belong to, a
+misspelled topic parameter, a handler whose signature does not match what it will be
+handed, and `topic.split("/")[2]` at the receiving end — the wildcard segment arrives
+typed.
+
+| Topic | Payload | Retained |
+|---|---|---|
+| `home/system/{service}/status` | `SystemStatus` | yes |
+| `home/notify/telegram` | `Notification` | no |
+
+**Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
+current state; alerts never are, because a retained alert re-fires on every reconnect.
+Every service connects with a **Last Will** that publishes `offline` on its own status
+topic, so the broker announces a service that died without any heartbeat loop.
+
+Payloads are pydantic models serialised as JSON — validated on receive, and readable
+in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
+rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
+
+**The broker needs ACLs.** It listens on the LAN so sensor nodes can reach it, and
+without per-user ACLs anything on that LAN can publish to `home/notify/telegram` and
+make the Pi send messages. See `docs/MANUAL_STEPS.md`.
+
+## Alerting
+
+`platform-notifier` is a service of its own: it subscribes to `home/notify/telegram`,
+owns the platform bot token, and performs the HTTP. Nothing else on the Pi holds that
+token, and **the notifier owns the chat ID** — a publisher says what happened, never
+where it goes.
+
+It is outbound only. It never polls, never accepts a command, and opens no port; an
+MQTT subscriber dials the broker. The briefing agent keeps its own separate bot for
+the conversational thread, because a broken agent config must not take platform
+alerting down with it.
+
+Two send paths exist deliberately. Platform code publishes to the bus; the updater
+(#12) sends its own alert with `curl`, depending on neither the broker nor any Python
+here — during an update the notifier is stopped along with everything else, so an
+alert published to the bus would have no subscriber.
 
 ## Relationship to the other repos
 
-**`RasperyPi`** — sibling monorepo holding the services that already run on the Pi.
-No hard dependency. Its Go `telegram/` service stays the outbound MQTT→Telegram
-alert hub; this repo's agent runs its own bot token for the conversational thread.
+**Nothing outside this repository runs on the Pi, and nothing outside it may be
+depended on.** `RasperyPi` and `home-utils` are read as prior art only — how a thing
+could be built, never as something to import, call, or leave running. Every service
+this platform needs is rebuilt here, in Python.
 
-**`home-utils`** — the shared contract. Protobuf schemas and MQTT topic builders
-for Go and Python. It already defines `SystemStatus` and `SystemLog` on
-`home/system/{service}/status|log`, which is why #7 starts by asking what still
-needs inventing rather than designing a protocol from scratch.
+The `home/system/{service}/*` topic layout was worth keeping and is; the protobuf
+contracts were not, and ADR 0002 records why.
 
 ## Prerequisites
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
-- A Telegram bot token and your chat ID
+- An MQTT broker on the Pi (mosquitto), with per-user ACLs
+- **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
 - Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
 
 ## Setup
@@ -88,6 +162,13 @@ uv run briefing-agent check-config     # validates both files, exits 2 on a prob
 
 `check-config` is the fast way to find a typo before systemd does. `install.sh`
 runs it too, and refuses to install a unit whose configuration is rejected.
+
+The notifier is a separate process with the same idea:
+
+```bash
+uv run platform-notifier check-config   # broker, chat, topic — never prints the token
+uv run platform-notifier run
+```
 
 ## Development
 

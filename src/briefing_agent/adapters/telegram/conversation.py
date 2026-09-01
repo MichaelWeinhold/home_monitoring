@@ -1,6 +1,6 @@
 from briefing_agent.adapters.telegram.client import TelegramClient
 from briefing_agent.domain import Command
-from briefing_agent.logging import get_logger
+from home_platform.logging import get_logger
 
 
 def field(value: object, key: str) -> object:

@@ -5,8 +5,8 @@ from collections.abc import Awaitable, Callable
 from briefing_agent import __version__
 from briefing_agent.config import Config
 from briefing_agent.domain import Command
-from briefing_agent.logging import get_logger
 from briefing_agent.ports import Conversation
+from home_platform.logging import get_logger
 
 Handler = Callable[[Command], Awaitable[str]]
 

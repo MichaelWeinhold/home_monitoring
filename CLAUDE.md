@@ -19,12 +19,16 @@ Only the briefing agent has code today. When platform code lands it goes beside
 the agent, not inside it — the agent is one component, not the product.
 
 **This platform is one repo and one language.** Everything on it is Python and lives
-here. `RasperyPi` is **out of scope** — its services are being rebuilt here rather
-than imported, managed remotely, or depended on. Read it for prior art, not as a
-dependency: its Go `telegram/` service is a good reference for an outbound-only
-notifier (see #21), and `home-utils` is where the `home/system/{service}/*` topic
-layout comes from. Neither is a dependency — see `docs/adr/0002-service-bus.md` for
-why the protobuf contracts are not reused.
+here.
+
+**Nothing outside this repository runs on the Pi, and nothing outside it may be
+depended on.** There is no space on the Pi for `RasperyPi`, so no service from it is
+running, and no design may assume one is. If the platform needs a capability, it is
+built here. `RasperyPi` and `home-utils` are **reference only** — read them for how a
+thing could be built, never as something to import, call, subscribe to, or leave
+running. Its Go `telegram/` service is a good reference for an outbound-only notifier
+(#21), and `home-utils` is where the `home/system/{service}/*` layout comes from; see
+`docs/adr/0002-service-bus.md` for why the protobuf contracts were not reused.
 
 **Services talk over MQTT, and every topic carries its payload type.** Topics and
 their pydantic payload models are defined together in one shared contracts module. If

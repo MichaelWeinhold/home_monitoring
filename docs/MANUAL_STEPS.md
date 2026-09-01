@@ -38,7 +38,7 @@ only path.
 ## Telegram
 
 - [ ] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
-      Use a **separate bot** from the RasperyPi alert bot.
+      Use a **separate bot** from the platform notifier's — see below.
 - [ ] Send the new bot a message, then read your numeric chat ID from
       `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
 - [ ] BotFather → `/setcommands` for the bot:
@@ -58,9 +58,12 @@ broken agent config, and the updater sends them without loading any Python from 
 repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
 
 - [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
-- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`.
+- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
+      chat ID; a publisher says what happened, never where it goes.
 - [ ] BotFather → `/setprivacy` → **Enable**.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
+- [ ] Verify without sending anything: `uv run platform-notifier check-config`. It
+      prints the broker, the chat and the topic, and never the token.
 
 ## MQTT broker
 
@@ -86,8 +89,9 @@ put platform alerting on it.
 - [ ] Restart mosquitto and verify with `mosquitto_sub` that a sensor account is
       **refused** on `home/notify/telegram`. A rule nobody tested is a rule that
       is not there.
-- [ ] Decide per topic whether a Python service has taken over a `home/system/` name
-      from its Go counterpart, and stop the Go service first. One owner at a time.
+- [ ] Confirm the broker is the only thing from the old setup still expected on the
+      Pi. No `RasperyPi` service runs there — there is no space for it — so nothing
+      else should be publishing under `home/system/` or `telegram/`.
 
 ## Automatic updates on the Pi
 

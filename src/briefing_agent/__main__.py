@@ -1,17 +1,16 @@
 import argparse
 import asyncio
-import signal
 import sys
 from pathlib import Path
-from types import FrameType
 
 from briefing_agent import __version__
 from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation
 from briefing_agent.app import Application
 from briefing_agent.config import Config, ConfigError, Secrets, load_config, load_secrets
-from briefing_agent.logging import configure_logging, get_logger
 from briefing_agent.storage import SCHEMA_VERSION
 from briefing_agent.storage.db import open_state
+from home_platform.logging import configure_logging, get_logger
+from home_platform.runtime import install_signal_handlers
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,18 +23,6 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("run")
     commands.add_parser("check-config")
     return parser
-
-
-def install_signal_handlers(stop: asyncio.Event) -> None:
-    def request_stop(signum: int, frame: FrameType | None) -> None:
-        stop.set()
-
-    loop = asyncio.get_running_loop()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(signum, stop.set)
-        except (NotImplementedError, RuntimeError):
-            signal.signal(signum, request_stop)
 
 
 async def run(config: Config, secrets: Secrets) -> int:

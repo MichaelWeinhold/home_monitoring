@@ -142,6 +142,44 @@ this platform needs is rebuilt here, in Python.
 The `home/system/{service}/*` topic layout was worth keeping and is; the protobuf
 contracts were not, and ADR 0002 records why.
 
+## Profiles
+
+The Pi is Linux and I develop on Windows and macOS, so anything that differs between
+the two is derived from one profile rather than hardcoded. `HOME_PLATFORM_PROFILE`
+selects it, and `home_platform.profile` is the only place that reads it.
+
+| | `development` | `production` |
+|---|---|---|
+| state | your OS user directory | `/var/lib/briefing-agent` |
+| logs | same, under `logs/` | `/var/log/briefing-agent` |
+| log level | `DEBUG` | `INFO` |
+| log output | readable console | JSON, for the journal |
+
+**Unset means `development`, and that direction is deliberate.** The two mistakes are
+not symmetric: an unset variable on the Pi gives a service writing state under a home
+directory — obvious and harmless. An unset variable on a laptop, if the default were
+`production`, gives a dev box writing to the real state paths and acting as the live
+system. So `production` is never inferred, only asserted:
+`deploy/systemd/briefing-agent.service` sets it, and `install.sh` refuses to install a
+unit that doesn't.
+
+Two guards make a wrong value loud rather than quiet. `production` on anything that
+isn't Linux exits non-zero, and an unrecognised value is an error instead of silently
+meaning `development`. Both CLIs print the resolved profile as the first line of
+`check-config`, so which one a process is in is never something you have to work out.
+
+Branching on it looks like this — and note that the paths come from `layout`, so
+neither profile has a literal path in it:
+
+```python
+from home_platform.profile import Profile, layout, resolve
+
+profile = resolve()
+places = layout(profile)
+if profile.is_production:
+    ...
+```
+
 ## Prerequisites
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
@@ -172,6 +210,9 @@ uv run platform-notifier run
 
 ## Development
 
+Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
+`development`, which keeps state and logs inside your own user directory.
+
 ```bash
 uv run ruff check .
 uv run ruff format --check .
@@ -180,3 +221,8 @@ uv run pytest
 ```
 
 All four must pass before a PR — see `CLAUDE.md`.
+
+`mypy` narrows `sys.platform` according to the machine it runs on, so a
+`sys.platform` branch can pass on Windows and fail on the Linux runner. Environment
+differences are decided with `platform.system()` for that reason, which mypy treats as
+an ordinary runtime value and checks identically everywhere.

@@ -57,8 +57,14 @@ These are load-bearing. Violating one usually means the change is in the wrong p
    drafting schema has no recipient field.
 4. **No new inbound listeners.** Telegram is long-polling. Outbound only. An MQTT
    subscriber is not a listener — it dials the broker and opens no port.
-5. **State lives in `/var/lib/briefing-agent/`, logs in `/var/log/briefing-agent/`.**
-   `/var/log` is Log2Ram-backed and volatile — never put state there.
+5. **Environment differences come from the profile, never from a literal path.**
+   `home_platform.profile` is the only module that reads `HOME_PLATFORM_PROFILE`, and
+   `layout(profile)` is where state and log directories come from. In production those
+   are `/var/lib/briefing-agent/` and `/var/log/briefing-agent/`; `/var/log` is
+   Log2Ram-backed and volatile, so state never goes there. A POSIX path written into
+   code or config is a bug on Windows and macOS, not a detail. Use
+   `platform.system()` rather than `sys.platform` — mypy narrows `sys.platform` per
+   machine, so a `sys.platform` branch checks differently locally and in CI.
 6. **New input type → new `SignalSource`.** Do not special-case a source inside the
    pipeline.
 7. **A new kind of thing on the platform is additive.** Agents and services are

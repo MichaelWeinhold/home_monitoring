@@ -14,20 +14,22 @@ from home_platform.notify.service import NotifierService
 from home_platform.notify.settings import SERVICE, NotifierSettings, notifier_settings
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
+from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="platform-notifier")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
-    parser.add_argument("--log-level", default="INFO")
+    parser.add_argument("--log-level", type=str, default=None)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run")
     commands.add_parser("check-config")
     return parser
 
 
-def check_config(broker: BrokerSettings, settings: NotifierSettings) -> int:
+def check_config(profile: Profile, broker: BrokerSettings, settings: NotifierSettings) -> int:
+    print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
     print(f"identifier  {broker.identifier}")
     print(f"telegram    chat {settings.chat_id}, token of {len(settings.bot_token)} characters")
@@ -60,7 +62,12 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
 
 def main() -> int:
     arguments = build_parser().parse_args()
-    configure_logging(str(arguments.log_level))
+    try:
+        profile = resolve()
+    except ProfileError as error:
+        print(error, file=sys.stderr)
+        return 2
+    configure_logging(profile, arguments.log_level)
     env_file = Path(arguments.env_file)
     try:
         broker = broker_settings(SERVICE, env_file)
@@ -69,7 +76,7 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     if arguments.command == "check-config":
-        return check_config(broker, settings)
+        return check_config(profile, broker, settings)
     return asyncio.run(run(broker, settings))
 
 

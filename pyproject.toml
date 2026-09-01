@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Two-way daily briefing agent for a Raspberry Pi"
 requires-python = ">=3.12"
 dependencies = [
-    "httpx>=0.28",
-    "pydantic>=2.10",
-    "python-dotenv>=1.0",
-    "structlog>=25.1",
+    "httpx>=0.28.1",
+    "pydantic>=2.13",
+    "python-dotenv>=1.2",
+    "structlog>=26.1",
 ]
 
 [project.scripts]
@@ -22,10 +22,10 @@ packages = ["src/briefing_agent"]
 
 [dependency-groups]
 dev = [
-    "mypy>=1.14",
-    "pytest>=8.3",
-    "pytest-asyncio>=0.25",
-    "ruff>=0.9",
+    "mypy>=2.3",
+    "pytest>=9.1",
+    "pytest-asyncio>=1.4",
+    "ruff>=0.16.5",
 ]
 
 [tool.ruff]

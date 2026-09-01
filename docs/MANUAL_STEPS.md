@@ -51,6 +51,41 @@ only path.
       ```
 - [ ] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
 
+## Telegram — platform alerts
+
+A **second bot**, separate from the briefing agent's. Platform alerts must survive a
+broken agent config, and the updater sends them without loading any Python from this
+repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
+
+- [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
+- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`.
+- [ ] BotFather → `/setprivacy` → **Enable**.
+- [ ] No `/setcommands` — this bot is outbound only and never accepts input.
+
+## Automatic updates on the Pi
+
+Everything here belongs to #12 and is decided in
+`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts.
+
+- [ ] Generate an SSH key on the Pi and add it to this repository as a
+      **read-only deploy key** (Settings → Deploy keys). Read-only matters: it is
+      repo-scoped by construction, cannot reach the REST API, and does not expire,
+      so there is nothing to rotate.
+- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is
+      actually used, and confirm `git fetch` works as the service user.
+- [ ] Install the updater script to `/usr/local/sbin/`, **outside the checkout**.
+      ⚠️ It must not run from a file `git pull` rewrites — bash reads scripts
+      incrementally and a script replaced mid-run misbehaves unpredictably.
+- [ ] `sudo mkdir -p /var/lib/home-monitoring` for the update marker and the status
+      record. Platform state, separate from the agent's state directory.
+- [ ] journald settings, without which the log views do not work:
+      - remove `StandardOutput=append:…` from the units so they log to the journal
+      - `LogRateLimitIntervalSec=0` on platform units — journald otherwise drops
+        messages beyond ~1000–10000 per 30s per service, which is exactly what a
+        crash-looping service after a bad update produces
+      - `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
+        `/var/log/journal` lives on it
+
 ## LLM providers
 
 Only the ones enabled in `config.toml` `[llm]`.

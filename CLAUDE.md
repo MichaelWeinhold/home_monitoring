@@ -229,6 +229,15 @@ cleanly is not an incident.
 when a change is ready to go live. Nothing is committed to `production` directly;
 it only ever moves forward from `main`.
 
+Both branches are covered by a repository ruleset with no bypass, so the rules
+above are enforced by GitHub rather than by good intentions: no direct pushes, no
+force pushes, no deletion, and `checks / check` plus `checks / secrets` green on
+an up-to-date branch before anything merges. Two consequences worth knowing
+before opening a PR: `main` takes **squash or rebase** merges only, `production`
+takes a **merge commit** only — promotion must not rewrite what `main` already
+contains. `docs/MANUAL_STEPS.md` holds the full table and the two settings still
+open.
+
 Deployment is mandatory on `production` alone:
 
 ```bash

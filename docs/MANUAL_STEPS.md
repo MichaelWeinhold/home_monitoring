@@ -76,21 +76,55 @@ Open-Meteo needs no key or account.
 
 ## GitHub
 
-- [ ] Branch protection on `main`: require the PR checks, disallow direct pushes.
-      This backs the "never merge without review" rule in `CLAUDE.md` at the
-      server side rather than by convention alone.
-- [ ] Branch protection on `production`: require the PR checks, disallow direct
-      pushes, and allow only `main` to be merged in. `production` is what the Pi
-      runs — see `CLAUDE.md`.
-- [ ] ⚠️ **Re-select the required status checks** after the pipeline split. The
-      checks moved into a reusable workflow, so their names gained a prefix and
-      the old `check` / `secrets` entries no longer match anything. A rule that
-      requires a name nothing reports is a rule that never blocks. The two names
-      to require on both branches are now:
-      ```
-      checks / check
-      checks / secrets
-      ```
+- [x] Branch protection on `main` and `production`. Both are **repository
+      rulesets**, not the older per-branch protection screen, and both are
+      configured through the API rather than by hand — so the settings are
+      readable back with `gh api repos/:owner/:repo/rulesets`. What they enforce:
+
+      | Rule | `main` | `production` |
+      |---|---|---|
+      | Direct push blocked (PR required) | yes | yes |
+      | Required checks: `checks / check`, `checks / secrets` | yes | yes |
+      | Branch must be up to date before merge | yes | yes |
+      | Force-push blocked | yes | yes |
+      | Branch deletion blocked | yes | yes |
+      | Conversations must be resolved | yes | yes |
+      | Stale approvals dismissed on new push | yes | yes |
+      | Linear history required | yes | **no** |
+      | Merge methods offered | squash, rebase | merge commit only |
+
+      `production` deliberately differs. Linear history is off and the merge
+      commit is the only method, because promotion merges `main` in as-is:
+      squashing would rewrite the commits and make the two branches diverge
+      forever, and a rebase would do the same. On `main` the opposite is true —
+      feature branches are squashed, so linear history holds.
+
+      Nobody bypasses either ruleset, including the repo owner. Required
+      approvals are **0** on both: GitHub does not let you approve your own PR,
+      so on a one-person repo any higher number is not a review gate, it is a
+      lock with no key. The human gate is the merge button itself, which is why
+      `CLAUDE.md` says never to press it.
+
+- [ ] Link `michael.weinhold@pronux.de` to the GitHub account
+      (Settings → Emails), then set `require_extra_approval_for_unattributed_changes`
+      to `true` on both rulesets. ⚠️ **In that order.** Commits pushed from this
+      machine currently carry an email GitHub cannot match to any account, so
+      every one of them counts as an *unattributed change*. Turning the rule on
+      first would demand an approval on every PR that nobody is able to give.
+      Once the email is linked the rule costs nothing and blocks commits forged
+      under someone else's name.
+
+- [ ] Decide whether `production` should refuse merges from anywhere but `main`.
+      No ruleset expresses this — GitHub can restrict who merges, not what gets
+      merged. Enforcing it means a job in `pr.yml` that fails when the base is
+      `production` and the head is not `main`. Convention only, until then.
+
+Not available on this plan: **secret scanning** and **push protection** are
+public-repos-only unless the account has Advanced Security, and the API refuses
+to enable them here. The `secrets` job in `checks.yml` is the substitute — it
+fails the build when `.env`, `config.toml`, `credentials.json` or `token.json`
+is tracked. It catches a committed *file*, not a key pasted into a source line;
+that gap is real and closes only by making the repo public or upgrading.
 
 ## Automatic deployment to the Pi
 

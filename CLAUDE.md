@@ -101,10 +101,13 @@ the changed paths. A red pipeline blocks the feature.
 - Most idiomatic solution for the language.
 - DRY, SOLID, standard security and error handling practices.
 - Minimal boilerplate.
-- **Strict typing, no half measures.** `mypy` runs with `strict`, plus
-  `disallow_any_explicit` and `warn_unreachable`. **No `Any`** — it is an error, not
-  a warning. External payloads (mail APIs, LLM responses) are parsed into typed
-  models at the adapter boundary and never leak as `dict[str, Any]` into the
+- **Strict typing, no half measures.** `mypy` runs with `strict` and
+  `warn_unreachable`. **No `Any` in our own code** — ruff's `ANN401` makes it an
+  error. `disallow_any_explicit` is deliberately *off*: pydantic's base class
+  contains `Any`, so mypy flags every `class X(BaseModel)` line and says nothing
+  about the code we actually wrote. External payloads (mail APIs, Telegram, LLM
+  responses) enter as `object` and are narrowed with `isinstance`, or are parsed
+  into pydantic models at the adapter boundary. Nothing untyped reaches the
   pipeline.
 
 ## Validation at the security boundary

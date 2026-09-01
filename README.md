@@ -10,7 +10,11 @@ snooze, or ask for more.
 
 ## Status
 
-**Planning.** No runtime code yet. The design is in `docs/`:
+**P0 — skeleton.** Everything wired, nothing intelligent yet: config loading, the
+SQLite schema, all ports defined, the systemd unit, and a Telegram bot that
+answers `/ping` from one chat ID. Mail, weather, tasks, and drafts land in P1–P4.
+
+The design is in `docs/`:
 
 | Document | What it covers |
 |---|---|
@@ -59,11 +63,24 @@ plain notifications to the MQTT `telegram-out` topic — see `Notifier` in
 
 ## Setup
 
-Not yet implemented. Once P0 lands:
-
 ```bash
-cp .env.example .env          # fill in secrets, then chmod 600
+cp .env.example .env          # fill in secrets, then chmod 600 .env
 cp config.example.toml config.toml
 uv sync
-./deploy/systemd/install.sh
+uv run briefing-agent check-config     # validates both files, exits 2 on a problem
+./deploy/systemd/install.sh            # installs and starts the systemd unit
 ```
+
+`check-config` is the fast way to find a typo before systemd does. `install.sh`
+runs it too, and refuses to install a unit whose configuration is rejected.
+
+## Development
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pytest
+```
+
+All four must pass before a PR — see `CLAUDE.md`.

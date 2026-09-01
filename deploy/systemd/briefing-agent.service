@@ -1,0 +1,21 @@
+[Unit]
+Description=Daily briefing agent
+Documentation=https://github.com/MichaelWeinhold/daily-briefing-agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=briefing
+Group=briefing
+WorkingDirectory=__ROOT__
+EnvironmentFile=__ROOT__/.env
+ExecStart=__UV__ run --project __ROOT__ --frozen briefing-agent --config __ROOT__/config.toml --env-file __ROOT__/.env run
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+StandardOutput=append:/var/log/briefing-agent/agent.log
+StandardError=append:/var/log/briefing-agent/agent.log
+
+[Install]
+WantedBy=multi-user.target

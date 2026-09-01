@@ -1,14 +1,37 @@
 import logging
 import sys
-from typing import TextIO
+from typing import Final, TextIO
 
 import structlog
+from structlog.typing import Processor
+
+from home_platform.profile import Profile
+
+LEVELS: Final[dict[Profile, str]] = {
+    Profile.DEVELOPMENT: "DEBUG",
+    Profile.PRODUCTION: "INFO",
+}
 
 
-def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None:
+def default_level(profile: Profile) -> str:
+    return LEVELS[profile]
+
+
+def renderer(profile: Profile) -> Processor:
+    if profile.is_production:
+        return structlog.processors.JSONRenderer()
+    return structlog.dev.ConsoleRenderer()
+
+
+def configure_logging(
+    profile: Profile,
+    level: str | None = None,
+    stream: TextIO | None = None,
+) -> None:
+    chosen = level or default_level(profile)
     levels = logging.getLevelNamesMapping()
-    if level.upper() not in levels:
-        raise ValueError(f"unknown log level: {level}")
+    if chosen.upper() not in levels:
+        raise ValueError(f"unknown log level: {chosen}")
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
@@ -16,9 +39,9 @@ def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
-            structlog.processors.JSONRenderer(),
+            renderer(profile),
         ],
-        wrapper_class=structlog.make_filtering_bound_logger(levels[level.upper()]),
+        wrapper_class=structlog.make_filtering_bound_logger(levels[chosen.upper()]),
         logger_factory=structlog.PrintLoggerFactory(stream or sys.stderr),
         cache_logger_on_first_use=True,
     )

@@ -21,8 +21,11 @@ UV="$(command -v uv)"
 
 id "$SERVICE_USER" >/dev/null 2>&1 || fail "user $SERVICE_USER does not exist — see docs/MANUAL_STEPS.md"
 
+grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$UNIT" \
+    || fail "$UNIT does not set HOME_PLATFORM_PROFILE=production"
+
 uv sync --project "$ROOT" --frozen || fail "uv sync"
-uv run --project "$ROOT" --frozen briefing-agent \
+HOME_PLATFORM_PROFILE=production uv run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config || fail "configuration rejected"
 
 sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR"

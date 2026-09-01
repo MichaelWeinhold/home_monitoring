@@ -9,6 +9,7 @@ Type=simple
 User=briefing
 Group=briefing
 WorkingDirectory=__ROOT__
+Environment=HOME_PLATFORM_PROFILE=production
 EnvironmentFile=__ROOT__/.env
 ExecStart=__UV__ run --project __ROOT__ --frozen briefing-agent --config __ROOT__/config.toml --env-file __ROOT__/.env run
 Restart=on-failure

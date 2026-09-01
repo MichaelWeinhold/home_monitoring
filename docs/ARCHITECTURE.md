@@ -180,11 +180,15 @@ to an executed side effect that does not pass through Python you wrote.
 
 ## Storage
 
-SQLite at `/var/lib/briefing-agent/state.db`, WAL mode, `synchronous=NORMAL`.
+SQLite, WAL mode, `synchronous=NORMAL`. The file is
+`layout(profile).state / "state.db"` — `/var/lib/briefing-agent/state.db` in
+production, and a directory under your own user account in development, since the dev
+machines are Windows and macOS where `/var` is either wrong or unwritable. An explicit
+`state_db` in `config.toml` overrides both. See the profile section of the README.
 
-Deliberately **not** under `/var/log` — that is Log2Ram-backed on your Pi and
-therefore volatile. Logs go to `/var/log/briefing-agent/` in structlog JSON,
-matching the rest of the monorepo; state does not.
+State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
+therefore volatile. Production logs go to `/var/log/briefing-agent/` in structlog JSON;
+development logs render to the console and are not written to a file at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
@@ -195,7 +199,10 @@ Write volume is a few hundred small rows a day — negligible for SD card wear.
 
 Mirrors `RasperyPi/deploy/systemd/`: a `.service` file with a `__ROOT__`
 placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, and
-enables the unit. One service, `briefing-agent.service`, `After=network-online.target`.
+enables the unit. The unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
+`install.sh` verifies that line is present and validates the configuration under that
+profile before installing anything — so the pre-install check exercises the same paths
+the running unit will. One service, `briefing-agent.service`, `After=network-online.target`.
 It does not depend on `mosquitto` today; when the MQTT signal source lands, it will.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).

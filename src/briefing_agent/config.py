@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from home_platform.profile import Profile, layout
+
 
 class ConfigError(RuntimeError):
     pass
@@ -19,7 +21,7 @@ class Section(BaseModel):
 class GeneralConfig(Section):
     timezone: str = "Europe/Berlin"
     locale: str = "de-DE"
-    state_db: Path = Path("/var/lib/briefing-agent/state.db")
+    state_db: Path | None = None
 
 
 class BriefingConfig(Section):
@@ -142,6 +144,9 @@ class Config(Section):
 
     def enabled_sources(self) -> list[SourceConfig]:
         return [source for source in self.sources if source.enabled]
+
+    def state_path(self, profile: Profile) -> Path:
+        return self.general.state_db or layout(profile).state / "state.db"
 
 
 class Secrets(Section):

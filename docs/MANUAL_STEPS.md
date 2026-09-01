@@ -79,3 +79,6 @@ Open-Meteo needs no key or account.
 - [ ] Branch protection on `main`: require the CI check, disallow direct pushes.
       This backs the "never merge without review" rule in `CLAUDE.md` at the
       server side rather than by convention alone.
+- [ ] Branch protection on `production`: require the CI check, disallow direct
+      pushes, and allow only `main` to be merged in. `production` is what the Pi
+      runs — see `CLAUDE.md`.

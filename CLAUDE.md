@@ -9,7 +9,6 @@ mail, creates tasks, drafts replies, and delivers a morning Telegram briefing wi
 weather, calendar, deadlines, and waiting-on items. Approval and control happen in
 Telegram.
 
-Sibling to the `RasperyPi` monorepo but independent. It runs its own Telegram bot
 token; the Go `telegram/` service there stays the outbound MQTT alert hub.
 
 ## Read before changing anything
@@ -48,20 +47,49 @@ uv run mypy src
 uv run pytest
 ```
 
-## Definition of Done (mandatory before every hand-off)
+## Definition of Done
 
-A feature may **only** be handed over — PR opened, or reported as finished — when
-all four checks pass with no errors:
+A feature is **done** only when every step below has happened, in this order.
+Missing any one of them means the feature is still in progress: it is not
+reported as finished and it is not handed over.
 
-```bash
-uv run ruff check .            # lint — no errors
-uv run ruff format --check .   # formatting — no diff
-uv run mypy src                # types — clean under strict
-uv run pytest                  # tests — green
-```
+1. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
+   `fix/<shortname>`, or `chore/<shortname>`.
+2. **All four checks pass locally, with no errors:**
 
-If any of them fails, the feature is **not** handed over until it is fixed. Run
-them locally before `gh pr create`; do not use CI as the first place they run.
+   ```bash
+   uv run ruff check .            # lint — no errors
+   uv run ruff format --check .   # formatting — no diff
+   uv run mypy src                # types — clean under strict
+   uv run pytest                  # tests — green
+   ```
+
+3. **It is committed in the style defined below** — single line, ticket prefix
+   where one applies, no AI author, no session trailer.
+4. **It is pushed and a PR is open** — `git push -u origin <branch>`, then
+   `gh pr create`.
+5. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
+   pipeline that is still running is not done. On failure, read
+   `gh run view <id> --log`, fix, commit, push, and wait again until green.
+
+Only then is the feature ready, and only then is it reported as finished. Step 2
+exists so that step 5 is a confirmation rather than a discovery — do not use CI
+as the first place the checks run.
+
+## Pipeline
+
+Four steps are **mandatory** in CI. They run on every PR and on every push to
+`main` and `production`:
+
+| Step | Command |
+|---|---|
+| Lint | `uv run ruff check .` |
+| Format | `uv run ruff format --check .` |
+| Type check | `uv run mypy src` |
+| Test | `uv run pytest` |
+
+None of them may be skipped, marked `continue-on-error`, or made conditional on
+the changed paths. A red pipeline blocks the feature.
 
 ## Code style
 
@@ -110,25 +138,45 @@ Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
   ticket number — `Fix(#<n>): …` for bugs, `Feat(#<n>): …` for features
   (e.g. `Fix(#12): drop Telegram updates from unknown chat IDs`). Commits without
   a ticket stay a plain one-liner with no prefix.
-- **No Claude/AI as co-author.**
+- **No Claude/AI as author or co-author.** The commit author is the human. No
+  `Co-Authored-By: Claude`, no "generated with" footer.
+- **No session trailer.** A commit message carries no `Claude-Session:` line and
+  no link to the session it was written in. The message is the subject line and
+  nothing else.
 - Push after each commit: `git push -u origin <branch>`.
 - When the feature is done: open a PR with `gh pr create`.
 - **Watch the pipeline**: `gh pr checks <n> --watch`. On failure, read
   `gh run view <id> --log`, fix, push, repeat until green. Then stop and report.
 - **Never merge.** The task ends at a green PR awaiting human review. This repo can
   send mail as the account owner — every change gets a human gate.
-- `main` stays stable and deployable.
 
-## main and the Pi stay in sync
+## Branches: `main` and `production`
 
-Whenever `main` is updated (a PR is merged), the Pi is brought up to it:
+Two long-lived branches.
+
+**`main` — integration.** Feature branches merge here. Work may land on `main`
+before it is ready to run on the Pi: unfinished sources, experiments, anything
+that does not yet touch the deployed unit. The pipeline must be green, but the Pi
+is **not** required to track `main`, and a change on `main` that would not deploy
+cleanly is not an incident.
+
+**`production` — what the Pi actually runs.** `main` is promoted to `production`
+when a change is ready to go live. Nothing is committed to `production` directly;
+it only ever moves forward from `main`.
+
+Deployment is mandatory on `production` alone:
 
 ```bash
-git pull && ./deploy/systemd/install.sh
+git checkout production && git pull && ./deploy/systemd/install.sh
 ```
 
-`main` and the running unit do not drift. If a merge needs a config or manual step
-to go with it, that step belongs in `docs/MANUAL_STEPS.md` in the same PR.
+On `production` a failed install is an **error**: the release is broken, and it is
+rolled back to the previous `production` commit rather than left half-applied. The
+running systemd unit always corresponds to the tip of `production`. On `main` no
+such guarantee exists and none is expected.
+
+If a promotion needs a config change or a console action to go with it, that step
+belongs in `docs/MANUAL_STEPS.md` before the promotion happens.
 
 ## Secrets
 

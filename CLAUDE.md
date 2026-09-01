@@ -65,6 +65,12 @@ These are load-bearing. Violating one usually means the change is in the wrong p
    code or config is a bug on Windows and macOS, not a detail. Use
    `platform.system()` rather than `sys.platform` — mypy narrows `sys.platform` per
    machine, so a `sys.platform` branch checks differently locally and in CI.
+8. **Anything only the Pi can do is a `Capability`.** Hardware reads and `systemctl`
+   go through `home_platform.capabilities`; a caller does `require(...)` and gets an
+   error naming the capability, the profile and the OS. Never return a plausible
+   default when the capability is absent — a temperature of `0.0` is indistinguishable
+   from a reading and something downstream will act on it. Telegram and MQTT are not
+   capabilities: a development run uses the real bot and a real broker.
 6. **New input type → new `SignalSource`.** Do not special-case a source inside the
    pipeline.
 7. **A new kind of thing on the platform is additive.** Agents and services are

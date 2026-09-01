@@ -180,6 +180,61 @@ if profile.is_production:
     ...
 ```
 
+### Capabilities
+
+Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
+`systemctl`. `home_platform.capabilities` names them and answers whether the current
+profile has them, so code that needs one asks instead of finding out from a
+`FileNotFoundError`:
+
+```python
+from home_platform.capabilities import Capability, require
+
+require(Capability.PI_HARDWARE, profile)
+```
+
+In development that raises, naming the capability, the profile and the OS. The
+alternative — returning a plausible zero — is the failure worth designing against: a
+temperature of 0 °C looks like a reading, and something downstream will act on it.
+`home_platform.host.temperature()` is the first caller and shows the shape.
+
+Availability comes from the profile, not from probing the host, so developing *on* the
+Pi still reports `pi_hardware` unavailable. That is deliberate: `development` means "not
+the deployed system", and a dev run should not touch the real hardware just because it
+happens to be within reach.
+
+Telegram and MQTT are **not** capabilities. A development run talks to the real bot and a
+real broker — that is the point of testing in development.
+
+## Running it locally
+
+systemd starts the two processes on the Pi and cannot on Windows or macOS, so Docker
+stands in for it:
+
+```bash
+cp .env.example .env          # fill in both bot tokens and your chat ID
+cp config.example.toml config.toml
+docker compose -f deploy/local/docker-compose.yml up
+```
+
+That brings up mosquitto, `platform-notifier` and `briefing-agent` — the same processes
+the Pi runs, started by compose instead of systemd, against your real Telegram bots.
+
+**What it proves:** the bus is a real broker, so topic filters, retain, QoS 1 and the
+Last Will all behave as they will on the Pi. Killing the notifier leaves `offline`
+retained on `home/system/notifier/status`, which no unit test can demonstrate.
+
+**What it does not prove:** it never touches systemd, `install.sh`, or the production
+paths — reaching the Pi is [#12](https://github.com/MichaelWeinhold/home_monitoring/issues/12).
+The profile stays `development` inside the containers, so `pi_hardware` is unavailable
+there too; a container is not a Raspberry Pi. And the local broker allows anonymous
+connections while the Pi's has per-user ACLs — committing a password file to make them
+match would buy less than saying so here.
+
+One thing to watch: the agent long-polls Telegram, and two pollers on one bot token
+steal each other's updates. Stop the Pi's agent, or use a different bot, before running
+this against the same token.
+
 ## Prerequisites
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS

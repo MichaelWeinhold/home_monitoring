@@ -13,7 +13,10 @@ def status_of(service: str, state: ServiceState, detail: str = "") -> SystemStat
 
 
 def offline_will(service: str) -> Will[SystemStatus]:
-    return Will(service_status(service), status_of(service, ServiceState.OFFLINE, LOST))
+    return Will(
+        service_status(service),
+        SystemStatus(service=service, state=ServiceState.OFFLINE, detail=LOST),
+    )
 
 
 async def announce(bus: Bus, service: str, state: ServiceState, detail: str = "") -> None:

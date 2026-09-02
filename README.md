@@ -107,6 +107,13 @@ current state; alerts never are, because a retained alert re-fires on every reco
 Every service connects with a **Last Will** that publishes `offline` on its own status
 topic, so the broker announces a service that died without any heartbeat loop.
 
+**A Last Will has no timestamp — `at` is `null`, on purpose.** MQTT fixes the will
+payload at connect time and the broker republishes those exact bytes later, so any
+timestamp inside one would say when the service *started*, off by the whole uptime. A
+consumer that sees `null` knows the time is unavailable and can use its own receive
+time; a consumer handed a wrong timestamp cannot tell. Statuses a service publishes
+itself are always stamped.
+
 Payloads are pydantic models serialised as JSON — validated on receive, and readable
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).

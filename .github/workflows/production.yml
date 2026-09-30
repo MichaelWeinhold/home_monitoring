@@ -22,28 +22,8 @@ jobs:
 #
 #     git checkout production && git pull && ./deploy/systemd/install.sh
 #
-# The job below is a sketch, not a decision. It assumes a self-hosted runner
-# because that is the only option needing no inbound exposure; a tunnel or a
-# pull-based agent would replace `runs-on` and the step body. Setup steps are in
-# docs/MANUAL_STEPS.md.
-#
-#   install:
-#     needs: checks
-#     runs-on: [self-hosted, raspberry-pi]
-#     timeout-minutes: 15
-#     env:
-#       DEPLOY_ROOT: ${{ vars.PI_DEPLOY_ROOT }}
-#     steps:
-#       - name: Fast-forward the deployment checkout
-#         run: |
-#           test -d "$DEPLOY_ROOT/.git" || {
-#             echo "PI_DEPLOY_ROOT is not a git checkout: $DEPLOY_ROOT"
-#             exit 1
-#           }
-#           cd "$DEPLOY_ROOT"
-#           git fetch --prune origin
-#           git checkout production
-#           git reset --hard "$GITHUB_SHA"
-#
-#       - name: Install the systemd unit
-#         run: "$DEPLOY_ROOT/deploy/systemd/install.sh"
+# No install job is sketched here any more. The one removed under #58 assumed a
+# self-hosted runner, which ADR 0001 D1 rejected, and a repository variable
+# PI_DEPLOY_ROOT naming the same directory as HOME_MONITORING_PI_ROOT under a
+# second name. Installing by hand is .claude/skills/promoting-to-production;
+# reaching the Pi at all is docs/adr/0004-pi-access.md and scripts/pi_preflight.py.

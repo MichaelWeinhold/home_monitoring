@@ -107,7 +107,7 @@ uv run python scripts/check_instructions.py
 
 ## How work happens here
 
-Three procedures live as skills under `.claude/skills/`. Claude Code loads a
+Four procedures live as skills under `.claude/skills/`. Claude Code loads a
 skill's body when it is invoked; another agent opens the file. **Read the
 procedure before doing the thing — never reconstruct it from memory.**
 
@@ -116,6 +116,7 @@ procedure before doing the thing — never reconstruct it from memory.**
 | `.claude/skills/feature-lifecycle/SKILL.md` | before starting any feature, fix or chore; before every commit; before reporting anything finished |
 | `.claude/skills/grooming-an-issue/SKILL.md` | when an issue number or a description is handed over, before a branch is cut |
 | `.claude/skills/promoting-to-production/SKILL.md` | when a change is ready to go live on the Pi |
+| `.claude/skills/using-the-raspberry-pi/SKILL.md` | when anything on the Pi is to be looked at or changed, before the first command |
 
 A procedure that is not read is a rule that did not run, so nothing below
 depends on one being read. These hold either way, because they are mechanisms:

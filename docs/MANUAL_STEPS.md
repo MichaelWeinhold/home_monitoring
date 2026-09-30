@@ -127,8 +127,54 @@ Only the ones enabled in `config.toml` `[llm]`.
 
 Open-Meteo needs no key or account.
 
+## Reaching the Pi from a laptop
+
+Decided in `docs/adr/0004-pi-access.md`, and the procedure is
+`.claude/skills/using-the-raspberry-pi/SKILL.md`. What is here is the setup on the
+laptop — it differs from one machine to the next, which is why it is in this file
+and in no tracked source or config (ADR 0004 D4).
+
+- [ ] An `ssh` alias for the Pi in `~/.ssh/config`, with `IdentitiesOnly yes` and the
+      key it should use. `ssh -G <alias>` is where `scripts/pi_preflight.py` reads the
+      hostname, the user and the key path, so none of the three is written down here.
+- [ ] The Pi's host key in `~/.ssh/known_hosts`. The preflight connects with
+      `StrictHostKeyChecking=yes` and adds no fingerprint logic of its own — it only
+      refuses to fall back to a prompt or to `accept-new`.
+- [ ] Two variables in the shell, **neither of which has a default**:
+
+      | Variable | What it holds |
+      |---|---|
+      | `HOME_MONITORING_PI_HOST` | the `ssh` alias, for example `rp5` |
+      | `HOME_MONITORING_PI_ROOT` | absolute path of the deployment checkout on the Pi |
+
+      `--host` and `--root` override them. They are a developer's shell on a machine
+      that is not the Pi, not application configuration, so neither
+      `config.example.toml` nor `.env.example` gains a key.
+      ⚠️ The checkout path has no default **on purpose**. A wrong guess that failed
+      loudly would be tolerable; one that *found something* is not, because a second
+      checkout on the Pi would be validated in place of the real one.
+
+- [ ] Run the preflight and keep its output. It is the evidence that it ran, which
+      is one of the two signals ADR 0004 D10 asks to be watched:
+
+      ```bash
+      uv run python scripts/pi_preflight.py
+      ```
+
+      ⚠️ `rasperypi5.local` is mDNS: it resolves at home and nowhere else. Off the home
+      network check 1 fails saying so, and there is nothing to work around — no tunnel
+      exists today.
+
 ## Raspberry Pi host
 
+- [x] `uv` installed for the login user. 0.10.8 at `/home/michi/.local/bin/uv`,
+      confirmed on 2026-09-30 under #52. ⚠️ It is **not** on the `PATH` a
+      non-interactive `ssh` command gets, so `ssh <alias> 'uv sync'` fails with
+      `command not found` while the same line typed into an interactive shell works.
+      Use the absolute path `scripts/pi_preflight.py` prints.
+- [ ] Clone this repository on the Pi and check out `production`. That directory is
+      what `HOME_MONITORING_PI_ROOT` names, and it holds the real `config.toml` and
+      `.env` — both gitignored, so `git pull` leaves them alone.
 - [ ] `sudo useradd --system --no-create-home briefing`
 - [ ] `sudo mkdir -p /var/lib/briefing-agent /var/log/briefing-agent`
 - [ ] `sudo chown briefing:briefing /var/lib/briefing-agent /var/log/briefing-agent`
@@ -278,16 +324,11 @@ is not exposed to the internet. Deployment is manual until then, and the install
 job in `production.yml` is commented out rather than gated, so `production` shows
 only the checks and a red `production` still means something is actually wrong.
 
-The commented-out job assumes a self-hosted runner, because that is the only
-option needing no inbound exposure. If #12 lands elsewhere, ignore the list below
-— it is a sketch, not a plan.
+The sketch that used to stand here — a self-hosted runner, and a repository
+variable `PI_DEPLOY_ROOT` naming the deployment checkout — was deleted under #58.
+It named the same directory as `HOME_MONITORING_PI_ROOT` under a second name, and
+ADR 0001 D1 had already rejected the runner it assumed.
 
-- [ ] Settle #12 and record the decision.
-- [ ] Register a self-hosted runner on the Pi with the labels `self-hosted` and
-      `raspberry-pi`. Run it as a user that may `sudo systemctl` — `install.sh`
-      needs it.
-- [ ] Create a deployment checkout on the Pi, separate from the runner's own work
-      directory, holding the real `config.toml` and `.env`. Both are gitignored,
-      so `git reset --hard` in the job leaves them alone.
-- [ ] Repository variable `PI_DEPLOY_ROOT` — absolute path to that checkout.
-- [ ] Uncomment the `install` job in `.github/workflows/production.yml`.
+- [ ] Settle #12 and record the decision. Until then the deployment checkout is
+      created by hand, above under *Raspberry Pi host*, and reached from a laptop,
+      above under *Reaching the Pi from a laptop*.

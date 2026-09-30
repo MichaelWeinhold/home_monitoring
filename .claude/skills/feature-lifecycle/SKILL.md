@@ -1,0 +1,118 @@
+---
+name: feature-lifecycle
+description: The Definition of Done for this repository — issue, feature branch, four local checks, single-line prefixed commit, PR, green pipeline, squash merge. Use before starting any feature, fix or chore, before every commit, and before reporting any work finished.
+---
+
+# Working a change from issue to merge
+
+A change is **done** only when every step below has happened, **in this order**.
+Missing one means the change is still in progress: do not report it as finished
+and do not hand it over.
+
+## 1. There is an issue, and it has been groomed
+
+Every change starts from one.
+
+- An issue number was handed over → groom it first with the `grooming-an-issue`
+  skill, report the grooming back, then follow it.
+- A description was handed over → open the issue first with `gh issue create`,
+  then follow it.
+
+Cut no branch before the issue exists and reads correctly.
+
+## 2. It is on its own feature branch, cut from `main`
+
+```bash
+git checkout main && git pull
+git checkout -b <type>/<shortname>
+```
+
+`feat/<shortname>` for a capability, `fix/<shortname>` for a bug,
+`chore/<shortname>` for the rest. Verify the branch before the first edit —
+`.claude/hooks/git_commit_guard.py` refuses a commit on `main` or `production`,
+but it cannot undo work already made in the wrong place.
+
+## 3. All four checks pass locally, with no errors
+
+```bash
+uv run ruff check .            # lint — no errors
+uv run ruff format --check .   # formatting — no diff
+uv run mypy src                # types — clean under strict
+uv run pytest                  # tests — green
+```
+
+This step exists so that step 6 is a confirmation rather than a discovery. Do not
+use CI as the first place the checks run.
+
+## 4. It is committed
+
+Commit as soon as a **meaningful partial implementation** stands — not once at
+the end.
+
+- **One line.** No description, no body prose, no second `-m`.
+- **Prefixed with the issue number**: `Feat(#<n>): …` for a capability,
+  `Fix(#<n>): …` for a bug, `Chore(#<n>): …` for the rest. Example:
+  `Fix(#12): drop Telegram updates from unknown chat IDs`.
+- Only an incidental one-off — a typo, a formatting fix — may be a plain
+  one-liner with no prefix.
+- **The author is the human.** No `Co-Authored-By: Claude`, no "generated with"
+  footer, no `Claude-Session:` line, no link to the session. The message is the
+  subject line and nothing else.
+
+The last two are held by `.claude/settings.json` and the commit hook, so a
+malformed message is refused rather than committed. A refusal prints its reason:
+fix the message, never work around the hook.
+
+Push after each commit:
+
+```bash
+git push -u origin <branch>
+```
+
+## 5. A PR is open
+
+```bash
+gh pr create
+```
+
+Reference the issue so the merge closes it. The PR description carries no
+attribution footer either.
+
+## 6. The pipeline has finished and is green
+
+```bash
+gh pr checks <n> --watch
+```
+
+A pipeline still running is not done. On failure:
+
+```bash
+gh run view <id> --log
+```
+
+Fix, commit, push, and wait again until green. If the PR is not mergeable
+because the branch is behind, rebase onto `main` and force-push — the ruleset
+protects `main` and `production`, never a feature branch:
+
+```bash
+git rebase main && git push --force-with-lease
+```
+
+## 7. It is merged
+
+```bash
+gh pr merge <n> --squash --delete-branch
+```
+
+Once step 6 is green and only then. `main` takes **squash or rebase** merges
+only. There is no human review gate on this repo: green means merge, not green
+means fix it. Never merge a PR whose pipeline has not finished, and never bypass
+the ruleset.
+
+Only now is the change done, and only now is it reported as finished.
+
+## A research issue is different
+
+A research issue ends in an **accepted ADR** under `docs/adr/`, and no
+implementation starts before that ADR is accepted. Each change the ADR
+recommends gets its own follow-up issue, opened before the research issue closes.

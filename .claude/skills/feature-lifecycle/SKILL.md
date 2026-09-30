@@ -110,6 +110,27 @@ only. There is no human review gate on this repo: green means merge, not green
 means fix it. Never merge a PR whose pipeline has not finished, and never bypass
 the ruleset.
 
+### If the work was done in a worktree
+
+**Leave the worktree before merging, and merge from the main checkout.** In this
+order nothing has to be confirmed and nothing is left behind:
+
+1. `ExitWorktree` with **`keep`** — back in the main checkout, and the lock the
+   client holds on its own worktree is released.
+2. `gh pr merge <n> --squash --delete-branch`, run **from the main checkout**. It
+   merges, deletes the remote and the local branch, and removes the worktree. The
+   shared checkout's `HEAD`, current branch and working tree are untouched, so
+   this is safe while another session is in it.
+3. `rmdir .claude/worktrees` when it is left empty.
+4. `git pull --ff-only`.
+
+Merging from **inside** the worktree also works and costs two refusals, both
+expected and neither data loss: `gh` prints `skipping local delete` because the
+branch is checked out there, and removing the worktree then reports commits that
+"will discard this work permanently" — a squash commit is not a descendant of the
+branch it squashed, so `discard_changes: true` or `--force` is required and is
+correct. The content is in the squash commit. → #73 for the measurements.
+
 Only now is the change done, and only now is it reported as finished.
 
 ## A research issue is different

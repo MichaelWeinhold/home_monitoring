@@ -152,13 +152,19 @@ alert published to the bus would have no subscriber.
 
 ## Relationship to the other repos
 
-**Nothing outside this repository runs on the Pi, and nothing outside it may be
-depended on.** `RasperyPi` and `home-utils` are read as prior art only — how a thing
-could be built, never as something to import, call, or leave running. Every service
-this platform needs is rebuilt here, in Python.
+**`RasperyPi` and `home-utils` are deprecated, and this repository replaces them.**
+They were read once, as prior art: the `home/system/{service}/*` topic layout was
+worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
+the shape of the Go `telegram/` service is written into #21. That reading is
+finished. Every service this platform needs is rebuilt here, in Python, and nothing
+outside this repository runs on the Pi or may be depended on.
 
-The `home/system/{service}/*` topic layout was worth keeping and is; the protobuf
-contracts were not, and ADR 0002 records why.
+Which is why the agent rule says *do not read them* rather than *read them carefully*.
+A second stack on the Pi is not prevented by the card being full — it has 44 GB free —
+but by ADR 0004 D2: what runs there has to be derivable from the tip of `production`
+plus `docs/MANUAL_STEPS.md`, and a checkout nobody deploys from is not. Both checkouts
+were moved out of the development directory for the same reason: the cheapest way to
+stop an agent reaching for prior art is for there to be none within reach.
 
 ## Profiles
 

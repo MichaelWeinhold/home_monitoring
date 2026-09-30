@@ -89,9 +89,9 @@ put platform alerting on it.
 - [ ] Restart mosquitto and verify with `mosquitto_sub` that a sensor account is
       **refused** on `home/notify/telegram`. A rule nobody tested is a rule that
       is not there.
-- [ ] Confirm the broker is the only thing from the old setup still expected on the
-      Pi. No `RasperyPi` service runs there — there is no space for it — so nothing
-      else should be publishing under `home/system/` or `telegram/`.
+- [x] Confirm the broker is the only thing from the old setup still expected on the
+      Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
+      else publishes under `home/system/` or `telegram/`. See *Retired from the Pi*.
 
 ## Automatic updates on the Pi
 

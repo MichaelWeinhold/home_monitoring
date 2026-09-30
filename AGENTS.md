@@ -35,14 +35,14 @@ A self-hosted platform on a Raspberry Pi carrying two kinds of thing — **agent
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
 - **Write Python, in this repository.** One repo, one language.
-- **Depend on nothing outside this repository.** There is no space on the Pi for
-  `RasperyPi`, so no service from it is running and no design may assume one is.
-  If the platform needs a capability, build it here.
-- **Read `RasperyPi` and `home-utils` as reference only** — never import, call,
-  subscribe to, or leave one running. Its Go `telegram/` service is a good model
-  for an outbound-only notifier (#21); `home-utils` is where the
-  `home/system/{service}/*` layout comes from.
-  → README, *Relationship to the other repos*.
+- **Depend on nothing outside this repository.** The Pi runs this platform and
+  nothing else, because everything on it has to be derivable from the tip of
+  `production` plus `docs/MANUAL_STEPS.md`. If the platform needs a capability,
+  build it here.
+- **`RasperyPi` and `home-utils` are deprecated — do not read them.** What was
+  worth taking was taken and is recorded here; never import, call, subscribe to,
+  run, or re-clone one.
+  → README, *Relationship to the other repos*; ADR 0004, D2.
 - **Define every MQTT topic and its pydantic payload model together in
   `src/home_platform/bus/contracts.py`.** A topic that is not in that module is
   not on the bus. Never build a topic string anywhere else.

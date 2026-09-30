@@ -66,10 +66,12 @@ what to do with it.
 requires you to tap a button in Telegram, and the recipient set is locked to the
 original thread participants.
 
-**Nothing listens on a port.** Telegram runs on long-polling; every other
-connection is outbound, including the MQTT subscribers, which dial the broker. When
-the platform UI arrives it will change this — that is exactly why #8 has to decide
-how it is served and reached.
+**Nothing listens on a port that anything else can reach.** Telegram runs on
+long-polling; every other connection is outbound, including the MQTT subscribers,
+which dial the broker. The platform UI is the one exception, and #8 decided how far
+the exception goes: it binds loopback and is reached through a tunnel, so nothing on
+the LAN or the WAN can reach this platform unasked.
+→ `docs/adr/0005-platform-ui-frontend.md`, D6.
 
 ## The bus
 

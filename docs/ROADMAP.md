@@ -9,7 +9,9 @@ read-only credentials until P4.
 Both start as research, and neither gets code before its ADR is accepted:
 
 - #7 — service registry, health, log correlation, start/stop
-- #8 — frontend stack for a Pi 5
+- #8 — frontend stack for a Pi 5. Decided in `docs/adr/0005-platform-ui-frontend.md`:
+  HTMX and server-rendered templates, bound to loopback and reached through a
+  tunnel. The UI itself is built in the follow-ups that ADR opened.
 
 Ordered so that every phase ends with something running on the Pi that you can
 judge. Each phase is one branch, one PR, per

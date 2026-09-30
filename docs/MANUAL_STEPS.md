@@ -160,9 +160,8 @@ again.
       nothing here should be reused as-is.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
 - [x] `cockpit.socket` on `[::]:9090` and `rpcbind` on `0.0.0.0:111` left enabled, by
-      decision. Cockpit administers the Pi as root over the LAN, which makes it the
-      largest inbound surface on the device and the first thing to revisit if that
-      stops being wanted.
+      decision, rather than swept up with the rest. Cockpit is the larger of the two and
+      is decided in the **Cockpit** section below and in #64, not here.
 
 ## GitHub
 

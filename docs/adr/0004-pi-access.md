@@ -47,7 +47,7 @@ Read over SSH, changed nothing:
 | `uv` | 0.10.8 at `/home/michi/.local/bin/uv`, **absent from the non-interactive `PATH`** |
 | This repository | no checkout. `install.sh` has never run, `/usr/local/sbin/` is empty |
 | Service account | no `briefing` user, no `/var/lib/briefing-agent`, no `/var/log/briefing-agent` |
-| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` is enabled on `[::]:9090` and deliberately kept |
+| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` is enabled on `[::]:9090` — kept for now, decided in #64 |
 
 The `uv` row is the smallest fact here and the most instructive. `ssh rp5 'uv sync'`
 fails with `command not found` while the identical command in an interactive shell
@@ -241,6 +241,15 @@ failure mode, which is the definition of a `docs/MANUAL_STEPS.md` step, and #2 c
 check 1 with that sentence rather than hanging on a connect timeout.
 
 ### D10 — What is honest about this, and what gets watched
+
+**This ADR does not characterise the Pi's exposure.** It decides how a developer machine
+reaches the Pi, and the inbound surface of the host is a different question with a bigger
+answer: `cockpit.socket` is enabled on every interface on port 9090, with
+`cockpit-system`, `-storaged`, `-networkmanager` and `-packagekit` — a privileged host
+console on the LAN that predates every rule here and is a stricter exposure than anything
+this decision or ADR 0005 adds. It is #64's to settle, and `docs/MANUAL_STEPS.md` carries
+the step. Recorded here only so that "the Pi is reached over SSH" is not read as "SSH is
+how the Pi is reached".
 
 **D2 is a sentence, not a lock.** An agent holding `ssh rp5` has root on the Pi, and
 nothing in this ADR prevents a command outside the allowed set. The mechanisms that do

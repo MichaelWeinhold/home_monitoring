@@ -170,7 +170,7 @@ Open-Meteo needs no key or account.
       so on a one-person repo any higher number is not a review gate, it is a
       lock with no key. There is no human review gate: a PR is merged as soon as
       its pipeline is green, so the ruleset and the required checks are what
-      actually guard `main`. See the merge policy in `CLAUDE.md`.
+      actually guard `main`. See the merge policy in `AGENTS.md`.
 
 - [ ] Link `michael.weinhold@pronux.de` to the GitHub account
       (Settings → Emails), then set `require_extra_approval_for_unattributed_changes`

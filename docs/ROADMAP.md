@@ -12,7 +12,8 @@ Both start as research, and neither gets code before its ADR is accepted:
 - #8 — frontend stack for a Pi 5
 
 Ordered so that every phase ends with something running on the Pi that you can
-judge. Each phase is one branch, one PR, per the workflow in `CLAUDE.md`.
+judge. Each phase is one branch, one PR, per
+`.claude/skills/feature-lifecycle/SKILL.md`.
 
 The ordering has one deliberate property: **the agent gets read-only credentials
 until P4.** By the time it can write to a mailbox, you have already watched its

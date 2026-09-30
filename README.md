@@ -282,7 +282,7 @@ uv run mypy src
 uv run pytest
 ```
 
-All four must pass before a PR — see `CLAUDE.md`.
+All four must pass before a PR — see `AGENTS.md`.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
 `sys.platform` branch can pass on Windows and fail on the Linux runner. Environment

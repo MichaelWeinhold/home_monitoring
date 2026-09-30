@@ -1,0 +1,338 @@
+# 4. Reaching the Raspberry Pi from a coding agent
+
+- **Status:** Accepted
+- **Date:** 2026-09-30
+- **Issue:** #52
+- **Supersedes:** nothing. It decides how a *developer machine* reaches the Pi. How the
+  *platform* updates itself is ADR 0001 and is untouched.
+
+## Context
+
+Every fact this repository holds about the Pi was written down by a person who had
+looked at it once. Two of them are wrong, and both were found in the ten minutes of
+`ssh` that produced this ADR:
+
+- **`AGENTS.md`:** "There is no space on the Pi for `RasperyPi`, so no service from it
+  is running and no design may assume one is." Every clause of that was false.
+  `/home/michi/Develop/RasperyPi` existed, `radio-listener.service` was enabled and
+  running from it, its unit declared `Requires=mosquitto.service telegram.service` with
+  `telegram.service` enabled as well, and the card had 44 GB free. **The old stack was
+  removed while this ADR was being written**, on the owner's instruction: three units
+  stopped, disabled and their files deleted, the checkout and a 337 MB Go module cache
+  gone, 741 MB reclaimed, `mosquitto` left as the only non-OS service. So the sentence
+  is now true about what runs and still wrong about why — there is space, and nothing
+  but this decision stops a second stack appearing. `docs/MANUAL_STEPS.md` records what
+  was done.
+- **ADR 0002 D8, repeated in #7 and in `docs/MANUAL_STEPS.md`:** the broker "listens on
+  the LAN because the sensor nodes publish to it", which is why per-user credentials and
+  an ACL are required. `mosquitto` is bound to `127.0.0.1:1883` and `[::1]:1883`, with no
+  file in `conf.d` and no password file — the mosquitto 2.x default of a loopback
+  listener that permits anonymous connections.
+
+That is the argument for access, and it is stronger than convenience. A rule whose
+stated reason is false is a rule nobody can apply correctly, and #7's largest open
+question rests on the premise that was checked here for the first time.
+
+### What is actually on the machine
+
+Read over SSH, changed nothing:
+
+| | |
+|---|---|
+| Host | Raspberry Pi 5, Debian 13 (trixie), aarch64, kernel 6.12.62, 4.0 GB RAM |
+| Disk | 58 GB card, 12 GB used |
+| Access from this laptop | `~/.ssh/config` alias `rp5` → `rasperypi5.local`, user `michi`, key `~/.ssh/id_ed25519_rpi`, `IdentitiesOnly yes`; host key already in `known_hosts` |
+| Privilege after login | `sudo -n true` succeeds — **passwordless root** |
+| `sshd` | `pubkeyauthentication yes`, **`passwordauthentication yes`**, `permitrootlogin without-password` |
+| `uv` | 0.10.8 at `/home/michi/.local/bin/uv`, **absent from the non-interactive `PATH`** |
+| This repository | no checkout. `install.sh` has never run, `/usr/local/sbin/` is empty |
+| Service account | no `briefing` user, no `/var/lib/briefing-agent`, no `/var/log/briefing-agent` |
+| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` is enabled on `[::]:9090` — kept for now, decided in #64 |
+
+The `uv` row is the smallest fact here and the most instructive. `ssh rp5 'uv sync'`
+fails with `command not found` while the identical command in an interactive shell
+works, because a non-interactive SSH command gets
+`/usr/local/bin:/usr/bin:/bin:/usr/games` and nothing else. Nobody rediscovers that
+twice cheerfully, and it is invisible in a pasted terminal transcript. That is the class
+of knowledge a skill is for.
+
+### What the request asked, and the one thing in it that does not fit
+
+#52 proposes a skill that checks the setup before connecting, and a second skill that
+installs a new version cleanly. The first is right and is D3. The second collides with
+`.claude/skills/promoting-to-production/SKILL.md`, which already owns installation, and
+with ADR 0001, which already owns the mechanism. ADR 0003 D7 settled what to do about
+two descriptions of one thing: they are one rule and one future contradiction. D5 keeps
+installation where it is.
+
+## Decision
+
+### D1 — The agent borrows the person's SSH session. It gets no credential of its own
+
+The access that exists is the access used: the `rp5` alias, the existing
+`id_ed25519_rpi` key, the `michi` login, from the laptop the person is sitting at.
+
+No agent user, no deploy key for the laptop, no remote-exec MCP server, no runner on the
+Pi, nothing new listening anywhere. Every one of those adds a credential whose *purpose*
+is to execute code on the device, and ADR 0001 D1 already rejected that class of thing
+for the pipeline. The reasoning does not weaken because the caller is a model instead of
+a workflow.
+
+What this buys is a real control and it is worth naming precisely: **the key lives on an
+attended laptop.** The session is watched, the tool calls are visible, and revoking
+access is closing a terminal. Nothing in this ADR is a substitute for that, and D10 says
+so plainly rather than claiming the skill is a guard.
+
+### D2 — Read freely. Change only through the deploy path
+
+Two named sets, and the boundary is not about danger, it is about **where the Pi's state
+comes from**.
+
+**Observe — always allowed:**
+
+```
+systemctl status|is-active|is-enabled|cat|list-units
+systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp
+journalctl -u <unit> -n <n> [--since …] [-o json]
+df -h | free -h | uptime | ss -tlnp | id | ls
+git -C <checkout> status|log|rev-parse|remote -v
+```
+
+**Change — only these, and only on platform units:**
+
+```
+git -C <checkout> pull
+<checkout>/deploy/systemd/install.sh
+systemctl start|stop|restart|enable|disable <platform unit>
+```
+
+**Everything else is a person's console step, not an agent command.** `apt`, `rm`,
+`useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a one-off `pip` —
+these go into `docs/MANUAL_STEPS.md` and the person runs them.
+
+The reason is not that the commands are dangerous. It is that **the Pi's state must stay
+derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.** A file edited by
+hand on the Pi is a change that is in no git history, and the next `install.sh` either
+erases it or silently depends on it. That property is what makes a broken release
+diagnosable at 07:00; an ad-hoc fix breaks the property, not the device.
+
+One consequence of ADR 0001 D6 carries into the observe set: **`systemctl is-active` is
+not health.** With `Restart=on-failure` a crash-looping unit reads as active between
+attempts, which is why `NRestarts` and the journal are in the list beside it and why a
+report never says "it is up" on the strength of `is-active` alone.
+
+### D3 — The preflight is a script in this repository, not a paragraph in the skill
+
+`scripts/pi_preflight.py`, run as `uv run python scripts/pi_preflight.py`. It prints one
+line per check and exits non-zero on the first failure, naming the
+`docs/MANUAL_STEPS.md` heading that fixes it.
+
+ADR 0003 D5 is the reason it is code: a skill that does not trigger is a rule that did
+not run, and a checklist nobody executed is a checklist that passes. `scripts/` is
+already under `mypy strict` and `ruff` in the Definition of Done, so the preflight is
+checked the same as everything else.
+
+What it checks, in this order, each one a thing that is actually broken on some machine
+today:
+
+1. `ssh` is on `PATH`, and `ssh -G <alias>` resolves the alias — which is also how the
+   hostname, user and key path are read rather than written down (D4).
+2. A connection with `BatchMode=yes`, `ConnectTimeout`, and
+   **`StrictHostKeyChecking=yes`**. Host identity is `known_hosts`' job and it is
+   already good at it; the preflight adds no fingerprint logic of its own, it only
+   refuses to fall back to a prompt or to `accept-new`.
+3. `uv` resolves on the remote, and the preflight **prints the absolute path it found**.
+   Every later command uses that path.
+4. The checkout exists, is a git repository, is on `production`, and
+   `git status --porcelain` is empty. A dirty deployment checkout is the state in which
+   `git pull` fails halfway.
+5. `config.toml` and `.env` exist in it — **existence only, never contents** (D7).
+6. The service user and the state and log directories exist.
+7. `systemctl is-system-running` and the platform units' `ActiveState`, reported, not
+   judged.
+
+When something is absent it says so and stops. Architecture rule 8's principle applies
+even though no `Capability` is involved: a plausible-looking answer about a host you
+cannot reach is worse than no answer, because something downstream acts on it.
+
+### D4 — The host and the checkout path are inputs with no defaults
+
+`HOME_MONITORING_PI_HOST` and `HOME_MONITORING_PI_ROOT`, each overridable by a flag,
+neither having a default, and neither appearing in tracked source or config.
+
+Architecture rule 5 forbids writing an environment difference into code. `rp5`,
+`rasperypi5.local` and the checkout path are differences between one laptop and the
+next, so the repository carries the *names of the variables* and nothing else. The alias
+is resolved by `ssh -G`, which means the hostname, user and key path stay in
+`~/.ssh/config` where SSH already keeps them, and this repository never learns them.
+
+**No default for the checkout path, deliberately.** A wrong guess that fails loudly
+would be tolerable; a guess that *finds something* is not, because a second checkout on
+the Pi would be validated in place of the real one and every later command would target
+it.
+
+The variables are documented in `docs/MANUAL_STEPS.md` and nowhere else. They are not
+application configuration: `config.example.toml` is the deployed agent's behaviour and
+`.env.example` is its secrets, and these two describe a developer's shell on a machine
+that is not the Pi. The rule about adding a config key in the same commit is not being
+skipped here — it does not apply, and this sentence exists so the next reader does not
+have to wonder.
+
+`docs/MANUAL_STEPS.md` also names a `PI_DEPLOY_ROOT` repository variable, inside the
+self-hosted-runner sketch that ADR 0001 D1 rejected and that the file itself labels "a
+sketch, not a plan". It is the same directory under a second name. The follow-up that
+lands the preflight deletes that sketch, so one name survives.
+
+### D5 — One new skill, for reaching and observing. Installation does not move
+
+`.claude/skills/using-the-raspberry-pi/SKILL.md` — the preflight, the two command sets
+from D2, the redaction rule from D7, what to refuse, and how to say "I cannot reach it".
+It is invoked when something on the Pi needs looking at.
+
+`.claude/skills/promoting-to-production/SKILL.md` keeps installation and gains two
+lines: run the preflight first, and use the absolute `uv` path it printed. Splitting a
+three-command install and a rollback rule across two files would buy nothing and would
+create the second copy that ADR 0003 D7 warns about.
+
+### D6 — Nothing under `src/` learns to reach another machine
+
+No SSH client, no `paramiko`, no remote-exec `Capability`. The preflight lives in
+`scripts/`, which is developer tooling.
+
+Architecture rule 8's `Capability` is for the Pi acting on **itself** — hardware reads,
+`systemctl` on its own units. One host reaching another is a different thing, and the
+platform's version of it is already decided and deliberately is not a shell: ADR 0001 D4
+makes a marker file the entire interface between the platform and root, precisely so no
+platform process holds `sudo`. An SSH client in `src/` would hand the web app exactly
+what that decision refused it.
+
+### D7 — Nothing in the allowed set can print a secret, and the journal is treated as if it could
+
+The Pi will hold `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`. So:
+
+- **Never** `cat .env`, `env`, or a bare `systemctl show` — the last one prints
+  `Environment=` lines, which is why D2 lists the four properties it may ask for by
+  name.
+- The preflight prints paths and booleans. `platform-notifier check-config` is the
+  precedent: it prints the broker, the chat and the topic, and never the token.
+- **Journal output is treated as secret-bearing.** A `structlog` exception can carry a
+  token into a log line. Reading it to diagnose is the point; pasting it into an issue,
+  a PR, a commit message or a chat message without reading it first is not.
+
+### D8 — The hardening is recommended here and done in its own issues
+
+Three, in the order they are worth doing:
+
+1. **`PasswordAuthentication no`.** Key authentication already works from this laptop,
+   so this costs nothing and removes the weakest thing on the LAN.
+2. **A `sudoers` allowlist** for the exact verbs `install.sh` needs — `install -d`,
+   `install` of the unit file, `daemon-reload`, `enable`, `restart` — so the deploy path
+   stops requiring blanket root.
+3. **Decide `PermitRootLogin no`**, which is a question about the rest of the household's
+   use of the machine and not only about this repository.
+
+None is bundled into this ADR. Each is a console change on a live host with a lockout
+failure mode, which is the definition of a `docs/MANUAL_STEPS.md` step, and #2 changes
+`install.sh` as well.
+
+### D9 — Off the home network, this does not work, and it says so
+
+`rasperypi5.local` is mDNS: it resolves at home and nowhere else. The preflight fails at
+check 1 with that sentence rather than hanging on a connect timeout.
+
+### D10 — What is honest about this, and what gets watched
+
+**This ADR does not characterise the Pi's exposure.** It decides how a developer machine
+reaches the Pi, and the inbound surface of the host is a different question with a bigger
+answer: `cockpit.socket` is enabled on every interface on port 9090, with
+`cockpit-system`, `-storaged`, `-networkmanager` and `-packagekit` — a privileged host
+console on the LAN that predates every rule here and is a stricter exposure than anything
+this decision or ADR 0005 adds. It is #64's to settle, and `docs/MANUAL_STEPS.md` carries
+the step. Recorded here only so that "the Pi is reached over SSH" is not read as "SSH is
+how the Pi is reached".
+
+**D2 is a sentence, not a lock.** An agent holding `ssh rp5` has root on the Pi, and
+nothing in this ADR prevents a command outside the allowed set. The mechanisms that do
+exist are the preflight refusing to proceed (D3), the attended laptop (D1), and the
+sudoers allowlist if D8's second item lands. Everything else is an instruction, and ADR
+0003 already said what an instruction is worth.
+
+The session that wrote this ADR is the demonstration. Asked to clear the old stack off
+the Pi, it ran `systemctl disable --now`, deleted three unit files and `rm -rf`'d two
+directories — and `rm` is a thing D2 assigns to a person. It was the right outcome, it
+was asked for explicitly, and it is in `docs/MANUAL_STEPS.md` so the Pi stays derivable.
+It is also evidence that the allowed set held only because the agent chose to consult
+it, which is the property a lock would not need.
+
+Two signals, both cheap:
+
+1. **The preflight ran.** Before an install, and before the first change in any session
+   that touches the Pi. Its output is the evidence.
+2. **A fact about the Pi in a tracked file was verified, not remembered.** The two
+   errors in the Context section are what the alternative produces.
+
+## Consequences
+
+**The Pi stops being folklore.** Statements about it become checkable, and two of them
+are already known to need fixing.
+
+**Two follow-up issues exist to correct the record.** `AGENTS.md` still gives a false
+reason for a rule whose conclusion is now held by the removal rather than by a full SD
+card; and ADR 0002 D8, `docs/MANUAL_STEPS.md` and #7 all describe a broker on the LAN
+that is bound to loopback. The second matters beyond documentation — #7's privilege
+question has a different answer if the bus never leaves the host.
+
+**A skill can now fail to trigger and leave an agent on the Pi with no preflight.** This
+is the failure mode ADR 0003 accepted knowingly when procedures moved into skills, and
+it is why D3 is a script that can be demanded rather than steps to be recalled.
+
+**`AGENTS.md` is at 184 lines of a 200-line limit.** Whatever this decision needs in the
+always-on file is one or two lines, or it displaces something. The detail belongs in the
+skill, which loads when it is used.
+
+**`install.sh` is the only write path, so it has to be good enough to be the only one.**
+It already checks `uv`, `config.toml`, `.env`, the service user and the profile, and
+ADR 0001 D6 has already found its `sleep 3; is-active` health check wanting. That is now
+a single point of failure by design.
+
+## Alternatives considered
+
+**No agent access at all** — the person runs every command and pastes the output.
+Rejected: it is the status quo, and the status quo is two false statements in tracked
+files and a `uv`-on-`PATH` trap that a pasted interactive transcript cannot reveal.
+**Reopened by** the session being unattended. An unattended agent holding a root key is
+a different risk from an attended one, and D1's only real control is the person
+watching.
+
+**A dedicated `agent` user on the Pi with forced commands in `authorized_keys`.**
+Genuinely stronger than D1 and the direction to go. Rejected for now because the allowed
+set includes `install.sh`, which needs `sudo systemctl`: until D8's sudoers allowlist
+exists, the restricted user either cannot deploy or holds the same root under a
+different name. **Reopened by** D8 item 2 landing — at which point this becomes the
+obvious next step.
+
+**An MCP server exposing `ssh_exec`.** Rejected: it converts a bounded command set into
+an arbitrary remote shell the model calls directly, with the allowlist living in a
+server that this repository's four checks never see. It also cuts against rule 2's
+spirit — here every privileged action is performed by a script or a person, never chosen
+freely by a model. **Reopened by** an MCP server whose allowlist lives in this
+repository and is covered by the checks.
+
+**A self-hosted runner, or a tunnel, so the pipeline reaches the Pi.** Rejected by
+ADR 0001 D1 already; restated because it is the first idea everyone has. A runner
+credential's purpose is to execute arbitrary code on the device; a read-only pull
+credential's is not.
+
+**Run the coding agent on the Pi itself.** 4 GB of RAM and 44 GB free make it possible.
+Rejected: it puts an agent on the host that holds the mail tokens and the at-rest key,
+and it destroys D1's control by moving the key off the attended laptop onto the target.
+**Reopened by** nothing, for this host.
+
+**Tailscale or WireGuard for off-LAN access.** Deferred by D9 rather than rejected on
+merit. **Reopened by** needing to diagnose the Pi while away from home.
+
+**A second skill that owns installation**, as #52 suggested. Rejected in D5: one
+procedure, two files, and the pair drifts.
+
+**The preflight as a checklist inside the skill** instead of a script. Rejected by
+ADR 0003 D5. A checklist is a rule that did not run whenever the skill does not trigger.

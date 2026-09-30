@@ -8,19 +8,29 @@ directly.
 in `README.md` and `docs/adr/`, deliberately: a rule and the argument for it do
 not share a sentence, so neither can be mistaken for the other.
 
+## Where a new rule goes
+
+Classify it before writing it. Nothing is stated in full in two places; the
+second place gets a pointer.
+
+| It is… | It goes in |
+|---|---|
+| an invariant, a command, or anything that constrains a change | this file |
+| rationale, narrative, or anything explaining *why* | `README.md` |
+| a decision, what was rejected, and what would reopen it | `docs/adr/` |
+| a multi-step procedure | `.claude/skills/<name>/SKILL.md` |
+| true only inside one directory | `.claude/rules/<name>.md`, with `paths:` |
+| something that must hold whatever an agent decides | `.claude/settings.json` or `.claude/hooks/` |
+
+A security invariant stays in this file **unscoped**, even when a directory
+would fit — it must not depend on a glob matching.
+
 ## What this is
 
-`home_monitoring` is a self-hosted platform for running and watching everything
-on a Raspberry Pi. Two kinds of thing live on it, and adding a third must be
-easy:
-
-- **Agents** do work on the user's behalf. The daily briefing agent is the first
-  and the only one with code today: Gmail and Outlook in, triage, tasks, drafted
-  replies, one morning Telegram briefing. Approval and control happen in
-  Telegram.
-- **Services** are the units running on the Pi — which should exist, whether
-  they are up, their logs, starting and stopping them. Under research in #7; the
-  UI that fronts it in #8.
+A self-hosted platform on a Raspberry Pi carrying two kinds of thing — **agents**
+(the daily briefing agent is the first and the only one with code) and
+**services** (the units running on the Pi, under research in #7, with the UI in
+#8). Adding a third kind must be easy. README explains what each is for.
 
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
@@ -32,6 +42,7 @@ easy:
   subscribe to, or leave one running. Its Go `telegram/` service is a good model
   for an outbound-only notifier (#21); `home-utils` is where the
   `home/system/{service}/*` layout comes from.
+  → README, *Relationship to the other repos*.
 - **Define every MQTT topic and its pydantic payload model together in
   `src/home_platform/bus/contracts.py`.** A topic that is not in that module is
   not on the bus. Never build a topic string anywhere else.
@@ -39,13 +50,12 @@ easy:
 
 ## Read before changing anything
 
-| File | What it covers |
-|---|---|
-| `docs/ARCHITECTURE.md` | ports, pipeline stages, storage, deployment |
-| `docs/SECURITY.md` | prompt injection defences and the send gate |
-| `docs/ROADMAP.md` | phase order and what each one delivers |
-| `docs/MANUAL_STEPS.md` | console steps that cannot be scripted |
-| `docs/adr/` | accepted decisions, what was rejected, and what would reopen it |
+**Read `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md` and
+`docs/MANUAL_STEPS.md` before changing anything they describe.** `README.md`
+says what each one covers.
+
+**Read `docs/adr/` for any decision you are about to revisit.** It records what
+was rejected and the condition that would reopen it.
 
 **Start a research issue's implementation only after its ADR is accepted.**
 
@@ -62,12 +72,13 @@ numbers are stable: cite them, and keep them consecutive when one is added.
    schema has no recipient field.
 4. **Add no inbound listener.** Telegram is long-polling, outbound only. An MQTT
    subscriber does not count — it dials the broker and opens no port.
+   → README, *Design commitments*, for what 2, 3 and 4 are defending against.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where state and log directories
-   come from. Never write a POSIX path into code or config — it is a bug on
-   Windows and macOS, not a detail. Never put state under `/var/log`, which is
-   Log2Ram-backed and volatile. Use `platform.system()`, never `sys.platform`.
+   come from. Never write a POSIX path into code or config. Never put state
+   under `/var/log`. Use `platform.system()`, never `sys.platform`.
+   → README, *Profiles* and *Development*.
 6. **Add a new `SignalSource` for a new input type.** Never special-case a
    source inside the pipeline.
 7. **Make a new kind of thing on the platform additive.** Agents and services
@@ -76,10 +87,9 @@ numbers are stable: cite them, and keep them consecutive when one is added.
    wrong.
 8. **Put anything only the Pi can do behind a `Capability`.** Hardware reads and
    `systemctl` go through `home_platform.capabilities`, and a caller does
-   `require(...)`. Never return a plausible default when the capability is
-   absent — a temperature of `0.0` is indistinguishable from a reading, and
-   something downstream will act on it. Telegram and MQTT are **not**
-   capabilities: a development run uses the real bot and a real broker.
+   `require(...)`. **Never return a plausible default when the capability is
+   absent** — raise. Telegram and MQTT are **not** capabilities: a development
+   run uses the real bot and a real broker. → README, *Capabilities*.
 
 ## Tooling
 

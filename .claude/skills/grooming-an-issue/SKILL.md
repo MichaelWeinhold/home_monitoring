@@ -10,13 +10,16 @@ cut, read it, investigate what it points at, and rewrite it in place:
 
 ```bash
 gh issue view <n>
-gh issue edit <n> --title "…" --body-file <path> --add-label "…"
+gh issue edit <n> --title "…" --body-file <path> --add-label "…" --parent <umbrella>
 ```
 
 ## What the rewritten issue contains
 
 **Title** — states the outcome, prefixed like a commit: `Feat:`, `Fix:`,
-`Chore:` or `Research:`.
+`Chore:` or `Research:`. An issue that holds sub-issues carries ☂️ **before**
+that prefix — `☂️ Research: how parallel agent sessions stay off each other's
+branches` — from the moment its first child is attached, and keeps it after the
+last one closes.
 
 **Description** — in this order:
 
@@ -31,6 +34,13 @@ guess is visible instead of buried.
 
 **Labels** — applied from the existing set (`gh label list`). Create a new label
 only when nothing fits.
+
+**Parent** — `--parent <research issue>` when the issue implements a decision
+from an accepted ADR, which is the issue whose work produced it. An issue that
+descends from no decision is left parentless: a theme minted to hold one issue
+explains nothing, so `no:parent-issue` is a list to read, not a list to empty.
+What an issue *waits for* is `--add-blocked-by`, which is many-to-many; a parent
+is not, and an issue may have only one.
 
 ## Reading what it points at is part of grooming
 
@@ -50,5 +60,5 @@ work follows the groomed issue.
 Groom it the same way, but its **Done when** names an ADR: `docs/adr/NNNN-*.md`
 merged with `Status: Accepted`, answering the questions the issue raises, with a
 rejected-alternatives section and the condition that would reopen each one. No
-implementation starts before that ADR is accepted, and every change the ADR
-recommends gets a follow-up issue before the research issue closes.
+implementation starts before that ADR is accepted. What the ADR then opens, and
+when the research issue itself closes, is `feature-lifecycle`, steps 5 and 7.

@@ -79,6 +79,11 @@ gh pr create
 Reference the issue so the merge closes it. The PR description carries no
 attribution footer either.
 
+**One exception: an ADR's pull request must not close its research issue.** A
+research issue is an umbrella — it holds the follow-ups its ADR recommends, and
+it closes when the last of them closes, not on merge day. Write the number so
+GitHub cannot read it as a directive: `answers issue 77`, never `Closes #77`.
+
 ## 6. The pipeline has finished and is green
 
 ```bash
@@ -110,6 +115,10 @@ only. There is no human review gate on this repo: green means merge, not green
 means fix it. Never merge a PR whose pipeline has not finished, and never bypass
 the ruleset.
 
+The merge is not always the last close. If the issue has a parent, read the
+parent's count — `gh issue view <parent>` at `n/n` means this was the last open
+child and the parent closes now. GitHub does not close it for you.
+
 ### If the work was done in a worktree
 
 **Leave the worktree before merging, and merge from the main checkout.** In this
@@ -137,4 +146,19 @@ Only now is the change done, and only now is it reported as finished.
 
 A research issue ends in an **accepted ADR** under `docs/adr/`, and no
 implementation starts before that ADR is accepted. Each change the ADR
-recommends gets its own follow-up issue, opened before the research issue closes.
+recommends gets its own follow-up issue, opened before the ADR's pull request
+merges and filed **under the research issue**:
+
+```bash
+gh issue create --parent <the research issue>
+```
+
+A follow-up found later, while one of the others is being worked, is filed the
+same way. There is no list anywhere that has to be kept in step with it.
+
+Attaching the first child is what turns the research issue into an umbrella, so
+the same step puts ☂️ on its title — `grooming-an-issue` has the form, and it
+never comes off again.
+
+The umbrella then outlives its ADR, which is why step 5 keeps a closing
+reference off that pull request and step 7 asks who the parent was.

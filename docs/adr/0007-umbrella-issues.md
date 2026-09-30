@@ -12,14 +12,14 @@
 issue that records which issues share a theme, kept current as new ones appear.
 
 The question has a factual answer in this repository, because the situation it describes
-has already happened six times.
+has already happened four times.
 
 ### The follow-up sets that exist
 
-Every accepted ADR has produced work that belongs together. Each child says so in its
-own first two lines — `Implements **D3** of ADR 0003`, `From **ADR 0004** (#52)`,
-`Opened by docs/adr/0005-platform-ui-frontend.md`. That string is present in all
-sixteen of them, and it is the only link that exists in every case.
+Four accepted ADRs have produced a set of follow-ups, nineteen issues in all. Each child
+says so in its own first two lines — `Implements **D3** of ADR 0003`,
+`From **ADR 0004** (#52)`, `Opened by docs/adr/0005-platform-ui-frontend.md`. That string is
+present in all nineteen, and it is the only link that exists in every case.
 
 | ADR | Research issue | The set it opened | Set named in the ADR's *Consequences* | Set named in a comment on the research issue |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@ Measured on 2026-09-30 against the tracker, not reconstructed from the ADRs:
 
 Two rows of that table are the whole argument.
 
-**Row 0005.** Eleven issues were opened from that ADR's decisions and the set is recorded
+**Row 0005.** Five issues were opened from that ADR's decisions and the set is recorded
 **nowhere on the parent side** — not in the ADR, not on #8. To answer "what is left from
 the platform UI decision?" today, the only method is a full-text search for `ADR 0005`
 across every issue body and then a state check on each hit. The link exists, and it points
@@ -96,7 +96,7 @@ So the umbrella is not created — it is promoted. Nothing is filed, named, labe
 garbage-collected that was not going to exist anyway, which is the entire cost objection
 to umbrella issues and it does not apply.
 
-The rule: **a follow-up's parent is the issue whose work produced it.** For the sixteen
+The rule: **a follow-up's parent is the issue whose work produced it.** For the nineteen
 follow-ups that exist, that is the research issue named in the child's first two lines.
 
 ### D2 — Native sub-issues are the record. The comment listing them stops
@@ -223,7 +223,7 @@ available, because there is no local artifact to inspect.
 
 ### D10 — What is honest about this, and what gets watched
 
-**It does not survive a bulk import.** Sixteen existing follow-ups get parented by a
+**It does not survive a bulk import.** Nineteen existing follow-ups get parented by a
 one-off follow-up issue. If that is skipped, the tracker is half-migrated and `n/m` lies
 by omission on the four sets that predate this.
 
@@ -267,7 +267,7 @@ rather than something this ADR fixes.
 | Issue | Why it has no umbrella |
 |---|---|
 | **#7** | A research issue. Becomes an umbrella when its ADR is accepted (D8). |
-| **#77** | The same. |
+| **#77** | The same — and it already is one, holding this ADR's four follow-ups. Parentless is about its own lineage, not its children. |
 | **#16** | Reviewing the pipeline. Descends from no decision. |
 | **#18** | Pi configuration and sleep/wake panel. ADR 0005 unblocked it (D4) but did not open it, and it needs grooming — it points at `home-utils`, which is deprecated and must not be read. |
 | **#19** | A briefing-agent wishlist. Maps to roadmap phases P1–P4, not to an ADR. |
@@ -299,16 +299,21 @@ for something that has to happen on every follow-up forever.
 is kept out of the five checks for exactly that reason, and that is a compromise rather
 than a win.
 
-**A one-off migration is owed.** Sixteen issues across four sets need their parent set,
+**A one-off migration is owed.** Nineteen issues across four sets need their parent set,
 and until that runs the tracker is inconsistent in a way that is worse than having no
 umbrellas at all.
 
-**Four follow-up issues**, in dependency order: **#80** the retroactive parenting of the
-four existing sets, which is what makes every other piece observable; **#81** the
+**Four follow-up issues**, in dependency order: **#82** the retroactive parenting of the
+four existing sets, which is what makes every other piece observable; **#83** the
 `--parent` flag written into `feature-lifecycle` and `grooming-an-issue`, and the comment
-convention removed (D2, D5, D8); **#82** `scripts/check_issue_umbrellas.py` and its tests
-(D9); **#83** the D4 dependencies that are true today — #63 blocked-by #60 — and the
-missing updater implementation issue that #62 waits on.
+convention removed (D2, D5, D8); **#84** `scripts/check_issue_umbrellas.py` and its tests
+(D9), blocked by #82 so that it is not run against a half-migrated tracker; **#85** the D4
+dependencies that are true today — #63 blocked-by #60 — and the updater implementation
+issue that #62 waits on and that ADR 0001 never filed.
+
+All four were filed with `--parent 77`, which is D5 applied to this ADR's own follow-ups
+rather than described. #77 is therefore the first umbrella in the repository, and it reads
+`0/4` before any of them is worked.
 
 ## Alternatives considered
 

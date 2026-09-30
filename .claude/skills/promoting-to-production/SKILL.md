@@ -23,7 +23,11 @@ directly; it only ever moves forward from `main`.
 2. **Check `docs/MANUAL_STEPS.md`.** If the promotion needs a config change or a
    console action to go with it, that step belongs in `MANUAL_STEPS.md` *before*
    the promotion happens, not after it is discovered missing at 07:00.
-3. **Run `/doctor prompt-audit`** over the instruction files. It is interactive
+3. **Run `scripts/pi_preflight.py`** and keep its output — the deployment
+   checkout must be clean and on `production` before anything is pulled into it.
+   `.claude/skills/using-the-raspberry-pi/SKILL.md` is how the Pi is reached at
+   all.
+4. **Run `/doctor prompt-audit`** over the instruction files. It is interactive
    and cannot run in CI, so promotion is where it runs. Requires Claude Code
    v2.1.283 or later; below that version, note that it was skipped.
 
@@ -44,6 +48,10 @@ Deployment is mandatory on `production` alone, and is run by hand today:
 ```bash
 git checkout production && git pull && ./deploy/systemd/install.sh
 ```
+
+Run it on the Pi, with the **absolute `uv` path the preflight printed**. A
+non-interactive `ssh` command gets a minimal `PATH`, so a bare `uv` there fails
+with `command not found` while the same line typed interactively works.
 
 Automating it is #12 — how a pipeline reaches a Pi that is not exposed to the
 internet — and until that is answered the install job in `production.yml` stays

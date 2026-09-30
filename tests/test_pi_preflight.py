@@ -1,0 +1,299 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+import pytest
+
+from pi_preflight import (
+    CHECKS,
+    DEPLOYED_FILES,
+    HOST_ENV,
+    LAPTOP_SECTION,
+    PI_SECTION,
+    ROOT_ENV,
+    PreflightError,
+    Result,
+    main,
+    platform_units,
+)
+
+HOST = "rp5"
+ROOT = "/home/michi/home_monitoring"
+ADDRESS = "192.168.178.42"
+SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
+CONNECTION, UV, CHECKOUT, FILES, ACCOUNT, UNITS = range(6)
+
+CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed25519_rpi\n"
+UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
+CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
+FILES_REPLY = "present config.toml\npresent .env\n"
+ACCOUNT_REPLY = (
+    "present user briefing\npresent /var/lib/briefing-agent\npresent /var/log/briefing-agent\n"
+)
+UNITS_REPLY = (
+    "system running\n"
+    "unit briefing-agent.service enabled active/running restarts=0 since=Tue 2026-09-30 07:00:01\n"
+)
+
+
+class Ssh:
+    def __init__(self, *replies: Result | str) -> None:
+        self.replies = [
+            reply if isinstance(reply, Result) else Result(0, reply, "") for reply in replies
+        ]
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: Sequence[str]) -> Result:
+        self.calls.append(list(argv))
+        return self.replies.pop(0) if self.replies else Result(0, "", "")
+
+    @property
+    def scripts(self) -> list[str]:
+        return [call[-1] for call in self.calls if "BatchMode=yes" in call]
+
+
+def resolver(hostname: str) -> str:
+    return ADDRESS
+
+
+def unreachable(hostname: str) -> str:
+    raise PreflightError(
+        f"{hostname} does not resolve from this machine — an mDNS name resolves at home only",
+        LAPTOP_SECTION,
+    )
+
+
+def healthy(*replaced: Result | str) -> Ssh:
+    replies: list[Result | str] = [
+        CONFIG_REPLY,
+        "",
+        UV_REPLY,
+        CHECKOUT_REPLY,
+        FILES_REPLY,
+        ACCOUNT_REPLY,
+        UNITS_REPLY,
+    ]
+    return Ssh(*replies[: len(replies) - len(replaced)], *replaced)
+
+
+def run(ssh: Ssh, *arguments: str) -> int:
+    return main(["pi_preflight", "--host", HOST, "--root", ROOT, *arguments], ssh, resolver)
+
+
+def test_a_reachable_pi_passes_every_check(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = healthy()
+
+    assert run(ssh) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(CHECKS)
+    assert "/home/michi/.local/bin/uv" in lines[2]
+    assert "reported, not judged" in lines[6]
+
+
+def test_neither_input_has_a_default(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(HOST_ENV, raising=False)
+    monkeypatch.delenv(ROOT_ENV, raising=False)
+    ssh = healthy()
+
+    assert main(["pi_preflight"], ssh, resolver) == 2
+
+    error = capsys.readouterr().err
+    assert HOST_ENV in error
+    assert ROOT_ENV in error
+    assert LAPTOP_SECTION in error
+    assert ssh.calls == []
+
+
+def test_the_environment_supplies_both_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(HOST_ENV, HOST)
+    monkeypatch.setenv(ROOT_ENV, ROOT)
+    ssh = healthy()
+
+    assert main(["pi_preflight"], ssh, resolver) == 0
+    assert ssh.calls[1][-2] == HOST
+    assert ROOT in ssh.scripts[CHECKOUT]
+
+
+def test_a_flag_beats_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(HOST_ENV, "another-pi")
+    monkeypatch.setenv(ROOT_ENV, "/elsewhere")
+    ssh = healthy()
+
+    assert run(ssh) == 0
+    assert ssh.calls[1][-2] == HOST
+    assert ROOT in ssh.scripts[CHECKOUT]
+    assert "/elsewhere" not in "".join(ssh.scripts)
+
+
+def test_every_remote_call_refuses_an_unknown_host_key() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    assert len(ssh.scripts) == len(CHECKS) - 1
+    for call in ssh.calls[1:]:
+        assert "BatchMode=yes" in call
+        assert "StrictHostKeyChecking=yes" in call
+        assert "ConnectTimeout=5" in call
+
+
+def test_a_hostname_that_does_not_resolve_stops_before_connecting(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy()
+
+    assert main(["pi_preflight", "--host", HOST, "--root", ROOT], ssh, unreachable) == 1
+
+    error = capsys.readouterr().err
+    assert "mDNS" in error
+    assert f'"{LAPTOP_SECTION}"' in error
+    assert len(ssh.calls) == 1
+
+
+def test_a_refused_connection_names_the_laptop_section(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = Ssh(CONFIG_REPLY, Result(255, "", "Permission denied (publickey)."))
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "Permission denied" in error
+    assert f'"{LAPTOP_SECTION}"' in error
+
+
+def test_uv_missing_from_the_non_interactive_path_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", Result(1, "", ""))
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "minimal PATH" in error
+    assert f'"{PI_SECTION}"' in error
+    assert len(ssh.calls) == 3
+
+
+def test_an_absent_checkout_says_install_has_never_run(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "absent\n")
+
+    assert run(ssh) == 1
+    assert "install.sh has never run" in capsys.readouterr().err
+
+
+def test_a_checkout_that_is_not_a_repository_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "untracked\n")
+
+    assert run(ssh) == 1
+    assert "not a git checkout" in capsys.readouterr().err
+
+
+def test_a_checkout_on_another_branch_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "branch main\nhead a3bdc3a\ndirty 0\n")
+
+    assert run(ssh) == 1
+    assert "rather than production" in capsys.readouterr().err
+
+
+def test_a_dirty_checkout_fails_before_anything_else_is_read(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "branch production\nhead a3bdc3a\ndirty 3\n")
+
+    assert run(ssh) == 1
+    assert "git pull fails halfway" in capsys.readouterr().err
+    assert len(ssh.calls) == 4
+
+
+def test_a_missing_env_file_is_named_and_not_read(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = healthy("present config.toml\nabsent .env\n", ACCOUNT_REPLY, UNITS_REPLY)
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert ".env" in error
+    assert f'"{PI_SECTION}"' in error
+
+
+def test_a_missing_service_account_names_every_absent_thing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy(
+        "absent user briefing\nabsent /var/lib/briefing-agent\npresent /var/log/briefing-agent\n",
+        UNITS_REPLY,
+    )
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "user briefing" in error
+    assert "/var/lib/briefing-agent" in error
+    assert "/var/log/briefing-agent" not in error
+
+
+def test_a_crash_looping_unit_is_reported_rather_than_judged(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy(
+        "system degraded\nunit briefing-agent.service enabled active/running restarts=17 since=x\n"
+    )
+
+    assert run(ssh) == 0
+
+    line = capsys.readouterr().out.splitlines()[6]
+    assert "degraded" in line
+    assert "restarts=17" in line
+
+
+def test_no_remote_script_can_print_a_secret() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    for script in ssh.scripts:
+        words = re.findall(r"[\w./-]+", script)
+        assert "cat" not in words
+        assert "env" not in words
+        assert re.findall(r"systemctl show(?! -p )", script) == []
+        for properties in re.findall(r"systemctl show -p (\S+)", script):
+            assert set(properties.split(",")) <= SHOW_PROPERTIES
+
+
+def test_the_deployed_files_are_checked_for_existence_only() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    script = ssh.scripts[FILES]
+    assert all(name in script for name in DEPLOYED_FILES)
+    assert "-f" in script
+
+
+def test_a_root_with_a_space_is_quoted() -> None:
+    ssh = healthy()
+
+    main(["pi_preflight", "--host", HOST, "--root", "/home/michi/home monitoring"], ssh, resolver)
+
+    assert "'/home/michi/home monitoring'" in ssh.scripts[CHECKOUT]
+
+
+def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    units = platform_units()
+    assert units == ["briefing-agent.service"]
+    assert all(unit in ssh.scripts[UNITS] for unit in units)
+
+
+def test_ssh_absent_from_path_fails_the_first_check(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    ssh = healthy()
+
+    assert run(ssh) == 1
+    assert "ssh is not on PATH" in capsys.readouterr().err
+    assert ssh.calls == []

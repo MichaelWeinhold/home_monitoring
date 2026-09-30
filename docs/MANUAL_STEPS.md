@@ -219,6 +219,35 @@ pipeline can do.
       numbers. `prompt-audit` is the one that needs judgement, which is exactly
       why it is a person's step.
 
+## Reaching the platform UI
+
+Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is needed
+until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
+gates the code.
+
+- [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
+      inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
+      at all under architecture rule 4.
+- [ ] Install Tailscale on the phone and the laptop that open the UI.
+- [ ] `tailscale serve --bg 8080` once the app is running, so `tailscaled` terminates
+      TLS and proxies to the loopback port. Do **not** use `tailscale funnel` — that
+      publishes to the internet, which ADR 0005 rejects outright.
+- [ ] Confirm from a phone off the home network that the UI loads, and confirm from the
+      LAN that the port is **not** reachable without Tailscale. A binding nobody tested
+      is a binding that is not there.
+- [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
+      else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
+      `Tailscale-User-Login` header, so the UI is read-only over it by design — the
+      update button and start/stop do not appear.
+
+## Cockpit
+
+- [ ] Decide whether Cockpit stays. It is installed, enabled and listening on **every
+      interface** on port 9090, with `cockpit-system`, `-storaged`, `-networkmanager`
+      and `-packagekit`. ⚠️ It is a privileged host console on the LAN, and it predates
+      every rule in this repository — a stricter exposure than anything ADR 0005 adds.
+      Either bind it to loopback and put it behind the same tunnel, or remove it.
+
 ## Automatic deployment to the Pi
 
 **Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that

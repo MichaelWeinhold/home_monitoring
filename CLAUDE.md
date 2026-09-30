@@ -31,9 +31,10 @@ running. Its Go `telegram/` service is a good reference for an outbound-only not
 `docs/adr/0002-service-bus.md` for why the protobuf contracts were not reused.
 
 **Services talk over MQTT, and every topic carries its payload type.** Topics and
-their pydantic payload models are defined together in one shared contracts module. If
-a topic is not in that module it is not on the bus — no service builds a topic string
-itself. See `docs/adr/0002-service-bus.md` and #23.
+their pydantic payload models are defined together in
+`src/home_platform/bus/contracts.py`. If a topic is not in that module it is not on
+the bus — no service builds a topic string itself. The conventions behind it are in
+`.claude/rules/bus-contracts.md`; see also `docs/adr/0002-service-bus.md` and #23.
 
 ## Read before changing anything
 
@@ -127,37 +128,6 @@ true: a merge gate delays code, it never stopped a send. It now carries the
 weight alone, so weakening it is the one change worth stopping to think about.
 See `docs/SECURITY.md`.
 
-## Pipeline
-
-Four steps are **mandatory** in CI. They run on every PR and on every push to
-`main` and `production`:
-
-| Step | Command |
-|---|---|
-| Lint | `uv run ruff check .` |
-| Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src` |
-| Test | `uv run pytest` |
-
-None of them may be skipped, marked `continue-on-error`, or made conditional on
-the changed paths. A red pipeline blocks the feature.
-
-They live in **one** file, `.github/workflows/checks.yml`, which is a
-`workflow_call` reusable workflow. The three entry points call it rather than
-copying it, so they cannot drift apart:
-
-| Workflow | Trigger | What it does |
-|---|---|---|
-| `pr.yml` | PR into `main` or `production` | The four checks. This is the green light on a PR. |
-| `main.yml` | push to `main` | The four checks. **Never installs anything.** |
-| `production.yml` | push to `production`, or manual dispatch | The four checks. The install job is commented out pending #12. |
-
-Deployment belongs to `production.yml` alone. That is what makes `main` safe to
-merge into while the Pi keeps running the previous release.
-
-Adding a check means editing `checks.yml`. Adding it to one entry point and not
-the others is the mistake this split exists to prevent.
-
 ## Code style
 
 - Raw code. No inline comments, no docstrings, no block comments.
@@ -175,28 +145,23 @@ the others is the mistake this split exists to prevent.
 
 ## Validation at the security boundary
 
-Schemas that sit on a trust boundary mirror the domain types as an explicit
-allowlist — field names, types, enums, and size limits — not just a shape check.
-The two boundaries in this repo:
+A schema on a trust boundary is an explicit **allowlist** — field names, types,
+enums, size limits — not a shape check. LLM output is validated against a strict
+schema with `additionalProperties: false` and an unexpected field is a hard
+failure; Telegram input has its chat ID checked before an update is parsed; and
+extending a domain type extends its boundary schema **in the same commit**.
 
-- **LLM output.** Every response is validated against a strict schema with
-  `additionalProperties: false`. An unexpected field is a hard failure, not a
-  field that gets ignored.
-- **Telegram input.** Chat ID checked before an update is parsed. Callback payloads
-  are validated against the draft/task they claim to reference.
-
-Extending a domain type means extending the boundary schema in the same commit.
+This rule is not path-scoped, on purpose: a security rule must not depend on a
+glob matching. The detail is in `.claude/rules/security-boundary.md` and
+`docs/SECURITY.md`.
 
 ## Testing
 
 **Tests never touch production data.** No test authenticates against the real
-Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
+Gmail, Outlook or Telegram account, and no test calls a paid LLM provider.
 
-- Fake adapters implement the same ports; recorded fixtures supply provider payloads.
-- Each test gets fresh state — a temporary SQLite file, not the live one.
-- Prompt-injection regression tests are mandatory once drafting lands (P4): a corpus
-  of hostile mails asserting that no recipient escapes the thread and no send
-  happens without a confirm tap.
+Not path-scoped either: a new test file can be written before any existing one
+is read. How tests are written is in `.claude/rules/testing.md`.
 
 ## Secrets
 

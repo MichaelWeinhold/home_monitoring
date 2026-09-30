@@ -6,6 +6,9 @@
     "pr": false,
     "sessionUrl": true
   },
+  "worktree": {
+    "baseRef": "fresh"
+  },
   "hooks": {
     "PreToolUse": [
       {

@@ -11,6 +11,10 @@ client_secret*.json
 # Agent configuration — the project settings are committed, the local ones are not
 .claude/settings.local.json
 
+# A session's own worktree, which lives inside the repository. Untracked, one worktree
+# makes the parent checkout lint the other session's branch: ruff 65 files → 130.
+.claude/worktrees/
+
 # State
 *.db
 *.db-wal

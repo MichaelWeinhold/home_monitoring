@@ -91,65 +91,41 @@ uv run mypy src
 uv run pytest
 ```
 
-## Definition of Done
+## How work happens here
 
-A feature is **done** only when every step below has happened, in this order.
-Missing any one of them means the feature is still in progress: it is not
-reported as finished and it is not handed over.
+Three procedures live as skills under `.claude/skills/`, so their bodies load
+when they are invoked rather than on every turn. Read the skill before doing the
+thing; do not reconstruct the steps from memory.
 
-1. **It has a GitHub issue, and the issue has been groomed.** Every feature
-   starts from one. Either an issue number is handed over and the work follows
-   it, or a description is handed over and the issue is opened first with
-   `gh issue create` — then the work follows it. A handed-over issue is groomed
-   before anything else happens; see below. No branch is cut before the issue
-   exists and reads correctly.
-2. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
-   `fix/<shortname>`, or `chore/<shortname>`.
-3. **All four checks pass locally, with no errors:**
+| Skill | Invoke it |
+|---|---|
+| `feature-lifecycle` | before starting any feature, fix or chore; before every commit; before reporting anything finished |
+| `grooming-an-issue` | when an issue number or a description is handed over, before a branch is cut |
+| `promoting-to-production` | when a change is ready to go live on the Pi |
 
-   ```bash
-   uv run ruff check .            # lint — no errors
-   uv run ruff format --check .   # formatting — no diff
-   uv run mypy src                # types — clean under strict
-   uv run pytest                  # tests — green
-   ```
+A skill that fails to trigger is a rule that did not run, so nothing below
+depends on one loading. These hold either way, because they are mechanisms:
 
-4. **It is committed in the style defined below** — single line, prefixed with the
-   issue number from step 1, no AI author, no session trailer.
-5. **It is pushed and a PR is open** — `git push -u origin <branch>`, then
-   `gh pr create`, referencing the issue so the merge closes it.
-6. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
-   pipeline that is still running is not done. On failure, read
-   `gh run view <id> --log`, fix, commit, push, and wait again until green.
-7. **It is merged** — `gh pr merge <n> --squash --delete-branch`, once step 6 is
-   green and only then.
+- The branch ruleset blocks a merge until `checks / check` and
+  `checks / secrets` are green on an up-to-date branch, and allows no direct
+  push, force push or deletion on `main` or `production`.
+- `main` takes **squash or rebase** merges only; `production` takes a **merge
+  commit** only.
+- `.claude/hooks/git_commit_guard.py` refuses a commit on `main` or
+  `production`, a message with a body, a malformed prefix, and any AI author,
+  co-author or session trailer.
 
-Only then is the feature done, and only then is it reported as finished. Step 3
-exists so that step 6 is a confirmation rather than a discovery — do not use CI
-as the first place the checks run.
+Run the four checks in **Tooling** locally before every push — CI is where a
+green result is confirmed, never where it is discovered. Never merge a PR whose
+pipeline has not finished, and never bypass the ruleset. There is no human
+review gate on this repo: green means merge, not green means fix it.
 
-## Grooming a handed-over issue
-
-An issue arrives as a note to self, not as a specification. Before any branch is
-cut, read it, investigate what it points at, and rewrite it in place with
-`gh issue edit`:
-
-- **Title** — states the outcome, prefixed like a commit: `Feat:`, `Fix:`,
-  `Chore:`, or `Research:`.
-- **Description** — the original wording kept verbatim under an
-  `## Original request` heading, then the actual scope, then a **Done when**
-  line naming how the issue is verified. Anything inferred rather than stated is
-  marked as an assumption, so a wrong guess is visible instead of buried.
-- **Labels** — applied from the existing set. A new label is created only when
-  nothing fits.
-
-If the issue points at something — a failing build, another repo, a linked PR —
-reading it is part of grooming, and what it turns out to say belongs in the
-description. That is usually where the scope changes: what looks like one line of
-work is often a different problem than the title suggests.
-
-The grooming is reported back before the work starts, so a misread is caught
-while it is still cheap. Then the work follows the groomed issue.
+What guards `main` is therefore the ruleset and the four checks, and what guards
+the mailbox is the **runtime** send gate — `require_confirm_tap`, recipients
+computed from the thread, no send without a tap in Telegram. That was always
+true: a merge gate delays code, it never stopped a send. It now carries the
+weight alone, so weakening it is the one change worth stopping to think about.
+See `docs/SECURITY.md`.
 
 ## Pipeline
 
@@ -221,87 +197,6 @@ Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
 - Prompt-injection regression tests are mandatory once drafting lands (P4): a corpus
   of hostile mails asserting that no recipient escapes the thread and no send
   happens without a confirm tap.
-
-## Git workflow
-
-- **Every feature on its own branch**: `feat/<shortname>`, `fix/<shortname>`, or
-  `chore/<shortname>`, from `main`. Verify the current branch before starting.
-- Commit as soon as a **meaningful partial implementation** stands.
-- **Single-line commit messages. No long descriptions, no body prose.**
-- **Every feature has an issue**, so every feature commit carries its number:
-  `Fix(#<n>): …` for bugs, `Feat(#<n>): …` for features, `Chore(#<n>): …` for the
-  rest (e.g. `Fix(#12): drop Telegram updates from unknown chat IDs`). The PR
-  closes the issue. Only incidental one-off commits — a typo, a formatting fix —
-  may stay a plain one-liner with no prefix.
-- **No Claude/AI as author or co-author.** The commit author is the human. No
-  `Co-Authored-By: Claude`, no "generated with" footer.
-- **No session trailer.** A commit message carries no `Claude-Session:` line and
-  no link to the session it was written in. The message is the subject line and
-  nothing else.
-- **The three rules above are enforced, not requested.** `.claude/settings.json`
-  sets `includeGitInstructions: false` and turns off all three attribution
-  lines, so no trailer is offered in the first place, and
-  `.claude/hooks/git_commit_guard.py` refuses a commit on `main` or
-  `production`, a message with a body, a malformed prefix, and any attribution
-  trailer that reaches the command another way. A blocked commit prints the
-  reason; fix the message rather than working around the hook.
-- Push after each commit: `git push -u origin <branch>`.
-- When the feature is done: open a PR with `gh pr create`.
-- **Watch the pipeline**: `gh pr checks <n> --watch`. On failure, read
-  `gh run view <id> --log`, fix, push, repeat until green.
-- **Merge when green**: `gh pr merge <n> --squash --delete-branch`. There is no
-  human review gate on this repo. Green means merge; not green means fix it.
-  Never merge a PR whose pipeline has not finished, and never bypass the ruleset.
-
-  What guards `main` is therefore the ruleset and the four checks, and what guards
-  the mailbox is the **runtime** send gate — `require_confirm_tap`, recipients
-  computed from the thread, no send without a tap in Telegram. That was always
-  true: a merge gate delays code, it never stopped a send. It now carries the
-  weight alone, so weakening it is the one change worth stopping to think about.
-  See `docs/SECURITY.md`.
-
-## Branches: `main` and `production`
-
-Two long-lived branches.
-
-**`main` — integration.** Feature branches merge here. Work may land on `main`
-before it is ready to run on the Pi: unfinished sources, experiments, anything
-that does not yet touch the deployed unit. The pipeline must be green, but the Pi
-is **not** required to track `main`, and a change on `main` that would not deploy
-cleanly is not an incident.
-
-**`production` — what the Pi actually runs.** `main` is promoted to `production`
-when a change is ready to go live. Nothing is committed to `production` directly;
-it only ever moves forward from `main`.
-
-Both branches are covered by a repository ruleset with no bypass, so the rules
-above are enforced by GitHub rather than by good intentions: no direct pushes, no
-force pushes, no deletion, and `checks / check` plus `checks / secrets` green on
-an up-to-date branch before anything merges. Two consequences worth knowing
-before opening a PR: `main` takes **squash or rebase** merges only, `production`
-takes a **merge commit** only — promotion must not rewrite what `main` already
-contains. `docs/MANUAL_STEPS.md` holds the full table and the two settings still
-open.
-
-Deployment is mandatory on `production` alone:
-
-```bash
-git checkout production && git pull && ./deploy/systemd/install.sh
-```
-
-That command is run by hand today. Automating it is #12 — how a pipeline reaches
-a Pi that is not exposed to the internet — and until that is answered the install
-job in `production.yml` stays commented out. A deploy step that cannot reach the
-Pi would hold `production` red, and a permanently red `production` is worse than
-no automation at all.
-
-On `production` a failed install is an **error**: the release is broken, and it is
-rolled back to the previous `production` commit rather than left half-applied. The
-running systemd unit always corresponds to the tip of `production`. On `main` no
-such guarantee exists and none is expected.
-
-If a promotion needs a config change or a console action to go with it, that step
-belongs in `docs/MANUAL_STEPS.md` before the promotion happens.
 
 ## Secrets
 

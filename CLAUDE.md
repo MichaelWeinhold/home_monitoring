@@ -238,6 +238,13 @@ Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
 - **No session trailer.** A commit message carries no `Claude-Session:` line and
   no link to the session it was written in. The message is the subject line and
   nothing else.
+- **The three rules above are enforced, not requested.** `.claude/settings.json`
+  sets `includeGitInstructions: false` and turns off all three attribution
+  lines, so no trailer is offered in the first place, and
+  `.claude/hooks/git_commit_guard.py` refuses a commit on `main` or
+  `production`, a message with a body, a malformed prefix, and any attribution
+  trailer that reaches the command another way. A blocked commit prints the
+  reason; fix the message rather than working around the hook.
 - Push after each commit: `git push -u origin <branch>`.
 - When the feature is done: open a PR with `gh pr create`.
 - **Watch the pipeline**: `gh pr checks <n> --watch`. On failure, read
@@ -298,6 +305,9 @@ belongs in `docs/MANUAL_STEPS.md` before the promotion happens.
 
 ## Secrets
 
-Never commit `.env`, `config.toml`, or any credential file. When adding a new
-config key, add it to `config.example.toml` (behaviour) or `.env.example`
-(secrets) in the same commit.
+`.env`, `config.toml` and the credential files are in `.gitignore`, and the
+`checks / secrets` job fails the build if one is ever tracked. That rule is a
+mechanism, so it is not repeated here as a sentence to remember.
+
+What is not mechanical: a new config key goes into `config.example.toml`
+(behaviour) or `.env.example` (secrets) in the **same commit**.

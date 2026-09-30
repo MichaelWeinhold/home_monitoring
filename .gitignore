@@ -8,6 +8,9 @@ credentials.json
 token.json
 client_secret*.json
 
+# Agent configuration — the project settings are committed, the local ones are not
+.claude/settings.local.json
+
 # State
 *.db
 *.db-wal

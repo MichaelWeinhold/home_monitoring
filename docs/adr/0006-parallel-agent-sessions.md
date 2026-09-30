@@ -272,11 +272,11 @@ and it is the kind of thing that stops being done. If it is skipped, the branch 
 `worktree-chore+x`, which the ruleset and the commit guard both accept — nothing breaks
 loudly.
 
-**Three follow-up issues**, in dependency order: the `.gitignore` line and the
-`worktree.baseRef` setting (D3, D4); the branch-intent guard and its tests (D2); the
-instruction changes across `AGENTS.md`, `feature-lifecycle`, `CLAUDE.md` and the repair
-recipe (D1, D5, D6, D8). The first is small enough to be uninteresting and is also the one
-that makes the other two comfortable to work on.
+**Three follow-up issues**, in dependency order: **#69** the `.gitignore` line and the
+`worktree.baseRef` setting (D3, D4); **#70** the branch-intent guard and its tests (D2);
+**#71** the instruction changes across `AGENTS.md`, `feature-lifecycle`, `CLAUDE.md` and
+the repair recipe (D1, D5, D6, D8). The first is small enough to be uninteresting and is
+also the one that makes the other two comfortable to work on.
 
 ## Alternatives considered
 

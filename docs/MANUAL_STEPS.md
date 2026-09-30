@@ -140,6 +140,30 @@ Open-Meteo needs no key or account.
 - [ ] Set `latitude` / `longitude` in `config.toml` (currently a Munich placeholder).
 - [ ] Confirm the Pi's timezone matches `[general] timezone`.
 
+## Retired from the Pi
+
+Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state
+to stay derivable from the tip of `production` plus this file. Nothing here needs doing
+again.
+
+- [x] `radio-listener.service`, `telegram.service` and `grafito.service` stopped and
+      disabled, their unit files deleted from `/etc/systemd/system/`, `daemon-reload`
+      after. `grafito` had been failing on every boot since its binary was deleted, and
+      it wanted to bind `0.0.0.0:1111`.
+- [x] `/home/michi/Develop/RasperyPi` and the 337 MB `/home/michi/go` module cache
+      removed. 741 MB reclaimed; the card sits at 20%.
+- [x] The three files those services needed that exist in **no** git history — `.env`,
+      `.deploy.env` and `radio-listener/.env`, all gitignored or untracked — copied to
+      `~/rasperypi-backup-20260930/` (mode 700) before the delete.
+- [ ] Reissue or confirm unused the Telegram token in that backup, then delete the
+      directory. `AGENTS.md` requires the platform notifier to use its own bot, so
+      nothing here should be reused as-is.
+- [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
+- [x] `cockpit.socket` on `[::]:9090` and `rpcbind` on `0.0.0.0:111` left enabled, by
+      decision. Cockpit administers the Pi as root over the LAN, which makes it the
+      largest inbound surface on the device and the first thing to revisit if that
+      stops being wanted.
+
 ## GitHub
 
 - [x] Branch protection on `main` and `production`. Both are **repository

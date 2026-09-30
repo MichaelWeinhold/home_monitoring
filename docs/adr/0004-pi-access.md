@@ -13,9 +13,16 @@ looked at it once. Two of them are wrong, and both were found in the ten minutes
 `ssh` that produced this ADR:
 
 - **`AGENTS.md`:** "There is no space on the Pi for `RasperyPi`, so no service from it
-  is running and no design may assume one is." `/home/michi/Develop/RasperyPi` exists,
-  `radio-listener.service` is enabled and running from it, its unit declares
-  `Requires=mosquitto.service telegram.service`, and the card has 44 GB free.
+  is running and no design may assume one is." Every clause of that was false.
+  `/home/michi/Develop/RasperyPi` existed, `radio-listener.service` was enabled and
+  running from it, its unit declared `Requires=mosquitto.service telegram.service` with
+  `telegram.service` enabled as well, and the card had 44 GB free. **The old stack was
+  removed while this ADR was being written**, on the owner's instruction: three units
+  stopped, disabled and their files deleted, the checkout and a 337 MB Go module cache
+  gone, 741 MB reclaimed, `mosquitto` left as the only non-OS service. So the sentence
+  is now true about what runs and still wrong about why — there is space, and nothing
+  but this decision stops a second stack appearing. `docs/MANUAL_STEPS.md` records what
+  was done.
 - **ADR 0002 D8, repeated in #7 and in `docs/MANUAL_STEPS.md`:** the broker "listens on
   the LAN because the sensor nodes publish to it", which is why per-user credentials and
   an ACL are required. `mosquitto` is bound to `127.0.0.1:1883` and `[::1]:1883`, with no
@@ -40,6 +47,7 @@ Read over SSH, changed nothing:
 | `uv` | 0.10.8 at `/home/michi/.local/bin/uv`, **absent from the non-interactive `PATH`** |
 | This repository | no checkout. `install.sh` has never run, `/usr/local/sbin/` is empty |
 | Service account | no `briefing` user, no `/var/lib/briefing-agent`, no `/var/log/briefing-agent` |
+| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` is enabled on `[::]:9090` and deliberately kept |
 
 The `uv` row is the smallest fact here and the most instructive. `ssh rp5 'uv sync'`
 fails with `command not found` while the identical command in an interactive shell
@@ -240,6 +248,13 @@ exist are the preflight refusing to proceed (D3), the attended laptop (D1), and 
 sudoers allowlist if D8's second item lands. Everything else is an instruction, and ADR
 0003 already said what an instruction is worth.
 
+The session that wrote this ADR is the demonstration. Asked to clear the old stack off
+the Pi, it ran `systemctl disable --now`, deleted three unit files and `rm -rf`'d two
+directories — and `rm` is a thing D2 assigns to a person. It was the right outcome, it
+was asked for explicitly, and it is in `docs/MANUAL_STEPS.md` so the Pi stays derivable.
+It is also evidence that the allowed set held only because the agent chose to consult
+it, which is the property a lock would not need.
+
 Two signals, both cheap:
 
 1. **The preflight ran.** Before an install, and before the first change in any session
@@ -252,10 +267,11 @@ Two signals, both cheap:
 **The Pi stops being folklore.** Statements about it become checkable, and two of them
 are already known to need fixing.
 
-**Two follow-up issues exist purely to correct the record** — `AGENTS.md` on `RasperyPi`,
-and ADR 0002 D8 / `docs/MANUAL_STEPS.md` / #7 on the broker's listener. The second one
-matters beyond documentation: #7's privilege question is different if the bus is
-loopback-only.
+**Two follow-up issues exist to correct the record.** `AGENTS.md` still gives a false
+reason for a rule whose conclusion is now held by the removal rather than by a full SD
+card; and ADR 0002 D8, `docs/MANUAL_STEPS.md` and #7 all describe a broker on the LAN
+that is bound to loopback. The second matters beyond documentation — #7's privilege
+question has a different answer if the bus never leaves the host.
 
 **A skill can now fail to trigger and leave an agent on the Pi with no preflight.** This
 is the failure mode ADR 0003 accepted knowingly when procedures moved into skills, and

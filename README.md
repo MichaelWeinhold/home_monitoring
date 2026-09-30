@@ -1,16 +1,33 @@
-# daily-briefing-agent
+# home_monitoring
 
-A two-way personal briefing agent running on a Raspberry Pi.
+A self-hosted platform for running and watching everything on my Raspberry Pi.
 
-Every morning it reads your Gmail and Outlook inboxes, triages what matters, turns
-actionable mail into tasks, drafts replies in your own writing style, and sends you
-one Telegram briefing containing the weather, your calendar, your deadlines, and
-anything you're still waiting on. You reply in Telegram to approve, edit, send,
-snooze, or ask for more.
+Two kinds of things live on it today:
+
+- **Agents** — long-running assistants that do work on my behalf. The first is the
+  daily briefing agent: it reads Gmail and Outlook, triages what matters, turns
+  actionable mail into tasks, drafts replies in my own writing style, and sends one
+  Telegram briefing with the weather, calendar, deadlines, and anything I am still
+  waiting on.
+- **Services** — everything else running on the Pi. Which ones are supposed to
+  exist, whether they are up, their logs correlated into one stream, and starting
+  and stopping them.
+
+Adding a third kind of thing must not require redesigning the first two. That
+constraint is why everything external sits behind a port, and why every input to
+the briefing normalises to one `Signal` type.
 
 ## Status
 
-**Planning.** No runtime code yet. The design is in `docs/`:
+| Area | State |
+|---|---|
+| Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
+| Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
+| Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
+| Service management | **Research.** See [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7) — registry, health, log aggregation, start/stop. |
+| Platform UI | **Research.** See [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8) — frontend stack for a Pi 5. |
+
+The design is in `docs/`:
 
 | Document | What it covers |
 |---|---|
@@ -18,15 +35,25 @@ snooze, or ask for more.
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
-| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, host |
+| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, broker, host |
+| [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
+
+The **rules** are in [AGENTS.md](AGENTS.md), and the split between the two files
+is deliberate: this README carries the rationale, the narrative and the *why*;
+`AGENTS.md` carries the invariants, the commands and anything that constrains a
+change. Where both need a fact, `AGENTS.md` states the rule in one line and
+points back here for the argument. Nothing is written out in full twice.
+`AGENTS.md` opens with the table that says where a new rule belongs.
 
 ## Design commitments
 
-These are the decisions the rest of the system is built around.
+These are the decisions the rest of the system is built around — the arguments,
+not the rules. The rules they produce are numbered in
+[AGENTS.md](AGENTS.md#architecture-rules).
 
 **Everything that can feed the briefing is a `Signal`.** Email, calendar events,
-weather, and — later — Raspberry Pi health alerts all normalise to one type behind
-one `SignalSource` port. Adding server monitoring to the briefing is a new adapter
+weather, and — once #7 lands — service health all normalise to one type behind one
+`SignalSource` port. Service monitoring reaching the briefing is a new adapter
 class plus a config entry, not a redesign.
 
 **The LLM is swappable and never holds a tool.** A provider-agnostic `LLMProvider`
@@ -39,31 +66,238 @@ what to do with it.
 requires you to tap a button in Telegram, and the recipient set is locked to the
 original thread participants.
 
-**Nothing listens on a port.** Telegram runs on long-polling; every other
-connection is outbound. The Pi exposes no new attack surface.
+**Nothing listens on a port that anything else can reach.** Telegram runs on
+long-polling; every other connection is outbound, including the MQTT subscribers,
+which dial the broker. The platform UI is the one exception, and #8 decided how far
+the exception goes: it binds loopback and is reached through a tunnel, so nothing on
+the LAN or the WAN can reach this platform unasked.
+→ `docs/adr/0005-platform-ui-frontend.md`, D6.
 
-## Relationship to the RasperyPi monorepo
+## The bus
 
-Sibling repo, no hard dependency. The existing Go `telegram/` service stays an
-outbound MQTT→Telegram alert hub for the rest of the Pi; this agent runs its own
-bot token for the conversational briefing thread. It can additionally publish
-plain notifications to the MQTT `telegram-out` topic — see `Notifier` in
-`docs/ARCHITECTURE.md`.
+Services talk to each other over MQTT, and **every topic carries its payload type**.
+Topics and their payload models are defined together in one module,
+`src/home_platform/bus/contracts.py`. If a topic is not in that module it is not on
+the bus — no service builds a topic string by hand.
+
+```python
+def service_status(service: str) -> Topic[SystemStatus]:
+    return SERVICE_STATUS.topic(service=service)
+
+
+ALL_SERVICE_STATUS: Subscription[str, SystemStatus] = SERVICE_STATUS.keyed(
+    lambda params: params["service"]
+)
+```
+
+Publishing and subscribing then carry the payload type with them:
+
+```python
+await bus.publish(service_status("notifier"), SystemStatus(...))
+
+
+async def on_status(service: str, status: SystemStatus) -> None: ...
+
+
+await bus.subscribe(ALL_SERVICE_STATUS, on_status)
+```
+
+Four kinds of cross-service mistake are `mypy --strict` errors rather than runtime
+surprises in another process: a payload on a topic it does not belong to, a
+misspelled topic parameter, a handler whose signature does not match what it will be
+handed, and `topic.split("/")[2]` at the receiving end — the wildcard segment arrives
+typed.
+
+| Topic | Payload | Retained |
+|---|---|---|
+| `home/system/{service}/status` | `SystemStatus` | yes |
+| `home/notify/telegram` | `Notification` | no |
+
+**Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
+current state; alerts never are, because a retained alert re-fires on every reconnect.
+Every service connects with a **Last Will** that publishes `offline` on its own status
+topic, so the broker announces a service that died without any heartbeat loop.
+
+**A Last Will has no timestamp — `at` is `null`, on purpose.** MQTT fixes the will
+payload at connect time and the broker republishes those exact bytes later, so any
+timestamp inside one would say when the service *started*, off by the whole uptime. A
+consumer that sees `null` knows the time is unavailable and can use its own receive
+time; a consumer handed a wrong timestamp cannot tell. Statuses a service publishes
+itself are always stamped.
+
+Payloads are pydantic models serialised as JSON — validated on receive, and readable
+in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
+rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
+
+**The broker needs ACLs.** It listens on the LAN so sensor nodes can reach it, and
+without per-user ACLs anything on that LAN can publish to `home/notify/telegram` and
+make the Pi send messages. See `docs/MANUAL_STEPS.md`.
+
+## Alerting
+
+`platform-notifier` is a service of its own: it subscribes to `home/notify/telegram`,
+owns the platform bot token, and performs the HTTP. Nothing else on the Pi holds that
+token, and **the notifier owns the chat ID** — a publisher says what happened, never
+where it goes.
+
+It is outbound only. It never polls, never accepts a command, and opens no port; an
+MQTT subscriber dials the broker. The briefing agent keeps its own separate bot for
+the conversational thread, because a broken agent config must not take platform
+alerting down with it.
+
+Two send paths exist deliberately. Platform code publishes to the bus; the updater
+(#12) sends its own alert with `curl`, depending on neither the broker nor any Python
+here — during an update the notifier is stopped along with everything else, so an
+alert published to the bus would have no subscriber.
+
+## Relationship to the other repos
+
+**`RasperyPi` and `home-utils` are deprecated, and this repository replaces them.**
+They were read once, as prior art: the `home/system/{service}/*` topic layout was
+worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
+the shape of the Go `telegram/` service is written into #21. That reading is
+finished. Every service this platform needs is rebuilt here, in Python, and nothing
+outside this repository runs on the Pi or may be depended on.
+
+Which is why the agent rule says *do not read them* rather than *read them carefully*.
+A second stack on the Pi is not prevented by the card being full — it has 44 GB free —
+but by ADR 0004 D2: what runs there has to be derivable from the tip of `production`
+plus `docs/MANUAL_STEPS.md`, and a checkout nobody deploys from is not. Both checkouts
+were moved out of the development directory for the same reason: the cheapest way to
+stop an agent reaching for prior art is for there to be none within reach.
+
+## Profiles
+
+The Pi is Linux and I develop on Windows and macOS, so anything that differs between
+the two is derived from one profile rather than hardcoded. `HOME_PLATFORM_PROFILE`
+selects it, and `home_platform.profile` is the only place that reads it.
+
+| | `development` | `production` |
+|---|---|---|
+| state | your OS user directory | `/var/lib/briefing-agent` |
+| logs | same, under `logs/` | `/var/log/briefing-agent` |
+| log level | `DEBUG` | `INFO` |
+| log output | readable console | JSON, for the journal |
+
+**Unset means `development`, and that direction is deliberate.** The two mistakes are
+not symmetric: an unset variable on the Pi gives a service writing state under a home
+directory — obvious and harmless. An unset variable on a laptop, if the default were
+`production`, gives a dev box writing to the real state paths and acting as the live
+system. So `production` is never inferred, only asserted:
+`deploy/systemd/briefing-agent.service` sets it, and `install.sh` refuses to install a
+unit that doesn't.
+
+Two guards make a wrong value loud rather than quiet. `production` on anything that
+isn't Linux exits non-zero, and an unrecognised value is an error instead of silently
+meaning `development`. Both CLIs print the resolved profile as the first line of
+`check-config`, so which one a process is in is never something you have to work out.
+
+Branching on it looks like this — and note that the paths come from `layout`, so
+neither profile has a literal path in it:
+
+```python
+from home_platform.profile import Profile, layout, resolve
+
+profile = resolve()
+places = layout(profile)
+if profile.is_production:
+    ...
+```
+
+### Capabilities
+
+Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
+`systemctl`. `home_platform.capabilities` names them and answers whether the current
+profile has them, so code that needs one asks instead of finding out from a
+`FileNotFoundError`:
+
+```python
+from home_platform.capabilities import Capability, require
+
+require(Capability.PI_HARDWARE, profile)
+```
+
+In development that raises, naming the capability, the profile and the OS. The
+alternative — returning a plausible zero — is the failure worth designing against: a
+temperature of 0 °C looks like a reading, and something downstream will act on it.
+`home_platform.host.temperature()` is the first caller and shows the shape.
+
+Availability comes from the profile, not from probing the host, so developing *on* the
+Pi still reports `pi_hardware` unavailable. That is deliberate: `development` means "not
+the deployed system", and a dev run should not touch the real hardware just because it
+happens to be within reach.
+
+Telegram and MQTT are **not** capabilities. A development run talks to the real bot and a
+real broker — that is the point of testing in development.
+
+## Running it locally
+
+systemd starts the two processes on the Pi and cannot on Windows or macOS, so Docker
+stands in for it:
+
+```bash
+cp .env.example .env          # fill in both bot tokens and your chat ID
+cp config.example.toml config.toml
+docker compose -f deploy/local/docker-compose.yml up
+```
+
+That brings up mosquitto, `platform-notifier` and `briefing-agent` — the same processes
+the Pi runs, started by compose instead of systemd, against your real Telegram bots.
+
+**What it proves:** the bus is a real broker, so topic filters, retain, QoS 1 and the
+Last Will all behave as they will on the Pi. Killing the notifier leaves `offline`
+retained on `home/system/notifier/status`, which no unit test can demonstrate.
+
+**What it does not prove:** it never touches systemd, `install.sh`, or the production
+paths — reaching the Pi is [#12](https://github.com/MichaelWeinhold/home_monitoring/issues/12).
+The profile stays `development` inside the containers, so `pi_hardware` is unavailable
+there too; a container is not a Raspberry Pi. And the local broker allows anonymous
+connections while the Pi's has per-user ACLs — committing a password file to make them
+match would buy less than saying so here.
+
+One thing to watch: the agent long-polls Telegram, and two pollers on one bot token
+steal each other's updates. Stop the Pi's agent, or use a different bot, before running
+this against the same token.
 
 ## Prerequisites
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
-- A Telegram bot token and your chat ID
+- An MQTT broker on the Pi (mosquitto), with per-user ACLs
+- **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
 - Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
 
 ## Setup
 
-Not yet implemented. Once P0 lands:
-
 ```bash
-cp .env.example .env          # fill in secrets, then chmod 600
+cp .env.example .env          # fill in secrets, then chmod 600 .env
 cp config.example.toml config.toml
 uv sync
-./deploy/systemd/install.sh
+uv run briefing-agent check-config     # validates both files, exits 2 on a problem
+./deploy/systemd/install.sh            # installs and starts the systemd unit
 ```
+
+`check-config` is the fast way to find a typo before systemd does. `install.sh`
+runs it too, and refuses to install a unit whose configuration is rejected.
+
+The notifier is a separate process with the same idea:
+
+```bash
+uv run platform-notifier check-config   # broker, chat, topic — never prints the token
+uv run platform-notifier run
+```
+
+## Development
+
+Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
+`development`, which keeps state and logs inside your own user directory.
+
+Five checks — lint, format, types, tests, and the instruction files themselves —
+must pass before a PR, and the branch ruleset will not let one merge until they
+are green. The commands are in [AGENTS.md](AGENTS.md#tooling), in one place, so
+that adding a sixth cannot leave a stale list behind here.
+
+`mypy` narrows `sys.platform` according to the machine it runs on, so a
+`sys.platform` branch can pass on Windows and fail on the Linux runner. Environment
+differences are decided with `platform.system()` for that reason, which mypy treats as
+an ordinary runtime value and checks identically everywhere.

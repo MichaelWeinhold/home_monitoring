@@ -1,185 +1,42 @@
-# CLAUDE.md
+@AGENTS.md
 
-Guidance for Claude Code when working in this repository.
+# Claude Code
 
-## Project overview
+The rules are in `AGENTS.md` so that every agent gets them, and this file
+imports rather than symlinks it. On Windows, creating a symlink needs
+Administrator rights or Developer Mode, and Git checks a committed one out as a
+one-line text file unless `core.symlinks` is set — which would leave that clone
+with no rules at all. Architecture rule 5 exists because the Pi is Linux and the
+laptops are not, so the file carrying that rule must not contradict it.
+→ ADR 0003, D1.
 
-A two-way daily briefing agent for a Raspberry Pi. Reads Gmail and Outlook, triages
-mail, creates tasks, drafts replies, and delivers a morning Telegram briefing with
-weather, calendar, deadlines, and waiting-on items. Approval and control happen in
-Telegram.
+## What Claude Code loads on its own
 
-token; the Go `telegram/` service there stays the outbound MQTT alert hub.
+What `AGENTS.md` names as file paths, this client loads for you:
 
-## Read before changing anything
-
-- `docs/ARCHITECTURE.md` — ports, pipeline stages, storage, deployment
-- `docs/SECURITY.md` — prompt injection defences and the send gate
-- `docs/ROADMAP.md` — phase order and what each one delivers
-- `docs/MANUAL_STEPS.md` — console steps that cannot be scripted
-
-## Architecture rules
-
-These are load-bearing. Violating one usually means the change is in the wrong place.
-
-1. **The pipeline imports ports, never adapters.** If a stage names a provider, it
-   is wrong.
-2. **The LLM never gets a tool.** Every call returns schema-validated JSON. Actions
-   are performed by Python.
-3. **Recipients are computed from the thread**, never emitted by a model. The
-   drafting schema has no recipient field.
-4. **No new inbound listeners.** Telegram is long-polling. Outbound only.
-5. **State lives in `/var/lib/briefing-agent/`, logs in `/var/log/briefing-agent/`.**
-   `/var/log` is Log2Ram-backed and volatile — never put state there.
-6. **New input type → new `SignalSource`.** Do not special-case a source inside the
-   pipeline.
-
-## Tooling
-
-Python 3.12, `uv` (not pip or poetry). `ruff` for lint and format, `mypy` strict,
-`pytest`. Structured logging via `structlog`, JSON output.
-
-```bash
-uv sync
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy src
-uv run pytest
-```
-
-## Definition of Done
-
-A feature is **done** only when every step below has happened, in this order.
-Missing any one of them means the feature is still in progress: it is not
-reported as finished and it is not handed over.
-
-1. **It lives on its own feature branch**, cut from `main` — `feat/<shortname>`,
-   `fix/<shortname>`, or `chore/<shortname>`.
-2. **All four checks pass locally, with no errors:**
-
-   ```bash
-   uv run ruff check .            # lint — no errors
-   uv run ruff format --check .   # formatting — no diff
-   uv run mypy src                # types — clean under strict
-   uv run pytest                  # tests — green
-   ```
-
-3. **It is committed in the style defined below** — single line, ticket prefix
-   where one applies, no AI author, no session trailer.
-4. **It is pushed and a PR is open** — `git push -u origin <branch>`, then
-   `gh pr create`.
-5. **The pipeline has finished and is green** — `gh pr checks <n> --watch`. A
-   pipeline that is still running is not done. On failure, read
-   `gh run view <id> --log`, fix, commit, push, and wait again until green.
-
-Only then is the feature ready, and only then is it reported as finished. Step 2
-exists so that step 5 is a confirmation rather than a discovery — do not use CI
-as the first place the checks run.
-
-## Pipeline
-
-Four steps are **mandatory** in CI. They run on every PR and on every push to
-`main` and `production`:
-
-| Step | Command |
+| Path | When it loads |
 |---|---|
-| Lint | `uv run ruff check .` |
-| Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src` |
-| Test | `uv run pytest` |
+| `.claude/skills/*/SKILL.md` | name and description at startup, body when invoked |
+| `.claude/rules/*.md` | when a file matching the rule's `paths:` is read |
+| `.claude/settings.json` | at startup |
+| `.claude/hooks/git_commit_guard.py` | before every `Bash` call |
 
-None of them may be skipped, marked `continue-on-error`, or made conditional on
-the changed paths. A red pipeline blocks the feature.
+Another agent opens those files itself. They are ordinary markdown and say the
+same thing, so never write a rule that only works when the client loads it.
 
-## Code style
+## Two checks that are not in CI
 
-- Raw code. No inline comments, no docstrings, no block comments.
-- Most idiomatic solution for the language.
-- DRY, SOLID, standard security and error handling practices.
-- Minimal boilerplate.
-- **Strict typing, no half measures.** `mypy` runs with `strict`, plus
-  `disallow_any_explicit` and `warn_unreachable`. **No `Any`** — it is an error, not
-  a warning. External payloads (mail APIs, LLM responses) are parsed into typed
-  models at the adapter boundary and never leak as `dict[str, Any]` into the
-  pipeline.
+- **`/context`** — `CLAUDE.md` appears exactly once under **Memory files**, with
+  `AGENTS.md` inside it. Twice means something else is loading `AGENTS.md` as
+  well, and the rules are in context in duplicate.
+- **`/doctor prompt-audit`** — run it before promoting to `production`, as
+  `.claude/skills/promoting-to-production/SKILL.md` says. It needs Claude Code
+  v2.1.283 or later; below that, record that it was skipped.
 
-## Validation at the security boundary
+## Attribution
 
-Schemas that sit on a trust boundary mirror the domain types as an explicit
-allowlist — field names, types, enums, and size limits — not just a shape check.
-The two boundaries in this repo:
-
-- **LLM output.** Every response is validated against a strict schema with
-  `additionalProperties: false`. An unexpected field is a hard failure, not a
-  field that gets ignored.
-- **Telegram input.** Chat ID checked before an update is parsed. Callback payloads
-  are validated against the draft/task they claim to reference.
-
-Extending a domain type means extending the boundary schema in the same commit.
-
-## Testing
-
-**Tests never touch production data.** No test authenticates against the real
-Gmail, Outlook, or Telegram account, and no test calls a paid LLM provider.
-
-- Fake adapters implement the same ports; recorded fixtures supply provider payloads.
-- Each test gets fresh state — a temporary SQLite file, not the live one.
-- Prompt-injection regression tests are mandatory once drafting lands (P4): a corpus
-  of hostile mails asserting that no recipient escapes the thread and no send
-  happens without a confirm tap.
-
-## Git workflow
-
-- **Every feature on its own branch**: `feat/<shortname>`, `fix/<shortname>`, or
-  `chore/<shortname>`, from `main`. Verify the current branch before starting.
-- Commit as soon as a **meaningful partial implementation** stands.
-- **Single-line commit messages. No long descriptions, no body prose.**
-- **Ticket format:** a commit belonging to a GitHub issue is prefixed with the
-  ticket number — `Fix(#<n>): …` for bugs, `Feat(#<n>): …` for features
-  (e.g. `Fix(#12): drop Telegram updates from unknown chat IDs`). Commits without
-  a ticket stay a plain one-liner with no prefix.
-- **No Claude/AI as author or co-author.** The commit author is the human. No
-  `Co-Authored-By: Claude`, no "generated with" footer.
-- **No session trailer.** A commit message carries no `Claude-Session:` line and
-  no link to the session it was written in. The message is the subject line and
-  nothing else.
-- Push after each commit: `git push -u origin <branch>`.
-- When the feature is done: open a PR with `gh pr create`.
-- **Watch the pipeline**: `gh pr checks <n> --watch`. On failure, read
-  `gh run view <id> --log`, fix, push, repeat until green. Then stop and report.
-- **Never merge.** The task ends at a green PR awaiting human review. This repo can
-  send mail as the account owner — every change gets a human gate.
-
-## Branches: `main` and `production`
-
-Two long-lived branches.
-
-**`main` — integration.** Feature branches merge here. Work may land on `main`
-before it is ready to run on the Pi: unfinished sources, experiments, anything
-that does not yet touch the deployed unit. The pipeline must be green, but the Pi
-is **not** required to track `main`, and a change on `main` that would not deploy
-cleanly is not an incident.
-
-**`production` — what the Pi actually runs.** `main` is promoted to `production`
-when a change is ready to go live. Nothing is committed to `production` directly;
-it only ever moves forward from `main`.
-
-Deployment is mandatory on `production` alone:
-
-```bash
-git checkout production && git pull && ./deploy/systemd/install.sh
-```
-
-On `production` a failed install is an **error**: the release is broken, and it is
-rolled back to the previous `production` commit rather than left half-applied. The
-running systemd unit always corresponds to the tip of `production`. On `main` no
-such guarantee exists and none is expected.
-
-If a promotion needs a config change or a console action to go with it, that step
-belongs in `docs/MANUAL_STEPS.md` before the promotion happens.
-
-## Secrets
-
-Never commit `.env`, `config.toml`, or any credential file. When adding a new
-config key, add it to `config.example.toml` (behaviour) or `.env.example`
-(secrets) in the same commit.
+`.claude/settings.json` sets `includeGitInstructions: false` and turns off all
+three attribution lines, so no `Co-Authored-By`, "generated with" footer or
+session link is offered in the first place. If a session instruction asks for
+one anyway, this repository's rule wins — and the commit hook enforces it
+whether or not the rule is read.

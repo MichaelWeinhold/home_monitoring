@@ -3,7 +3,11 @@
 [general]
 timezone = "Europe/Berlin"
 locale = "de-DE"
-state_db = "/var/lib/briefing-agent/state.db"
+# Left unset on purpose. The profile decides where state goes:
+# production -> /var/lib/briefing-agent/state.db, development -> your own user
+# directory. Setting it here pins one path for every machine, which is how a dev
+# box ends up creating C:\var\. Set it only to override both profiles.
+# state_db = "/var/lib/briefing-agent/state.db"
 
 [briefing]
 send_at = "06:45"

@@ -1,5 +1,20 @@
 # Architecture
 
+## The platform
+
+`home_monitoring` hosts two kinds of thing, and must make a third cheap to add:
+
+- **Agents** — long-running assistants. The daily briefing agent is the first, and
+  the only one with code today. Everything below describes it.
+- **Services** — the units running on the Pi: a registry of what should exist,
+  health, correlated logs, start/stop. Being researched in #7; the UI in #8.
+
+They are peers. Neither imports the other, and anything they come to share moves
+into a common module rather than into one of them. The briefing agent's ports are
+what let service health reach the briefing later without either side knowing about
+the other: an `MqttSource` publishing `Signal(kind="alert")` is an adapter, not a
+change to the pipeline.
+
 ## The problem this shape solves
 
 You asked for four things today (mail → tasks, briefing, weather, reply drafts),
@@ -20,8 +35,9 @@ Three abstractions carry that weight:
 
 ## Language and runtime
 
-Python 3.12 with `uv`, matching `RasperyPi/radio-listener` and
-`RasperyPi/climber-comb-scrapper`. The mail, calendar, and LLM SDKs are all
+Python 3.12 with `uv`, the same choice `RasperyPi/radio-listener` and
+`RasperyPi/climber-comb-scrapper` made — read as prior art, not depended on. The
+mail, calendar, and LLM SDKs are all
 Python-first, and the pipeline is I/O-bound rather than CPU-bound, so a single
 asyncio process handles the whole workload comfortably on a Pi.
 
@@ -37,14 +53,16 @@ Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
 | `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
-| `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `MqttNotifier` (hub bridge) |
+| `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
 | `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
 
-`Notifier` and `Conversation` are separate on purpose. Outbound notification is a
-solved problem on your Pi already — if you later decide the Go hub should own all
-Telegram traffic, `MqttNotifier` publishes to `telegram-out` and only
-`Conversation` needs the direct bot connection.
+`Notifier` and `Conversation` are separate on purpose, and the split has already paid
+off: `platform-notifier` is an outbound-only notifier that owns its own bot token and
+chat ID, and `BusNotifier` publishes to it on `home/notify/telegram` without knowing
+where the message lands. If the agent's alerts should go out that way too, it swaps its
+`Notifier` adapter and nothing else moves — only `Conversation` needs a direct bot
+connection, because only inbound needs one.
 
 ## Domain model
 
@@ -165,11 +183,15 @@ to an executed side effect that does not pass through Python you wrote.
 
 ## Storage
 
-SQLite at `/var/lib/briefing-agent/state.db`, WAL mode, `synchronous=NORMAL`.
+SQLite, WAL mode, `synchronous=NORMAL`. The file is
+`layout(profile).state / "state.db"` — `/var/lib/briefing-agent/state.db` in
+production, and a directory under your own user account in development, since the dev
+machines are Windows and macOS where `/var` is either wrong or unwritable. An explicit
+`state_db` in `config.toml` overrides both. See the profile section of the README.
 
-Deliberately **not** under `/var/log` — that is Log2Ram-backed on your Pi and
-therefore volatile. Logs go to `/var/log/briefing-agent/` in structlog JSON,
-matching the rest of the monorepo; state does not.
+State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
+therefore volatile. Production logs go to `/var/log/briefing-agent/` in structlog JSON;
+development logs render to the console and are not written to a file at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
@@ -178,20 +200,38 @@ Write volume is a few hundred small rows a day — negligible for SD card wear.
 
 ## Deployment
 
-Mirrors `RasperyPi/deploy/systemd/`: a `.service` file with a `__ROOT__`
+The layout borrows the shape of `RasperyPi/deploy/systemd/` — copied by hand, not
+shared: a `.service` file with a `__ROOT__`
 placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, and
-enables the unit. One service, `briefing-agent.service`, `After=network-online.target`.
+enables the unit. The unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
+`install.sh` verifies that line is present and validates the configuration under that
+profile before installing anything — so the pre-install check exercises the same paths
+the running unit will. One service, `briefing-agent.service`, `After=network-online.target`.
 It does not depend on `mosquitto` today; when the MQTT signal source lands, it will.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points
 
-**Server monitoring.** Your existing Pi services already publish to MQTT. An
-`MqttSource` subscribes to health topics, maps messages to `Signal(kind="alert")`,
-and they flow through the same triage and briefing stages as email. If you want
-alerts to become GitHub issues, that is an `IssueSink` port with a `gh` adapter —
-additive, and it does not touch the pipeline.
+**Server monitoring.** Every service on the platform announces itself with
+`SystemStatus` on `home/system/{service}/status`, retained, with a Last Will that flips
+it to `offline` when the broker loses the connection. `platform-notifier` does this
+today; anything added later gets it from `home_platform.presence`. An `MqttSource`
+subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
+remaining work — those then flow through the same triage and briefing stages as email.
+
+There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
+journald for logs, so `home/system/{service}/status` is the only topic under that
+prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`; if it
+is not there, it does not exist.
+
+If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
+adapter — additive, and it does not touch the pipeline.
+
+The larger question — a service registry, log correlation, and starting and
+stopping units — is platform work rather than agent work, and is under research in
+#7. What that lands on will decide whether the briefing consumes MQTT directly or
+reads from the platform's own store.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

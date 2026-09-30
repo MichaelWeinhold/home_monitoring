@@ -1,0 +1,29 @@
+name: Production
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+# Automatic installation on the Pi belongs to #12 — how a pipeline reaches a Pi
+# that is not exposed to the internet. Until that is answered, `production` is
+# deployed by hand:
+#
+#     git checkout production && git pull && ./deploy/systemd/install.sh
+#
+# No install job is sketched here any more. The one removed under #58 assumed a
+# self-hosted runner, which ADR 0001 D1 rejected, and a repository variable
+# PI_DEPLOY_ROOT naming the same directory as HOME_MONITORING_PI_ROOT under a
+# second name. Installing by hand is .claude/skills/promoting-to-production;
+# reaching the Pi at all is docs/adr/0004-pi-access.md and scripts/pi_preflight.py.

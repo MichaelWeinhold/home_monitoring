@@ -38,7 +38,7 @@ only path.
 ## Telegram
 
 - [ ] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
-      Use a **separate bot** from the RasperyPi alert bot.
+      Use a **separate bot** from the platform notifier's — see below.
 - [ ] Send the new bot a message, then read your numeric chat ID from
       `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
 - [ ] BotFather → `/setcommands` for the bot:
@@ -51,6 +51,72 @@ only path.
       ```
 - [ ] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
 
+## Telegram — platform alerts
+
+A **second bot**, separate from the briefing agent's. Platform alerts must survive a
+broken agent config, and the updater sends them without loading any Python from this
+repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
+
+- [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
+- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
+      chat ID; a publisher says what happened, never where it goes.
+- [ ] BotFather → `/setprivacy` → **Enable**.
+- [ ] No `/setcommands` — this bot is outbound only and never accepts input.
+- [ ] Verify without sending anything: `uv run platform-notifier check-config`. It
+      prints the broker, the chat and the topic, and never the token.
+
+## MQTT broker
+
+The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in
+#23. A broker already runs on the Pi for the sensor nodes; these steps make it safe to
+put platform alerting on it.
+
+- [ ] Confirm the mosquitto version and that `allow_anonymous` is **off**.
+      ⚠️ The broker listens on the LAN so sensors can reach it. While anonymous access
+      is allowed, anything on the LAN can publish to `home/notify/telegram` and make
+      the Pi send Telegram messages.
+- [ ] Create a broker user per platform service (`mosquitto_passwd`), and put the
+      credentials in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`.
+- [ ] Write the ACL file so accounts are confined to their own subtrees:
+      ```
+      user platform
+      topic readwrite home/system/#
+      topic readwrite home/notify/#
+
+      user sensor-<name>
+      topic write home/<room>/<device>/value
+      ```
+- [ ] Restart mosquitto and verify with `mosquitto_sub` that a sensor account is
+      **refused** on `home/notify/telegram`. A rule nobody tested is a rule that
+      is not there.
+- [x] Confirm the broker is the only thing from the old setup still expected on the
+      Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
+      else publishes under `home/system/` or `telegram/`. See *Retired from the Pi*.
+
+## Automatic updates on the Pi
+
+Everything here belongs to #12 and is decided in
+`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts.
+
+- [ ] Generate an SSH key on the Pi and add it to this repository as a
+      **read-only deploy key** (Settings → Deploy keys). Read-only matters: it is
+      repo-scoped by construction, cannot reach the REST API, and does not expire,
+      so there is nothing to rotate.
+- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is
+      actually used, and confirm `git fetch` works as the service user.
+- [ ] Install the updater script to `/usr/local/sbin/`, **outside the checkout**.
+      ⚠️ It must not run from a file `git pull` rewrites — bash reads scripts
+      incrementally and a script replaced mid-run misbehaves unpredictably.
+- [ ] `sudo mkdir -p /var/lib/home-monitoring` for the update marker and the status
+      record. Platform state, separate from the agent's state directory.
+- [ ] journald settings, without which the log views do not work:
+      - remove `StandardOutput=append:…` from the units so they log to the journal
+      - `LogRateLimitIntervalSec=0` on platform units — journald otherwise drops
+        messages beyond ~1000–10000 per 30s per service, which is exactly what a
+        crash-looping service after a bad update produces
+      - `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
+        `/var/log/journal` lives on it
+
 ## LLM providers
 
 Only the ones enabled in `config.toml` `[llm]`.
@@ -61,8 +127,54 @@ Only the ones enabled in `config.toml` `[llm]`.
 
 Open-Meteo needs no key or account.
 
+## Reaching the Pi from a laptop
+
+Decided in `docs/adr/0004-pi-access.md`, and the procedure is
+`.claude/skills/using-the-raspberry-pi/SKILL.md`. What is here is the setup on the
+laptop — it differs from one machine to the next, which is why it is in this file
+and in no tracked source or config (ADR 0004 D4).
+
+- [ ] An `ssh` alias for the Pi in `~/.ssh/config`, with `IdentitiesOnly yes` and the
+      key it should use. `ssh -G <alias>` is where `scripts/pi_preflight.py` reads the
+      hostname, the user and the key path, so none of the three is written down here.
+- [ ] The Pi's host key in `~/.ssh/known_hosts`. The preflight connects with
+      `StrictHostKeyChecking=yes` and adds no fingerprint logic of its own — it only
+      refuses to fall back to a prompt or to `accept-new`.
+- [ ] Two variables in the shell, **neither of which has a default**:
+
+      | Variable | What it holds |
+      |---|---|
+      | `HOME_MONITORING_PI_HOST` | the `ssh` alias, for example `rp5` |
+      | `HOME_MONITORING_PI_ROOT` | absolute path of the deployment checkout on the Pi |
+
+      `--host` and `--root` override them. They are a developer's shell on a machine
+      that is not the Pi, not application configuration, so neither
+      `config.example.toml` nor `.env.example` gains a key.
+      ⚠️ The checkout path has no default **on purpose**. A wrong guess that failed
+      loudly would be tolerable; one that *found something* is not, because a second
+      checkout on the Pi would be validated in place of the real one.
+
+- [ ] Run the preflight and keep its output. It is the evidence that it ran, which
+      is one of the two signals ADR 0004 D10 asks to be watched:
+
+      ```bash
+      uv run python scripts/pi_preflight.py
+      ```
+
+      ⚠️ `rasperypi5.local` is mDNS: it resolves at home and nowhere else. Off the home
+      network check 1 fails saying so, and there is nothing to work around — no tunnel
+      exists today.
+
 ## Raspberry Pi host
 
+- [x] `uv` installed for the login user. 0.10.8 at `/home/michi/.local/bin/uv`,
+      confirmed on 2026-09-30 under #52. ⚠️ It is **not** on the `PATH` a
+      non-interactive `ssh` command gets, so `ssh <alias> 'uv sync'` fails with
+      `command not found` while the same line typed into an interactive shell works.
+      Use the absolute path `scripts/pi_preflight.py` prints.
+- [ ] Clone this repository on the Pi and check out `production`. That directory is
+      what `HOME_MONITORING_PI_ROOT` names, and it holds the real `config.toml` and
+      `.env` — both gitignored, so `git pull` leaves them alone.
 - [ ] `sudo useradd --system --no-create-home briefing`
 - [ ] `sudo mkdir -p /var/lib/briefing-agent /var/log/briefing-agent`
 - [ ] `sudo chown briefing:briefing /var/lib/briefing-agent /var/log/briefing-agent`
@@ -74,11 +186,149 @@ Open-Meteo needs no key or account.
 - [ ] Set `latitude` / `longitude` in `config.toml` (currently a Munich placeholder).
 - [ ] Confirm the Pi's timezone matches `[general] timezone`.
 
+## Retired from the Pi
+
+Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state
+to stay derivable from the tip of `production` plus this file. Nothing here needs doing
+again.
+
+- [x] `radio-listener.service`, `telegram.service` and `grafito.service` stopped and
+      disabled, their unit files deleted from `/etc/systemd/system/`, `daemon-reload`
+      after. `grafito` had been failing on every boot since its binary was deleted, and
+      it wanted to bind `0.0.0.0:1111`.
+- [x] `/home/michi/Develop/RasperyPi` and the 337 MB `/home/michi/go` module cache
+      removed. 741 MB reclaimed; the card sits at 20%.
+- [x] The three files those services needed that exist in **no** git history — `.env`,
+      `.deploy.env` and `radio-listener/.env`, all gitignored or untracked — copied to
+      `~/rasperypi-backup-20260930/` (mode 700) before the delete.
+- [ ] Reissue or confirm unused the Telegram token in that backup, then delete the
+      directory. `AGENTS.md` requires the platform notifier to use its own bot, so
+      nothing here should be reused as-is.
+- [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
+- [x] `cockpit.socket` on `[::]:9090` and `rpcbind` on `0.0.0.0:111` left enabled, by
+      decision, rather than swept up with the rest. Cockpit is the larger of the two and
+      is decided in the **Cockpit** section below and in #64, not here.
+
 ## GitHub
 
-- [ ] Branch protection on `main`: require the CI check, disallow direct pushes.
-      This backs the "never merge without review" rule in `CLAUDE.md` at the
-      server side rather than by convention alone.
-- [ ] Branch protection on `production`: require the CI check, disallow direct
-      pushes, and allow only `main` to be merged in. `production` is what the Pi
-      runs — see `CLAUDE.md`.
+- [x] Branch protection on `main` and `production`. Both are **repository
+      rulesets**, not the older per-branch protection screen, and both are
+      configured through the API rather than by hand — so the settings are
+      readable back with `gh api repos/:owner/:repo/rulesets`. What they enforce:
+
+      | Rule | `main` | `production` |
+      |---|---|---|
+      | Direct push blocked (PR required) | yes | yes |
+      | Required checks: `checks / check`, `checks / secrets` | yes | yes |
+      | Branch must be up to date before merge | yes | yes |
+      | Force-push blocked | yes | yes |
+      | Branch deletion blocked | yes | yes |
+      | Conversations must be resolved | yes | yes |
+      | Stale approvals dismissed on new push | yes | yes |
+      | Linear history required | yes | **no** |
+      | Merge methods offered | squash, rebase | merge commit only |
+
+      `production` deliberately differs. Linear history is off and the merge
+      commit is the only method, because promotion merges `main` in as-is:
+      squashing would rewrite the commits and make the two branches diverge
+      forever, and a rebase would do the same. On `main` the opposite is true —
+      feature branches are squashed, so linear history holds.
+
+      Nobody bypasses either ruleset, including the repo owner. Required
+      approvals are **0** on both: GitHub does not let you approve your own PR,
+      so on a one-person repo any higher number is not a review gate, it is a
+      lock with no key. There is no human review gate: a PR is merged as soon as
+      its pipeline is green, so the ruleset and the required checks are what
+      actually guard `main`. See the merge policy in `AGENTS.md`.
+
+- [ ] Link `michael.weinhold@pronux.de` to the GitHub account
+      (Settings → Emails), then set `require_extra_approval_for_unattributed_changes`
+      to `true` on both rulesets. ⚠️ **In that order.** Commits pushed from this
+      machine currently carry an email GitHub cannot match to any account, so
+      every one of them counts as an *unattributed change*. Turning the rule on
+      first would demand an approval on every PR that nobody is able to give.
+      Once the email is linked the rule costs nothing and blocks commits forged
+      under someone else's name.
+
+- [ ] Decide whether `production` should refuse merges from anywhere but `main`.
+      No ruleset expresses this — GitHub can restrict who merges, not what gets
+      merged. Enforcing it means a job in `pr.yml` that fails when the base is
+      `production` and the head is not `main`. Convention only, until then.
+
+Not available on this plan: **secret scanning** and **push protection** are
+public-repos-only unless the account has Advanced Security, and the API refuses
+to enable them here. The `secrets` job in `checks.yml` is the substitute — it
+fails the build when `.env`, `config.toml`, `credentials.json` or `token.json`
+is tracked. It catches a committed *file*, not a key pasted into a source line;
+that gap is real and closes only by making the repo public or upgrading.
+
+## Before every promotion to `production`
+
+Unlike the rest of this file, this list is not one-time setup — it runs again on
+every promotion. The procedure itself is in
+`.claude/skills/promoting-to-production/SKILL.md`; what is here is the part no
+pipeline can do.
+
+- [ ] Any config change or console action the release needs is written into this
+      file **before** the promotion, rather than discovered afterwards at 07:00.
+
+- [ ] Run `/doctor prompt-audit` in a Claude Code session at the repository
+      root. It reports instructions that contradict each other, that reference
+      files or commands which no longer exist, or that were written for older
+      models, and it proposes edits without applying any. It is interactive and
+      cannot run in CI, which is why it sits here and not in `checks.yml`.
+
+      Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
+      Below that the subcommand does not exist, and the honest thing is to note
+      in the promotion PR that the audit was skipped and why, rather than
+      leaving the step silently unticked.
+
+      The two mechanical signals are already in `checks.yml`: no always-on
+      instruction file over 200 lines, and consecutive architecture rule
+      numbers. `prompt-audit` is the one that needs judgement, which is exactly
+      why it is a person's step.
+
+## Reaching the platform UI
+
+Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is needed
+until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
+gates the code.
+
+- [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
+      inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
+      at all under architecture rule 4.
+- [ ] Install Tailscale on the phone and the laptop that open the UI.
+- [ ] `tailscale serve --bg 8080` once the app is running, so `tailscaled` terminates
+      TLS and proxies to the loopback port. Do **not** use `tailscale funnel` — that
+      publishes to the internet, which ADR 0005 rejects outright.
+- [ ] Confirm from a phone off the home network that the UI loads, and confirm from the
+      LAN that the port is **not** reachable without Tailscale. A binding nobody tested
+      is a binding that is not there.
+- [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
+      else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
+      `Tailscale-User-Login` header, so the UI is read-only over it by design — the
+      update button and start/stop do not appear.
+
+## Cockpit
+
+- [ ] Decide whether Cockpit stays. It is installed, enabled and listening on **every
+      interface** on port 9090, with `cockpit-system`, `-storaged`, `-networkmanager`
+      and `-packagekit`. ⚠️ It is a privileged host console on the LAN, and it predates
+      every rule in this repository — a stricter exposure than anything ADR 0005 adds.
+      Either bind it to loopback and put it behind the same tunnel, or remove it.
+
+## Automatic deployment to the Pi
+
+**Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that
+is not exposed to the internet. Deployment is manual until then, and the install
+job in `production.yml` is commented out rather than gated, so `production` shows
+only the checks and a red `production` still means something is actually wrong.
+
+The sketch that used to stand here — a self-hosted runner, and a repository
+variable `PI_DEPLOY_ROOT` naming the deployment checkout — was deleted under #58.
+It named the same directory as `HOME_MONITORING_PI_ROOT` under a second name, and
+ADR 0001 D1 had already rejected the runner it assumed.
+
+- [ ] Settle #12 and record the decision. Until then the deployment checkout is
+      created by hand, above under *Raspberry Pi host*, and reached from a laptop,
+      above under *Reaching the Pi from a laptop*.

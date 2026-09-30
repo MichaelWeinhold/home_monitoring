@@ -1,0 +1,81 @@
+import argparse
+import asyncio
+import sys
+from pathlib import Path
+
+from briefing_agent import __version__
+from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation
+from briefing_agent.app import Application
+from briefing_agent.config import Config, ConfigError, Secrets, load_config, load_secrets
+from briefing_agent.storage import SCHEMA_VERSION
+from briefing_agent.storage.db import open_state
+from home_platform.capabilities import describe
+from home_platform.logging import configure_logging, get_logger
+from home_platform.profile import Profile, ProfileError, layout, resolve
+from home_platform.runtime import install_signal_handlers, run_until_complete
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="briefing-agent")
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
+    parser.add_argument("--env-file", type=Path, default=Path(".env"))
+    parser.add_argument("--log-level", type=str, default=None)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run")
+    commands.add_parser("check-config")
+    return parser
+
+
+async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
+    log = get_logger("main")
+    state = config.state_path(profile)
+    connection = open_state(state)
+    log.info("state ready", profile=str(profile), path=str(state), schema=SCHEMA_VERSION)
+    client = TelegramClient(secrets.telegram_bot_token)
+    conversation = TelegramConversation(client, secrets.telegram_chat_id)
+    application = Application(config, conversation, connection)
+    stop = asyncio.Event()
+    install_signal_handlers(stop)
+    try:
+        await application.run(stop)
+    finally:
+        await client.close()
+        connection.close()
+    return 0
+
+
+def check_config(profile: Profile, config: Config, secrets: Secrets) -> int:
+    sources = ", ".join(source.name for source in config.enabled_sources()) or "none"
+    print(f"profile     {profile}")
+    print(f"config      {len(config.sources)} sources defined, enabled: {sources}")
+    print(f"briefing    {config.briefing.send_at.isoformat()} {config.general.timezone}")
+    print(f"weather     {config.weather.latitude}, {config.weather.longitude}")
+    print(f"state       {config.state_path(profile)} (schema {SCHEMA_VERSION})")
+    print(f"logs        {layout(profile).logs}")
+    print(f"telegram    chat {secrets.telegram_chat_id}")
+    print(f"host        {describe(profile)}")
+    return 0
+
+
+def main() -> int:
+    arguments = build_parser().parse_args()
+    try:
+        profile = resolve()
+    except ProfileError as error:
+        print(error, file=sys.stderr)
+        return 2
+    configure_logging(profile, arguments.log_level)
+    try:
+        config = load_config(Path(arguments.config))
+        secrets = load_secrets(Path(arguments.env_file))
+    except ConfigError as error:
+        print(error, file=sys.stderr)
+        return 2
+    if arguments.command == "check-config":
+        return check_config(profile, config, secrets)
+    return run_until_complete(run(profile, config, secrets))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

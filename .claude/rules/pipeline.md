@@ -5,15 +5,16 @@ paths:
 
 # The pipeline
 
-Four steps are **mandatory** in CI. They run on every PR and on every push to
+Five steps are **mandatory** in CI. They run on every PR and on every push to
 `main` and `production`:
 
 | Step | Command |
 |---|---|
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src` |
+| Type check | `uv run mypy src scripts .claude/hooks` |
 | Test | `uv run pytest` |
+| Instruction files | `uv run python scripts/check_instructions.py` |
 
 None of them may be skipped, marked `continue-on-error`, or made conditional on
 the changed paths. A red pipeline blocks the feature.
@@ -26,9 +27,9 @@ drift apart:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `pr.yml` | PR into `main` or `production` | The four checks. This is the green light on a PR. |
-| `main.yml` | push to `main` | The four checks. **Never installs anything.** |
-| `production.yml` | push to `production`, or manual dispatch | The four checks. The install job is commented out pending #12. |
+| `pr.yml` | PR into `main` or `production` | The five checks. This is the green light on a PR. |
+| `main.yml` | push to `main` | The five checks. **Never installs anything.** |
+| `production.yml` | push to `production`, or manual dispatch | The five checks. The install job is commented out pending #12. |
 
 **Adding a check means editing `checks.yml`.** Adding it to one entry point and
 not the others is the mistake this split exists to prevent.
@@ -52,3 +53,18 @@ Do not add a check that grades commits already on `main`. The history predates
 the current conventions, so such a check turns `production` red over commits
 nobody can now rewrite. A check scoped to the commits in a PR is a different
 thing and is fine.
+
+The instruction-file check is the safe shape of the same idea: it grades the
+files as they are now, and they were brought into shape in the same series of
+changes that added it. That ordering is the whole difference — fix first, then
+check, never the reverse.
+
+## What is deliberately not checked
+
+Adherence. No public evidence links the structure of an instruction file to the
+number of rule violations, so nothing here claims to measure it. A rule that is
+violated and matters becomes a hook or a setting, never a better sentence.
+
+`/doctor prompt-audit` finds contradictions between instruction files, but it is
+interactive and cannot run here. It runs before a promotion instead — see
+`docs/MANUAL_STEPS.md`.

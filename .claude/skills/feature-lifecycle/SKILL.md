@@ -32,13 +32,14 @@ git checkout -b <type>/<shortname>
 `.claude/hooks/git_commit_guard.py` refuses a commit on `main` or `production`,
 but it cannot undo work already made in the wrong place.
 
-## 3. All four checks pass locally, with no errors
+## 3. All five checks pass locally, with no errors
 
 ```bash
-uv run ruff check .            # lint — no errors
-uv run ruff format --check .   # formatting — no diff
-uv run mypy src                # types — clean under strict
-uv run pytest                  # tests — green
+uv run ruff check .                             # lint — no errors
+uv run ruff format --check .                    # formatting — no diff
+uv run mypy src scripts .claude/hooks           # types — clean under strict
+uv run pytest                                   # tests — green
+uv run python scripts/check_instructions.py     # instruction files — in shape
 ```
 
 This step exists so that step 6 is a confirmation rather than a discovery. Do not

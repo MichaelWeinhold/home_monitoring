@@ -38,9 +38,18 @@ The design is in `docs/`:
 | [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, broker, host |
 | [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
 
+The **rules** are in [AGENTS.md](AGENTS.md), and the split between the two files
+is deliberate: this README carries the rationale, the narrative and the *why*;
+`AGENTS.md` carries the invariants, the commands and anything that constrains a
+change. Where both need a fact, `AGENTS.md` states the rule in one line and
+points back here for the argument. Nothing is written out in full twice.
+`AGENTS.md` opens with the table that says where a new rule belongs.
+
 ## Design commitments
 
-These are the decisions the rest of the system is built around.
+These are the decisions the rest of the system is built around — the arguments,
+not the rules. The rules they produce are numbered in
+[AGENTS.md](AGENTS.md#architecture-rules).
 
 **Everything that can feed the briefing is a `Signal`.** Email, calendar events,
 weather, and — once #7 lands — service health all normalise to one type behind one
@@ -275,14 +284,10 @@ uv run platform-notifier run
 Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
 `development`, which keeps state and logs inside your own user directory.
 
-```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy src
-uv run pytest
-```
-
-All four must pass before a PR — see `AGENTS.md`.
+Four checks — lint, format, types, tests — must pass before a PR, and the
+branch ruleset will not let one merge until they are green. The commands are in
+[AGENTS.md](AGENTS.md#tooling), in one place, so that adding a fifth check
+cannot leave a stale list behind here.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
 `sys.platform` branch can pass on Windows and fail on the Linux runner. Environment

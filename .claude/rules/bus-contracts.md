@@ -34,13 +34,13 @@ it will be handed, and a hand-parsed wildcard segment.
 
 ## Explicit TypeVars, not PEP 695
 
-`topics.py` and `mqtt.py` carry `per-file-ignores` for `UP046`/`UP047`, and the
-reason is load-bearing. PEP 695 classes get automatic variance inference, and a
-frozen dataclass whose only type-carrying field is `type[P]` is inferred
-covariant — which makes `Topic[SystemStatus]` a valid `Topic[Model]` and lets
-`publish()` widen a mismatched payload to `Model` instead of rejecting it.
-Explicit TypeVars are invariant, which is the entire point of binding a payload
-type to a topic. Do not "modernise" these files.
+**Never replace the explicit TypeVars in `topics.py` and `mqtt.py` with PEP 695
+syntax**, and never remove their `UP046`/`UP047` suppressions. PEP 695 infers
+variance, and a frozen dataclass whose only type-carrying field is `type[P]` is
+inferred covariant — which would make `Topic[SystemStatus]` a valid
+`Topic[Model]` and let `publish()` widen a mismatched payload instead of
+rejecting it. Explicit TypeVars are invariant, which is the entire point of
+binding a payload type to a topic.
 
 ## Conventions
 
@@ -50,13 +50,10 @@ type to a topic. Do not "modernise" these files.
 - **Every service connects with a Last Will** publishing `offline` on its own
   status topic, so the broker announces a service that died without any
   heartbeat loop.
-- **A Last Will carries no timestamp: `at` is `null`, on purpose.** MQTT fixes
-  the will payload at connect time and the broker republishes those exact bytes
-  later, so a timestamp inside one would say when the service *started*, off by
-  the whole uptime. A consumer that sees `null` knows the time is unavailable.
-  Statuses a service publishes itself are always stamped.
-- Payloads are pydantic models serialised as JSON — validated on receive, and
-  readable in `mosquitto_sub` when something is wrong at 07:00.
+- **A Last Will carries no timestamp: `at` is `null`, on purpose.** Never add
+  one. Statuses a service publishes itself are always stamped.
+  → README, *The bus*, for why.
+- **Payloads are pydantic models serialised as JSON**, validated on receive.
 
 ## Before changing the shape of any of this
 

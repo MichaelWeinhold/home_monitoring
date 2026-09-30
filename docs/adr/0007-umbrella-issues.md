@@ -5,6 +5,12 @@
 - **Issue:** #77
 - **Supersedes:** nothing. ADR 0003 decided how an agent is steered, ADR 0006 decided
   which branch it works on. This decides how the issues it files stay findable.
+- **Amended:** 2026-09-30, hours after acceptance and before any follow-up was worked. **D6
+  is reversed** and **D11 is new**, both on the maintainer's instruction. The first version
+  of D6 let a closed research issue keep taking children; an umbrella now stays open until
+  its last child closes. D6 states what was decided first and why it changed, and
+  *Alternatives considered* keeps the rejected reading with the condition that would reopen
+  it.
 
 ## Context
 
@@ -163,19 +169,37 @@ A follow-up discovered *during* the work — the #73 case — is filed by the sa
 the same flag, so it lands under the umbrella without anyone editing a list. That case is
 the reason this ADR exists and it needs no special handling.
 
-### D6 — A closed parent keeps taking children, and closed children keep counting
+### D6 — An umbrella stays open until its last child closes, and then it closes
 
-Both halves are measured, and both matter.
+**An umbrella is not allowed to close while any sub-issue is open. When the last one
+closes, the umbrella closes.** Both halves are the rule: it may not go early, and it may
+not linger.
 
-A research issue closes when its ADR merges, and its follow-ups outlive it by weeks. The
-API accepts an open child under a closed parent — #66 held #70 while closed and rendered
-`0/1` — so the umbrella does not have to be kept artificially open, and no issue has to
-stay open as a container.
+This reverses what this ADR decided first. The original D6 read *"a closed parent keeps
+taking children"*, on the grounds that the API permits it — #66 held an open #70 while
+closed and still rendered `0/1` — and that a research issue closes when its ADR merges, so
+the umbrella need not be kept open as a container. That is true of the API and it is the
+wrong rule. A closed issue is not read. An umbrella whose whole purpose is to answer *what
+is left* answers nothing from a closed state, because nobody opens it to ask, and
+`gh issue list` does not show it without `--state all`. The `n/m` count is only useful
+while someone is looking at it.
 
-Closed follow-ups are parented too. The count is the point: ADR 0004's set reads `2/4`
-because #56 and #58 are done and #57 and #59 are not. Parenting only what is still open
-would produce `0/2` and lose the denominator, which is the number a maintainer actually
-wants.
+So the lifecycle changes for one kind of issue: **a research issue no longer closes when
+its ADR merges.** It closes when the work its ADR opened is done. This is a real change to
+the Definition of Done, not a clarification of it, and it has a mechanical consequence that
+would otherwise bite immediately — the ADR's own pull request must **not** carry
+`Closes #<research issue>`, because that is precisely what closes it on merge. #77 was
+closed that way, by its own ADR, while holding four open children.
+
+What does not change: **closed children keep counting.** The count is the point. ADR 0004's
+set reads `2/4` because #56 and #58 are done and #57 and #59 are not. Parenting only what is
+still open would produce `0/2` and lose the denominator, which is the number a maintainer
+actually wants.
+
+Neither half of the lifecycle is enforced by GitHub. It does not block closing a parent with
+open children — #77 closed at `0/4` — and it does not close a parent when the last child
+closes; nothing in the sub-issues documentation offers either, and no setting was found.
+D9's audit carries both, and D10 says what that is worth.
 
 ### D7 — An issue with no theme stays parentless, and that is not a defect
 
@@ -205,10 +229,17 @@ because the string it needs is already in every follow-up:
 
 1. Read `docs/adr/*.md`, take each ADR's number and its `**Issue:** #n` line. That is the
    ADR → research-issue map, offline, from the repository.
-2. List open issues with `gh issue list --json number,parent,body`.
+2. List issues with `gh issue list --state all --json number,state,title,parent,body,subIssuesSummary`.
+   **All** states, not just open: D6's first direction is a *closed* issue with an open child,
+   which an open-only listing cannot see.
 3. For each, look for `ADR 000N` or `docs/adr/000N` in the body. A hit with no parent, or
    with a parent that is not that ADR's research issue, is reported.
-4. Report the parentless issues with no ADR reference separately, as information — D7 says
+4. **D6, both directions.** A closed issue with an open sub-issue is reported — it closed
+   early. An open issue whose every sub-issue is closed is reported — it is owed a close.
+   This is the only place either half of D6 is checked, because GitHub checks neither.
+5. **D11.** An issue with sub-issues whose title does not start with U+2602 is reported, and
+   so is a title that starts with U+2602 and has no sub-issues.
+6. Report the parentless issues with no ADR reference separately, as information — D7 says
    that list is legitimate.
 
 It stays **out of** the five local checks, and out of `checks / check`. Those five run
@@ -238,10 +269,50 @@ The dependency is thin — the data is a pair of issue numbers, and losing it co
 is about the Pi's runtime, not about the tracker, and it is worth stating that this is the
 boundary being drawn rather than pretending no dependency was added.
 
+**Neither half of D6 has a mechanism behind it.** GitHub does not refuse to close a parent
+with open children, and does not close a parent when the last child closes. So the rule the
+maintainer asked for is carried by a script that has to be run, and by a procedure that has
+to be followed — which is weaker than every other rule in this repository that matters, and
+weaker than the rule deserves. The one thing that *is* mechanical is the negative: removing
+`Closes #<research issue>` from the ADR's pull request stops the accidental early close,
+because that is what caused the only occurrence so far.
+
+**The icon is cosmetic until the audit runs.** D11 makes an umbrella visible in a list, and
+nothing puts it there but a person or an agent remembering. A title with no icon and three
+children is invisible in exactly the way D11 exists to prevent.
+
 **Watched:** whether the next ADR's follow-ups get their parent at creation without being
-reminded. If the first set filed after this lands orphaned, D5's flag is not enough and
-D9's script needs to move somewhere that blocks — most plausibly a step that refuses to
-close a research issue while its ADR's follow-ups are unparented.
+reminded, and whether a research issue survives its own ADR's merge. If the first set filed
+after this lands orphaned, or the first research issue closes early again, D5's flag and
+D6's procedure are not enough and D9's script needs to move somewhere that blocks.
+
+### D11 — The title carries ☂️ from the moment the first child is attached
+
+An umbrella is recognisable in a list without being opened. `gh issue list` prints the
+title and nothing about the hierarchy — no count, no child column — so an issue that is a
+container looks exactly like one that is a unit of work. The icon is what distinguishes
+them at the only place both are seen together.
+
+The form, with the icon **before** the commit-style prefix that `grooming-an-issue`
+requires:
+
+```
+☂️ Research: how parallel agent sessions stay off each other's branches
+```
+
+- It goes on **when the first sub-issue is attached**, in the same step that attaches it —
+  not when the issue is filed, because until it has a child it is not an umbrella.
+- It **never comes off**. An issue that held a set held it; the icon records that the title
+  is a container's title, and stripping it when the last child closes would make the
+  finished umbrellas the hardest ones to find.
+- A script matches **U+2602 at the start of the title**. The rendered form is
+  `☂️` — U+2602 followed by the variation selector U+FE0F — and matching the base
+  codepoint alone accepts the title whether or not the selector survived a copy, an editor
+  or a terminal.
+
+The icon is a label, not the record: D2 still says the relationship is the only place
+membership is stated. A title with the icon and no children is a defect the audit reports,
+in the same pass and for the same reason as a child with no parent.
 
 ## The current issues, sorted
 
@@ -250,12 +321,17 @@ each body's own ADR reference — nothing here is inferred from a title.
 
 ### Under an accepted ADR's umbrella
 
-| Umbrella | Open children | Closed children | Count becomes |
-|---|---|---|---|
-| **#40** — agent steering, ADR 0003 | — | #42, #43, #44, #45, #46, #47 | 6/6 |
-| **#52** — Pi access, ADR 0004 | #57, #59 | #56, #58 | 2/4 |
-| **#8** — platform UI, ADR 0005 | #60, #61, #62, #63, #64 | — | 0/5 |
-| **#66** — parallel sessions, ADR 0006 | #70, #71 | #69, #73 | 2/4 |
+| Umbrella | Open children | Closed children | Count becomes | State under D6 |
+|---|---|---|---|---|
+| **#40** — agent steering, ADR 0003 | — | #42, #43, #44, #45, #46, #47 | 6/6 | stays **closed** — correctly, its set is done |
+| **#52** — Pi access, ADR 0004 | #57, #59 | #56, #58 | 2/4 | **reopen** |
+| **#8** — platform UI, ADR 0005 | #60, #61, #62, #63, #64 | — | 0/5 | **reopen** |
+| **#66** — parallel sessions, ADR 0006 | #70, #71 | #69, #73 | 2/4 | **reopen** |
+
+D6 reaches backwards, and #40 is the case that shows the rule is not merely "umbrellas are
+open". Three of the four closed research issues have unfinished sets and are reopened with
+the icon; the fourth finished its set and is where it should be. That asymmetry is the rule
+working.
 
 Dependencies, which are not parenthood (D4): **#63 blocked-by #60** — rule 4 is reworded
 when the UI lands. **#62 blocked-by** the updater from ADR 0001, which has no open
@@ -267,7 +343,7 @@ rather than something this ADR fixes.
 | Issue | Why it has no umbrella |
 |---|---|
 | **#7** | A research issue. Becomes an umbrella when its ADR is accepted (D8). |
-| **#77** | The same — and it already is one, holding this ADR's four follow-ups. Parentless is about its own lineage, not its children. |
+| **#77** | The same — and it already is one, holding this ADR's four follow-ups, so under D6 it is **reopened** and retitled with the icon. Parentless is about its own lineage, not its children. |
 | **#16** | Reviewing the pipeline. Descends from no decision. |
 | **#18** | Pi configuration and sleep/wake panel. ADR 0005 unblocked it (D4) but did not open it, and it needs grooming — it points at `home-utils`, which is deprecated and must not be read. |
 | **#19** | A briefing-agent wishlist. Maps to roadmap phases P1–P4, not to an ADR. |
@@ -303,6 +379,11 @@ than a win.
 and until that runs the tracker is inconsistent in a way that is worse than having no
 umbrellas at all.
 
+**A research issue now outlives its ADR**, which is the first time the Definition of Done
+has had a step that is not reached on the day the work merges. Three closed issues reopen,
+and the habit of writing `Closes #<n>` into an ADR's pull request has to stop for that one
+kind of issue.
+
 **Four follow-up issues**, in dependency order: **#82** the retroactive parenting of the
 four existing sets, which is what makes every other piece observable; **#83** the
 `--parent` flag written into `feature-lifecycle` and `grooming-an-issue`, and the comment
@@ -313,7 +394,8 @@ issue that #62 waits on and that ADR 0001 never filed.
 
 All four were filed with `--parent 77`, which is D5 applied to this ADR's own follow-ups
 rather than described. #77 is therefore the first umbrella in the repository, and it reads
-`0/4` before any of them is worked.
+`0/4` before any of them is worked — reopened and retitled `☂️ Research: …` under D6 and D11,
+having been closed by its own pull request on the day it was accepted.
 
 ## Alternatives considered
 
@@ -377,6 +459,28 @@ blocks.
 filing from a forgotten one. It would block the four issues that should stay parentless and
 pass an orphan whose parent is wrong. **Reopened by** a future where every issue does
 belong to a theme, which the roadmap gives no reason to expect.
+
+**A closed umbrella that keeps taking children** — this ADR's own first answer, rejected in
+the amended D6. The API allows it and it costs nothing to implement, which is what made it
+attractive: a research issue closes when its ADR merges, as it always has, and the count goes
+on accruing behind it. Rejected because a closed issue is not read, and `gh issue list` hides
+it without `--state all`, so the count that is the whole point of D2 is rendered where nobody
+looks. **Reopened by** GitHub surfacing a closed parent's progress somewhere a maintainer
+actually passes — a dashboard, a default listing — at which point keeping an issue open for
+visibility is a cost with no benefit.
+
+**Stripping the icon when the last child closes**, so that ☂️ means "has open work".
+Rejected in D11: it makes the completed umbrellas the hardest to find, and the question "what
+did ADR 0003 open?" is asked about finished sets more often than unfinished ones. **Reopened
+by** the icon becoming noise, which needs more umbrellas than this repository will have.
+
+**An issue type or a label instead of an icon in the title.** Rejected: both were already
+rejected in D2 and the *Alternatives* above for carrying the theme, and neither shows up in
+`gh issue list`'s title column, which is the one place D11 needs to be visible. A label does
+appear in that output, but as one of several in a labels column rather than at the front of
+the title, and `AGENTS.md` forbids the second statement of a fact the relationship already
+holds. **Reopened by** an organisation account making issue types available, where the type is
+rendered distinctly and is not a second statement of anything.
 
 **Doing nothing, and writing the set into each ADR's *Consequences*.** This is the honest
 minimum, and it is what ADR 0006 already does. Rejected because it is one-directional:

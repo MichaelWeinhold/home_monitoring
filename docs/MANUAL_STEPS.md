@@ -193,6 +193,32 @@ fails the build when `.env`, `config.toml`, `credentials.json` or `token.json`
 is tracked. It catches a committed *file*, not a key pasted into a source line;
 that gap is real and closes only by making the repo public or upgrading.
 
+## Before every promotion to `production`
+
+Unlike the rest of this file, this list is not one-time setup — it runs again on
+every promotion. The procedure itself is in
+`.claude/skills/promoting-to-production/SKILL.md`; what is here is the part no
+pipeline can do.
+
+- [ ] Any config change or console action the release needs is written into this
+      file **before** the promotion, rather than discovered afterwards at 07:00.
+
+- [ ] Run `/doctor prompt-audit` in a Claude Code session at the repository
+      root. It reports instructions that contradict each other, that reference
+      files or commands which no longer exist, or that were written for older
+      models, and it proposes edits without applying any. It is interactive and
+      cannot run in CI, which is why it sits here and not in `checks.yml`.
+
+      Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
+      Below that the subcommand does not exist, and the honest thing is to note
+      in the promotion PR that the audit was skipped and why, rather than
+      leaving the step silently unticked.
+
+      The two mechanical signals are already in `checks.yml`: no always-on
+      instruction file over 200 lines, and consecutive architecture rule
+      numbers. `prompt-audit` is the one that needs judgement, which is exactly
+      why it is a person's step.
+
 ## Automatic deployment to the Pi
 
 **Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that

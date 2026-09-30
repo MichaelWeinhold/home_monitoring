@@ -100,8 +100,9 @@ strict, `pytest`. Structured logging through `structlog`, JSON output.
 uv sync
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy src
+uv run mypy src scripts .claude/hooks
 uv run pytest
+uv run python scripts/check_instructions.py
 ```
 
 ## How work happens here
@@ -128,12 +129,12 @@ depends on one being read. These hold either way, because they are mechanisms:
   `production`, a message with a body, a malformed prefix, and any AI author,
   co-author or session trailer.
 
-**Run the four checks above locally before every push.** CI is where a green
+**Run the five checks above locally before every push.** CI is where a green
 result is confirmed, never where it is discovered. **Never merge a PR whose
 pipeline has not finished, and never bypass the ruleset.** There is no human
 review gate here: green means merge, not green means fix it.
 
-So the ruleset and the four checks guard `main`, and the **runtime** send gate
+So the ruleset and the five checks guard `main`, and the **runtime** send gate
 guards the mailbox — `require_confirm_tap`, recipients computed from the thread,
 no send without a tap in Telegram. A merge gate delays code; it never stopped a
 send. **Weakening the send gate is the one change worth stopping to think

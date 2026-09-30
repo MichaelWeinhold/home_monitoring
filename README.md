@@ -284,10 +284,10 @@ uv run platform-notifier run
 Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
 `development`, which keeps state and logs inside your own user directory.
 
-Four checks — lint, format, types, tests — must pass before a PR, and the
-branch ruleset will not let one merge until they are green. The commands are in
-[AGENTS.md](AGENTS.md#tooling), in one place, so that adding a fifth check
-cannot leave a stale list behind here.
+Five checks — lint, format, types, tests, and the instruction files themselves —
+must pass before a PR, and the branch ruleset will not let one merge until they
+are green. The commands are in [AGENTS.md](AGENTS.md#tooling), in one place, so
+that adding a sixth cannot leave a stale list behind here.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
 `sys.platform` branch can pass on Windows and fail on the Linux runner. Environment

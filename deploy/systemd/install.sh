@@ -152,15 +152,15 @@ pins argument for argument. See $ALLOWLIST"
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
 sed -e "s|__ROOT__|$ROOT|g" "$HERE/$UNIT" >"$STAGED_UNIT"
-if grep -qE '__[A-Z]+__' "/tmp/$UNIT"; then
-    rm -f "/tmp/$UNIT"
+if grep -qE '__[A-Z]+__' "$STAGED_UNIT"; then
+    rm -f "$STAGED_UNIT"
     fail "$UNIT still holds a placeholder this script does not substitute"
 fi
 sudo -n install -o root -g root -m 644 "$STAGED_UNIT" "/etc/systemd/system/$UNIT" \
     || fail "sudo refused the install of $STAGED_UNIT into /etc/systemd/system. The
 allowlist pins that exact source path, and it is a directory only the operator can write,
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
-rm -f "/tmp/$UNIT"
+rm -f "$STAGED_UNIT"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"

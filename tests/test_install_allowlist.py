@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -11,14 +12,13 @@ FENCE = re.compile(r"^```\n(Cmnd_Alias BRIEFING_.*?)^```", re.DOTALL | re.MULTIL
 CONTINUATION = re.compile(r"\\\n\s*")
 ALIAS = re.compile(r"^Cmnd_Alias\s+(\w+)\s*=\s*(.+)$", re.MULTILINE)
 SPEC = re.compile(r"^\S+\s+ALL=\((\w+)\)\s+NOPASSWD:\s*(.+)$", re.MULTILINE)
-AS_ROOT = re.compile(r"^[ \t]*sudo -n (?!-u\b)(\S+)\s+(\S+)", re.MULTILINE)
+AS_ROOT = re.compile(r"^[ \t]*sudo -n (?!-u\b)([^\n\\|]+)", re.MULTILINE)
 AS_SERVICE = re.compile(r"^as_service (\S+)", re.MULTILINE)
 UNGUARDED = re.compile(r"^[ \t]*sudo (?!-n\b)", re.MULTILINE)
-STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
+STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 UNIT = "briefing-agent.service"
-
-Verb = tuple[str, str | None]
+UNRESOLVED = "$"
 
 
 def allowlist() -> str:
@@ -33,16 +33,14 @@ def commands(text: str) -> dict[str, list[list[str]]]:
     }
 
 
-def verbs(text: str, runas: str) -> set[Verb]:
+def granted(text: str, runas: str) -> list[list[str]]:
     aliases = commands(text)
-    found: set[Verb] = set()
+    found: list[list[str]] = []
     for principal, body in SPEC.findall(text):
         if principal != runas:
             continue
         for name in (name.strip() for name in body.split(",")):
-            for command in aliases[name]:
-                binary = Path(command[0]).name
-                found.add((binary, command[1] if len(command) > 1 else None))
+            found += [[Path(command[0]).name, *command[1:]] for command in aliases[name]]
     return found
 
 
@@ -50,33 +48,58 @@ def script() -> str:
     return INSTALL.read_text(encoding="utf-8")
 
 
-def resolved(argument: str, constants: dict[str, str]) -> str | None:
+def resolve(token: str, constants: dict[str, str]) -> str:
     for name, value in constants.items():
-        argument = argument.replace(f'"${name}"', value).replace(f"${name}", value)
-    argument = argument.strip('"')
-    return None if "$" in argument else argument
+        token = token.replace(f"${name}", value)
+    return token
 
 
-def root_verbs(text: str) -> set[Verb]:
+def invocations(text: str) -> list[list[str]]:
     constants = dict(CONSTANT.findall(text))
-    return {(binary, resolved(argument, constants)) for binary, argument in AS_ROOT.findall(text)}
+    return [
+        [resolve(token, constants) for token in shlex.split(command)]
+        for command in AS_ROOT.findall(text)
+    ]
 
 
-def test_every_root_verb_install_sh_uses_is_in_the_allowlist() -> None:
-    allowed = verbs(allowlist(), "root")
-    binaries = {binary for binary, _ in allowed}
-    used = root_verbs(script())
+def covers(allowed: list[str], used: list[str]) -> bool:
+    if len(allowed) != len(used):
+        return False
+    return all(
+        UNRESOLVED in token or token == expected
+        for expected, token in zip(allowed, used, strict=True)
+    )
+
+
+def test_every_root_invocation_matches_an_allowlist_entry_argument_for_argument() -> None:
+    allowed = granted(allowlist(), "root")
+    used = invocations(script())
 
     assert used
-    for binary, argument in sorted(used, key=str):
-        if argument is None:
-            assert binary in binaries, f"{binary} is in no allowlist entry"
-        else:
-            assert (binary, argument) in allowed, f"not in the allowlist: {binary} {argument}"
+    for command in used:
+        assert any(covers(entry, command) for entry in allowed), (
+            f"no allowlist entry matches: {shlex.join(command)}"
+        )
+
+
+def test_a_reordered_or_retargeted_invocation_is_refused() -> None:
+    allowed = granted(allowlist(), "root")
+
+    assert any(covers(entry, ["systemctl", "daemon-reload"]) for entry in allowed)
+    assert not any(covers(entry, ["systemctl", "edit", UNIT]) for entry in allowed)
+    assert not any(
+        covers(
+            entry, ["install", "-d", "-o", "briefing", "-m", "750", "-g", "briefing", "/x", "/y"]
+        )
+        for entry in allowed
+    )
+    assert not any(
+        covers(entry, ["chmod", "750", "/home/michi/home_monitoring"]) for entry in allowed
+    )
 
 
 def test_every_service_user_verb_install_sh_uses_is_in_the_allowlist() -> None:
-    allowed = {binary for binary, _ in verbs(allowlist(), "briefing")}
+    allowed = {command[0] for command in granted(allowlist(), "briefing")}
     used = set(AS_SERVICE.findall(script()))
 
     assert used
@@ -86,9 +109,9 @@ def test_every_service_user_verb_install_sh_uses_is_in_the_allowlist() -> None:
 def test_the_probes_are_allowed_as_the_service_user_and_not_as_root() -> None:
     text = allowlist()
 
-    assert ("true", None) in verbs(text, "briefing")
-    assert ("test", None) in verbs(text, "briefing")
-    assert not {"true", "test"} & {binary for binary, _ in verbs(text, "root")}
+    assert ["true"] in granted(text, "briefing")
+    assert ["test"] in granted(text, "briefing")
+    assert not {"true", "test"} & {command[0] for command in granted(text, "root")}
 
 
 def test_install_sh_asks_for_no_password_it_cannot_answer() -> None:

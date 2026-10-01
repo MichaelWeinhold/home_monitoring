@@ -219,8 +219,13 @@ can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
 **`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
 creates the service account, lets it into the checkout, sets `.env` to
-`<owner>:briefing` 640, makes `config.toml` group-readable, and creates the state and log
-directories with the right owner. What it will **not** do is widen a home directory: given
+`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and log
+directories with the right owner, and keeps the Python interpreter out of a home directory
+by pointing `UV_PYTHON_INSTALL_DIR` at `/opt/uv/python`. ⚠️ That last one is not
+cosmetic: this project pins Python 3.12 and Debian 13 ships 3.13, so `uv` downloads its own
+interpreter — by default under `~/.local/share/uv/`, where the service account cannot reach
+it. The unit then dies with `203/EXEC` at the next restart, which is what happened on
+2026-10-01 (#107). What it will **not** do is widen a home directory: given
 a checkout it cannot let the service account into, it names the directory that blocks it
 and stops. So the boxes below are the two things a script cannot do — put the first copy
 of the code and a credential on the machine — and the values only a person can decide.

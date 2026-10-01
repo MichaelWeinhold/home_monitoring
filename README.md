@@ -291,6 +291,22 @@ uv run platform-notifier check-config   # broker, chat, topic — never prints t
 uv run platform-notifier run
 ```
 
+The bus answers for itself as well, and that is the one `install.sh` runs, because it
+needs no Telegram bot and no unit of its own:
+
+```bash
+uv run python -m home_platform.bus check-config   # host, port, account — never the password
+```
+
+**Under `production` the broker credential is required**, and one half of it is refused in
+every profile. A development run talks to an anonymous local broker, so the difference
+comes from the profile rather than from a config key — architecture rule 5. The check is
+offline on purpose: it says the credential is configured, never that the broker would
+accept it. Putting it in `.env` is safe long before mosquitto knows the account, since an
+anonymous broker ignores credentials it is offered, so the platform never has to gain a
+credential and lose its broker in the same minute. → `docs/MANUAL_STEPS.md`, *The
+credential every platform service carries*; #103.
+
 ## Development
 
 Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means

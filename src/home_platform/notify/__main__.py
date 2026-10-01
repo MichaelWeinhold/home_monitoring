@@ -72,7 +72,7 @@ def main() -> int:
     configure_logging(profile, arguments.log_level)
     env_file = Path(arguments.env_file)
     try:
-        broker = broker_settings(SERVICE, env_file)
+        broker = broker_settings(SERVICE, profile, env_file)
         settings = notifier_settings(env_file)
     except (BusError, NotifyError) as error:
         print(error, file=sys.stderr)

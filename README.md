@@ -66,6 +66,19 @@ what to do with it.
 requires you to tap a button in Telegram, and the recipient set is locked to the
 original thread participants.
 
+**A validation error never reaches a human unformatted.** pydantic attaches the
+input it rejected to the error it raises, and for two of the three failure shapes
+that input is the *whole* dict rather than one field: a required field missing
+while others are present, and a `model_validator` raising on a relationship
+between fields. Both print every value the model was given, so one
+`f"...: {error}"` on settings parsed from `.env` is a credential on stderr —
+which is how `platform-notifier check-config` came to print `PLATFORM_BOT_TOKEN`
+whenever `PLATFORM_CHAT_ID` was absent, the state a first run is in.
+`home_platform.validation.complaints` formats `loc` and `msg` from
+`error.errors(include_input=False)` and is the only way these are rendered. The
+trap worth knowing: a field-level failure prints only that field, so a test built
+on a bad value passes whether or not the leak is fixed. → #116.
+
 **Nothing listens on a port that anything else can reach.** Telegram runs on
 long-polling; every other connection is outbound, including the MQTT subscribers,
 which dial the broker. The platform UI is the one exception, and #8 decided how far

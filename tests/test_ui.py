@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
-from home_platform.ui.app import PACKAGE, build_app, event, status_strip
+from home_platform.ui.app import PACKAGE, ago, build_app, event, status_strip
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -97,19 +97,20 @@ async def test_the_status_strip_lists_services_in_order() -> None:
     text = client(board).get("/").text
 
     assert text.index("briefing") < text.index("notifier")
-    assert "degraded" in text
-    assert "2026-10-01 07:30" in text
+    assert 'data-state="degraded"' in text
+    assert 'data-state="online"' in text
+    assert 'datetime="2026-10-01T07:30:00+00:00"' in text
 
 
 def test_the_status_strip_escapes_what_a_service_reports() -> None:
-    rendered = status_strip([status("notifier", detail="<script>alert(1)</script>")])
+    rendered = status_strip([status("notifier", detail="<script>alert(1)</script>")], AT)
 
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
 
 
 def test_the_status_strip_says_when_nothing_has_reported() -> None:
-    assert "No service has reported" in status_strip([])
+    assert "No service has reported" in status_strip([], AT)
 
 
 async def test_the_board_follows_the_retained_status_topics() -> None:
@@ -128,7 +129,7 @@ async def test_the_board_follows_the_retained_status_topics() -> None:
 async def test_a_change_stream_starts_with_the_current_board_and_follows_it() -> None:
     board = StatusBoard()
     await board.record("notifier", status("notifier"))
-    changes = board.changes()
+    changes = board.changes(60)
 
     first = await anext(changes)
     pending = asyncio.ensure_future(anext(changes))
@@ -157,7 +158,9 @@ def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> 
     assert marker in Path(STATIC / name).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("name", ["htmx.min.js", "sse.js", "pico.classless.min.css"])
+@pytest.mark.parametrize(
+    "name", ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css"]
+)
 def test_the_app_serves_its_own_assets(name: str) -> None:
     response = client().get(f"/static/{name}")
 
@@ -167,7 +170,7 @@ def test_the_app_serves_its_own_assets(name: str) -> None:
 
 async def test_closing_the_board_ends_every_change_stream() -> None:
     board = StatusBoard()
-    changes = board.changes()
+    changes = board.changes(60)
     await anext(changes)
     pending = asyncio.ensure_future(anext(changes))
     await asyncio.sleep(0)
@@ -176,3 +179,36 @@ async def test_closing_the_board_ends_every_change_stream() -> None:
 
     with pytest.raises(StopAsyncIteration):
         await asyncio.wait_for(pending, timeout=1)
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "text"),
+    [
+        (timedelta(seconds=-5), "just now"),
+        (timedelta(seconds=59), "just now"),
+        (timedelta(minutes=12), "12 min ago"),
+        (timedelta(minutes=59, seconds=59), "59 min ago"),
+        (timedelta(hours=3, minutes=30), "3 h ago"),
+        (timedelta(days=2, hours=5), "2 d ago"),
+    ],
+)
+def test_a_status_says_how_long_ago_it_was_reported(elapsed: timedelta, text: str) -> None:
+    assert ago(AT, AT + elapsed) == text
+
+
+def test_the_strip_shows_the_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
+    rendered = status_strip([status("notifier")], AT + timedelta(minutes=12))
+
+    assert ">12 min ago</time>" in rendered
+    assert 'title="2026-10-01 ' in rendered
+
+
+async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:
+    board = StatusBoard()
+    await board.record("notifier", status("notifier"))
+    changes = board.changes(0.01)
+
+    first = await anext(changes)
+    second = await asyncio.wait_for(anext(changes), timeout=1)
+
+    assert first == second

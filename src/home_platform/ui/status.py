@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import suppress
 
 from home_platform.bus.contracts import ALL_SERVICE_STATUS, SystemStatus
 from home_platform.bus.port import Bus
@@ -29,12 +30,13 @@ class StatusBoard:
     def snapshot(self) -> list[SystemStatus]:
         return [self._services[name] for name in sorted(self._services)]
 
-    async def changes(self) -> AsyncIterator[list[SystemStatus]]:
+    async def changes(self, every: float) -> AsyncIterator[list[SystemStatus]]:
         seen = -1
         while True:
             async with self._changed:
-                while self._version == seen and not self._closed:
-                    await self._changed.wait()
+                if self._version == seen and not self._closed:
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(self._changed.wait(), every)
                 if self._closed:
                     return
                 seen = self._version

@@ -35,6 +35,7 @@ OPERATOR: Final = "operator"
 SERVICE_USER: Final = "briefing"
 SYSTEM: Final = "system"
 DEPLOYED_FILES: Final = ("config.toml", ".env")
+VENV_PYTHON: Final = ".venv/bin/python"
 DIRECTORIES: Final = (PRODUCTION_STATE.as_posix(), PRODUCTION_LOGS.as_posix())
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 ROOT_PLACEHOLDER: Final = "__ROOT__"
@@ -317,6 +318,14 @@ for path in {executable}; do
         echo "inexecutable $path"
     fi
 done
+interpreter=$(readlink -f {interpreter} 2>/dev/null || true)
+if [ -z "$interpreter" ]; then
+    echo "absent {interpreter}"
+elif sudo -n -u {user} test -x "$interpreter"; then
+    echo "interpreter $interpreter"
+else
+    echo "unreachable-interpreter $interpreter"
+fi
 """
 
 
@@ -328,6 +337,7 @@ def check_deployment(remote: Remote) -> str:
             root=remote.quoted_root,
             readable=" ".join(shlex.quote(str(remote.root / name)) for name in DEPLOYED_FILES),
             executable=" ".join(shlex.quote(path) for path in started),
+            interpreter=shlex.quote(str(remote.root / VENV_PYTHON)),
         )
     )
     if result.code != 0:
@@ -351,9 +361,21 @@ def check_deployment(remote: Remote) -> str:
             "let it in",
             PI_SECTION,
         )
+    unreachable = marked(result, "unreachable-interpreter")
+    if unreachable:
+        raise PreflightError(
+            f"{SERVICE_USER} cannot execute {unreachable[0]}, which is the interpreter named "
+            f"in the shebang of {', '.join(started)}. The console script being executable is "
+            "not enough: exec fails with 203/EXEC, and systemd reports that against the unit "
+            "rather than against the interpreter. uv keeps a managed interpreter under $HOME "
+            "unless UV_PYTHON_INSTALL_DIR says otherwise",
+            PI_SECTION,
+        )
+    interpreter = marked(result, "interpreter")
     return (
         f"{SERVICE_USER} can traverse {remote.root}, read {' and '.join(DEPLOYED_FILES)} and "
-        f"execute {', '.join(started)} — permissions only, no contents"
+        f"execute {', '.join(started)} via {interpreter[0] if interpreter else 'no interpreter'}"
+        " — permissions only, no contents"
     )
 
 

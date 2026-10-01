@@ -36,7 +36,11 @@ CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed
 UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
 CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
 ACCOUNT_REPLY = "writable /var/lib/briefing-agent\nwritable /var/log/briefing-agent\n"
-DEPLOYMENT_REPLY = f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
+INTERPRETER = "/opt/uv/python/cpython-3.12.13-linux-aarch64-gnu/bin/python3.12"
+DEPLOYMENT_REPLY = (
+    f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
+    f"interpreter {INTERPRETER}\n"
+)
 UNITS_REPLY = (
     "system running\n"
     "unit briefing-agent.service enabled active/running restarts=0 since=Tue 2026-09-30 07:00:01\n"
@@ -327,6 +331,41 @@ def test_sudo_refused_without_a_password_is_unknown_rather_than_good(
     assert "unknown rather than good" in error
     assert f"sudo -n -u {SERVICE_USER}" in error
     assert f'"{SUDO_SECTION}"' in error
+
+
+def test_an_interpreter_the_service_user_cannot_execute_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unreachable_python = "/home/michi/.local/share/uv/python/bin/python3.12"
+    ssh = healthy(
+        f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
+        f"unreachable-interpreter {unreachable_python}\n",
+        UNITS_REPLY,
+    )
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert unreachable_python in error
+    assert "shebang" in error
+    assert "203/EXEC" in error
+
+
+def test_the_success_line_says_where_the_interpreter_is(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy()
+
+    assert run(ssh) == 0
+    assert INTERPRETER in capsys.readouterr().out.splitlines()[DEPLOYMENT + 1]
+
+
+def test_the_interpreter_probed_is_the_one_the_environment_holds() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    assert f"readlink -f {ROOT}/.venv/bin/python" in ssh.scripts[DEPLOYMENT]
 
 
 def test_the_askable_gate_asks_as_the_service_user_rather_than_for_blanket_root() -> None:

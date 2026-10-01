@@ -60,6 +60,13 @@ def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None
     assert "will not widen one" in script
 
 
+def test_the_checkout_group_and_mode_are_set_before_they_are_tested(script: str) -> None:
+    assert script.index('sudo chmod 750 "$ROOT"') < script.index('if ! as_service test -x "$ROOT"')
+    assert script.index('sudo chgrp "$SERVICE_USER" "$ROOT"') < script.index(
+        'if ! as_service test -x "$ROOT"'
+    )
+
+
 def test_a_parent_it_cannot_repair_is_named_rather_than_opened(script: str) -> None:
     assert "first_unreachable" in script
     assert "refuses to widen anything" in script

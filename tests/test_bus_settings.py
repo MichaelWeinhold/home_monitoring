@@ -64,6 +64,17 @@ def test_half_a_credential_is_refused_in_every_profile(
             broker_settings("notifier", profile)
 
 
+def test_a_refusal_carries_no_value_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ANONYMOUS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("MQTT_PASSWORD", "hunter2")
+    with pytest.raises(BusError) as refused:
+        broker_settings("notifier", Profile.DEVELOPMENT)
+    assert "MQTT_USERNAME" in str(refused.value)
+    assert "hunter2" not in str(refused.value)
+    assert "input_value" not in str(refused.value)
+
+
 def test_production_refuses_an_anonymous_broker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

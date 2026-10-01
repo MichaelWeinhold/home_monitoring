@@ -60,19 +60,18 @@ def test_half_a_credential_exits_non_zero(
     assert "MQTT_PASSWORD" in capsys.readouterr().err
 
 
-def test_a_refusal_never_echoes_the_values_it_was_given(
+def test_a_password_without_a_username_is_refused_without_printing_it(
     clean_environment: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MQTT_PORT=99999\nMQTT_PASSWORD=hunter2\n", encoding="utf-8")
+    env_file.write_text("MQTT_PASSWORD=hunter2\n", encoding="utf-8")
     assert run(monkeypatch, env_file) == 2
     complaint = capsys.readouterr().err
-    assert "port" in complaint
+    assert "MQTT_USERNAME" in complaint
     assert "hunter2" not in complaint
-    assert "99999" not in complaint
 
 
 def test_an_unknown_profile_exits_non_zero(

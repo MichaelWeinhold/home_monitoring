@@ -8,6 +8,7 @@ from pydantic import Field, ValidationError
 
 from home_platform.bus.topics import Model
 from home_platform.notify.port import NotifyError
+from home_platform.validation import complaints
 
 SERVICE: Final = "notifier"
 
@@ -40,4 +41,4 @@ def notifier_settings(env_file: Path | None = None) -> NotifierSettings:
     try:
         return NotifierSettings.model_validate(values)
     except ValidationError as error:
-        raise NotifyError(f"platform notifier settings are invalid: {error}") from error
+        raise NotifyError(f"platform notifier settings are invalid: {complaints(error)}") from error

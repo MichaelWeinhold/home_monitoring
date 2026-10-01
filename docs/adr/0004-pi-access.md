@@ -198,9 +198,13 @@ in detail. What it checks, in this order:
    directories. `install.sh` creates both owned by `briefing`, so anything else means
    something made them another way.
 6. `[briefing]` — the service user can **traverse** the checkout, **read** `config.toml`
-   and `.env`, and **execute what `ExecStart` names**. Existence and permission only,
-   never contents (D7), and an absent file is told apart from an unreadable one because
-   the fixes differ.
+   and `.env`, and **execute what `ExecStart` names together with the interpreter its
+   shebang names**. Existence and permission only, never contents (D7), and an absent file
+   is told apart from an unreadable one because the fixes differ. The interpreter half was
+   added by #117 after this check reported green for four hours while the unit failed to
+   exec 1500 times: `ExecStart` names a console script, and the file the kernel actually
+   has to run is the interpreter behind it. `readlink -f` resolves it and reads no
+   contents.
 7. `[system]` — `systemctl is-system-running` and the platform units' `ActiveState`,
    reported, not judged.
 

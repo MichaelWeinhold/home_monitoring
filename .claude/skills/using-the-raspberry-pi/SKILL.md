@@ -44,7 +44,9 @@ not interchangeable:
 - `[briefing]` — checks 5–6, asked *as the service user* with
   `sudo -n -u briefing test`, because `briefing` is who the unit runs as. It has
   to be able to write the state and log directories, traverse the checkout, read
-  `config.toml` and `.env`, and execute what `ExecStart` names.
+  `config.toml` and `.env`, and execute both what `ExecStart` names **and the
+  interpreter that file's shebang names** — a console script is not the thing
+  the kernel has to exec. → #107, #117.
 
 A `[briefing]` failure is the one that looks like nothing is wrong: the operator
 can see every file, `install.sh` validates the configuration as the operator, and

@@ -66,6 +66,19 @@ what to do with it.
 requires you to tap a button in Telegram, and the recipient set is locked to the
 original thread participants.
 
+**A validation error never reaches a human unformatted.** pydantic attaches the
+input it rejected to the error it raises, and for two of the three failure shapes
+that input is the *whole* dict rather than one field: a required field missing
+while others are present, and a `model_validator` raising on a relationship
+between fields. Both print every value the model was given, so one
+`f"...: {error}"` on settings parsed from `.env` is a credential on stderr —
+which is how `platform-notifier check-config` came to print `PLATFORM_BOT_TOKEN`
+whenever `PLATFORM_CHAT_ID` was absent, the state a first run is in.
+`home_platform.validation.complaints` formats `loc` and `msg` from
+`error.errors(include_input=False)` and is the only way these are rendered. The
+trap worth knowing: a field-level failure prints only that field, so a test built
+on a bad value passes whether or not the leak is fixed. → #116.
+
 **Nothing listens on a port that anything else can reach.** Telegram runs on
 long-polling; every other connection is outbound, including the MQTT subscribers,
 which dial the broker. The platform UI is the one exception, and #8 decided how far
@@ -290,6 +303,22 @@ The notifier is a separate process with the same idea:
 uv run platform-notifier check-config   # broker, chat, topic — never prints the token
 uv run platform-notifier run
 ```
+
+The bus answers for itself as well, and that is the one `install.sh` runs, because it
+needs no Telegram bot and no unit of its own:
+
+```bash
+uv run python -m home_platform.bus check-config   # host, port, account — never the password
+```
+
+**Under `production` the broker credential is required**, and one half of it is refused in
+every profile. A development run talks to an anonymous local broker, so the difference
+comes from the profile rather than from a config key — architecture rule 5. The check is
+offline on purpose: it says the credential is configured, never that the broker would
+accept it. Putting it in `.env` is safe long before mosquitto knows the account, since an
+anonymous broker ignores credentials it is offered, so the platform never has to gain a
+credential and lose its broker in the same minute. → `docs/MANUAL_STEPS.md`, *The
+credential every platform service carries*; #103.
 
 ## Development
 

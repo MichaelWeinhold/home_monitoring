@@ -11,6 +11,7 @@ DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
 PLACEHOLDER = re.compile(r"__[A-Z]+__")
+STAGED = re.compile(r'^sed .*>"(\$\w+)"$', re.MULTILINE)
 
 
 @pytest.fixture(scope="module")
@@ -34,8 +35,17 @@ def test_every_placeholder_in_the_unit_is_substituted(script: str, unit: str) ->
         assert f"s|{placeholder}|" in script
 
 
-def test_the_rendered_unit_is_refused_if_a_placeholder_survives(script: str) -> None:
-    assert "grep -qE '__[A-Z]+__'" in script
+def test_the_placeholder_guard_reads_the_file_sed_writes(script: str) -> None:
+    written = STAGED.search(script)
+    assert written is not None
+    staged = written.group(1)
+
+    assert f"grep -qE '__[A-Z]+__' \"{staged}\"" in script
+    assert f'rm -f "{staged}"' in script
+
+
+def test_nothing_is_staged_in_tmp(script: str) -> None:
+    assert "/tmp" not in script
 
 
 def test_the_entry_point_it_demands_is_the_one_the_unit_starts(script: str, unit: str) -> None:
@@ -104,3 +114,15 @@ def test_only_the_environment_inside_the_checkout_is_removed(script: str) -> Non
 def test_the_env_file_is_set_to_a_mode_no_wider_than_640(script: str) -> None:
     modes = re.findall(r'sudo -n chmod (\d+) "\$ROOT/\.env"', script)
     assert modes == ["640"]
+
+
+def test_the_broker_credential_is_checked_under_the_production_profile(script: str) -> None:
+    checked = re.search(
+        r"HOME_PLATFORM_PROFILE=production [^\n]*python -m home_platform\.bus", script
+    )
+    assert checked is not None
+    assert '--env-file "$ROOT/.env" check-config' in script
+
+
+def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) -> None:
+    assert script.index("python -m home_platform.bus") < script.index("systemctl enable")

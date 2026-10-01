@@ -15,6 +15,7 @@ PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
+BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -131,6 +132,11 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config || fail "configuration rejected"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
+    --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
+the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
+one without the other is refused in every profile. This check never connects, so it says the
+credential is configured and never that the broker accepts it. See $BROKER"
 
 as_service test -x "$ENTRY_POINT" \
     || fail "$SERVICE_USER cannot execute $ENTRY_POINT, which is what ExecStart names.
@@ -152,15 +158,15 @@ pins argument for argument. See $ALLOWLIST"
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
 sed -e "s|__ROOT__|$ROOT|g" "$HERE/$UNIT" >"$STAGED_UNIT"
-if grep -qE '__[A-Z]+__' "/tmp/$UNIT"; then
-    rm -f "/tmp/$UNIT"
+if grep -qE '__[A-Z]+__' "$STAGED_UNIT"; then
+    rm -f "$STAGED_UNIT"
     fail "$UNIT still holds a placeholder this script does not substitute"
 fi
 sudo -n install -o root -g root -m 644 "$STAGED_UNIT" "/etc/systemd/system/$UNIT" \
     || fail "sudo refused the install of $STAGED_UNIT into /etc/systemd/system. The
 allowlist pins that exact source path, and it is a directory only the operator can write,
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
-rm -f "/tmp/$UNIT"
+rm -f "$STAGED_UNIT"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"

@@ -15,6 +15,7 @@ PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
+BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -131,6 +132,11 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config || fail "configuration rejected"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
+    --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
+the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
+one without the other is refused in every profile. This check never connects, so it says the
+credential is configured and never that the broker accepts it. See $BROKER"
 
 as_service test -x "$ENTRY_POINT" \
     || fail "$SERVICE_USER cannot execute $ENTRY_POINT, which is what ExecStart names.

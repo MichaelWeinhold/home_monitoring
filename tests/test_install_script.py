@@ -114,3 +114,15 @@ def test_only_the_environment_inside_the_checkout_is_removed(script: str) -> Non
 def test_the_env_file_is_set_to_a_mode_no_wider_than_640(script: str) -> None:
     modes = re.findall(r'sudo -n chmod (\d+) "\$ROOT/\.env"', script)
     assert modes == ["640"]
+
+
+def test_the_broker_credential_is_checked_under_the_production_profile(script: str) -> None:
+    checked = re.search(
+        r"HOME_PLATFORM_PROFILE=production [^\n]*python -m home_platform\.bus", script
+    )
+    assert checked is not None
+    assert '--env-file "$ROOT/.env" check-config' in script
+
+
+def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) -> None:
+    assert script.index("python -m home_platform.bus") < script.index("systemctl enable")

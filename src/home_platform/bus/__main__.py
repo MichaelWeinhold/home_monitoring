@@ -24,7 +24,8 @@ def check_config(profile: Profile, broker: BrokerSettings) -> int:
     if broker.is_anonymous:
         print("credential  none, and this profile allows an anonymous broker")
     else:
-        print(f"credential  {broker.username}, with a password of {len(broker.password or '')}")
+        length = len(broker.password or "")
+        print(f"credential  {broker.username}, with a password of {length} characters")
     return 0
 
 

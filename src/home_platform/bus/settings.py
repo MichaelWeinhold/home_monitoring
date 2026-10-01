@@ -41,6 +41,15 @@ class BrokerSettings(Model):
         return self
 
 
+def complaints(error: ValidationError) -> str:
+    found = []
+    for item in error.errors(include_url=False, include_input=False):
+        where = ".".join(str(part) for part in item["loc"])
+        message = item["msg"].removeprefix("Value error, ")
+        found.append(f"{where}: {message}" if where else message)
+    return "; ".join(found)
+
+
 def broker_settings(
     identifier: str, profile: Profile, env_file: Path | None = None
 ) -> BrokerSettings:
@@ -57,7 +66,7 @@ def broker_settings(
     try:
         settings = BrokerSettings.model_validate(values)
     except ValidationError as error:
-        raise BusError(f"broker settings are invalid: {error}") from error
+        raise BusError(f"broker settings are invalid: {complaints(error)}") from error
     if profile.is_production and settings.is_anonymous:
         where = env_file if env_file is not None else "the environment"
         raise BusError(

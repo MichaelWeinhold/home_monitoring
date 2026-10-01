@@ -338,9 +338,11 @@ What makes the order safe was measured on 2026-10-01, before anything was applie
 `deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
 matches the exact argument vector, so argument order in the script is load-bearing, the unit
 has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
-one. `tests/test_install_allowlist.py` reads both and fails if the script uses a privileged verb
-that is not below — but it cannot see the Pi, so the file here is still the only copy that
-matters.
+one. `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
+literal token in a `sudo -n` call has to match an entry below in the same position, and only a
+token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It cannot
+see the Pi, so the file here is still the only copy that matters, and it cannot check a target
+*under* `$ROOT` for the same reason.
 
 `/etc/sudoers.d/020_briefing-deploy`:
 

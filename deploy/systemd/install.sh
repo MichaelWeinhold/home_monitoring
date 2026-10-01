@@ -10,6 +10,8 @@ LOG_DIR="/var/log/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
 STAGED_UNIT="$STAGE_DIR/$UNIT"
+VENV_PYTHON="$ROOT/.venv/bin/python"
+PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
@@ -108,6 +110,18 @@ for name in config.toml .env; do
 not enough — the owner and the mode have to let $SERVICE_USER in. See $STEPS"
 done
 
+sudo -n install -d -o "$OWNER" -g "$SERVICE_USER" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
+    || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
+live so that it is not inside a home directory. The allowlist pins it argument for
+argument. See $ALLOWLIST"
+export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
+
+INTERPRETER="$(readlink -f "$VENV_PYTHON" 2>/dev/null || true)"
+if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
+    note "the environment's interpreter at $INTERPRETER is unreachable for $SERVICE_USER — rebuilding"
+    rm -rf "$ROOT/.venv"
+fi
+
 grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$UNIT" \
     || fail "$UNIT does not set HOME_PLATFORM_PROFILE=production"
 
@@ -121,6 +135,15 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-a
 as_service test -x "$ENTRY_POINT" \
     || fail "$SERVICE_USER cannot execute $ENTRY_POINT, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
+
+INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
+    || fail "$VENV_PYTHON does not resolve to an interpreter after uv sync"
+as_service test -x "$INTERPRETER" \
+    || fail "$SERVICE_USER cannot execute $INTERPRETER, which is the interpreter
+$ENTRY_POINT names in its shebang. The console script being executable is not enough: exec
+fails with 203/EXEC and systemd reports it as the unit, not as the interpreter. uv keeps a
+managed interpreter under \$HOME unless UV_PYTHON_INSTALL_DIR says otherwise, which this
+script sets to $PYTHON_DIR. See $STEPS"
 
 sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR" \
     || fail "sudo refused install -d for $STATE_DIR and $LOG_DIR, which the allowlist

@@ -82,6 +82,25 @@ def test_the_service_account_is_created_without_a_home_or_a_shell(script: str) -
     assert "--shell" in created.group(1)
 
 
+def test_the_interpreter_is_checked_and_not_only_the_console_script(script: str) -> None:
+    assert 'readlink -f "$VENV_PYTHON"' in script
+    sync = script.index('"$UV" sync')
+    assert script.index('rm -rf "$ROOT/.venv"') < sync
+    assert sync < script.rindex('as_service test -x "$INTERPRETER"')
+
+
+def test_a_managed_interpreter_is_installed_outside_any_home(script: str) -> None:
+    directory = re.search(r'^PYTHON_DIR="([^"]+)"', script, re.MULTILINE)
+    assert directory is not None
+    assert not directory.group(1).startswith("/home")
+    assert 'export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"' in script
+    assert script.index("export UV_PYTHON_INSTALL_DIR") < script.index('"$UV" sync')
+
+
+def test_only_the_environment_inside_the_checkout_is_removed(script: str) -> None:
+    assert re.findall(r"rm -rf (\S+)", script) == ['"$ROOT/.venv"']
+
+
 def test_the_env_file_is_set_to_a_mode_no_wider_than_640(script: str) -> None:
     modes = re.findall(r'sudo -n chmod (\d+) "\$ROOT/\.env"', script)
     assert modes == ["640"]

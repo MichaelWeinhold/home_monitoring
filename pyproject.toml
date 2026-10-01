@@ -45,6 +45,7 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
 ".claude/hooks/*.py" = ["S603", "S607"]
 "tests/test_git_commit_guard.py" = ["S603", "S607"]
+"tests/test_install_script.py" = ["S603", "S607"]
 # The bus contracts must use explicit TypeVars, so UP046/UP047 are wrong here.
 # PEP 695 classes get automatic variance inference, and a frozen dataclass whose
 # only type-carrying field is `type[P]` is inferred covariant — which makes

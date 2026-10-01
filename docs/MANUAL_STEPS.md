@@ -321,6 +321,8 @@ Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
     /var/lib/briefing-agent /var/log/briefing-agent
+Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
+    /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
     /etc/systemd/system/briefing-agent.service
@@ -333,7 +335,7 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_UNIT, BRIEFING_CTL
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_CTL
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
 ```
 

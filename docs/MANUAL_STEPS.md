@@ -93,11 +93,22 @@ missing from `.env`, and refuses one without the other in every profile (#103). 
 is offline: it reads `.env` and never connects, so it says the credential is *configured*,
 never that the broker would accept it.
 
-- [x] Put the platform account in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`. Both keys
-      are present in `/srv/home_monitoring/.env` — checked by key name, never by value, on
-      2026-10-01 while #107 was being fixed. **No broker account matches them yet**:
-      `mosquitto_passwd` has never run on this Pi, which is the first box in the next
-      subsection.
+- [x] Put the platform account in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`. Done on
+      2026-10-01: account `platform` in `/srv/home_monitoring/.env`, accepted by the install
+      that promoted 8118395. ⚠️ **This box read `[x]` for an hour while it was false.** The
+      evidence was "both keys are present", measured by key name — and both were present with
+      nothing after the `=`, copied from `.env.example` and never filled. `broker_settings()`
+      reads values with `if value:` after `dotenv_values()`, which strips quotes, so an empty
+      value and a missing key are the same thing to it and `MQTT_USERNAME=""` is empty too.
+      A key-name check cannot answer this; **this** can, and prints a count rather than a
+      value:
+      ```bash
+      /srv/home_monitoring/.venv/bin/python -c 'from dotenv import dotenv_values as d; v=d("/srv/home_monitoring/.env"); print(sum(1 for k in ("MQTT_USERNAME","MQTT_PASSWORD") if v.get(k)))'
+      ```
+      `2` is the pass. It printed `0` before the first deploy of 8118395, which is how the
+      false `[x]` was caught — by the install refusing, exactly as #103 intended. **No broker
+      account matches the credential yet**: `mosquitto_passwd` has never run on this Pi, which
+      is the first box in the next subsection.
 - [ ] Use that same account name when `mosquitto_passwd` creates it below, and change
       `.env` in the same sitting if the password chosen there differs. The two halves of
       one account live in two files, and nothing reconciles them automatically.

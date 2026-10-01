@@ -1,0 +1,17 @@
+{% if services %}
+<table>
+  <thead><tr><th>Service</th><th>State</th><th>Detail</th><th>Since</th></tr></thead>
+  <tbody>
+    {% for status in services %}
+    <tr>
+      <td>{{ status.service }}</td>
+      <td><mark>{{ status.state.value }}</mark></td>
+      <td>{{ status.detail }}</td>
+      <td>{% if status.at %}<time datetime="{{ status.at.isoformat() }}">{{ status.at.strftime("%Y-%m-%d %H:%M") }}</time>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No service has reported its status yet.</p>
+{% endif %}

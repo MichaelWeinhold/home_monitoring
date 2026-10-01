@@ -25,7 +25,7 @@ the briefing normalises to one `Signal` type.
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Service management | **Research.** See [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7) — registry, health, log aggregation, start/stop. |
-| Platform UI | **Research.** See [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8) — frontend stack for a Pi 5. |
+| Platform UI | **In progress.** `platform-ui`, HTMX on loopback with a live status strip — [#60](https://github.com/MichaelWeinhold/home_monitoring/issues/60). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8); the log view and the update button follow. |
 
 The design is in `docs/`:
 
@@ -303,6 +303,14 @@ The notifier is a separate process with the same idea:
 ```bash
 uv run platform-notifier check-config   # broker, chat, topic — never prints the token
 uv run platform-notifier run
+```
+
+So is the platform UI. It binds `127.0.0.1:8080` and nothing else, so it is opened on the
+same machine, or through a tunnel on the Pi:
+
+```bash
+uv run platform-ui check-config         # broker and the loopback address it will bind
+uv run platform-ui run                  # http://127.0.0.1:8080
 ```
 
 The bus answers for itself as well, and that is the one `install.sh` runs, because it

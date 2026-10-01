@@ -219,8 +219,13 @@ can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
 **`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
 creates the service account, lets it into the checkout, sets `.env` to
-`<owner>:briefing` 640, makes `config.toml` group-readable, and creates the state and log
-directories with the right owner. What it will **not** do is widen a home directory: given
+`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and log
+directories with the right owner, and keeps the Python interpreter out of a home directory
+by pointing `UV_PYTHON_INSTALL_DIR` at `/opt/uv/python`. ⚠️ That last one is not
+cosmetic: this project pins Python 3.12 and Debian 13 ships 3.13, so `uv` downloads its own
+interpreter — by default under `~/.local/share/uv/`, where the service account cannot reach
+it. The unit then dies with `203/EXEC` at the next restart, which is what happened on
+2026-10-01 (#107). What it will **not** do is widen a home directory: given
 a checkout it cannot let the service account into, it names the directory that blocks it
 and stops. So the boxes below are the two things a script cannot do — put the first copy
 of the code and a credential on the machine — and the values only a person can decide.
@@ -277,6 +282,164 @@ of that. **Nothing here needs doing again.**
       2026-10-01 — the unit starts `.venv/bin/briefing-agent` and needs no `$HOME`.
 - [x] `.env` as `michi:briefing` 640 — the one of the three that stays, and it is no
       longer hand-applied: `install.sh` sets it on every run (#95).
+
+## SSH and sudo on the Pi
+
+ADR 0004 D8 recommended this and #59 applies it. Three changes, and **the order is part of
+the change** — each one is a console step on a live host with a lockout failure mode.
+
+What makes the order safe was measured on 2026-10-01, before anything was applied:
+
+| Measured | Why it matters |
+|---|---|
+| `passwd -S michi` → `P` | a password exists, so removing passwordless `sudo` leaves `%sudo`'s password-gated `(ALL:ALL) ALL` behind it rather than no `sudo` at all |
+| `/etc/sudoers.d/010_pi-nopasswd` holds exactly `michi ALL=(ALL) NOPASSWD: ALL` | one file is the whole of passwordless root, so removing that file is the whole removal |
+| `/etc/ssh/sshd_config.d/` is empty, `Include` is line 12, and nothing is uncommented in `sshd_config` | a drop-in wins, and `apt` never has to merge a hand-edited file |
+| `passwd -S root` → `L`, and `/root/.ssh/authorized_keys` is 0 bytes | root SSH login is already impossible, so item 3 costs nothing |
+| the unit is **`ssh.service`** | not `sshd.service`. A reload aimed at the wrong name succeeds and does nothing |
+| `michi` is in `systemd-journal` | `journalctl -u` keeps working without `sudo`, so it needs no allowlist entry |
+
+### 1. The sudoers allowlist
+
+`deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
+matches the exact argument vector, so argument order in the script is load-bearing, the unit
+has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
+one. `tests/test_install_allowlist.py` reads both and fails if the script uses a privileged verb
+that is not below — but it cannot see the Pi, so the file here is still the only copy that
+matters.
+
+`/etc/sudoers.d/020_briefing-deploy`:
+
+```
+Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin briefing
+Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
+    /usr/bin/chmod 750 /srv/home_monitoring, \
+    /usr/bin/chown michi:briefing /srv/home_monitoring/.env, \
+    /usr/bin/chmod 640 /srv/home_monitoring/.env, \
+    /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
+    /usr/bin/chmod g+r /srv/home_monitoring/config.toml
+Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
+    /var/lib/briefing-agent /var/log/briefing-agent
+Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
+    /opt/uv /opt/uv/python
+Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
+    /etc/systemd/system/briefing-agent.service
+Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
+    /usr/bin/systemctl enable briefing-agent.service, \
+    /usr/bin/systemctl disable briefing-agent.service, \
+    /usr/bin/systemctl start briefing-agent.service, \
+    /usr/bin/systemctl stop briefing-agent.service, \
+    /usr/bin/systemctl restart briefing-agent.service
+Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
+
+michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_CTL
+michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
+```
+
+`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the service
+account and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
+0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
+**every** install after #101, so it is not an optional entry.
+
+Six things about that file are deliberate:
+
+- **The paths are the ones `secure_path` resolves** — `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
+  — so `/usr/bin/install` and `/usr/bin/systemctl`, confirmed present on the Pi.
+- **`BRIEFING_PROBE` takes no argument restriction and does not need one.** It runs as
+  `briefing`, prints nothing and changes nothing: it is how `install.sh` and
+  `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
+  this entry must survive the allowlist, or checks 5 and 6 become unaskable.
+- **No wildcard on a `systemctl` verb.** `systemctl edit` opens an editor as root, so the verbs
+  are listed one by one. `start`, `stop` and `disable` are there because the **Change** set in
+  `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent run them outside `install.sh`.
+- **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
+  stages the substituted unit in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not* in
+  `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
+  creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
+  and the `sudo install` that copies it, and root then installs that unit. That the staged path
+  is writable by `michi` grants nothing new — anything running as `michi` can already use every
+  verb in this file — and what the move buys is that no *other* account can win that race.
+- **`BRIEFING_REPAIR` pins the deployment checkout by name**, because sudoers matches a literal
+  argument vector and `chmod` with a free argument is root. The cost is a coupling worth
+  knowing: **moving the deployment checkout means editing this file too**, or the next deploy
+  stops at the first repair verb. `/srv/home_monitoring` is where it is, in the section above.
+
+⚠️ **What this does not buy.** Installing any unit file as root is root-equivalent by nature, so
+the allowlist does not stop `michi` escalating — nor is it meant to. It stops a *second* account
+doing it, it makes the privileged surface enumerable, and it means an agent holding the SSH key
+can no longer run an arbitrary root command. ADR 0004 D10 calls D2 "a sentence, not a lock"; it
+is now a sentence plus a lock on these verbs.
+
+- [ ] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
+      then validate it *before* it is in place and install it `root:root` mode `0440`:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      ```
+
+### 2. Removing blanket passwordless root
+
+This is the half that can lock the deploy path out, so each step ends in evidence:
+
+- [ ] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
+      only privilege, so this section cannot be applied until #59 is on `production`.
+- [ ] Deploy once with `010_pi-nopasswd` still in place, and confirm the unit restarts. This
+      proves the new staging path works while blanket `sudo` is still there to fall back on.
+- [ ] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
+      failure here is the allowlist being wrong rather than missing.
+- [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
+      `uv run python scripts/pi_preflight.py`. Both green is what "applied" means.
+      ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
+      `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd` and typing the password — `michi` is in
+      `%sudo`, so password-gated `sudo` survives this step by design.
+
+### 3. `PasswordAuthentication no`, and `PermitRootLogin no`
+
+Item 3 of ADR 0004 D8 was a question about the household rather than about this repository.
+**Decided `no` on 2026-10-01 under #59**, on the evidence in the table above: root's password is
+locked, its `authorized_keys` is empty, and there is one human account, so it is free today and
+it stops a key dropped into `/root/.ssh` later from becoming a login. Cockpit is unaffected —
+it authenticates through PAM, not `sshd`. → #64.
+
+`/etc/ssh/sshd_config.d/10-hardening.conf`:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+```
+
+`KbdInteractiveAuthentication no` is already the effective value and is written down anyway:
+with `UsePAM yes`, keyboard-interactive is the second route a password can take into `sshd`, and
+turning off only `PasswordAuthentication` is the usual way to leave it open.
+
+- [ ] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+- [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
+      `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
+      and log in from a **second** one before closing the first.
+- [ ] Confirm, which is also the evidence:
+      ```bash
+      sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
+      ```
+
+### What stops being passwordless, and is accepted rather than fixed
+
+- `sudo ss -tlnp` is in the observe set and starts asking for a password. Plain `ss -tln` still
+  lists the ports and silently omits the process names; the person types a password when the
+  names matter. No allowlist entry for it.
+- Cockpit may begin prompting where it did not. → #64.
+- Every remaining console step in this file — `chmod 700 /home/michi`, the `/srv` clone,
+  removing `/home/briefing`, `mosquitto_passwd` and the broker's `conf.d` listener file —
+  needs the password now. None of them is **denied**: `michi` is in `%sudo`, so
+  `(ALL:ALL) ALL` survives behind a password and only the deploy path is passwordless. That
+  is the intended effect.
+- **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
+  the deploy path. #60's UI unit is the first one this will apply to.
 
 ## Retired from the Pi
 

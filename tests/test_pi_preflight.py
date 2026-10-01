@@ -14,6 +14,7 @@ from pi_preflight import (
     PI_SECTION,
     ROOT_ENV,
     SERVICE_USER,
+    SUDO_SECTION,
     PreflightError,
     Result,
     entry_points,
@@ -28,6 +29,8 @@ ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
 AS_SERVICE = f"sudo -n -u {SERVICE_USER} test"
+ASKABLE = f"sudo -n -u {SERVICE_USER} true"
+BLANKET_ROOT = "sudo -n true"
 
 CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed25519_rpi\n"
 UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
@@ -323,6 +326,17 @@ def test_sudo_refused_without_a_password_is_unknown_rather_than_good(
     error = capsys.readouterr().err
     assert "unknown rather than good" in error
     assert f"sudo -n -u {SERVICE_USER}" in error
+    assert f'"{SUDO_SECTION}"' in error
+
+
+def test_the_askable_gate_asks_as_the_service_user_rather_than_for_blanket_root() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    for script in (ssh.scripts[ACCOUNT], ssh.scripts[DEPLOYMENT]):
+        assert ASKABLE in script
+        assert BLANKET_ROOT not in script
 
 
 def test_the_service_user_checks_ask_the_kernel_as_that_user() -> None:

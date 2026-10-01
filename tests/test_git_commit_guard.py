@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -12,11 +14,26 @@ GUARD = Path(__file__).resolve().parents[1] / ".claude" / "hooks" / "git_commit_
 WELL_FORMED = 'git commit -m "Chore(#45): enforce the git rules with settings and hooks"'
 
 
-def guard(command: str, cwd: Path, tool: str = "Bash") -> subprocess.CompletedProcess[str]:
-    payload = json.dumps({"tool_name": tool, "cwd": str(cwd), "tool_input": {"command": command}})
+SESSION = "11111111-2222-3333-4444-555555555555"
+PEER = "99999999-8888-7777-6666-555555555555"
+
+
+def guard(
+    command: str,
+    cwd: Path,
+    tool: str = "Bash",
+    session: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    payload: dict[str, object] = {
+        "tool_name": tool,
+        "cwd": str(cwd),
+        "tool_input": {"command": command},
+    }
+    if session is not None:
+        payload["session_id"] = session
     return subprocess.run(
         [sys.executable, str(GUARD)],
-        input=payload,
+        input=json.dumps(payload),
         capture_output=True,
         text=True,
         check=False,
@@ -28,9 +45,46 @@ def repository(path: Path, branch: str) -> Path:
     return path
 
 
+def git(arguments: list[str], cwd: Path) -> None:
+    subprocess.run(["git", *arguments], cwd=cwd, check=True, capture_output=True)
+
+
+def founding_commit(path: Path) -> None:
+    git(
+        [
+            "-c",
+            "user.email=tests@example.invalid",
+            "-c",
+            "user.name=Tests",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "root",
+        ],
+        path,
+    )
+
+
+def switched(path: Path, branch: str, session: str = SESSION) -> None:
+    assert guard(f"git checkout -b {branch}", path, session=session).returncode == 0
+    git(["checkout", "--quiet", "-b", branch], path)
+
+
+def record(path: Path, session: str = SESSION) -> Path:
+    return path / ".git" / "branch-intent" / f"{session}.txt"
+
+
 @pytest.fixture
 def feature_branch(tmp_path: Path) -> Path:
     return repository(tmp_path, "chore/agent-enforcement")
+
+
+@pytest.fixture
+def committed(tmp_path: Path) -> Path:
+    path = repository(tmp_path / "checkout", "chore/agent-enforcement")
+    founding_commit(path)
+    return path
 
 
 def test_a_well_formed_commit_passes(feature_branch: Path) -> None:
@@ -140,6 +194,112 @@ def test_another_tool_passes(feature_branch: Path) -> None:
 
 def test_an_amend_without_a_message_passes(feature_branch: Path) -> None:
     assert guard("git commit --amend --no-edit", feature_branch).returncode == 0
+
+
+def test_a_commit_on_the_recorded_branch_passes(feature_branch: Path) -> None:
+    switched(feature_branch, "chore/intent-guard")
+    assert guard(WELL_FORMED, feature_branch, session=SESSION).returncode == 0
+
+
+def test_a_commit_on_another_branch_is_blocked(feature_branch: Path) -> None:
+    switched(feature_branch, "chore/intent-guard")
+    git(["checkout", "--quiet", "-b", "chore/someone-else"], feature_branch)
+    result = guard(WELL_FORMED, feature_branch, session=SESSION)
+    assert result.returncode == 2
+    assert "chore/intent-guard" in result.stderr
+    assert "chore/someone-else" in result.stderr
+    assert str(record(feature_branch)) in result.stderr
+
+
+def test_a_commit_without_a_record_passes(feature_branch: Path) -> None:
+    assert guard(WELL_FORMED, feature_branch, session=SESSION).returncode == 0
+
+
+def test_a_commit_without_a_session_passes(feature_branch: Path) -> None:
+    switched(feature_branch, "chore/intent-guard")
+    git(["checkout", "--quiet", "-b", "chore/someone-else"], feature_branch)
+    assert guard(WELL_FORMED, feature_branch).returncode == 0
+
+
+def test_another_sessions_record_is_not_read(feature_branch: Path) -> None:
+    switched(feature_branch, "chore/intent-guard")
+    git(["checkout", "--quiet", "-b", "chore/someone-else"], feature_branch)
+    assert guard(WELL_FORMED, feature_branch, session=PEER).returncode == 0
+
+
+def test_a_second_switch_replaces_the_record(feature_branch: Path) -> None:
+    switched(feature_branch, "chore/first")
+    switched(feature_branch, "chore/second")
+    assert record(feature_branch).read_text().strip() == "chore/second"
+    assert guard(WELL_FORMED, feature_branch, session=SESSION).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git checkout -b chore/intent-guard",
+        "git checkout -B chore/intent-guard",
+        "git switch -c chore/intent-guard",
+        "git checkout --quiet -b chore/intent-guard",
+    ],
+)
+def test_every_switch_form_records_the_branch(feature_branch: Path, command: str) -> None:
+    assert guard(command, feature_branch, session=SESSION).returncode == 0
+    assert record(feature_branch).read_text().strip() == "chore/intent-guard"
+
+
+def test_a_plain_switch_to_an_existing_branch_records_it(committed: Path) -> None:
+    git(["branch", "chore/intent-guard"], committed)
+    assert guard("git switch chore/intent-guard", committed, session=SESSION).returncode == 0
+    assert record(committed).read_text().strip() == "chore/intent-guard"
+
+
+def test_a_path_checkout_records_nothing(committed: Path) -> None:
+    assert guard("git checkout README.md", committed, session=SESSION).returncode == 0
+    restore = "git checkout chore/agent-enforcement -- README.md"
+    assert guard(restore, committed, session=SESSION).returncode == 0
+    assert not record(committed).exists()
+    assert guard(WELL_FORMED, committed, session=SESSION).returncode == 0
+
+
+def test_a_renamed_worktree_branch_is_not_blocked(tmp_path: Path, committed: Path) -> None:
+    worktree = tmp_path / "tree"
+    command = f"git worktree add -b worktree-chore+intent {worktree}"
+    assert guard(command, committed, session=SESSION).returncode == 0
+    git(["worktree", "add", "--quiet", "-b", "worktree-chore+intent", str(worktree)], committed)
+    git(["branch", "-m", "chore/intent-guard"], worktree)
+    assert guard(WELL_FORMED, worktree, session=SESSION).returncode == 0
+
+
+def test_the_record_is_shared_across_worktrees(tmp_path: Path, committed: Path) -> None:
+    switched(committed, "chore/intent-guard")
+    worktree = tmp_path / "tree"
+    git(["worktree", "add", "--quiet", "-b", "chore/someone-else", str(worktree)], committed)
+    result = guard(WELL_FORMED, worktree, session=SESSION)
+    assert result.returncode == 2
+    assert "chore/intent-guard" in result.stderr
+    assert "chore/someone-else" in result.stderr
+
+
+def test_a_stale_record_is_pruned(feature_branch: Path) -> None:
+    records = record(feature_branch).parent
+    records.mkdir(parents=True)
+    stale = records / "00000000-0000-0000-0000-000000000000.txt"
+    stale.write_text("chore/ancient\n")
+    ancient = time.time() - 15 * 24 * 60 * 60
+    os.utime(stale, (ancient, ancient))
+    switched(feature_branch, "chore/intent-guard")
+    assert not stale.exists()
+    assert record(feature_branch).exists()
+
+
+def test_a_commit_on_a_protected_branch_outranks_the_record(tmp_path: Path) -> None:
+    path = repository(tmp_path, "chore/start")
+    switched(path, "chore/intent-guard")
+    git(["checkout", "--quiet", "-b", "main"], path)
+    result = guard(WELL_FORMED, path, session=SESSION)
+    assert result.returncode == 2
+    assert "commit on main" in result.stderr
 
 
 def test_malformed_input_passes(feature_branch: Path) -> None:

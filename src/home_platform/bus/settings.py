@@ -1,12 +1,13 @@
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, Self
 
 from dotenv import dotenv_values
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from home_platform.bus.topics import BusError, Model
+from home_platform.profile import Profile
 
 ENV_KEYS: Final = {
     "MQTT_HOST": "host",
@@ -14,6 +15,7 @@ ENV_KEYS: Final = {
     "MQTT_USERNAME": "username",
     "MQTT_PASSWORD": "password",
 }
+CREDENTIAL_KEYS: Final = ("MQTT_USERNAME", "MQTT_PASSWORD")
 
 
 class BrokerSettings(Model):
@@ -27,8 +29,21 @@ class BrokerSettings(Model):
     reconnect_min_seconds: float = Field(default=1.0, gt=0.0)
     reconnect_max_seconds: float = Field(default=60.0, gt=0.0)
 
+    @property
+    def is_anonymous(self) -> bool:
+        return self.username is None
 
-def broker_settings(identifier: str, env_file: Path | None = None) -> BrokerSettings:
+    @model_validator(mode="after")
+    def credential_is_whole(self) -> Self:
+        if (self.username is None) != (self.password is None):
+            missing = CREDENTIAL_KEYS[1] if self.password is None else CREDENTIAL_KEYS[0]
+            raise ValueError(f"{missing} is not set, and a broker account is both or neither")
+        return self
+
+
+def broker_settings(
+    identifier: str, profile: Profile, env_file: Path | None = None
+) -> BrokerSettings:
     values: dict[str, object] = {"identifier": identifier}
     sources: list[Mapping[str, str | None]] = []
     if env_file is not None and env_file.is_file():
@@ -40,6 +55,13 @@ def broker_settings(identifier: str, env_file: Path | None = None) -> BrokerSett
             if value:
                 values[name] = value
     try:
-        return BrokerSettings.model_validate(values)
+        settings = BrokerSettings.model_validate(values)
     except ValidationError as error:
         raise BusError(f"broker settings are invalid: {error}") from error
+    if profile.is_production and settings.is_anonymous:
+        where = env_file if env_file is not None else "the environment"
+        raise BusError(
+            f"the broker credential is required under the {profile} profile: set "
+            f"{CREDENTIAL_KEYS[0]} and {CREDENTIAL_KEYS[1]} in {where}"
+        )
+    return settings

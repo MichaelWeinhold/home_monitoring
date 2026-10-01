@@ -69,8 +69,10 @@ repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
 
 The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in
 #23. A broker already runs on the Pi and **it is bound to loopback**, so platform
-alerting works today with none of the steps below taken. Everything in this section is
-about the sensor nodes, which cannot reach the broker until a LAN listener is opened.
+alerting works today with none of the broker steps below taken. The rest of this section
+is about the sensor nodes, which cannot reach the broker until a LAN listener is opened.
+The one step that is not about them is the credential `.env` carries — it is a
+precondition of an install rather than of the listener, so it has its own subsection.
 
 - [x] Confirm the broker is the only thing from the old setup still expected on the
       Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
@@ -83,6 +85,34 @@ about the sensor nodes, which cannot reach the broker until a LAN listener is op
       The old `radio-listener` reached the broker from the same host, which is why
       nobody noticed. → ADR 0002's amendment, #57.
 
+### The credential every platform service carries
+
+**Before the next promotion, not with the listener.** Under the production profile
+`deploy/systemd/install.sh` refuses to install while `MQTT_USERNAME` / `MQTT_PASSWORD` are
+missing from `.env`, and refuses one without the other in every profile (#103). The check
+is offline: it reads `.env` and never connects, so it says the credential is *configured*,
+never that the broker would accept it.
+
+- [x] Put the platform account in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`. Both keys
+      are present in `/srv/home_monitoring/.env` — checked by key name, never by value, on
+      2026-10-01 while #107 was being fixed. **No broker account matches them yet**:
+      `mosquitto_passwd` has never run on this Pi, which is the first box in the next
+      subsection.
+- [ ] Use that same account name when `mosquitto_passwd` creates it below, and change
+      `.env` in the same sitting if the password chosen there differs. The two halves of
+      one account live in two files, and nothing reconciles them automatically.
+- [ ] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
+      three times while blanket passwordless `sudo` is being removed, and an install that
+      stops here fails for a missing credential rather than for the allowlist being wrong,
+      which is a confusing way to find out either one.
+
+Setting the credential this far ahead is free, which is the whole reason it goes first:
+with `allow_anonymous true` and no password file, mosquitto accepts a client that offers
+credentials and ignores them. The pair sits unused in `.env` until the account exists, and
+the platform never has to gain a credential and lose the broker in the same minute.
+`uv run python -m home_platform.bus check-config` prints what is configured, and never a
+password.
+
 ### Opening the listener to the LAN
 
 Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (decided
@@ -93,8 +123,9 @@ one component whose entire job is to be trusted.
 
 - [ ] Create a broker user per platform service and one per sensor node —
       `sudo mosquitto_passwd -c /etc/mosquitto/passwd platform` for the first, without
-      `-c` for each one after — and put the platform credentials in `.env` as
-      `MQTT_USERNAME` / `MQTT_PASSWORD`.
+      `-c` for each one after. **`platform` here is the name already in `.env` as
+      `MQTT_USERNAME`** — see *The credential every platform service carries* above, and
+      read it out of `.env` rather than retyping it from memory.
 - [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees:
       ```
       user platform
@@ -119,9 +150,12 @@ one component whose entire job is to be trusted.
       that is not there: `ss -tlnp | grep 1883` shows the LAN address, an anonymous
       `mosquitto_sub` is **refused**, and a sensor account is **refused** on
       `home/notify/telegram`.
-- [ ] Set `MQTT_USERNAME` / `MQTT_PASSWORD` for every platform service in the same
-      sitting. `allow_anonymous false` applies to loopback clients too, so the services
-      on the Pi stop connecting the moment that file lands, credential or not.
+- [ ] Confirm `MQTT_USERNAME` / `MQTT_PASSWORD` in `.env` are the account
+      `mosquitto_passwd` just created, for every platform service, in the same sitting.
+      `allow_anonymous false` applies to loopback clients too, so the services on the Pi
+      stop connecting the moment that file lands, and a credential that is merely
+      *present* stops being enough — from here on it has to be *right*. The install-time
+      check cannot tell the difference, because it never connects.
 
 ## Automatic updates on the Pi
 

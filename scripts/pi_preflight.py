@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -30,13 +31,22 @@ SSH_OPTIONS: Final = (
     "StrictHostKeyChecking=yes",
 )
 BRANCH: Final = "production"
+OPERATOR: Final = "operator"
 SERVICE_USER: Final = "briefing"
+SYSTEM: Final = "system"
 DEPLOYED_FILES: Final = ("config.toml", ".env")
 DIRECTORIES: Final = (PRODUCTION_STATE.as_posix(), PRODUCTION_LOGS.as_posix())
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+ROOT_PLACEHOLDER: Final = "__ROOT__"
+EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
 STEPS: Final = "docs/MANUAL_STEPS.md"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
 PI_SECTION: Final = "Raspberry Pi host"
+NO_SUDO: Final = (
+    f"whether {SERVICE_USER} may read what the unit reads is a question only the kernel "
+    f"answers, and asking it needs sudo -n -u {SERVICE_USER} test on the Pi. sudo refused "
+    "without a password, so the answer is unknown rather than good"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +87,7 @@ class Remote:
 @dataclass(frozen=True, slots=True)
 class Check:
     marker: str
+    principal: str
     run: Callable[[Remote], str]
 
 
@@ -129,12 +140,22 @@ def settings_of(output: str) -> dict[str, str]:
     return settings
 
 
-def absent_in(result: Result) -> list[str]:
-    return [value for key, value in reported(result.out) if key == "absent"]
+def marked(result: Result, marker: str) -> list[str]:
+    return [value for key, value in reported(result.out) if key == marker]
 
 
 def platform_units() -> list[str]:
     return sorted(unit.name for unit in UNIT_DIRECTORY.glob("*.service"))
+
+
+def entry_points(root: PurePosixPath) -> list[str]:
+    found: list[str] = []
+    for unit in sorted(UNIT_DIRECTORY.glob("*.service")):
+        started = EXEC_START.search(unit.read_text(encoding="utf-8"))
+        if started is None:
+            raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
+        found.append(started.group(1).replace(ROOT_PLACEHOLDER, str(root)))
+    return found
 
 
 def check_ssh(remote: Remote) -> str:
@@ -194,7 +215,9 @@ def check_uv(remote: Remote) -> str:
             "minimal PATH that holds neither ~/.local/bin nor an interactive shell's profile",
             PI_SECTION,
         )
-    return f"{version} at {path} — every later command on {remote.host} uses this absolute path"
+    return (
+        f"{version} at {path} — install.sh uses this absolute path, and nothing at runtime needs it"
+    )
 
 
 CHECKOUT_SCRIPT: Final = """
@@ -235,46 +258,101 @@ def check_checkout(remote: Remote) -> str:
     return f"{remote.root} is a clean {BRANCH} checkout at {facts.get('head', 'unknown')}"
 
 
-FILES_SCRIPT: Final = """
-root={root}
-for name in {names}; do
-    if [ -f "$root/$name" ]; then echo "present $name"; else echo "absent $name"; fi
-done
-"""
-
-
-def check_files(remote: Remote) -> str:
-    names = " ".join(shlex.quote(name) for name in DEPLOYED_FILES)
-    result = remote.remotely(FILES_SCRIPT.format(root=remote.quoted_root, names=names))
-    if result.code != 0:
-        raise PreflightError(
-            f"{remote.root} could not be read on {remote.host}: {detail(result)}", PI_SECTION
-        )
-    missing = absent_in(result)
-    if missing:
-        raise PreflightError(f"{remote.root} holds no {', '.join(missing)}", PI_SECTION)
-    return f"{' and '.join(DEPLOYED_FILES)} exist in {remote.root} — existence only, no contents"
-
-
 ACCOUNT_SCRIPT: Final = """
-if id {user} >/dev/null 2>&1; then echo "present user {user}"; else echo "absent user {user}"; fi
+if ! id {user} >/dev/null 2>&1; then echo "absent user {user}"; exit 0; fi
+if ! sudo -n true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
 for directory in {directories}; do
-    if [ -d "$directory" ]; then echo "present $directory"; else echo "absent $directory"; fi
+    if [ ! -d "$directory" ]; then
+        echo "absent $directory"
+    elif sudo -n -u {user} test -w "$directory"; then
+        echo "writable $directory"
+    else
+        echo "unwritable $directory"
+    fi
 done
 """
 
 
 def check_account(remote: Remote) -> str:
+    user = shlex.quote(SERVICE_USER)
     directories = " ".join(shlex.quote(directory) for directory in DIRECTORIES)
+    result = remote.remotely(ACCOUNT_SCRIPT.format(user=user, directories=directories))
+    if result.code != 0:
+        raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
+    if marked(result, "unaskable"):
+        raise PreflightError(NO_SUDO, PI_SECTION)
+    missing = marked(result, "absent")
+    if missing:
+        raise PreflightError(f"{remote.host} has no {', '.join(missing)}", PI_SECTION)
+    unwritable = marked(result, "unwritable")
+    if unwritable:
+        raise PreflightError(
+            f"{SERVICE_USER} cannot write {', '.join(unwritable)} — install.sh creates both "
+            f"owned by {SERVICE_USER}, so whatever made them did it another way",
+            PI_SECTION,
+        )
+    return f"user {SERVICE_USER} exists and can write {' and '.join(DIRECTORIES)}"
+
+
+DEPLOYMENT_SCRIPT: Final = """
+if ! sudo -n true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
+if ! sudo -n -u {user} test -x {root}; then echo "unreachable {root}"; exit 0; fi
+for path in {readable}; do
+    if [ ! -e "$path" ]; then
+        echo "absent $path"
+    elif sudo -n -u {user} test -r "$path"; then
+        echo "readable $path"
+    else
+        echo "unreadable $path"
+    fi
+done
+for path in {executable}; do
+    if [ ! -e "$path" ]; then
+        echo "absent $path"
+    elif sudo -n -u {user} test -x "$path"; then
+        echo "executable $path"
+    else
+        echo "inexecutable $path"
+    fi
+done
+"""
+
+
+def check_deployment(remote: Remote) -> str:
+    started = entry_points(remote.root)
     result = remote.remotely(
-        ACCOUNT_SCRIPT.format(user=shlex.quote(SERVICE_USER), directories=directories)
+        DEPLOYMENT_SCRIPT.format(
+            user=shlex.quote(SERVICE_USER),
+            root=remote.quoted_root,
+            readable=" ".join(shlex.quote(str(remote.root / name)) for name in DEPLOYED_FILES),
+            executable=" ".join(shlex.quote(path) for path in started),
+        )
     )
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
-    missing = absent_in(result)
+    if marked(result, "unaskable"):
+        raise PreflightError(NO_SUDO, PI_SECTION)
+    if marked(result, "unreachable"):
+        raise PreflightError(
+            f"{SERVICE_USER} cannot traverse {remote.root}, so the unit would be enabled and "
+            "never start. A deployment checkout inside a login user's home is the usual cause",
+            PI_SECTION,
+        )
+    missing = marked(result, "absent")
     if missing:
-        raise PreflightError(f"{remote.host} has no {', '.join(missing)}", PI_SECTION)
-    return f"user {SERVICE_USER} and {' and '.join(DIRECTORIES)} exist on {remote.host}"
+        raise PreflightError(f"{remote.root} holds no {', '.join(missing)}", PI_SECTION)
+    refused = marked(result, "unreadable") + marked(result, "inexecutable")
+    if refused:
+        raise PreflightError(
+            f"{SERVICE_USER} cannot use {', '.join(refused)} — the unit runs as "
+            f"{SERVICE_USER}, so existence is not enough and the owner and the mode have to "
+            "let it in",
+            PI_SECTION,
+        )
+    return (
+        f"{SERVICE_USER} can traverse {remote.root}, read {' and '.join(DEPLOYED_FILES)} and "
+        f"execute {', '.join(started)} — permissions only, no contents"
+    )
 
 
 UNITS_SCRIPT: Final = """
@@ -307,22 +385,25 @@ def check_units(remote: Remote) -> str:
 
 
 CHECKS: Final = (
-    Check("ok", check_ssh),
-    Check("ok", check_connection),
-    Check("ok", check_uv),
-    Check("ok", check_checkout),
-    Check("ok", check_files),
-    Check("ok", check_account),
-    Check("note", check_units),
+    Check("ok", OPERATOR, check_ssh),
+    Check("ok", OPERATOR, check_connection),
+    Check("ok", OPERATOR, check_uv),
+    Check("ok", OPERATOR, check_checkout),
+    Check("ok", SERVICE_USER, check_account),
+    Check("ok", SERVICE_USER, check_deployment),
+    Check("note", SYSTEM, check_units),
 )
+PRINCIPAL_WIDTH: Final = max(len(check.principal) for check in CHECKS) + 3
 
 
 def parser() -> argparse.ArgumentParser:
     built = argparse.ArgumentParser(
         prog="pi_preflight",
         description=(
-            "Check that this machine can reach the Raspberry Pi, and that what is on it is "
-            "what the deploy path expects, before anything there is changed."
+            "Check that this machine can reach the Raspberry Pi, that the service user can "
+            "reach what the unit reads, and that what is on the Pi is what the deploy path "
+            "expects, before anything there is changed. Every line names the principal whose "
+            "access it establishes."
         ),
     )
     built.add_argument("--host", default=os.environ.get(HOST_ENV), help=f"overrides {HOST_ENV}")
@@ -348,14 +429,15 @@ def main(
         return 2
     remote = Remote(host=host, root=PurePosixPath(root), run=run, resolve=resolve)
     for number, check in enumerate(CHECKS, start=1):
+        principal = f"[{check.principal}]"
         try:
             line = check.run(remote)
         except PreflightError as error:
             sys.stdout.flush()
-            print(f"{number} FAIL {error}", file=sys.stderr)
+            print(f"{number} FAIL {principal:<{PRINCIPAL_WIDTH}}{error}", file=sys.stderr)
             print(f'       fix it under {STEPS}, "{error.section}"', file=sys.stderr)
             return 1
-        print(f"{number} {check.marker:<4} {line}", flush=True)
+        print(f"{number} {check.marker:<4} {principal:<{PRINCIPAL_WIDTH}}{line}", flush=True)
     return 0
 
 

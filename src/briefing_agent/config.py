@@ -171,7 +171,7 @@ class Secrets(Section):
 
 def _describe(error: ValidationError, origin: str) -> str:
     lines = [f"{origin} is invalid:"]
-    for detail in error.errors():
+    for detail in error.errors(include_url=False, include_input=False):
         location = ".".join(str(part) for part in detail["loc"]) or "<root>"
         lines.append(f"  {location}: {detail['msg']}")
     return "\n".join(lines)

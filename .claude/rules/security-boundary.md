@@ -1,9 +1,10 @@
 ---
 paths:
   - "src/briefing_agent/**"
+  - "src/home_platform/**"
 ---
 
-# The trust boundaries in the agent
+# The trust boundaries
 
 The invariant is in the root instruction file and is deliberately **not**
 path-scoped: a security rule must not depend on a glob matching. This file is
@@ -38,6 +39,25 @@ Schemas on a trust boundary mirror the domain types as an explicit **allowlist**
 tap in Telegram. There is no human review gate on this repository, so the
 runtime send gate carries the weight alone — a merge gate delays code, it never
 stopped a send. **Weakening it is the one change worth stopping to think about.**
+
+## Settings and bus payloads
+
+Under `src/home_platform/**`, which is why this file loads there too. The agent's
+pipeline is not the only trust boundary: `.env` and the bus are the other two.
+
+- **A `ValidationError` is never interpolated into a message.**
+  `home_platform.validation.complaints` formats `loc` and `msg` from
+  `error.errors(include_input=False)`, and every site that reports a rejected
+  model goes through it. Unformatted, a missing field and a `model_validator`
+  each attach the model's **whole input** to the error, which is how
+  `platform-notifier check-config` printed `PLATFORM_BOT_TOKEN` whenever
+  `PLATFORM_CHAT_ID` was absent — the state a first run is in.
+- **A test for this has to use a leaking shape.** A field-level failure prints
+  only the offending value, so a test built on a bad port passes whether or not
+  the leak is fixed. Pin it to a missing field or to a model validator. → #116.
+- **`Model` is `extra="forbid"` and `frozen=True`**, so an unknown key in an MQTT
+  payload or a settings dict is a hard failure rather than a silent drop — the
+  allowlist rule above, applied to the bus.
 
 ## When a domain type grows
 

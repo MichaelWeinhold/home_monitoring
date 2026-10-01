@@ -8,6 +8,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from home_platform.bus.topics import BusError, Model
 from home_platform.profile import Profile
+from home_platform.validation import complaints
 
 ENV_KEYS: Final = {
     "MQTT_HOST": "host",
@@ -39,15 +40,6 @@ class BrokerSettings(Model):
             missing = CREDENTIAL_KEYS[1] if self.password is None else CREDENTIAL_KEYS[0]
             raise ValueError(f"{missing} is not set, and a broker account is both or neither")
         return self
-
-
-def complaints(error: ValidationError) -> str:
-    found = []
-    for item in error.errors(include_url=False, include_input=False):
-        where = ".".join(str(part) for part in item["loc"])
-        message = item["msg"].removeprefix("Value error, ")
-        found.append(f"{where}: {message}" if where else message)
-    return "; ".join(found)
 
 
 def broker_settings(

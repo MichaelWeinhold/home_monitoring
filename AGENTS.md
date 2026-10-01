@@ -164,6 +164,11 @@ strict schema with `additionalProperties: false` and **fail hard on an
 unexpected field**. **Check the Telegram chat ID before parsing an update.**
 **Extend a domain type and its boundary schema in the same commit.**
 
+**Never interpolate a `ValidationError` into a message anyone reads** — use
+`home_platform.validation.complaints`. A missing field and a `model_validator` both
+attach the model's whole input to the error, so `f"...: {error}"` on anything parsed
+from `.env` prints the secrets. → README, *Design commitments*; #116.
+
 This rule is not path-scoped, on purpose: a security rule must not depend on a
 glob matching. → `.claude/rules/security-boundary.md`, `docs/SECURITY.md`.
 

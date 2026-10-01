@@ -117,6 +117,16 @@ def test_decoding_refuses_an_unknown_field() -> None:
         decode(Sample, b'{"name": "probe", "at": "2026-09-01T06:45:00Z", "extra": 1}')
 
 
+def test_decoding_a_payload_missing_a_field_does_not_echo_the_payload() -> None:
+    with pytest.raises(BusError) as refused:
+        decode(Sample, b'{"name": "a-value-from-the-bus"}')
+
+    message = str(refused.value)
+    assert "at: " in message
+    assert "a-value-from-the-bus" not in message
+    assert "input_value" not in message
+
+
 def test_decoding_refuses_malformed_json() -> None:
     with pytest.raises(BusError, match="not a valid Sample"):
         decode(Sample, b"{not json")

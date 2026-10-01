@@ -4,6 +4,8 @@ from typing import Final, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from home_platform.validation import complaints
+
 SEPARATOR: Final = "/"
 SINGLE: Final = "+"
 MULTI: Final = "#"
@@ -127,4 +129,4 @@ def decode(model: type[P], raw: bytes) -> P:
     try:
         return model.model_validate_json(raw)
     except ValidationError as error:
-        raise BusError(f"payload is not a valid {model.__name__}: {error}") from error
+        raise BusError(f"payload is not a valid {model.__name__}: {complaints(error)}") from error

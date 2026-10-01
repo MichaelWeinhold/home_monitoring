@@ -68,16 +68,34 @@ repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
 ## MQTT broker
 
 The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in
-#23. A broker already runs on the Pi for the sensor nodes; these steps make it safe to
-put platform alerting on it.
+#23. A broker already runs on the Pi and **it is bound to loopback**, so platform
+alerting works today with none of the steps below taken. Everything in this section is
+about the sensor nodes, which cannot reach the broker until a LAN listener is opened.
 
-- [ ] Confirm the mosquitto version and that `allow_anonymous` is **off**.
-      ⚠️ The broker listens on the LAN so sensors can reach it. While anonymous access
-      is allowed, anything on the LAN can publish to `home/notify/telegram` and make
-      the Pi send Telegram messages.
-- [ ] Create a broker user per platform service (`mosquitto_passwd`), and put the
-      credentials in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`.
-- [ ] Write the ACL file so accounts are confined to their own subtrees:
+- [x] Confirm the broker is the only thing from the old setup still expected on the
+      Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
+      else publishes under `home/system/` or `telegram/`. See *Retired from the Pi*.
+- [x] Measure what the broker listens on, rather than assuming. Done on 2026-09-30
+      under #52: `127.0.0.1:1883` and `[::1]:1883`, `/etc/mosquitto/conf.d/` holding
+      only the packaged `README`, no password file, and `mosquitto.conf` the Debian
+      default. That is the mosquitto 2.x default — no listener configured means loopback
+      only, with anonymous connections permitted, so `allow_anonymous` is in fact **on**.
+      The old `radio-listener` reached the broker from the same host, which is why
+      nobody noticed. → ADR 0002's amendment, #57.
+
+### Opening the listener to the LAN
+
+Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (decided
+2026-10-01 under #57). ⚠️ **The listener is what makes `home/notify/telegram` reachable
+from anything on the LAN**, so every step here goes on *before* it, in one sitting. A
+broker that listens before it authenticates is an unauthenticated remote trigger for the
+one component whose entire job is to be trusted.
+
+- [ ] Create a broker user per platform service and one per sensor node —
+      `sudo mosquitto_passwd -c /etc/mosquitto/passwd platform` for the first, without
+      `-c` for each one after — and put the platform credentials in `.env` as
+      `MQTT_USERNAME` / `MQTT_PASSWORD`.
+- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees:
       ```
       user platform
       topic readwrite home/system/#
@@ -86,12 +104,24 @@ put platform alerting on it.
       user sensor-<name>
       topic write home/<room>/<device>/value
       ```
-- [ ] Restart mosquitto and verify with `mosquitto_sub` that a sensor account is
-      **refused** on `home/notify/telegram`. A rule nobody tested is a rule that
-      is not there.
-- [x] Confirm the broker is the only thing from the old setup still expected on the
-      Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
-      else publishes under `home/system/` or `telegram/`. See *Retired from the Pi*.
+- [ ] Write `/etc/mosquitto/conf.d/lan.conf`. Only this step takes the broker off
+      loopback, and it is deliberately the last one:
+      ```
+      listener 1883
+      allow_anonymous false
+      password_file /etc/mosquitto/passwd
+      acl_file /etc/mosquitto/acl
+      ```
+      ⚠️ `listener 1883` with no address binds every interface, loopback included. Do
+      **not** narrow it to the LAN address alone — the platform services connect to
+      `localhost`, which would then need a second `listener 1883 127.0.0.1` beside it.
+- [ ] Restart mosquitto and verify all three, because a rule nobody tested is a rule
+      that is not there: `ss -tlnp | grep 1883` shows the LAN address, an anonymous
+      `mosquitto_sub` is **refused**, and a sensor account is **refused** on
+      `home/notify/telegram`.
+- [ ] Set `MQTT_USERNAME` / `MQTT_PASSWORD` for every platform service in the same
+      sitting. `allow_anonymous false` applies to loopback clients too, so the services
+      on the Pi stop connecting the moment that file lands, credential or not.
 
 ## Automatic updates on the Pi
 

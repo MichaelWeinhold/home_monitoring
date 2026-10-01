@@ -427,7 +427,10 @@ turning off only `PasswordAuthentication` is the usual way to leave it open.
   names matter. No allowlist entry for it.
 - Cockpit may begin prompting where it did not. → #64.
 - Every remaining console step in this file — `chmod 700 /home/michi`, the `/srv` clone,
-  removing `/home/briefing` — needs the password now. That is the intended effect.
+  removing `/home/briefing`, `mosquitto_passwd` and the broker's `conf.d` listener file —
+  needs the password now. None of them is **denied**: `michi` is in `%sudo`, so
+  `(ALL:ALL) ALL` survives behind a password and only the deploy path is passwordless. That
+  is the intended effect.
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
   the deploy path. #60's UI unit is the first one this will apply to.
 

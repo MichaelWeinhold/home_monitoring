@@ -63,7 +63,7 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp <unit>
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
-sudo -n -u briefing test -r|-w|-x <path>
+sudo -n -u briefing true|test -r|-w|-x <path>
 ```
 
 The last line is the one addition that is not the person's own access: it asks
@@ -88,6 +88,24 @@ systemctl start|stop|restart|enable|disable <platform unit>
 
 Installation itself is `.claude/skills/promoting-to-production/SKILL.md`. It is
 not repeated here.
+
+## `sudo` on the Pi is an allowlist, not a blanket
+
+Only the verbs the deploy path needs are passwordless, and each is pinned to an
+exact argument vector. `docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*, holds the
+list; it is not repeated here. What it changes in practice:
+
+- **`sudo: a password is required` is a missing allowlist entry, not a broken Pi.**
+  Spell the unit in full — `briefing-agent.service`, never `briefing-agent` — and a
+  **new platform unit needs a new line in the allowlist** before it can be started
+  this way.
+- **`sudo ss -tlnp` now asks for a password.** Plain `ss -tln` still lists the ports
+  and silently omits the process names. `journalctl -u` is unaffected, because the
+  operator is in `systemd-journal`.
+- **Anything outside the list fails rather than prompting**, because a
+  non-interactive `ssh` command has no terminal to type a password into. That is the
+  first time the **Change** set above is a mechanism and not only a sentence — ADR
+  0004 D10 said it was a sentence, and for everything except these verbs it still is.
 
 ## Everything else is a person's console step
 

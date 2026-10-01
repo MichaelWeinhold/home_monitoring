@@ -42,10 +42,12 @@ EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
 STEPS: Final = "docs/MANUAL_STEPS.md"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
 PI_SECTION: Final = "Raspberry Pi host"
+SUDO_SECTION: Final = "SSH and sudo on the Pi"
 NO_SUDO: Final = (
     f"whether {SERVICE_USER} may read what the unit reads is a question only the kernel "
-    f"answers, and asking it needs sudo -n -u {SERVICE_USER} test on the Pi. sudo refused "
-    "without a password, so the answer is unknown rather than good"
+    f"answers, and asking it needs sudo -n -u {SERVICE_USER} on the Pi. sudo refused "
+    "without a password, so the answer is unknown rather than good — the allowlist has to "
+    f"let the operator run true and test as {SERVICE_USER}"
 )
 
 
@@ -260,7 +262,7 @@ def check_checkout(remote: Remote) -> str:
 
 ACCOUNT_SCRIPT: Final = """
 if ! id {user} >/dev/null 2>&1; then echo "absent user {user}"; exit 0; fi
-if ! sudo -n true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
+if ! sudo -n -u {user} true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
 for directory in {directories}; do
     if [ ! -d "$directory" ]; then
         echo "absent $directory"
@@ -280,7 +282,7 @@ def check_account(remote: Remote) -> str:
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
     if marked(result, "unaskable"):
-        raise PreflightError(NO_SUDO, PI_SECTION)
+        raise PreflightError(NO_SUDO, SUDO_SECTION)
     missing = marked(result, "absent")
     if missing:
         raise PreflightError(f"{remote.host} has no {', '.join(missing)}", PI_SECTION)
@@ -295,7 +297,7 @@ def check_account(remote: Remote) -> str:
 
 
 DEPLOYMENT_SCRIPT: Final = """
-if ! sudo -n true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
+if ! sudo -n -u {user} true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
 if ! sudo -n -u {user} test -x {root}; then echo "unreachable {root}"; exit 0; fi
 for path in {readable}; do
     if [ ! -e "$path" ]; then
@@ -331,7 +333,7 @@ def check_deployment(remote: Remote) -> str:
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
     if marked(result, "unaskable"):
-        raise PreflightError(NO_SUDO, PI_SECTION)
+        raise PreflightError(NO_SUDO, SUDO_SECTION)
     if marked(result, "unreachable"):
         raise PreflightError(
             f"{SERVICE_USER} cannot traverse {remote.root}, so the unit would be enabled and "

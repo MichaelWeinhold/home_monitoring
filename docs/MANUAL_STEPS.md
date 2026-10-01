@@ -231,26 +231,25 @@ of the code and a credential on the machine — and the values only a person can
       `command not found` while the same line typed into an interactive shell works.
       Use the absolute path `scripts/pi_preflight.py` prints. `install.sh` needs it;
       the running unit does not, because `ExecStart` is `.venv/bin/briefing-agent`.
-- [ ] Create the deployment checkout and check out `production`. It holds the real
+- [x] Create the deployment checkout and check out `production`. It holds the real
       `config.toml` and `.env` — both gitignored, so `git pull` leaves them alone.
+      Done 2026-10-01 under #86:
       ```bash
       sudo install -d -o michi -g michi /srv/home_monitoring
-      git clone <this repository> /srv/home_monitoring
-      git -C /srv/home_monitoring checkout production
+      git clone -b production <this repository> /srv/home_monitoring
       ```
-      That path is what `HOME_MONITORING_PI_ROOT` names. The group and the mode do not
-      have to be right either — `install.sh` sets them to `briefing` and 750.
-- [ ] Carry `config.toml` and `.env` over from the old checkout — they are gitignored, so
-      the clone does not bring them, and `.env` holds the `TOKEN_ENCRYPTION_KEY` that
-      decrypts the stored refresh tokens. The modes do not have to be right —
-      `install.sh` sets `.env` to `michi:briefing` 640 itself.
-      ```bash
-      cp -p /home/michi/home_monitoring/{config.toml,.env} /srv/home_monitoring/
-      ```
-- [ ] Remove the old checkout at `/home/michi/home_monitoring` once the unit runs from
-      `/srv`. It is replaced by the new one, not kept beside it — a second checkout on
-      the Pi is exactly what ADR 0004 D4 refuses to let a default guess at, and
-      `HOME_MONITORING_PI_ROOT` in the shell has to be updated to match.
+      That path is what `HOME_MONITORING_PI_ROOT` names. The group and the mode did not
+      have to be right — `install.sh` set them to `briefing` and 750, and
+      `/srv/home_monitoring` is `michi:briefing 750` today. `nobody` cannot traverse it;
+      `briefing` can.
+- [x] Carry `config.toml` and `.env` over from the old checkout. Done 2026-10-01. `cp -p`
+      left `.env` as `michi:michi` 640, which `briefing` could not read, and `install.sh`
+      repaired it to `michi:briefing` 640 on the same run — the modes genuinely did not
+      have to be right.
+- [x] Remove the old checkout at `/home/michi/home_monitoring`. Done 2026-10-01, with
+      `HOME_MONITORING_PI_ROOT` repointed at `/srv/home_monitoring`. It is replaced, not
+      kept beside the new one — a second checkout on the Pi is exactly what ADR 0004 D4
+      refuses to let a default guess at.
 - [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
       2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
       there; the value was never displayed.
@@ -259,23 +258,25 @@ of the code and a credential on the machine — and the values only a person can
 - [ ] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
       logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
 
-### Hand-applied on 2026-09-30, and to be undone
+### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
-The first install needed three console changes that are **not** in any git history. They
-are here because ADR 0004 D2 requires the Pi's state to stay derivable from the tip of
-`production` plus this file, and each one is a workaround for a defect #86 fixes, not a
-setting to keep.
+The first install needed three console changes that were in no git history. They are kept
+here because ADR 0004 D2 requires the Pi's state to stay derivable from the tip of
+`production` plus this file, and the record of a workaround that has been removed is part
+of that. **Nothing here needs doing again.**
 
-- [ ] `sudo chmod 711 /home/michi` — made the home directory traversable by every
-      account on the Pi so `briefing` could reach the checkout inside it. **Revert to
-      `sudo chmod 700 /home/michi`** once the checkout is at `/srv/home_monitoring`.
-- [ ] `sudo install -d -o briefing -g briefing -m 700 /home/briefing` — `ExecStart` was
-      `uv run`, and `uv` wants a cache under `$HOME`; the account is
-      `--no-create-home`, so the unit crash-looped on
-      `Failed to initialize cache at /home/briefing/.cache/uv`. **Remove the directory**
-      — the unit now starts `.venv/bin/briefing-agent` and needs no `$HOME` at all.
-- [x] `.env` as `michi:briefing` 640 — the one of the three that stays. It is a box
-      above now, not a workaround.
+- [x] `sudo chmod 711 /home/michi` — made the home directory traversable by every account
+      on the Pi so `briefing` could reach the checkout inside it. Reverted to `700` on
+      2026-10-01 once the checkout moved to `/srv/home_monitoring`;
+      `sudo -n -u briefing test -x /home/michi` is false again, which is the condition
+      `install.sh` and the preflight now both refuse on.
+- [x] `sudo install -d -o briefing -g briefing -m 700 /home/briefing` — `ExecStart` was
+      `uv run`, and `uv` wants a cache under `$HOME`; the account is `--no-create-home`,
+      so the unit crash-looped on
+      `Failed to initialize cache at /home/briefing/.cache/uv`. Directory removed on
+      2026-10-01 — the unit starts `.venv/bin/briefing-agent` and needs no `$HOME`.
+- [x] `.env` as `michi:briefing` 640 — the one of the three that stays, and it is no
+      longer hand-applied: `install.sh` sets it on every run (#95).
 
 ## Retired from the Pi
 

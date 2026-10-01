@@ -16,6 +16,13 @@
   it names commands an agent may not issue ad hoc, not work that has to stay a person's
   forever. `install.sh` now runs `useradd`, `chgrp` and `chmod` itself, which is the
   resolution D2 was always pointing at.
+- **Amended:** 2026-10-01 under #59, when D8's second item landed. **D2's observe entry reads
+  `sudo -n -u briefing true|test`**, and every privileged verb the script runs is now pinned in
+  a sudoers allowlist rather than covered by blanket passwordless root. The preflight's own gate
+  was `sudo -n true`, which asks for exactly the blanket root the allowlist removes — so it
+  would have turned every `[briefing]` check unaskable on the day the allowlist went in, with
+  nothing wrong on the Pi. The decision is unchanged: both forms ask the kernel a question as
+  the service user and print nothing.
 
 ## Context
 
@@ -107,17 +114,17 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
-sudo -n -u briefing test -r|-w|-x <path>
+sudo -n -u briefing true|test -r|-w|-x <path>
 ```
 
-The last line was added by the #86 amendment and is the only entry that is not the
-person's own access. It asks the kernel whether the **service user** may use a path, which
-is what the corrected D3 is built from. It is in the observe set because it changes
-nothing, prints nothing and reads no contents — and because the alternative, inferring
-the answer from `stat` output and the group list, is reimplementing the permission check
-in order to get it wrong. It is also the one entry an allowlist could take away: D8's
-second item must keep `-u briefing test`, or the deployment checks silently become
-unaskable.
+The last line was added by the #86 amendment and widened from `test` to `true|test` by
+#59, and is the only entry that is not the person's own access. It asks the kernel whether
+the **service user** may use a path, which is what the corrected D3 is built from. It is in
+the observe set because it changes nothing, prints nothing and reads no contents — and
+because the alternative, inferring the answer from `stat` output and the group list, is
+reimplementing the permission check in order to get it wrong. It is also the one entry an
+allowlist could take away: D8's second item must keep `-u briefing test`, or the deployment
+checks silently become unaskable.
 
 **Change — only these, and only on platform units:**
 

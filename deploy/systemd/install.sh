@@ -8,8 +8,11 @@ SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
 LOG_DIR="/var/log/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
+STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
+STAGED_UNIT="$STAGE_DIR/$UNIT"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
+ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -21,7 +24,7 @@ note() {
 }
 
 as_service() {
-    sudo -u "$SERVICE_USER" "$@"
+    sudo -n -u "$SERVICE_USER" "$@"
 }
 
 is_login_home() {
@@ -52,12 +55,13 @@ OWNER="$(stat -c %U "$ROOT")"
 
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
     note "creating the service account $SERVICE_USER"
-    sudo useradd --system --user-group --no-create-home --shell "$NOLOGIN" "$SERVICE_USER" \
-        || fail "could not create the service account $SERVICE_USER"
+    sudo -n useradd --system --user-group --no-create-home --shell "$NOLOGIN" "$SERVICE_USER" \
+        || fail "could not create the service account $SERVICE_USER. See $ALLOWLIST"
 fi
 
 as_service true || fail "cannot run a command as $SERVICE_USER, so nothing below can be
-proven about the account the unit runs as. See $STEPS"
+proven about the account the unit runs as. sudo asks for a password unless true and test
+as $SERVICE_USER are allowed. See $STEPS and $ALLOWLIST"
 
 if is_login_home "$ROOT"; then
     fail "$ROOT is a login user's home directory. This script will not widen one — move
@@ -65,8 +69,10 @@ the deployment checkout somewhere the service account may be let into. See $STEP
 fi
 
 note "setting $ROOT to group $SERVICE_USER, mode 750 — owner stays $OWNER"
-sudo chgrp "$SERVICE_USER" "$ROOT" || fail "could not set the group of $ROOT"
-sudo chmod 750 "$ROOT" || fail "could not set the mode of $ROOT"
+sudo -n chgrp "$SERVICE_USER" "$ROOT" \
+    || fail "could not set the group of $ROOT. See $ALLOWLIST"
+sudo -n chmod 750 "$ROOT" \
+    || fail "could not set the mode of $ROOT. See $ALLOWLIST"
 
 if ! as_service test -x "$ROOT"; then
     BLOCKED="$(first_unreachable "$ROOT" || true)"
@@ -79,13 +85,17 @@ the workaround, not the fix. Move the checkout instead. See $STEPS"
 fi
 
 note "setting $ROOT/.env to $OWNER:$SERVICE_USER 640"
-sudo chown "$OWNER:$SERVICE_USER" "$ROOT/.env" || fail "could not set the owner of $ROOT/.env"
-sudo chmod 640 "$ROOT/.env" || fail "could not set the mode of $ROOT/.env"
+sudo -n chown "$OWNER:$SERVICE_USER" "$ROOT/.env" \
+    || fail "could not set the owner of $ROOT/.env. See $ALLOWLIST"
+sudo -n chmod 640 "$ROOT/.env" \
+    || fail "could not set the mode of $ROOT/.env. See $ALLOWLIST"
 
 if ! as_service test -r "$ROOT/config.toml"; then
     note "letting $SERVICE_USER read $ROOT/config.toml"
-    sudo chgrp "$SERVICE_USER" "$ROOT/config.toml" || fail "could not set the group of $ROOT/config.toml"
-    sudo chmod g+r "$ROOT/config.toml" || fail "could not set the mode of $ROOT/config.toml"
+    sudo -n chgrp "$SERVICE_USER" "$ROOT/config.toml" \
+        || fail "could not set the group of $ROOT/config.toml. See $ALLOWLIST"
+    sudo -n chmod g+r "$ROOT/config.toml" \
+        || fail "could not set the mode of $ROOT/config.toml. See $ALLOWLIST"
 fi
 
 as_service test -x "$ROOT" \
@@ -112,19 +122,29 @@ as_service test -x "$ENTRY_POINT" \
     || fail "$SERVICE_USER cannot execute $ENTRY_POINT, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
 
-sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR"
+sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR" \
+    || fail "sudo refused install -d for $STATE_DIR and $LOG_DIR, which the allowlist
+pins argument for argument. See $ALLOWLIST"
 
-sed -e "s|__ROOT__|$ROOT|g" "$HERE/$UNIT" >"/tmp/$UNIT"
+mkdir -p "$STAGE_DIR"
+chmod 700 "$STAGE_DIR"
+sed -e "s|__ROOT__|$ROOT|g" "$HERE/$UNIT" >"$STAGED_UNIT"
 if grep -qE '__[A-Z]+__' "/tmp/$UNIT"; then
     rm -f "/tmp/$UNIT"
     fail "$UNIT still holds a placeholder this script does not substitute"
 fi
-sudo install -o root -g root -m 644 "/tmp/$UNIT" "/etc/systemd/system/$UNIT"
+sudo -n install -o root -g root -m 644 "$STAGED_UNIT" "/etc/systemd/system/$UNIT" \
+    || fail "sudo refused the install of $STAGED_UNIT into /etc/systemd/system. The
+allowlist pins that exact source path, and it is a directory only the operator can write,
+because the file it names becomes a root-owned unit. See $ALLOWLIST"
 rm -f "/tmp/$UNIT"
 
-sudo systemctl daemon-reload
-sudo systemctl enable "$UNIT"
-sudo systemctl restart "$UNIT"
+sudo -n systemctl daemon-reload \
+    || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
+sudo -n systemctl enable "$UNIT" \
+    || fail "sudo refused systemctl enable $UNIT. See $ALLOWLIST"
+sudo -n systemctl restart "$UNIT" \
+    || fail "sudo refused systemctl restart $UNIT. See $ALLOWLIST"
 
 sleep 3
 systemctl is-active --quiet "$UNIT" || {

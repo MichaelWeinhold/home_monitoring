@@ -96,14 +96,11 @@ put platform alerting on it.
 ## Automatic updates on the Pi
 
 Everything here belongs to #12 and is decided in
-`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts.
+`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts — **except
+the deploy key, which moved to *The Pi's GitHub credential* below.** It was filed here
+until #86, which is wrong: the first *manual* install clones the repository too, so it
+needs a credential whether or not #12 has started.
 
-- [ ] Generate an SSH key on the Pi and add it to this repository as a
-      **read-only deploy key** (Settings → Deploy keys). Read-only matters: it is
-      repo-scoped by construction, cannot reach the REST API, and does not expire,
-      so there is nothing to rotate.
-- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is
-      actually used, and confirm `git fetch` works as the service user.
 - [ ] Install the updater script to `/usr/local/sbin/`, **outside the checkout**.
       ⚠️ It must not run from a file `git pull` rewrites — bash reads scripts
       incrementally and a script replaced mid-run misbehaves unpredictably.
@@ -165,26 +162,90 @@ and in no tracked source or config (ADR 0004 D4).
       network check 1 fails saying so, and there is nothing to work around — no tunnel
       exists today.
 
+## The Pi's GitHub credential
+
+The Pi clones and pulls this repository, so it holds a credential for it. What it should
+hold is a **read-only deploy key**: repo-scoped by construction, unable to reach the REST
+API, and it does not expire, so there is nothing to rotate.
+
+- [ ] Generate an SSH key on the Pi and add the public half to this repository as a
+      read-only deploy key (Settings → Deploy keys).
+- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is the
+      credential actually used, and confirm `git fetch` works in the checkout.
+- [ ] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
+      `~/.ssh/id_ed25519`, which authenticates as the **account** and therefore has write
+      access to every repository the account owns — routed in silently by a global
+      `url.git@github.com:.insteadof=https://github.com/` in the Pi's git config. A host
+      that only ever needs to read one repository should not hold that. Remove the key
+      from the Pi, or scope it, once the deploy key works. → #86.
+
 ## Raspberry Pi host
+
+The deployment checkout is **`/srv/home_monitoring`**, owner `michi`, group `briefing`,
+mode 750 — the operator pulls and runs `install.sh`, the service user reads, nobody else
+gets in. It is deliberately **not** under a home directory: the unit runs as `briefing`,
+`/home/michi` is `drwx------`, and a checkout below it is a unit that enables cleanly and
+can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
 - [x] `uv` installed for the login user. 0.10.8 at `/home/michi/.local/bin/uv`,
       confirmed on 2026-09-30 under #52. ⚠️ It is **not** on the `PATH` a
       non-interactive `ssh` command gets, so `ssh <alias> 'uv sync'` fails with
       `command not found` while the same line typed into an interactive shell works.
-      Use the absolute path `scripts/pi_preflight.py` prints.
-- [ ] Clone this repository on the Pi and check out `production`. That directory is
-      what `HOME_MONITORING_PI_ROOT` names, and it holds the real `config.toml` and
-      `.env` — both gitignored, so `git pull` leaves them alone.
-- [ ] `sudo useradd --system --no-create-home briefing`
-- [ ] `sudo mkdir -p /var/lib/briefing-agent /var/log/briefing-agent`
-- [ ] `sudo chown briefing:briefing /var/lib/briefing-agent /var/log/briefing-agent`
-- [ ] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`:
+      Use the absolute path `scripts/pi_preflight.py` prints. `install.sh` needs it;
+      the running unit does not, because `ExecStart` is `.venv/bin/briefing-agent`.
+- [x] `sudo useradd --system --no-create-home briefing`. Done 2026-09-30 under #52.
+- [ ] Create the deployment checkout and check out `production`. It holds the real
+      `config.toml` and `.env` — both gitignored, so `git pull` leaves them alone.
       ```bash
-      python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+      sudo install -d -o michi -g briefing -m 750 /srv/home_monitoring
+      git clone <this repository> /srv/home_monitoring
+      git -C /srv/home_monitoring checkout production
       ```
-- [ ] `chmod 600 .env` and `chown briefing .env`
-- [ ] Set `latitude` / `longitude` in `config.toml` (currently a Munich placeholder).
-- [ ] Confirm the Pi's timezone matches `[general] timezone`.
+      That path is what `HOME_MONITORING_PI_ROOT` names.
+- [ ] Carry `config.toml` and `.env` over from the old checkout — they are gitignored, so
+      the clone does not bring them, and `.env` holds the `TOKEN_ENCRYPTION_KEY` that
+      decrypts the stored refresh tokens. Keep the modes: `.env` ends up `michi:briefing`
+      640 again.
+      ```bash
+      cp -p /home/michi/home_monitoring/{config.toml,.env} /srv/home_monitoring/
+      ```
+- [ ] Remove the old checkout at `/home/michi/home_monitoring` once the unit runs from
+      `/srv`. It is replaced by the new one, not kept beside it — a second checkout on
+      the Pi is exactly what ADR 0004 D4 refuses to let a default guess at, and
+      `HOME_MONITORING_PI_ROOT` in the shell has to be updated to match.
+- [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
+      2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
+      there; the value was never displayed.
+- [x] `chown michi:briefing .env && chmod 640 .env`. Done 2026-09-30. ⚠️ **Not
+      `chown briefing`**, which this file used to say: `install.sh` runs `check-config`
+      against `.env` as the invoking user, and the agent reads the same file as
+      `briefing` through `--env-file`, so one owner cannot satisfy both. 640 with group
+      `briefing` satisfies both and leaves the file unreadable by anyone else. → #86.
+- [ ] The state and log directories need **no** step: `install.sh` creates
+      `/var/lib/briefing-agent` and `/var/log/briefing-agent` owned by `briefing`, mode
+      750. Nothing to do by hand, and `sudo mkdir` beforehand only risks the wrong owner.
+- [ ] Set `latitude` / `longitude` in `config.toml`. ⚠️ Still the Munich placeholder
+      `48.1372, 11.5756`, so today's weather is for the wrong place.
+- [ ] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
+      logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
+
+### Hand-applied on 2026-09-30, and to be undone
+
+The first install needed three console changes that are **not** in any git history. They
+are here because ADR 0004 D2 requires the Pi's state to stay derivable from the tip of
+`production` plus this file, and each one is a workaround for a defect #86 fixes, not a
+setting to keep.
+
+- [ ] `sudo chmod 711 /home/michi` — made the home directory traversable by every
+      account on the Pi so `briefing` could reach the checkout inside it. **Revert to
+      `sudo chmod 700 /home/michi`** once the checkout is at `/srv/home_monitoring`.
+- [ ] `sudo install -d -o briefing -g briefing -m 700 /home/briefing` — `ExecStart` was
+      `uv run`, and `uv` wants a cache under `$HOME`; the account is
+      `--no-create-home`, so the unit crash-looped on
+      `Failed to initialize cache at /home/briefing/.cache/uv`. **Remove the directory**
+      — the unit now starts `.venv/bin/briefing-agent` and needs no `$HOME` at all.
+- [x] `.env` as `michi:briefing` 640 — the one of the three that stays. It is a box
+      above now, not a workaround.
 
 ## Retired from the Pi
 

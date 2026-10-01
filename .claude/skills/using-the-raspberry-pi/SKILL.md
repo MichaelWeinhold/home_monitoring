@@ -29,15 +29,31 @@ from one laptop to the next, and a guessed checkout path that *finds something*
 would validate the wrong directory. `docs/MANUAL_STEPS.md`, *Reaching the Pi from
 a laptop*, is where they are written down.
 
-Check 3 prints the absolute path of `uv` on the Pi. **Use that path in every
-later command.** A non-interactive `ssh` command gets a minimal `PATH`, so
+Check 3 prints the absolute path of `uv` on the Pi. **Use that path when you run
+`install.sh`.** A non-interactive `ssh` command gets a minimal `PATH`, so
 `ssh <alias> 'uv sync'` fails with `command not found` while the same command
-typed in an interactive shell works.
+typed in an interactive shell works. `uv` is build-time only — the unit starts
+`.venv/bin/briefing-agent` directly, so nothing at runtime needs it.
 
-Checks 4–6 fail until the first install has happened: today the Pi has no
-checkout, no `briefing` user and no state or log directories. That is the
-preflight working, not the preflight broken. Say which check failed and what it
-means, and do not work around it.
+**Every line names the principal whose access it establishes**, and the two are
+not interchangeable:
+
+- `[operator]` — checks 1–4, the person's login reaching the host, the Pi's
+  `uv`, and the deployment checkout being a clean `production` checkout. The
+  operator is who runs `git pull` and `install.sh`, so these are theirs.
+- `[briefing]` — checks 5–6, asked *as the service user* with
+  `sudo -n -u briefing test`, because `briefing` is who the unit runs as. It has
+  to be able to write the state and log directories, traverse the checkout, read
+  `config.toml` and `.env`, and execute what `ExecStart` names.
+
+A `[briefing]` failure is the one that looks like nothing is wrong: the operator
+can see every file, `install.sh` validates the configuration as the operator, and
+the unit is still enabled and unable to start. Read the failing line's principal
+before concluding anything. → ADR 0004 D3, amended under #86.
+
+When a check cannot be performed — `sudo -n` refuses, so the kernel cannot be
+asked on `briefing`'s behalf — the preflight **fails** rather than passing. An
+unknown answer is not a good answer.
 
 ## Observe — always allowed
 
@@ -47,7 +63,15 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp <unit>
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
+sudo -n -u briefing test -r|-w|-x <path>
 ```
+
+The last line is the one addition that is not the person's own access: it asks
+the kernel whether the **service user** may use a path, and it is what checks 5
+and 6 are built from. It prints nothing, reads no contents, and is the only
+honest way to answer the question — inferring it from `stat` output would
+reimplement the permission check and get it wrong. → ADR 0004 D2, amended
+under #86.
 
 **`systemctl is-active` is not health.** With `Restart=on-failure` a
 crash-looping unit reads as active between attempts, so a report never says "it
@@ -87,8 +111,9 @@ The Pi holds `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`.
 - **Never** `cat .env`, **never** `env`, **never** a bare `systemctl show` — it
   prints `Environment=` lines, which is why the observe set names the four
   properties it may ask for.
-- The preflight checks that `config.toml` and `.env` **exist**. It never reads
-  them, and neither does anything else.
+- The preflight checks that `config.toml` and `.env` exist **and that
+  `briefing` may read them** — `test -e` and `test -r`, never the contents. It
+  tells an absent file apart from an unreadable one, because the fixes differ.
 - **Journal output is treated as secret-bearing.** A `structlog` exception can
   carry a token into a log line. Reading it to diagnose is the point; pasting it
   into an issue, a PR, a commit message or a chat message without having read it

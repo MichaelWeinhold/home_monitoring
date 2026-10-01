@@ -209,6 +209,14 @@ profile before installing anything — so the pre-install check exercises the sa
 the running unit will. One service, `briefing-agent.service`, `After=network-online.target`.
 It does not depend on `mosquitto` today; when the MQTT signal source lands, it will.
 
+**`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
+`install.sh` uses `uv` to sync the environment and to validate the configuration; the
+running unit calls the entry point directly, so the service account needs no `uv`, no
+`$HOME` and no package cache. **The deployment checkout therefore has to be readable by
+the service user**, which a checkout inside a login user's home is not — `install.sh`
+asks the kernel, with `sudo -u briefing test`, before it writes a unit that could only
+fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
+
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points

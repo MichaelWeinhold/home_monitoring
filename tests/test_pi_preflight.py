@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -12,25 +13,27 @@ from pi_preflight import (
     LAPTOP_SECTION,
     PI_SECTION,
     ROOT_ENV,
+    SERVICE_USER,
     PreflightError,
     Result,
+    entry_points,
     main,
     platform_units,
 )
 
 HOST = "rp5"
-ROOT = "/home/michi/home_monitoring"
+ROOT = "/srv/home_monitoring"
+ENTRY_POINT = f"{ROOT}/.venv/bin/briefing-agent"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
-CONNECTION, UV, CHECKOUT, FILES, ACCOUNT, UNITS = range(6)
+CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
+AS_SERVICE = f"sudo -n -u {SERVICE_USER} test"
 
 CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed25519_rpi\n"
 UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
 CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
-FILES_REPLY = "present config.toml\npresent .env\n"
-ACCOUNT_REPLY = (
-    "present user briefing\npresent /var/lib/briefing-agent\npresent /var/log/briefing-agent\n"
-)
+ACCOUNT_REPLY = "writable /var/lib/briefing-agent\nwritable /var/log/briefing-agent\n"
+DEPLOYMENT_REPLY = f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
 UNITS_REPLY = (
     "system running\n"
     "unit briefing-agent.service enabled active/running restarts=0 since=Tue 2026-09-30 07:00:01\n"
@@ -70,8 +73,8 @@ def healthy(*replaced: Result | str) -> Ssh:
         "",
         UV_REPLY,
         CHECKOUT_REPLY,
-        FILES_REPLY,
         ACCOUNT_REPLY,
+        DEPLOYMENT_REPLY,
         UNITS_REPLY,
     ]
     return Ssh(*replies[: len(replies) - len(replaced)], *replaced)
@@ -88,8 +91,34 @@ def test_a_reachable_pi_passes_every_check(capsys: pytest.CaptureFixture[str]) -
 
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == len(CHECKS)
-    assert "/home/michi/.local/bin/uv" in lines[2]
-    assert "reported, not judged" in lines[6]
+    assert "/home/michi/.local/bin/uv" in lines[UV + 1]
+    assert "reported, not judged" in lines[UNITS + 1]
+
+
+def test_every_line_names_the_principal_whose_access_it_establishes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy()
+
+    assert run(ssh) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[2] for line in lines] == [
+        "[operator]",
+        "[operator]",
+        "[operator]",
+        "[operator]",
+        f"[{SERVICE_USER}]",
+        f"[{SERVICE_USER}]",
+        "[system]",
+    ]
+
+
+def test_a_failure_names_the_principal_as_well(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = healthy(f"unreachable {ROOT}\n", UNITS_REPLY)
+
+    assert run(ssh) == 1
+    assert f"FAIL [{SERVICE_USER}]" in capsys.readouterr().err
 
 
 def test_neither_input_has_a_default(
@@ -175,6 +204,13 @@ def test_uv_missing_from_the_non_interactive_path_fails(capsys: pytest.CaptureFi
     assert len(ssh.calls) == 3
 
 
+def test_uv_is_reported_as_a_build_time_tool(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = healthy()
+
+    assert run(ssh) == 0
+    assert "nothing at runtime needs it" in capsys.readouterr().out.splitlines()[UV + 1]
+
+
 def test_an_absent_checkout_says_install_has_never_run(capsys: pytest.CaptureFixture[str]) -> None:
     ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "absent\n")
 
@@ -206,30 +242,106 @@ def test_a_dirty_checkout_fails_before_anything_else_is_read(
     assert len(ssh.calls) == 4
 
 
-def test_a_missing_env_file_is_named_and_not_read(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = healthy("present config.toml\nabsent .env\n", ACCOUNT_REPLY, UNITS_REPLY)
+def test_a_missing_service_account_names_it(capsys: pytest.CaptureFixture[str]) -> None:
+    ssh = healthy(f"absent user {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY)
 
     assert run(ssh) == 1
 
     error = capsys.readouterr().err
-    assert ".env" in error
+    assert f"user {SERVICE_USER}" in error
     assert f'"{PI_SECTION}"' in error
 
 
-def test_a_missing_service_account_names_every_absent_thing(
+def test_a_state_directory_the_service_user_cannot_write_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ssh = healthy(
-        "absent user briefing\nabsent /var/lib/briefing-agent\npresent /var/log/briefing-agent\n",
+        "unwritable /var/lib/briefing-agent\nwritable /var/log/briefing-agent\n",
+        DEPLOYMENT_REPLY,
         UNITS_REPLY,
     )
 
     assert run(ssh) == 1
 
     error = capsys.readouterr().err
-    assert "user briefing" in error
-    assert "/var/lib/briefing-agent" in error
+    assert "cannot write /var/lib/briefing-agent" in error
     assert "/var/log/briefing-agent" not in error
+
+
+def test_a_root_the_service_user_cannot_traverse_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy(f"unreachable {ROOT}\n", UNITS_REPLY)
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert f"cannot traverse {ROOT}" in error
+    assert "enabled and never start" in error
+    assert "login user's home" in error
+
+
+def test_an_unreadable_env_file_is_told_apart_from_a_missing_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    absent = healthy(f"readable {ROOT}/config.toml\nabsent {ROOT}/.env\n", UNITS_REPLY)
+
+    assert run(absent) == 1
+    assert "holds no" in capsys.readouterr().err
+
+    unreadable = healthy(
+        f"readable {ROOT}/config.toml\nunreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n",
+        UNITS_REPLY,
+    )
+
+    assert run(unreadable) == 1
+
+    error = capsys.readouterr().err
+    assert f"cannot use {ROOT}/.env" in error
+    assert "existence is not enough" in error
+
+
+def test_an_entry_point_the_service_user_cannot_execute_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy(
+        f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\ninexecutable {ENTRY_POINT}\n",
+        UNITS_REPLY,
+    )
+
+    assert run(ssh) == 1
+    assert f"cannot use {ENTRY_POINT}" in capsys.readouterr().err
+
+
+def test_sudo_refused_without_a_password_is_unknown_rather_than_good(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy("unaskable sudo\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "unknown rather than good" in error
+    assert f"sudo -n -u {SERVICE_USER}" in error
+
+
+def test_the_service_user_checks_ask_the_kernel_as_that_user() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    assert AS_SERVICE in ssh.scripts[ACCOUNT]
+    assert AS_SERVICE in ssh.scripts[DEPLOYMENT]
+    assert AS_SERVICE not in ssh.scripts[CHECKOUT]
+
+
+def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    assert entry_points(PurePosixPath(ROOT)) == [ENTRY_POINT]
+    assert ENTRY_POINT in ssh.scripts[DEPLOYMENT]
 
 
 def test_a_crash_looping_unit_is_reported_rather_than_judged(
@@ -241,7 +353,7 @@ def test_a_crash_looping_unit_is_reported_rather_than_judged(
 
     assert run(ssh) == 0
 
-    line = capsys.readouterr().out.splitlines()[6]
+    line = capsys.readouterr().out.splitlines()[UNITS + 1]
     assert "degraded" in line
     assert "restarts=17" in line
 
@@ -260,22 +372,24 @@ def test_no_remote_script_can_print_a_secret() -> None:
             assert set(properties.split(",")) <= SHOW_PROPERTIES
 
 
-def test_the_deployed_files_are_checked_for_existence_only() -> None:
+def test_the_deployed_files_are_checked_for_permission_only() -> None:
     ssh = healthy()
 
     run(ssh)
 
-    script = ssh.scripts[FILES]
-    assert all(name in script for name in DEPLOYED_FILES)
-    assert "-f" in script
+    script = ssh.scripts[DEPLOYMENT]
+    assert all(f"{ROOT}/{name}" in script for name in DEPLOYED_FILES)
+    assert "-e" in script
+    assert "-r" in script
 
 
 def test_a_root_with_a_space_is_quoted() -> None:
     ssh = healthy()
 
-    main(["pi_preflight", "--host", HOST, "--root", "/home/michi/home monitoring"], ssh, resolver)
+    main(["pi_preflight", "--host", HOST, "--root", "/srv/home monitoring"], ssh, resolver)
 
-    assert "'/home/michi/home monitoring'" in ssh.scripts[CHECKOUT]
+    assert "'/srv/home monitoring'" in ssh.scripts[CHECKOUT]
+    assert "'/srv/home monitoring'" in ssh.scripts[DEPLOYMENT]
 
 
 def test_the_units_reported_are_the_ones_this_repository_ships() -> None:

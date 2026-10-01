@@ -2,9 +2,12 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "includeGitInstructions": false,
   "attribution": {
-    "commit": false,
-    "pr": false,
-    "sessionUrl": true
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "worktree": {
+    "baseRef": "fresh"
   },
   "hooks": {
     "PreToolUse": [

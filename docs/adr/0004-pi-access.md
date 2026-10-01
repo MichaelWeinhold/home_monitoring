@@ -5,6 +5,13 @@
 - **Issue:** #52
 - **Supersedes:** nothing. It decides how a *developer machine* reaches the Pi. How the
   *platform* updates itself is ADR 0001 and is untouched.
+- **Amended:** 2026-10-01 under #86, after the first real install. **D3 is corrected** and
+  **D2 gains one command**. The seven checks D3 enumerated all establish the *operator's*
+  access; the unit runs as `briefing`, and nothing asked about that principal — so the
+  preflight passed seven green checks against a unit that could not start. D3 now names a
+  principal per check and the checks about the deployment are asked as the service user.
+  The decision itself — a script, not a checklist — is unchanged and was never in
+  question.
 
 ## Context
 
@@ -96,7 +103,17 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
+sudo -n -u briefing test -r|-w|-x <path>
 ```
+
+The last line was added by the #86 amendment and is the only entry that is not the
+person's own access. It asks the kernel whether the **service user** may use a path, which
+is what the corrected D3 is built from. It is in the observe set because it changes
+nothing, prints nothing and reads no contents — and because the alternative, inferring
+the answer from `stat` output and the group list, is reimplementing the permission check
+in order to get it wrong. It is also the one entry an allowlist could take away: D8's
+second item must keep `-u briefing test`, or the deployment checks silently become
+unaskable.
 
 **Change — only these, and only on platform units:**
 
@@ -132,24 +149,52 @@ not run, and a checklist nobody executed is a checklist that passes. `scripts/` 
 already under `mypy strict` and `ruff` in the Definition of Done, so the preflight is
 checked the same as everything else.
 
-What it checks, in this order, each one a thing that is actually broken on some machine
-today:
+**Every check names the principal whose access it establishes.** That is the #86
+correction, and it is the part this decision originally left unsaid rather than got wrong
+in detail. What it checks, in this order:
 
-1. `ssh` is on `PATH`, and `ssh -G <alias>` resolves the alias — which is also how the
-   hostname, user and key path are read rather than written down (D4).
-2. A connection with `BatchMode=yes`, `ConnectTimeout`, and
+1. `[operator]` — `ssh` is on `PATH`, and `ssh -G <alias>` resolves the alias, which is
+   also how the hostname, user and key path are read rather than written down (D4).
+2. `[operator]` — a connection with `BatchMode=yes`, `ConnectTimeout`, and
    **`StrictHostKeyChecking=yes`**. Host identity is `known_hosts`' job and it is
    already good at it; the preflight adds no fingerprint logic of its own, it only
    refuses to fall back to a prompt or to `accept-new`.
-3. `uv` resolves on the remote, and the preflight **prints the absolute path it found**.
-   Every later command uses that path.
-4. The checkout exists, is a git repository, is on `production`, and
+3. `[operator]` — `uv` resolves on the remote, and the preflight **prints the absolute
+   path it found**. `install.sh` uses that path; nothing at runtime does, because the unit
+   starts `.venv/bin/briefing-agent` directly.
+4. `[operator]` — the checkout exists, is a git repository, is on `production`, and
    `git status --porcelain` is empty. A dirty deployment checkout is the state in which
-   `git pull` fails halfway.
-5. `config.toml` and `.env` exist in it — **existence only, never contents** (D7).
-6. The service user and the state and log directories exist.
-7. `systemctl is-system-running` and the platform units' `ActiveState`, reported, not
-   judged.
+   `git pull` fails halfway. The operator is the principal here because the operator is
+   who pulls.
+5. `[briefing]` — the service user exists, and **can write** the state and log
+   directories. `install.sh` creates both owned by `briefing`, so anything else means
+   something made them another way.
+6. `[briefing]` — the service user can **traverse** the checkout, **read** `config.toml`
+   and `.env`, and **execute what `ExecStart` names**. Existence and permission only,
+   never contents (D7), and an absent file is told apart from an unreadable one because
+   the fixes differ.
+7. `[system]` — `systemctl is-system-running` and the platform units' `ActiveState`,
+   reported, not judged.
+
+**Why the principal had to become explicit.** The first version of this list read as
+seven facts about the Pi. It is not: checks 1–4 establish what the person at the laptop
+can reach, and the unit runs as `User=briefing`. The first real install produced seven
+green checks, exit 0, and a unit that could never start — the deployment checkout sat
+inside `/home/michi`, mode `drwx------`, so `briefing` could not traverse to the
+`config.toml` that `install.sh` had just validated **as the operator**. Every check was a
+faithful implementation of what this ADR asked for, and the thing that noticed was
+`install.sh`'s own `sleep 3; is-active` gate, three seconds after it had enabled the unit.
+#86 carries the layout fix; this is the verification half.
+
+So checks 5 and 6 are asked with `sudo -n -u briefing test`, which is in D2's observe set
+for that reason. Two consequences worth stating:
+
+- **An unaskable check fails.** If `sudo -n` refuses, the preflight does not pass with a
+  caveat — it exits non-zero saying the answer is unknown. Rule 8's principle again: an
+  unknown answer that reads as a good one is the failure mode, not the missing privilege.
+- **The executable checked is read out of the unit file** in this repository, with
+  `__ROOT__` substituted, rather than written down a second time. A unit whose `ExecStart`
+  changes takes the check with it, and a unit with no `ExecStart` is an error.
 
 When something is absent it says so and stops. Architecture rule 8's principle applies
 even though no `Capability` is involved: a plausible-looking answer about a host you
@@ -293,7 +338,9 @@ skill, which loads when it is used.
 **`install.sh` is the only write path, so it has to be good enough to be the only one.**
 It already checks `uv`, `config.toml`, `.env`, the service user and the profile, and
 ADR 0001 D6 has already found its `sleep 3; is-active` health check wanting. That is now
-a single point of failure by design.
+a single point of failure by design. Under #86 it also refuses a `$ROOT` the service user
+cannot traverse or read, and refuses an entry point it cannot execute — before it writes
+the unit, rather than three seconds after enabling it.
 
 ## Alternatives considered
 
@@ -336,3 +383,17 @@ procedure, two files, and the pair drifts.
 
 **The preflight as a checklist inside the skill** instead of a script. Rejected by
 ADR 0003 D5. A checklist is a rule that did not run whenever the skill does not trigger.
+
+**A check 8 bolted on to the original six**, asking about the service user beside the
+existing checks rather than correcting them. Rejected under #86: it treats a wrong subject
+as a missing item, and it leaves checks 4–6 asserting the operator's reach forever, which
+is exactly the reading that produced seven green checks against a dead unit. The principal
+is now part of what every check states. **Reopened by** nothing — a new check still has
+to name its principal.
+
+**Inferring the service user's access from `stat` and the group list**, so the preflight
+needs no `sudo`. Rejected under #86: it reimplements the kernel's permission check in
+Python, where setgid bits, supplementary groups, ACLs and every parent directory in the
+path are each a way to be confidently wrong. `sudo -n -u briefing test` asks the system
+that owns the answer. **Reopened by** the sudoers allowlist (D8, item 2) removing the
+verb — at which point the honest move is to add it back to the allowlist, not to guess.

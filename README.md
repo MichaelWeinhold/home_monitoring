@@ -129,9 +129,13 @@ Payloads are pydantic models serialised as JSON — validated on receive, and re
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
 
-**The broker needs ACLs.** It listens on the LAN so sensor nodes can reach it, and
-without per-user ACLs anything on that LAN can publish to `home/notify/telegram` and
-make the Pi send messages. See `docs/MANUAL_STEPS.md`.
+**The broker needs ACLs before it needs a LAN listener.** Today it has neither: it is
+bound to loopback and accepts anonymous clients, which is mosquitto's default and was
+never noticed because the only client it ever had ran on the same host. The sensor nodes
+are meant to reach it, and the moment a listener is opened, anything on the LAN can
+publish to `home/notify/telegram` and make the Pi send messages — so the per-user
+credentials and the ACL go on first, in the same sitting. ADR 0002 D8 and its amendment
+say why; `docs/MANUAL_STEPS.md` has the steps in order.
 
 ## Alerting
 

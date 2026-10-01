@@ -4,6 +4,15 @@
 - **Date:** 2026-09-01
 - **Issue:** #23
 - **Supersedes:** nothing. Narrows ADR 0001, which left the transport open.
+- **Amended:** 2026-10-01 under #57, after ADR 0004 (#52) looked at the broker on the Pi
+  for the first time and found it bound to `127.0.0.1:1883` and `[::1]:1883`, with no
+  file in `conf.d`, no password file, and anonymous connections permitted. **D8 is
+  rewritten**, two supporting sentences outside it are corrected — the Context below and
+  the Redis/NATS entry under *Alternatives considered* — and *Consequences* gains the one
+  cross-ADR note this changes. The requirement D8 carries is unchanged and nothing built
+  on it moves: ACLs are still required, and no payload, topic or client decision depends
+  on where the broker listens. What was wrong was its tense. It described a LAN listener
+  and a configured broker as facts, when both are work nobody has done.
 
 ## Context
 
@@ -14,6 +23,13 @@ the platform is deployed and said nothing about how its parts communicate.
 MQTT is the transport. A broker already runs on the Pi, sensor nodes already publish to
 it, and the pattern is a good fit for a set of small services that come and go
 independently.
+
+> **Corrected 2026-10-01 (#57).** The middle clause was never true of this Pi. Nothing
+> outside the host has ever reached that broker: it is loopback-bound, and the only
+> client it ever had was `radio-listener` on the same machine, now removed under #52. The
+> sensor nodes exist and are meant to publish to it, which is why the paragraph read
+> plausibly for a month. The decision below is unaffected — a bus is the right shape for
+> separate services whether or not any of them is remote.
 
 The interesting problem is not the transport. It is that a bus turns every
 service-to-service call into an untyped string plus an untyped blob, and a mismatch
@@ -167,16 +183,37 @@ Readiness remains separate and stays as ADR 0001 D6 defined it: `Type=notify` an
 `READY=1`. The broker knows a service is *connected*; only the service knows it is
 *ready*.
 
-### D8 — The broker requires per-user ACLs
+### D8 — The ACLs go on before the broker ever listens on the LAN
 
-The broker listens on the LAN, because sensor nodes publish to it. Without ACLs
-**anything on the LAN can publish to `home/notify/telegram` and make the Pi send
-messages** — an unauthenticated remote trigger for a component whose entire job is to
-be trusted.
+The threat is unchanged and it is the reason this decision exists: on a broker reachable
+from the LAN, **anything on that LAN can publish to `home/notify/telegram` and make the
+Pi send messages** — an unauthenticated remote trigger for a component whose entire job
+is to be trusted.
 
-Mosquitto is configured with per-user credentials and an ACL file: sensor accounts write
-only beneath their own topics, platform services own `home/system/#` and `home/notify/#`.
-Credentials live in `.env`; the ACL is a manual step.
+What changed is the order and the tense. This decision first read *"The broker listens on
+the LAN, because sensor nodes publish to it"*, and described mosquitto as already
+configured with per-user credentials and an ACL file. Neither was true of this Pi.
+Measured on 2026-09-30 under #52: `127.0.0.1:1883` and `[::1]:1883`, an empty `conf.d`, no
+password file, `allow_anonymous` therefore **on** — the mosquitto 2.x default, where
+configuring no listener yields a loopback one that accepts anonymous clients. The sensor
+nodes do exist and a LAN listener is wanted (#57, 2026-10-01); nothing has ever opened
+one.
+
+So the ACL is not hardening applied to a running LAN broker. **It is a precondition of
+opening the listener, and the two are one console change**: per-user credentials, an ACL
+file confining sensor accounts beneath their own topics while platform services own
+`home/system/#` and `home/notify/#`, and only then a `listener` line. Credentials live in
+`.env`; all of it is a manual step, written into `docs/MANUAL_STEPS.md` *before* it is
+applied, per ADR 0004 D2. A broker that listens before it authenticates is the one state
+this decision exists to forbid, and it is reachable by a single file in `conf.d`.
+
+Two consequences follow from the measurement rather than from the decision. **The attack
+surface today is local processes, not the LAN** — any process on the Pi can publish to
+`home/notify/telegram` right now, with no credential, which is a smaller surface and a
+different privilege argument; #7's scope item 1 is re-argued against that premise rather
+than against the one this ADR used to assert. And **`allow_anonymous false` binds loopback
+clients too**, so the platform's own services need their credentials in the same sitting
+as the listener; they are not grandfathered in by being local.
 
 ### D9 — `aiomqtt` is the client
 
@@ -209,6 +246,17 @@ whatever consumes it is rebuilt.
 **Dependencies.** #23 builds this. #21 is its first consumer. #7 should read status and
 liveness from here rather than inventing its own.
 
+**Added 2026-10-01 under #57 — the LAN listener is the one inbound socket this platform
+plans to open, and it changes what architecture rule 4 can say.** ADR 0005's Consequences
+propose rewording the rule to "no inbound listener beyond the platform UI, which binds
+loopback and is reached through a tunnel", on the grounds that *nothing on the LAN or the
+WAN can reach this platform unasked* survives intact. Under D8 that clause does not
+survive: a sensor node reaching port 1883 is the LAN reaching this platform unasked, by
+design. The rule's reword (#63) therefore has two exceptions to carry, not one, and the
+broker's is the only one that accepts traffic from a device this repository does not
+build. Which is the whole reason D8 puts the ACL before the listener: the account is the
+boundary, because the port cannot be.
+
 ## Alternatives considered
 
 **Reusing the `home-utils` protobuf contracts.** One schema for Go and Python, and
@@ -228,8 +276,11 @@ restart becomes an error path for everyone holding a reference.
 platform is explicitly not one — services are separate systemd units with separate
 lifecycles, which is the point of ADR 0001 D3.
 
-**Redis pub/sub, or NATS.** Both fine. Neither is already running on this Pi with sensor
-nodes publishing to it, and neither is worth a second broker.
+**Redis pub/sub, or NATS.** Both fine. Neither is already running on this Pi, and neither
+is worth a second broker. *(Corrected 2026-10-01 under #57: this read "already running on
+this Pi with sensor nodes publishing to it". Mosquitto runs; the sensor nodes do not
+publish to it. The clause that carries the rejection is the first one, and it still
+holds.)*
 
 **Topic strings with runtime validation** — a registry checked at startup instead of by
 the type checker. Catches the same mistakes one process-start later, in an environment

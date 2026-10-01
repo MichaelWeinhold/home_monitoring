@@ -217,6 +217,15 @@ the service user**, which a checkout inside a login user's home is not — `inst
 asks the kernel, with `sudo -u briefing test`, before it writes a unit that could only
 fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
+`install.sh` **provisions** rather than instructs: it creates the service account if it is
+absent, puts the checkout's group and mode where the service user can read it, sets `.env`
+to `<owner>:briefing` 640, and creates the state and log directories. It refuses exactly
+one class of repair — widening a directory above the checkout, a home directory in
+particular — and names the directory that blocks it instead. A first install is therefore
+a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:
+the first copy of the code, the credential that fetches it, and the values a person
+decides. → #95.
+
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points

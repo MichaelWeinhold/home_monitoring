@@ -187,25 +187,33 @@ gets in. It is deliberately **not** under a home directory: the unit runs as `br
 `/home/michi` is `drwx------`, and a checkout below it is a unit that enables cleanly and
 can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
+**`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
+creates the service account, lets it into the checkout, sets `.env` to
+`<owner>:briefing` 640, makes `config.toml` group-readable, and creates the state and log
+directories with the right owner. What it will **not** do is widen a home directory: given
+a checkout it cannot let the service account into, it names the directory that blocks it
+and stops. So the boxes below are the two things a script cannot do — put the first copy
+of the code and a credential on the machine — and the values only a person can decide.
+
 - [x] `uv` installed for the login user. 0.10.8 at `/home/michi/.local/bin/uv`,
       confirmed on 2026-09-30 under #52. ⚠️ It is **not** on the `PATH` a
       non-interactive `ssh` command gets, so `ssh <alias> 'uv sync'` fails with
       `command not found` while the same line typed into an interactive shell works.
       Use the absolute path `scripts/pi_preflight.py` prints. `install.sh` needs it;
       the running unit does not, because `ExecStart` is `.venv/bin/briefing-agent`.
-- [x] `sudo useradd --system --no-create-home briefing`. Done 2026-09-30 under #52.
 - [ ] Create the deployment checkout and check out `production`. It holds the real
       `config.toml` and `.env` — both gitignored, so `git pull` leaves them alone.
       ```bash
-      sudo install -d -o michi -g briefing -m 750 /srv/home_monitoring
+      sudo install -d -o michi -g michi /srv/home_monitoring
       git clone <this repository> /srv/home_monitoring
       git -C /srv/home_monitoring checkout production
       ```
-      That path is what `HOME_MONITORING_PI_ROOT` names.
+      That path is what `HOME_MONITORING_PI_ROOT` names. The group and the mode do not
+      have to be right either — `install.sh` sets them to `briefing` and 750.
 - [ ] Carry `config.toml` and `.env` over from the old checkout — they are gitignored, so
       the clone does not bring them, and `.env` holds the `TOKEN_ENCRYPTION_KEY` that
-      decrypts the stored refresh tokens. Keep the modes: `.env` ends up `michi:briefing`
-      640 again.
+      decrypts the stored refresh tokens. The modes do not have to be right —
+      `install.sh` sets `.env` to `michi:briefing` 640 itself.
       ```bash
       cp -p /home/michi/home_monitoring/{config.toml,.env} /srv/home_monitoring/
       ```
@@ -216,14 +224,6 @@ can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 - [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
       2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
       there; the value was never displayed.
-- [x] `chown michi:briefing .env && chmod 640 .env`. Done 2026-09-30. ⚠️ **Not
-      `chown briefing`**, which this file used to say: `install.sh` runs `check-config`
-      against `.env` as the invoking user, and the agent reads the same file as
-      `briefing` through `--env-file`, so one owner cannot satisfy both. 640 with group
-      `briefing` satisfies both and leaves the file unreadable by anyone else. → #86.
-- [ ] The state and log directories need **no** step: `install.sh` creates
-      `/var/lib/briefing-agent` and `/var/log/briefing-agent` owned by `briefing`, mode
-      750. Nothing to do by hand, and `sudo mkdir` beforehand only risks the wrong owner.
 - [ ] Set `latitude` / `longitude` in `config.toml`. ⚠️ Still the Munich placeholder
       `48.1372, 11.5756`, so today's weather is for the wrong place.
 - [ ] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent

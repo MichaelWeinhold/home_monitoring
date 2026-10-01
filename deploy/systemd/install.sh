@@ -59,11 +59,16 @@ fi
 as_service true || fail "cannot run a command as $SERVICE_USER, so nothing below can be
 proven about the account the unit runs as. See $STEPS"
 
+if is_login_home "$ROOT"; then
+    fail "$ROOT is a login user's home directory. This script will not widen one — move
+the deployment checkout somewhere the service account may be let into. See $STEPS"
+fi
+
+note "setting $ROOT to group $SERVICE_USER, mode 750 — owner stays $OWNER"
+sudo chgrp "$SERVICE_USER" "$ROOT" || fail "could not set the group of $ROOT"
+sudo chmod 750 "$ROOT" || fail "could not set the mode of $ROOT"
+
 if ! as_service test -x "$ROOT"; then
-    if is_login_home "$ROOT"; then
-        fail "$ROOT is a login user's home directory. This script will not widen one —
-move the deployment checkout somewhere the service account may be let into. See $STEPS"
-    fi
     BLOCKED="$(first_unreachable "$ROOT" || true)"
     if [ -n "$BLOCKED" ] && [ "$BLOCKED" != "$ROOT" ]; then
         fail "$SERVICE_USER cannot traverse $BLOCKED, which is a parent of $ROOT and is
@@ -71,9 +76,6 @@ $(stat -c '%U:%G %a' "$BLOCKED"). This script repairs $ROOT and refuses to widen
 above it: opening a home directory so a service account can reach a checkout inside it is
 the workaround, not the fix. Move the checkout instead. See $STEPS"
     fi
-    note "letting $SERVICE_USER into $ROOT — group $SERVICE_USER, mode 750"
-    sudo chgrp "$SERVICE_USER" "$ROOT" || fail "could not set the group of $ROOT"
-    sudo chmod 750 "$ROOT" || fail "could not set the mode of $ROOT"
 fi
 
 note "setting $ROOT/.env to $OWNER:$SERVICE_USER 640"

@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+SCRIPT = DEPLOY / "install.sh"
+UNIT = DEPLOY / "briefing-agent.service"
+PLACEHOLDER = re.compile(r"__[A-Z]+__")
+
+
+@pytest.fixture(scope="module")
+def script() -> str:
+    return SCRIPT.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def unit() -> str:
+    return UNIT.read_text(encoding="utf-8")
+
+
+def test_the_script_parses() -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    assert subprocess.run([bash, "-n", str(SCRIPT)], check=False).returncode == 0
+
+
+def test_every_placeholder_in_the_unit_is_substituted(script: str, unit: str) -> None:
+    for placeholder in sorted(set(PLACEHOLDER.findall(unit))):
+        assert f"s|{placeholder}|" in script
+
+
+def test_the_rendered_unit_is_refused_if_a_placeholder_survives(script: str) -> None:
+    assert "grep -qE '__[A-Z]+__'" in script
+
+
+def test_the_entry_point_it_demands_is_the_one_the_unit_starts(script: str, unit: str) -> None:
+    demanded = re.search(r'grep -q "\^(ExecStart=\S+) "', script)
+    assert demanded is not None
+    assert f"{demanded.group(1)} " in unit
+
+
+def test_the_profile_line_it_demands_is_the_one_the_unit_sets(script: str, unit: str) -> None:
+    demanded = re.search(r'grep -qx "(Environment=\S+)"', script)
+    assert demanded is not None
+    assert demanded.group(1) in unit.splitlines()
+
+
+def test_nothing_outside_the_checkout_is_chmodded_or_chowned(script: str) -> None:
+    for command in re.findall(r"sudo (?:chmod|chown|chgrp) \S+ (\S+)", script):
+        assert command.startswith(('"$ROOT', '"$STATE_DIR', '"$LOG_DIR')), command
+
+
+def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None:
+    assert script.index('is_login_home "$ROOT"') < script.index('sudo chmod 750 "$ROOT"')
+    assert "will not widen one" in script
+
+
+def test_a_parent_it_cannot_repair_is_named_rather_than_opened(script: str) -> None:
+    assert "first_unreachable" in script
+    assert "refuses to widen anything" in script
+
+
+def test_the_service_account_is_created_without_a_home_or_a_shell(script: str) -> None:
+    created = re.search(r"sudo useradd ([^\n]*)", script)
+    assert created is not None
+    assert "--system" in created.group(1)
+    assert "--no-create-home" in created.group(1)
+    assert "--shell" in created.group(1)
+
+
+def test_the_env_file_is_set_to_a_mode_no_wider_than_640(script: str) -> None:
+    modes = re.findall(r'sudo chmod (\d+) "\$ROOT/\.env"', script)
+    assert modes == ["640"]

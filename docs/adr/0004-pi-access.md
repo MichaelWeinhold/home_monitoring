@@ -12,6 +12,10 @@
   principal per check and the checks about the deployment are asked as the service user.
   The decision itself — a script, not a checklist — is unchanged and was never in
   question.
+- **Amended:** 2026-10-01 under #95. **D2's list of a person's console steps is clarified:**
+  it names commands an agent may not issue ad hoc, not work that has to stay a person's
+  forever. `install.sh` now runs `useradd`, `chgrp` and `chmod` itself, which is the
+  resolution D2 was always pointing at.
 
 ## Context
 
@@ -126,6 +130,23 @@ systemctl start|stop|restart|enable|disable <platform unit>
 **Everything else is a person's console step, not an agent command.** `apt`, `rm`,
 `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a one-off `pip` —
 these go into `docs/MANUAL_STEPS.md` and the person runs them.
+
+**That list says what an agent may not issue ad hoc. It does not say the work stays a
+person's.** The #95 amendment makes this explicit, because the first reading of it produced
+a `docs/MANUAL_STEPS.md` section of commands to paste, every one of which a script could
+run — and the maintainer's objection to that was correct. A step moved into `install.sh`
+satisfies the reason this boundary exists *better* than a documented step does: the script
+is in the repository, so what it did is derivable from the tip of `production` without
+anyone having kept the file current. So `useradd`, `chgrp` and `chmod` are a person's step
+when an agent is about to type them, and `install.sh`'s job once somebody writes them into
+it. The residue is real but small: a script in this repository cannot clone the repository
+it is in, so the first copy of the code and the credential that fetches it stay a person's.
+
+What does **not** move into the deploy path is a judgement. `install.sh` repairs the
+checkout it was run from and refuses to widen anything above it — a service account that
+cannot reach a checkout inside a home directory is a sign the checkout is in the wrong
+place, and a script that resolved that by opening the home would be automating the
+workaround #86 exists to undo.
 
 The reason is not that the commands are dangerous. It is that **the Pi's state must stay
 derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.** A file edited by

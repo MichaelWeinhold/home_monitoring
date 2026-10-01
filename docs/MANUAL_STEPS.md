@@ -384,16 +384,36 @@ is now a sentence plus a lock on these verbs.
 
 ### 2. Removing blanket passwordless root
 
-This is the half that can lock the deploy path out, so each step ends in evidence:
+This is the half that can lock the deploy path out, so each step ends in evidence.
 
+**What counts as a healthy deploy here, because `install.sh`'s own gate is not enough.** That
+gate is `sleep 3` and then `systemctl is-active --quiet`, which samples once: a unit that reaches
+`active` and dies at second four passes it. It is not fooled by a unit that is already looping —
+`is-active` exits 3 for `activating`, `inactive` and `failed` alike — but it cannot see a unit
+that fails just after it looked. Readiness instead of liveness is #93's to build. Until then the
+evidence for every deploy below is `NRestarts`, read before and after:
+
+```bash
+systemctl show -p ActiveState,SubState,NRestarts briefing-agent.service
+```
+
+`ActiveState=active`, `SubState=running`, and an `NRestarts` that has **not moved** is the pass.
+A climbing number is a crash loop whatever `is-active` says a moment later.
+
+- [ ] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
+      `active/running` — hardening applied to a crash-looping unit removes the fallback at the
+      moment the deploy path's output stops being interpretable, because a failed deploy could
+      then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
+      first attempt at these steps waited on it.
 - [ ] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
       only privilege, so this section cannot be applied until #59 is on `production`.
-- [ ] Deploy once with `010_pi-nopasswd` still in place, and confirm the unit restarts. This
-      proves the new staging path works while blanket `sudo` is still there to fall back on.
+- [ ] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
+      This proves the new staging path works while blanket `sudo` is still there to fall back on.
 - [ ] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
       failure here is the allowlist being wrong rather than missing.
 - [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
-      `uv run python scripts/pi_preflight.py`. Both green is what "applied" means.
+      `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
+      "applied" means.
       ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
       `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd` and typing the password — `michi` is in
       `%sudo`, so password-gated `sudo` survives this step by design.

@@ -8,7 +8,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
-LOG_DIR="/var/log/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
@@ -191,9 +190,9 @@ fails with 203/EXEC and systemd reports it as the unit, not as the interpreter. 
 managed interpreter under \$HOME unless UV_PYTHON_INSTALL_DIR says otherwise, which this
 script sets to $PYTHON_DIR. See $STEPS"
 
-sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR" \
-    || fail "sudo refused install -d for $STATE_DIR and $LOG_DIR, which the allowlist
-pins argument for argument. See $ALLOWLIST"
+sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" \
+    || fail "sudo refused install -d for $STATE_DIR, which the allowlist pins argument for
+argument. See $ALLOWLIST"
 
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"

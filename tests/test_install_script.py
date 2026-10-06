@@ -91,7 +91,7 @@ def test_the_profile_line_it_demands_is_the_one_every_unit_sets(
 
 def test_nothing_outside_the_checkout_is_chmodded_or_chowned(script: str) -> None:
     for command in re.findall(r"sudo -n (?:chmod|chown|chgrp) \S+ (\S+)", script):
-        assert command.startswith(('"$ROOT', '"$STATE_DIR', '"$LOG_DIR')), command
+        assert command.startswith(('"$ROOT', '"$STATE_DIR')), command
 
 
 def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None:

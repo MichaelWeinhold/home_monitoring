@@ -489,9 +489,10 @@ matches the exact argument vector, so argument order in the script is load-beari
 has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
 one. `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
-token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It cannot
-see the Pi, so the file here is still the only copy that matters, and it cannot check a target
-*under* `$ROOT` for the same reason.
+token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
+the escaped colon below and strips the escape before comparing, because sudoers syntax is not
+content. It cannot see the Pi, so the file here is still the only copy that matters, and it
+cannot check a target *under* `$ROOT` for the same reason.
 
 `/etc/sudoers.d/020_briefing-deploy`:
 
@@ -500,7 +501,7 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-h
     --shell /usr/sbin/nologin briefing
 Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
-    /usr/bin/chown michi:briefing /srv/home_monitoring/.env, \
+    /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
     /usr/bin/chmod 640 /srv/home_monitoring/.env, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
@@ -529,8 +530,15 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Six things about that file are deliberate:
+Seven things about that file are deliberate:
 
+- **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
+  the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
+  measured on 2026-10-06 and not predicted — and a file in `/etc/sudoers.d` that does not parse
+  takes `sudo` down with it. That is the whole reason the box below validates before installing
+  rather than after. The escape is sudoers' own convention and not a quirk of this file: `sudo
+  -l` prints `secure_path` with every separator escaped the same way. In `install.sh` the colon
+  is a plain one, because a shell argument reserves nothing.
 - **The paths are the ones `secure_path` resolves** — `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
   — so `/usr/bin/install` and `/usr/bin/systemctl`, confirmed present on the Pi.
 - **`BRIEFING_PROBE` takes no argument restriction and does not need one.** It runs as
@@ -558,7 +566,7 @@ doing it, it makes the privileged surface enumerable, and it means an agent hold
 can no longer run an arbitrary root command. ADR 0004 D10 calls D2 "a sentence, not a lock"; it
 is now a sentence plus a lock on these verbs.
 
-- [ ] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
+- [x] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
       then validate it *before* it is in place and install it `root:root` mode `0440`:
 
       ```bash
@@ -566,6 +574,13 @@ is now a sentence plus a lock on these verbs.
       sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
       sudo visudo -c
       ```
+
+      Done on 2026-10-06. The first draft was this file's own block copied verbatim, and
+      `visudo -c -f` **refused it** — `syntax error` at the `chown michi:briefing` line, column
+      26. Escaping that one colon was the only change; the second draft parsed, and after
+      installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
+      installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
+      is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
 
 ### 2. Removing blanket passwordless root
 
@@ -590,18 +605,47 @@ A climbing number is a crash loop whatever `is-active` says a moment later.
       moment the deploy path's output stops being interpretable, because a failed deploy could
       then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
       first attempt at these steps waited on it.
-- [ ] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
+      Read on 2026-10-06 before anything was touched: `NRestarts=0`, `ActiveState=active`,
+      `SubState=running`, `ExecMainStartTimestamp=Tue 2026-10-06 11:07:36 CEST`. The host had
+      been up 2:08 at the time, so that timestamp is the boot and not a restart.
+- [x] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
       only privilege, so this section cannot be applied until #59 is on `production`.
-- [ ] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
+      Already satisfied on 2026-10-06, checked rather than assumed: `production` was at
+      `c7cb0ef`, the Pi's checkout was clean at `c7cb0ef`, and
+      `git diff production..main -- deploy/ src/ scripts/` was empty — the `sudo -n` script and
+      the `$HOME/.cache` staging path had landed on `production` in an earlier promotion. The
+      only thing `main` held ahead of `production` was documentation, so nothing had to be
+      promoted *for this section*.
+- [x] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
       This proves the new staging path works while blanket `sudo` is still there to fall back on.
-- [ ] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
+      Run on 2026-10-06: the install ended `briefing-agent.service installed from
+      /srv/home_monitoring and running`, with `NRestarts=0` both before and after and the start
+      timestamp moving to `11:45:16 CEST`.
+- [x] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
       failure here is the allowlist being wrong rather than missing.
+      ⚠️ **Satisfied by the same deploy, and the reason belongs here.** On 2026-10-06 the
+      allowlist was installed *before* the first deploy, which collapses these two boxes into
+      one: while `010_pi-nopasswd` grants `NOPASSWD: ALL`, an added entry can permit something
+      and can deny nothing, so the two configurations cannot produce different outcomes.
+      `sudo -l` printed all three entries side by side and the deploy under them passed. The
+      box below is what actually distinguishes them, because it is the only one where something
+      is taken away. **Keep the original order anyway** — it costs one deploy and it is what
+      tells a staging-path failure apart from an allowlist failure on a host where the deploy
+      does not pass first time.
 - [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
       `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
       "applied" means.
       ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
       `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd` and typing the password — `michi` is in
       `%sudo`, so password-gated `sudo` survives this step by design.
+
+      Done on 2026-10-06, and this is what "applied" rests on. `sudo -l` afterwards printed
+      three things: `(ALL : ALL) ALL` from `%sudo`, the `(root) NOPASSWD:` allowlist, and
+      `(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`. `(ALL) NOPASSWD: ALL` was gone. The
+      third deploy then completed with `NRestarts=0` unmoved and the start timestamp at
+      `11:45:46 CEST`, and `scripts/pi_preflight.py` came back **7/7 green** — which is the
+      check that 2b landed, because its gate is `sudo -n -u briefing true` and that verb is in
+      the allowlist. Checks 5 and 6 would read `unaskable sudo` under the old gate.
 
 ### 3. `PasswordAuthentication no`, and `PermitRootLogin no`
 
@@ -624,6 +668,17 @@ with `UsePAM yes`, keyboard-interactive is the second route a password can take 
 turning off only `PasswordAuthentication` is the usual way to leave it open.
 
 - [ ] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+      Measured on 2026-10-06, as far as one laptop can measure it: the Pi's
+      `~/.ssh/authorized_keys` holds **exactly one key**, fingerprint
+      `SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8` commented `michi@raspberrypi`, and
+      it is the same fingerprint as this laptop's `~/.ssh/id_ed25519_rpi.pub`. `/home` holds
+      one directory, so no second account has keys either. **That makes this box the opposite
+      of a formality:** any other machine reaching the Pi over SSH today is authenticating with
+      a password, and it stops working the moment the drop-in is installed. Whether such a
+      machine exists is the operator's knowledge and cannot be read off the host — which is why
+      this box is open while section 2 above is closed. If the answer turns out to be wrong the
+      fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
+      `tty1` sessions alongside the `sshd` one.
 - [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
       `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
       and log in from a **second** one before closing the first.

@@ -190,8 +190,10 @@ machines are Windows and macOS where `/var` is either wrong or unwritable. An ex
 `state_db` in `config.toml` overrides both. See the profile section of the README.
 
 State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
-therefore volatile. Production logs go to `/var/log/briefing-agent/` in structlog JSON;
-development logs render to the console and are not written to a file at all.
+therefore volatile. In production nothing is written there either: every unit renders
+structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
+production logs are read (ADR 0001, D9). Development logs render to the console and are
+not written to a file at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.

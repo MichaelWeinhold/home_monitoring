@@ -16,8 +16,13 @@ ExecStart=__ROOT__/.venv/bin/briefing-agent --config __ROOT__/config.toml --env-
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
-StandardOutput=append:/var/log/briefing-agent/agent.log
-StandardError=append:/var/log/briefing-agent/agent.log
+LogRateLimitIntervalSec=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+ReadWritePaths=__STATE_DIR__
 
 [Install]
 WantedBy=home-monitoring.target

@@ -180,16 +180,15 @@ Decided in `docs/adr/0001-platform-update.md` (D9) and needed by the log views o
 Pi's GitHub credential* below under #86: the first install clones the repository, so it
 is needed whether or not any of this has started.
 
-- [ ] journald settings, without which the log views do not work:
-      - remove `StandardOutput=append:…` from the units so they log to the journal.
-        `platform-ui.service` never had one and is in the journal already; `briefing-agent.service`
-        still writes to `/var/log/briefing-agent/agent.log` and is not
-      - `LogRateLimitIntervalSec=0` on platform units — set on `platform-ui.service` under
-        #60, still missing on `briefing-agent.service`. journald otherwise drops
-        messages beyond ~1000–10000 per 30s per service, which is exactly what a
-        crash-looping service after a bad update produces
-      - `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
-        `/var/log/journal` lives on it
+Two of the three settings D9 names live in the unit files and arrive with a deploy:
+no `StandardOutput=append:…` on either unit, and `LogRateLimitIntervalSec=0` on both.
+`platform-ui.service` got them under #60 and `briefing-agent.service` under #158, and
+`tests/test_install_script.py` asserts them over every unit file, so a third unit cannot
+land without them. The third setting is `journald.conf`, which no deploy touches.
+
+- [ ] `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
+      `/var/log/journal` lives on it. Without it journald sizes itself against the
+      volume it finds, which is RAM here.
 
 ## LLM providers
 

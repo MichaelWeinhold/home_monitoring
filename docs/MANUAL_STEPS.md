@@ -1057,22 +1057,72 @@ the one platform service account, confined per ADR 0001 D10 and grouped by
       online, just now`. Sending the header by hand on the same forward flipped the page to
       *Signed in as …*, which is D7 as written and not a hole: whoever is on that forward is
       `michi`. → ADR 0005 D7, as amended under #100.
-- [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
-      inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
-      at all under architecture rule 4.
-- [ ] Install Tailscale on the phone and the laptop that open the UI.
-- [ ] `tailscale serve --bg 8080` once the app is running, so `tailscaled` terminates
-      TLS and proxies to the loopback port. Do **not** use `tailscale funnel` — that
-      publishes to the internet, which ADR 0005 rejects outright.
-- [ ] Confirm from a phone off the home network that the UI loads, and confirm from the
-      LAN that the port is **not** reachable without Tailscale. A binding nobody tested
-      is a binding that is not there.
-- [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
-      else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
-      `Tailscale-User-Login` header, so the UI is read-only over it by design — the
-      privileged views, which are start and stop once #7 lands, do not appear. A client on that forward can of course
-      send the header itself, which is not a hole and is not a reason to add a check:
-      whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
+### The tunnel, under #161
+
+The Pi measured on 2026-10-06: Debian 13 trixie, arm64, no `tailscale` and no `tailscaled`,
+and apt sources `backports.list`, `debian.sources`, `raspi.sources`. Every step below is a
+human's — `apt` and `sudo` outside the deploy allowlist ask for a password, and a
+non-interactive `ssh` command has no terminal to answer with.
+
+- [ ] Add Tailscale's apt source and install it on the Pi. **Not** the `curl … | sh`
+      one-liner Tailscale documents: it pipes a remote script into a root shell, and the
+      three commands below are what that script does, visibly.
+
+      ```bash
+      curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg \
+        | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+      curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list \
+        | sudo tee /etc/apt/sources.list.d/tailscale.list
+      sudo apt-get update && sudo apt-get install -y tailscale
+      ```
+
+      Both URLs answered `200` when this was written, and the list file is one line:
+      `deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg]
+      https://pkgs.tailscale.com/stable/debian trixie main`. This adds a signing key, a
+      third-party apt source and a `tailscaled` unit that starts on boot. **Reversible** —
+      `sudo apt-get purge tailscale` and deleting the two files — and nothing is joined to
+      any tailnet until the next box.
+- [ ] `sudo tailscale up`. On a headless host it prints a sign-in URL to open in a browser
+      elsewhere; the Pi joins the tailnet once that is approved. Note the machine name and
+      the `100.x` address it is given, because the next boxes are measured against them.
+- [ ] In the tailnet admin console, enable **MagicDNS** and **HTTPS certificates**. There is
+      no command-line equivalent, and `tailscale serve` cannot terminate TLS without both.
+      It is the one step in this section that happens on a web page rather than on the Pi.
+- [ ] Install Tailscale on the phone and the laptop that open the UI, and sign them into the
+      same tailnet.
+- [ ] `sudo tailscale serve --bg 8080`, once `platform-ui.service` is running — so
+      `tailscaled` terminates TLS and proxies to the loopback port. Do **not** use
+      `tailscale funnel`, which publishes to the internet and ADR 0005 D6 rejects outright.
+      `tailscale serve status` then prints the URL the phone opens.
+- [ ] Measure what that changed on the Pi, rather than assuming it:
+
+      ```bash
+      ss -ltn
+      systemctl is-active tailscaled
+      ```
+
+      8080 has to still be `127.0.0.1` and nothing else, and **no new listener may appear on
+      `0.0.0.0` or the LAN address**. `tailscaled` serves on the tailnet address; if a LAN
+      listener turns up here, `tailscale serve` is not doing what D6 assumed and the step
+      stops until that is understood.
+- [ ] Confirm from a phone **off the home network** that the UI loads over the tailnet URL,
+      and that the header block now reads *Signed in as …* rather than *Read-only*. This is
+      the first time `Tailscale-User-Login` arrives from `tailscaled` instead of from a
+      hand-written `curl` header, so it is the first real exercise of ADR 0005 D7.
+- [ ] Confirm from the LAN, with Tailscale off, that `http://<the Pi's LAN address>:8080` is
+      **not** reachable. A binding nobody tested is a binding that is not there.
+
+**The SSH local forward stays**, and is not replaced by any of the above: it needs nothing
+installed and it is how the Pi is reached when the tailnet is not.
+
+```bash
+ssh -L 8080:127.0.0.1:8080 rp5          # then http://127.0.0.1:8080
+```
+
+⚠️ That path carries no `Tailscale-User-Login`, so the UI is read-only over it by design —
+the privileged views, which are start and stop once #7 lands, do not appear. A client on
+that forward can of course send the header itself, which is not a hole and is not a reason
+to add a check: whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 
 ## Cockpit
 

@@ -3,14 +3,27 @@ import sys
 from typing import Final, TextIO
 
 import structlog
+from pydantic import ValidationError
 from structlog.typing import Processor
 
 from home_platform.profile import Profile
+from home_platform.validation import complaints
 
 LEVELS: Final[dict[Profile, str]] = {
     Profile.DEVELOPMENT: "DEBUG",
     Profile.PRODUCTION: "INFO",
 }
+CAUSES: Final = 4
+
+
+def describe(error: BaseException) -> str:
+    chain: list[str] = []
+    current: BaseException | None = error
+    while current is not None and len(chain) < CAUSES:
+        detail = complaints(current) if isinstance(current, ValidationError) else str(current)
+        chain.append(f"{type(current).__name__}: {detail}")
+        current = current.__cause__
+    return ", caused by ".join(chain)
 
 
 def default_level(profile: Profile) -> str:

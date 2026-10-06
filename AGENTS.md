@@ -75,9 +75,10 @@ numbers are stable: cite them, and keep them consecutive when one is added.
    Python performs the action.
 3. **Compute recipients from the thread.** No model emits one. The drafting
    schema has no recipient field.
-4. **Add no inbound listener.** Telegram is long-polling, outbound only. An MQTT
-   subscriber does not count — it dials the broker and opens no port.
-   → README, *Design commitments*, for what 2, 3 and 4 are defending against.
+4. **Add no inbound listener beyond the platform UI**, which binds loopback and
+   is reached through a tunnel. Telegram is long-polling, outbound only; an
+   MQTT subscriber dials the broker and opens no port.
+   → README, *Design commitments*, for 2, 3 and 4; ADR 0005, D6, for the UI.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where state and log directories

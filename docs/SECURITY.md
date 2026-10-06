@@ -104,10 +104,41 @@ RestartSec=30
 
 ## Network posture
 
-Outbound only. Telegram long-polling means no webhook endpoint, no inbound port,
-no TLS certificate to manage, and no new listener on the Pi. Every other connection
-— Gmail, Graph, Open-Meteo, the LLM providers — is an outbound HTTPS call the agent
-initiates.
+**Outbound only, with one listener, and it is on loopback.** Telegram is long-polling, so
+there is no webhook endpoint and nothing inbound to it. Every other connection the agent
+makes — Gmail, Graph, Open-Meteo, the LLM providers — is an outbound HTTPS call it
+initiates. The broker is mosquitto on `127.0.0.1:1883`; an MQTT subscriber dials out and
+opens no port.
+
+`platform-ui.service` is the one listener, and it binds `127.0.0.1:8080` as a constant
+with no setting that changes it — never `0.0.0.0`, never the LAN address. A test asserts
+the binding and the deploy measures it with `ss -ltn`. It is reached two ways, and neither
+puts anything on the LAN:
+
+- **An SSH local forward**, `ssh -L 8080:127.0.0.1:8080 rp5`, which needs nothing
+  installed. It carries no identity, so the UI is read-only over it.
+- **`tailscale serve`**, which terminates TLS inside `tailscaled`, proxies to the loopback
+  port, and dials out to the tailnet rather than accepting anything inbound on the LAN or
+  the WAN. It is what supplies `Tailscale-User-Login`, and therefore the only path on
+  which the UI is not read-only. Measured on 2026-10-06 rather than taken on trust: it adds
+  listeners on the Pi's tailnet addresses only — `100.69.36.62:443` and the matching
+  `fd7a:115c:a1e0::/48` address — while `8080` stays `127.0.0.1` and the LAN gains nothing.
+  From the LAN without Tailscale, 8080 and 443 both refuse the connection and the MagicDNS
+  name does not resolve. Never `tailscale funnel`, which publishes to the internet.
+
+So the exception to "no inbound listener" is one process, on loopback, reachable only by
+something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
+`docs/MANUAL_STEPS.md`, *Reaching the platform UI*.
+
+**What a forged header buys, and why the bound is what makes it acceptable.** Anything
+that can open a loopback socket on the Pi can send `Tailscale-User-Login` itself. With SSH
+that is `michi`, who holds an allowlist that installs unit files as root and is therefore
+already root-equivalent by composition. Without SSH it is a local account — `briefing` is
+the realistic one, since it runs the agent across mail, Telegram and LLM output — and what
+a forgery gets it is exactly the set the UI is permitted to do, which is currently nothing:
+the platform holds no privileged path of its own, and the deploy is a human over SSH. **The
+first privileged action the UI gains reopens this**, which is why ADR 0005 D7 names it as
+the reopen condition rather than assuming it away.
 
 ## Data leaving the Pi
 

@@ -668,7 +668,18 @@ PermitRootLogin no
 with `UsePAM yes`, keyboard-interactive is the second route a password can take into `sshd`, and
 turning off only `PasswordAuthentication` is the usual way to leave it open.
 
-- [ ] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+⚠️ **This section is the operator's, and section 2 is what makes it so.** None of `install`,
+`sshd -t` or `systemctl reload ssh` on `ssh.service` is in the allowlist — nor should any of
+them be, since `ssh.service` is not a platform unit — so once `010_pi-nopasswd` is gone they
+need the password, and a non-interactive `ssh` command has no terminal to type one into.
+Measured on 2026-10-06 rather than assumed: `sudo -n sshd -t` returns
+`sudo: a password is required`, exit 1. So an agent can prepare this step and cannot run it,
+which is the intended effect of the order these three sections are in and not a snag in it.
+
+- [x] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+      **Answered by the operator on 2026-10-06: no other machine has access to the Pi, or is
+      meant to, yet.** That is a statement about the household and not an observation, which is
+      the only form an answer to this box can take — and it agrees with what the host shows.
       Measured on 2026-10-06, as far as one laptop can measure it: the Pi's
       `~/.ssh/authorized_keys` holds **exactly one key**, fingerprint
       `SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8` commented `michi@raspberrypi`, and
@@ -677,12 +688,27 @@ turning off only `PasswordAuthentication` is the usual way to leave it open.
       of a formality:** any other machine reaching the Pi over SSH today is authenticating with
       a password, and it stops working the moment the drop-in is installed. Whether such a
       machine exists is the operator's knowledge and cannot be read off the host — which is why
-      this box is open while section 2 above is closed. If the answer turns out to be wrong the
+      this box could not be closed from here. If the answer ever turns out to be wrong the
       fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
       `tty1` sessions alongside the `sshd` one.
 - [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
       `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
       and log in from a **second** one before closing the first.
+
+      The file is **staged and ready** at `~/10-hardening.conf` on the Pi, 77 bytes,
+      `md5 8899386d4501e0ac547a53a84f5a33b8`, extracted from the block above rather than
+      retyped. So the remaining step is three commands with the password:
+
+      ```bash
+      sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
+      sudo sshd -t
+      sudo systemctl reload ssh
+      ```
+
+      ⚠️ **`sshd -t` before the reload, not after.** It validates the whole configuration
+      including the new drop-in, and a `reload` on a configuration `sshd` rejects leaves the
+      running daemon on the old one — which looks like success until the next restart. Validate
+      first and the bad file is refused while every route in is still open.
 - [ ] Confirm, which is also the evidence:
       ```bash
       sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '

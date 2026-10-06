@@ -221,6 +221,17 @@ keeps no state. `briefing-agent.service` carries the same five settings under #1
 is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
 rather than being empty. Both log to the journal and neither opens a file.
 
+**The UI reads the journal, and it is the only unit that may.** Its log view runs
+`journalctl` as a subprocess — never a shell — for this boot and the platform units only,
+named once in `home_platform.ui.journal.UNITS` and held equal to the `.service` files by a
+test. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
+`SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
+on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
+SSE with the cursor as the event id (D4), paged backwards with `--reverse --after-cursor`,
+and capped at 2000 rendered rows by `static/logview.js` (D2). Reading the journal is
+`Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
+an empty log. → #61.
+
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so the service account needs no `uv`, no

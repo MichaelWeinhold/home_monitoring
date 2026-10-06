@@ -1,0 +1,11 @@
+<section>
+  <h2>Logs</h2>
+  {% if unavailable %}
+  <p class="log-unavailable">The journal is not available: {{ unavailable }}</p>
+  {% else %}
+  {% with oob = false %}{% include "log_more.html" %}{% endwith %}
+  <ol id="log" class="log" hx-ext="sse" sse-connect="{{ stream }}" sse-swap="log" hx-swap="beforeend">
+    {% include "log_rows.html" %}
+  </ol>
+  {% endif %}
+</section>

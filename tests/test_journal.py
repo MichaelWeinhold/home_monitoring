@@ -1,0 +1,227 @@
+import asyncio
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from home_platform.capabilities import CapabilityError
+from home_platform.profile import Profile
+from home_platform.ui import journal
+from home_platform.ui.journal import (
+    BATCH,
+    MESSAGE_LIMIT,
+    UNITS,
+    Entry,
+    Journalctl,
+    JournalError,
+    Priority,
+    arguments,
+    cursor,
+    drain,
+    entry,
+)
+
+DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
+BOOT = "4bfd46c972254952940e0caecfefcba2"
+
+
+def make_cursor(index: int) -> str:
+    return f"s={SEQNUM};i={index:x};b={BOOT};m=abd638bb7;t=65d31b95b10ab;x=b03d522c5ade81f2"
+
+
+def record(index: int, **fields: object) -> dict[str, object]:
+    return {
+        "__CURSOR": make_cursor(index),
+        "__REALTIME_TIMESTAMP": "1791270004123456",
+        "__MONOTONIC_TIMESTAMP": "46131100599",
+        "__SEQNUM": str(index),
+        "__SEQNUM_ID": SEQNUM,
+        "_BOOT_ID": BOOT,
+        "_SYSTEMD_UNIT": "platform-ui.service",
+        "PRIORITY": "6",
+        "MESSAGE": f"message {index}",
+        **fields,
+    }
+
+
+def line(index: int, **fields: object) -> bytes:
+    return json.dumps(record(index, **fields)).encode()
+
+
+def item(index: int) -> Entry:
+    return entry(line(index))
+
+
+def test_a_record_is_projected_to_the_five_fields() -> None:
+    projected = entry(line(1))
+
+    assert projected == Entry(
+        cursor=make_cursor(1),
+        at=datetime(2026, 10, 6, 7, 0, 4, 123456, tzinfo=UTC),
+        unit="platform-ui.service",
+        priority=Priority.INFO,
+        message="message 1",
+    )
+
+
+def test_systemd_reporting_on_a_unit_is_attributed_to_that_unit() -> None:
+    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
+
+    assert projected.unit == "briefing-agent.service"
+
+
+def test_a_message_that_is_not_utf8_arrives_as_bytes_and_is_kept() -> None:
+    projected = entry(line(1, MESSAGE=[104, 105, 0xFF]))
+
+    assert projected.message == "hi\ufffd"
+
+
+def test_a_message_is_cut_at_the_limit() -> None:
+    assert len(entry(line(1, MESSAGE="x" * (MESSAGE_LIMIT * 2))).message) == MESSAGE_LIMIT
+
+
+@pytest.mark.parametrize("value", [None, "", "9", "warning", 3])
+def test_a_priority_outside_syslog_reads_as_info(value: object) -> None:
+    assert entry(line(1, PRIORITY=value)).priority is Priority.INFO
+
+
+def test_a_syslog_priority_is_kept() -> None:
+    assert entry(line(1, PRIORITY="3")).priority is Priority.ERROR
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"not json",
+        b"[]",
+        json.dumps({k: v for k, v in record(1).items() if k != "__CURSOR"}).encode(),
+        json.dumps({k: v for k, v in record(1).items() if k != "__REALTIME_TIMESTAMP"}).encode(),
+        line(1, __CURSOR="s=1;i=2"),
+    ],
+)
+def test_a_malformed_record_is_refused(raw: bytes) -> None:
+    with pytest.raises(JournalError):
+        entry(raw)
+
+
+def test_a_real_cursor_passes_the_allowlist() -> None:
+    real = make_cursor(0x1AF1)
+
+    assert cursor(real) == real
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "garbage",
+        "--output=export",
+        make_cursor(1) + "\nid: forged",
+        make_cursor(1) + "\r",
+        make_cursor(1) + ";$(reboot)",
+        make_cursor(1).upper(),
+        make_cursor(1).replace(";", "; "),
+        f"s={SEQNUM};i={'1' * 17};b={BOOT};m=1;t=1;x=1",
+    ],
+)
+def test_anything_else_is_not_a_cursor(value: str) -> None:
+    with pytest.raises(JournalError):
+        cursor(value)
+
+
+def test_the_correlation_set_is_every_platform_service() -> None:
+    assert set(UNITS) == {path.name for path in DEPLOY.glob("*.service")}
+
+
+def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None:
+    argv = arguments("--follow")
+
+    assert argv[0] == "journalctl"
+    assert "--boot" in argv
+    assert "--output=json" in argv
+    assert "--output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT" in argv
+    assert [argv[i + 1] for i, flag in enumerate(argv) if flag == "-u"] == list(UNITS)
+    assert argv[-1] == "--follow"
+
+
+async def test_without_systemd_the_journal_raises_instead_of_reading_empty() -> None:
+    development = Journalctl(Profile.DEVELOPMENT)
+
+    with pytest.raises(CapabilityError):
+        await development.newest()
+    with pytest.raises(CapabilityError):
+        await development.older(make_cursor(1))
+    with pytest.raises(CapabilityError):
+        development.follow(None)
+
+
+def test_a_hostile_resume_point_is_refused_before_anything_starts() -> None:
+    with pytest.raises(JournalError):
+        Journalctl(Profile.PRODUCTION).follow("--reverse")
+
+
+async def queued(*items: Entry | None) -> asyncio.Queue[Entry | None]:
+    queue: asyncio.Queue[Entry | None] = asyncio.Queue()
+    for each in items:
+        await queue.put(each)
+    return queue
+
+
+async def test_a_backlog_drains_in_batches_and_ends_with_the_stream() -> None:
+    queue = await queued(*(item(index) for index in range(BATCH * 2 + 50)), None)
+
+    sizes = [len(batch) async for batch in drain(queue)]
+
+    assert sizes == [BATCH, BATCH, 50]
+
+
+async def test_a_quiet_stream_sends_each_record_without_waiting_for_a_batch() -> None:
+    queue = await queued(item(1))
+    batches = drain(queue)
+
+    first = await asyncio.wait_for(anext(batches), timeout=1)
+    await queue.put(None)
+
+    assert [each.cursor for each in first] == [make_cursor(1)]
+    with pytest.raises(StopAsyncIteration):
+        await anext(batches)
+
+
+def fake_journalctl(monkeypatch: pytest.MonkeyPatch, lines: list[bytes], hang: bool) -> None:
+    payload = b"\n".join(lines).decode()
+    script = (
+        "import sys, time\n"
+        f"sys.stdout.write({payload!r} + '\\n')\n"
+        "sys.stdout.flush()\n"
+        f"time.sleep(60 if {hang} else 0)\n"
+    )
+
+    def fake(*extra: str) -> list[str]:
+        return [sys.executable, "-c", script]
+
+    monkeypatch.setattr(journal, "arguments", fake)
+
+
+async def test_the_newest_page_is_returned_oldest_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_journalctl(monkeypatch, [line(3), line(2), line(1)], hang=False)
+
+    page = await Journalctl(Profile.PRODUCTION).newest()
+
+    assert [each.message for each in page] == ["message 1", "message 2", "message 3"]
+
+
+async def test_following_stops_journalctl_when_the_reader_leaves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_journalctl(monkeypatch, [line(1), line(2)], hang=True)
+    batches = Journalctl(Profile.PRODUCTION).follow(make_cursor(0))
+
+    received = [each.message for each in await asyncio.wait_for(anext(batches), timeout=10)]
+    while len(received) < 2:
+        received += [each.message for each in await asyncio.wait_for(anext(batches), timeout=10)]
+    await asyncio.wait_for(batches.aclose(), timeout=5)
+
+    assert received == ["message 1", "message 2"]

@@ -51,7 +51,8 @@
   background: color-mix(in srgb, var(--state) 14%, transparent);
 }
 
-.service time {
+.service time,
+.service .when {
   grid-column: 1 / -1;
   font-size: 0.85em;
   color: var(--pico-muted-color);

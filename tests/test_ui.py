@@ -11,12 +11,16 @@ from starlette.testclient import TestClient
 
 from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
-from home_platform.ui.app import PACKAGE, ago, build_app, event, status_strip
+from home_platform.presence import offline_will
+from home_platform.ui.app import PACKAGE, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
 
 AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
+LOCAL_AT = AT.astimezone()
+LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
+IN_TWO_DAYS = LATER_TODAY + timedelta(days=2)
 STATIC = PACKAGE / "static"
 
 
@@ -196,11 +200,37 @@ def test_a_status_says_how_long_ago_it_was_reported(elapsed: timedelta, text: st
     assert ago(AT, AT + elapsed) == text
 
 
-def test_the_strip_shows_the_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
-    rendered = status_strip([status("notifier")], AT + timedelta(minutes=12))
+def test_a_degraded_service_shows_its_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
+    rendered = status_strip([status("notifier", ServiceState.DEGRADED)], AT + timedelta(minutes=12))
 
     assert ">12 min ago</time>" in rendered
     assert 'title="2026-10-01 ' in rendered
+
+
+def test_an_online_service_reads_as_when_it_started_rather_than_as_an_age() -> None:
+    rendered = status_strip([status("notifier")], LATER_TODAY)
+
+    assert "ago" not in rendered
+    assert f">since {LOCAL_AT:%H:%M}</time>" in rendered
+    assert 'title="2026-10-01 ' in rendered
+
+
+@pytest.mark.parametrize(
+    ("now", "text"),
+    [
+        (LATER_TODAY, f"since {LOCAL_AT:%H:%M}"),
+        (IN_TWO_DAYS, f"since {LOCAL_AT.day} {LOCAL_AT:%b} {LOCAL_AT:%H:%M}"),
+    ],
+)
+def test_a_start_time_gains_its_date_once_it_is_not_today(now: datetime, text: str) -> None:
+    assert since(AT, now) == text
+
+
+def test_a_status_the_broker_reported_says_its_time_is_unknown() -> None:
+    rendered = status_strip([offline_will("notifier").payload], AT)
+
+    assert "time unknown" in rendered
+    assert "<time" not in rendered
 
 
 async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:

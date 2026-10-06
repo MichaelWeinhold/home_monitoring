@@ -10,6 +10,7 @@ STEPS = REPO_ROOT / "docs" / "MANUAL_STEPS.md"
 
 FENCE = re.compile(r"^```\n(Cmnd_Alias BRIEFING_.*?)^```", re.DOTALL | re.MULTILINE)
 CONTINUATION = re.compile(r"\\\n\s*")
+ESCAPE = re.compile(r"\\(?=[:,=\\])")
 ALIAS = re.compile(r"^Cmnd_Alias\s+(\w+)\s*=\s*(.+)$", re.MULTILINE)
 SPEC = re.compile(r"^\S+\s+ALL=\((\w+)\)\s+NOPASSWD:\s*(.+)$", re.MULTILINE)
 AS_ROOT = re.compile(r"^[ \t]*sudo -n (?!-u\b)([^\n\\|]+)", re.MULTILINE)
@@ -21,10 +22,14 @@ UNIT = "briefing-agent.service"
 UNRESOLVED = "$"
 
 
-def allowlist() -> str:
+def block() -> str:
     found = FENCE.search(STEPS.read_text(encoding="utf-8"))
     assert found is not None, f"{STEPS.name} has no sudoers block to compare against"
     return CONTINUATION.sub(" ", found.group(1))
+
+
+def allowlist() -> str:
+    return ESCAPE.sub("", block())
 
 
 def commands(text: str) -> dict[str, list[list[str]]]:
@@ -134,3 +139,11 @@ def test_the_staged_unit_is_the_path_the_allowlist_pins() -> None:
     assert source.endswith(staged)
     assert not source.startswith("/tmp/")
     assert not staged.startswith("/tmp/")
+
+
+def test_the_colon_sudoers_reserves_is_escaped_in_the_documented_file() -> None:
+    raw = block()
+
+    assert "/usr/bin/chown michi\\:briefing" in raw
+    assert "/usr/bin/chown michi:briefing" not in raw
+    assert ["chown", "michi:briefing", "/srv/home_monitoring/.env"] in granted(allowlist(), "root")

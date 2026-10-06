@@ -1,6 +1,6 @@
 ---
 name: feature-lifecycle
-description: The Definition of Done for this repository — issue, feature branch, four local checks, single-line prefixed commit, PR, green pipeline, squash merge. Use before starting any feature, fix or chore, before every commit, and before reporting any work finished.
+description: The Definition of Done for this repository — issue, feature branch, five local checks, single-line prefixed commit, PR, green pipeline, squash merge. Use before starting any feature, fix or chore, before every commit, and before reporting any work finished.
 ---
 
 # Working a change from issue to merge

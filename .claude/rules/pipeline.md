@@ -89,5 +89,5 @@ number of rule violations, so nothing here claims to measure it. A rule that is
 violated and matters becomes a hook or a setting, never a better sentence.
 
 `/doctor prompt-audit` finds contradictions between instruction files, but it is
-interactive and cannot run here. It runs before a promotion instead — see
-`docs/MANUAL_STEPS.md`.
+an argument to an interactive slash command and cannot run here. It runs before a
+promotion instead — see `docs/MANUAL_STEPS.md`.

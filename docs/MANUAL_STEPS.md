@@ -1073,10 +1073,27 @@ pipeline can do.
       models, and it proposes edits without applying any. It is interactive and
       cannot run in CI, which is why it sits here and not in `checks.yml`.
 
+      `prompt-audit` is an **argument to the `/doctor` slash command**, not a
+      subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
+      else, so `claude doctor --help` is not where to check for this and never
+      will be. `/doctor` recognises the argument and hands off to the bundled
+      `claude-api` skill, which carries the audit itself.
+
       Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
-      Below that the subcommand does not exist, and the honest thing is to note
-      in the promotion PR that the audit was skipped and why, rather than
-      leaving the step silently unticked.
+      That is the release the argument was added in. Below it, and equally when
+      the bundled `claude-api` skill is disabled — `skillOverrides`,
+      `disableBundledSkills`, or `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the
+      command audits nothing and says so in one sentence. Either way the honest
+      thing is to note in the promotion PR that the audit was skipped and why,
+      rather than leaving the step silently unticked. A tick on this box means a
+      report was read, never that the command was typed.
+
+      Its scope is the instruction files that load into a session: `CLAUDE.md`,
+      `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,
+      and any commands, agent definitions and output styles. It does not read
+      `docs/` or `.claude/settings.json` — the latter because it can hold
+      secrets — so this file, `docs/SECURITY.md` and `docs/adr/` are nobody's
+      audit but the reader's.
 
       The two mechanical signals are already in `checks.yml`: no always-on
       instruction file over 200 lines, and consecutive architecture rule

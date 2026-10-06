@@ -27,9 +27,15 @@ directly; it only ever moves forward from `main`.
    checkout must be clean and on `production` before anything is pulled into it.
    `.claude/skills/using-the-raspberry-pi/SKILL.md` is how the Pi is reached at
    all.
-4. **Run `/doctor prompt-audit`** over the instruction files. It is interactive
-   and cannot run in CI, so promotion is where it runs. Requires Claude Code
-   v2.1.283 or later; below that version, note that it was skipped.
+4. **Run `/doctor prompt-audit`** over the instruction files. `prompt-audit` is
+   an argument to the `/doctor` slash command — not a subcommand of the
+   `claude doctor` CLI, which has none — and it is interactive, so promotion is
+   where it runs rather than CI. Requires Claude Code v2.1.283 or later, where
+   the argument was added; below that version, note that it was skipped. It is
+   also skipped, with the same note, when the bundled `claude-api` skill it
+   hands off to is disabled: the command then reports its own absence and
+   audits nothing. It reads the instruction files only — `docs/` is outside its
+   scope, so `docs/MANUAL_STEPS.md` is still step 2's job.
 
 ## The promotion
 

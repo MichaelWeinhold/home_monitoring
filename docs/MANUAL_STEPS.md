@@ -331,14 +331,17 @@ browser one. → #120.
       `.claude/skills/promoting-to-production/SKILL.md` prescribes, with the `uv` path from
       preflight check 3.
 
-      ⚠️ The alias lives in **`michi`'s** `~/.ssh/config`. The updater script of #12 is
-      installed to `/usr/local/sbin` and would run as `root`, which reads
-      `/root/.ssh/config` and would find neither the alias nor the key. Whoever builds #12
-      gives it its own access or runs the pull as the checkout's owner — it is not
-      inherited.
-
 - [ ] Tick these boxes with the date. That commit is what closes #120; until it exists,
       the Pi holds the account key and this file says so.
+
+**What this does not cover, and why it is not a reason to leave a box unticked.** The alias
+lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only
+principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
+`/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
+`install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
+as `root`. The updater script of #12 would — it installs to `/usr/local/sbin` and runs as
+`root`, which reads `/root/.ssh/config` and finds neither the alias nor the key. That is #12's
+to solve when #12 starts, and it is filed there too. It leaves nothing above undone.
 
 ## Raspberry Pi host
 

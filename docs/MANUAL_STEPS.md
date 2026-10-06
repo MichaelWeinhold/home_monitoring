@@ -616,9 +616,11 @@ again.
       directory. `AGENTS.md` requires the platform notifier to use its own bot, so
       nothing here should be reused as-is.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
-- [x] `cockpit.socket` on `[::]:9090` and `rpcbind` on `0.0.0.0:111` left enabled, by
-      decision, rather than swept up with the rest. Cockpit is the larger of the two and
-      is decided in the **Cockpit** section below and in #64, not here.
+- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. ⚠️ It
+      is a second LAN-listening service on a host that serves no NFS, and it has no issue
+      of its own yet. Recorded here so it is not mistaken for something that was examined.
+- [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision has since
+      been reversed — Cockpit is **removed**, under the **Cockpit** section below. → #64.
 
 ## GitHub
 
@@ -722,11 +724,61 @@ gates the code.
 
 ## Cockpit
 
-- [ ] Decide whether Cockpit stays. It is installed, enabled and listening on **every
-      interface** on port 9090, with `cockpit-system`, `-storaged`, `-networkmanager`
-      and `-packagekit`. ⚠️ It is a privileged host console on the LAN, and it predates
-      every rule in this repository — a stricter exposure than anything ADR 0005 adds.
-      Either bind it to loopback and put it behind the same tunnel, or remove it.
+**Decided on 2026-10-06 under #64: removed, not bound to loopback.** Cockpit 356 was
+installed, enabled and listening on **every interface** on port 9090 — a privileged host
+console on the LAN that predates every rule in this repository, and a stricter exposure
+than anything ADR 0005 adds. Keeping it behind a `ListenStream=127.0.0.1:9090` drop-in was
+the alternative; it was rejected because a tunnel plus an `ssh` session already reaches
+everything Cockpit does for this host, so loopback would keep a web stack and a PAM login
+path running to duplicate what SSH gives for free.
+
+What is given up, so it is not a surprise later: `cockpit-storaged` and
+`cockpit-networkmanager` were a disk and network GUI, and `cockpit-packagekit` was a
+visible "updates available" surface. All three become console work. Accepted — a GUI that
+changes the host outside this file is a way to break ADR 0004 D2, not only a convenience.
+`sudo apt install cockpit` puts it all back if ADR 0005's reopen condition is ever met.
+
+Run on the Pi, as `michi`. ⚠️ **Do this before *SSH and sudo on the Pi*** — that section
+takes away passwordless `sudo`, after which every command here needs a password. Nothing
+breaks in the other order; it is only the typing.
+
+- [ ] Stop it listening **before** removing anything, so there is no half-removed state
+      still bound to `*:9090`:
+
+      ```bash
+      sudo systemctl disable --now cockpit.socket cockpit.service
+      ss -ltn | grep ':9090' || echo 'nothing on 9090'
+      ```
+
+- [ ] Purge the seven packages **by name**. ⚠️ Not `cockpit*` — a glob hands `apt` whatever
+      else the archive happens to call `cockpit-…`, and this is running as root:
+
+      ```bash
+      sudo apt purge cockpit cockpit-bridge cockpit-ws cockpit-system \
+          cockpit-storaged cockpit-networkmanager cockpit-packagekit
+      ```
+
+- [ ] ⚠️ **Read the list before confirming** `autoremove`. This is where the real surface
+      goes — `packagekit` and `polkit` pull-ins are typical — and also where an unrelated
+      package can be swept up on a host nobody has audited:
+
+      ```bash
+      sudo apt autoremove
+      ```
+
+- [ ] Confirm it is gone, which is the evidence and also #64's *Done when*:
+
+      ```bash
+      ss -ltn
+      systemctl cat cockpit.socket 2>&1 | head -1
+      ```
+
+      Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
+      should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
+      (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090.
+
+- [ ] Tick these boxes with the date. That commit is what closes #64; until it exists this
+      file still says 9090 is open, and that is the only record anyone has.
 
 ## Automatic deployment to the Pi
 

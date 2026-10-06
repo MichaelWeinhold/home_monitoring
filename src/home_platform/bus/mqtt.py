@@ -1,8 +1,9 @@
 import asyncio
+import enum
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Final, Generic
+from typing import Final, Generic, Protocol, runtime_checkable
 
 import aiomqtt
 
@@ -21,6 +22,75 @@ from home_platform.bus.topics import (
 from home_platform.logging import describe, get_logger
 
 QOS: Final = 1
+AUTH_REFUSALS: Final = frozenset({4, 5, 134, 135})
+
+
+class Reach(enum.StrEnum):
+    ACCEPTED = "accepted"
+    REFUSED = "refused"
+    UNREACHABLE = "unreachable"
+
+
+class Verdict(enum.StrEnum):
+    ENFORCED = "enforced"
+    NOT_ENFORCED = "not enforced"
+    LOCKED_OUT = "locked out"
+    UNREACHABLE = "unreachable"
+
+
+@runtime_checkable
+class ReasonCodeLike(Protocol):
+    value: int
+
+
+@dataclass(frozen=True, slots=True)
+class Attempt:
+    reach: Reach
+    detail: str = ""
+
+
+def is_auth_refusal(error: aiomqtt.MqttCodeError) -> bool:
+    code = error.rc
+    return (code.value if isinstance(code, ReasonCodeLike) else code) in AUTH_REFUSALS
+
+
+async def attempt_connection(settings: BrokerSettings, *, anonymous: bool = False) -> Attempt:
+    timeout = settings.connect_timeout_seconds
+    try:
+        async with (
+            asyncio.timeout(timeout),
+            aiomqtt.Client(
+                hostname=settings.host,
+                port=settings.port,
+                username=None if anonymous else settings.username,
+                password=None if anonymous else settings.password,
+                identifier=probe_identifier(settings.identifier, anonymous=anonymous),
+                keepalive=max(1, int(timeout)),
+                timeout=timeout,
+            ),
+        ):
+            return Attempt(Reach.ACCEPTED)
+    except aiomqtt.MqttCodeError as error:
+        reach = Reach.REFUSED if is_auth_refusal(error) else Reach.UNREACHABLE
+        return Attempt(reach, describe(error))
+    except aiomqtt.MqttError as error:
+        return Attempt(Reach.UNREACHABLE, describe(error))
+    except TimeoutError:
+        return Attempt(Reach.UNREACHABLE, f"no answer in {timeout:g} seconds")
+
+
+def probe_identifier(identifier: str, *, anonymous: bool) -> str:
+    return f"{identifier}-anonymous" if anonymous else identifier
+
+
+def verdict(credential: Attempt, anonymous: Attempt) -> Verdict:
+    if Reach.UNREACHABLE in (credential.reach, anonymous.reach):
+        return Verdict.UNREACHABLE
+    if anonymous.reach is Reach.ACCEPTED:
+        return Verdict.NOT_ENFORCED
+    if credential.reach is Reach.ACCEPTED:
+        return Verdict.ENFORCED
+    return Verdict.LOCKED_OUT
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,10 +17,10 @@ def status(service: str) -> contracts.SystemStatus:
 
 def notification() -> contracts.Notification:
     return contracts.Notification(
-        service="updater",
+        service="briefing-agent",
         severity=contracts.Severity.CRITICAL,
-        title="update failed",
-        body="briefing-agent never signalled readiness",
+        title="readiness timed out",
+        body="no READY=1 before the timeout",
         at=datetime(2026, 9, 1, 6, 45, tzinfo=UTC),
     )
 

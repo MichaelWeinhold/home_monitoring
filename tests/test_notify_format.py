@@ -9,10 +9,10 @@ AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)
 
 
 def alert(
-    title: str = "update failed", body: str = "", severity: Severity | None = None
+    title: str = "readiness timed out", body: str = "", severity: Severity | None = None
 ) -> Notification:
     return Notification(
-        service="updater",
+        service="briefing-agent",
         severity=severity or Severity.CRITICAL,
         title=title,
         body=body,
@@ -21,7 +21,7 @@ def alert(
 
 
 def test_the_header_carries_service_and_time() -> None:
-    assert render(alert()) == "🔴 <b>update failed</b>\n<i>updater · 06:45</i>"
+    assert render(alert()) == "🔴 <b>readiness timed out</b>\n<i>briefing-agent · 06:45</i>"
 
 
 @pytest.mark.parametrize(

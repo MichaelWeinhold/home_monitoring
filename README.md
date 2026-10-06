@@ -162,10 +162,10 @@ MQTT subscriber dials the broker. The briefing agent keeps its own separate bot 
 the conversational thread, because a broken agent config must not take platform
 alerting down with it.
 
-Two send paths exist deliberately. Platform code publishes to the bus; the updater
-(#12) sends its own alert with `curl`, depending on neither the broker nor any Python
-here — during an update the notifier is stopped along with everything else, so an
-alert published to the bus would have no subscriber.
+Platform code publishes to the bus, and for one case that is not enough: a deploy
+stops `home-monitoring.target`, so the notifier is down exactly when a failed release
+needs reporting and an alert on the bus has no subscriber. Platform alerting (#21)
+therefore needs a path depending on neither the broker nor any Python here.
 
 ## Relationship to the other repos
 
@@ -266,7 +266,8 @@ Last Will all behave as they will on the Pi. Killing the notifier leaves `offlin
 retained on `home/system/notifier/status`, which no unit test can demonstrate.
 
 **What it does not prove:** it never touches systemd, `install.sh`, or the production
-paths — reaching the Pi is [#12](https://github.com/MichaelWeinhold/home_monitoring/issues/12).
+paths — reaching the Pi is `docs/adr/0004-pi-access.md`, and installing on it is
+`.claude/skills/promoting-to-production/SKILL.md`.
 The profile stays `development` inside the containers, so `pi_hardware` is unavailable
 there too; a container is not a Raspberry Pi. And the local broker allows anonymous
 connections while the Pi's has per-user ACLs — committing a password file to make them

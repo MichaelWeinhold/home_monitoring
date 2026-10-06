@@ -243,16 +243,154 @@ The Pi clones and pulls this repository, so it holds a credential for it. What i
 hold is a **read-only deploy key**: repo-scoped by construction, unable to reach the REST
 API, and it does not expire, so there is nothing to rotate.
 
-- [ ] Generate an SSH key on the Pi and add the public half to this repository as a
-      read-only deploy key (Settings → Deploy keys).
-- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is the
-      credential actually used, and confirm `git fetch` works in the checkout.
-- [ ] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
+What it held instead, observed on 2026-10-06 with `git -C /srv/home_monitoring remote -v`
+and `ls ~/.ssh`: `origin` was already `git@github.com:MichaelWeinhold/home_monitoring.git`,
+and `~/.ssh/id_ed25519` was the Pi's **only** private key. So the remote URL was not the
+problem and never had been — the problem was that the only identity that URL could
+authenticate with belonged to the account. Every step below is run **on the Pi**, as
+`michi`, except the GitHub ones. → #120.
+
+**Done on 2026-10-06.** The Pi authenticates to this repository with a read-only deploy
+key, fingerprint `SHA256:XdvBXUNC24sRBZAeizylOwl5u3x6MVppLgkrKXBawyE`, registered as deploy
+key `165533075` with `read_only=true`, and it is the only key the host holds. The borrowed
+account key is gone from both the Pi and GitHub. Both proofs below were run and passed, and
+re-run after the account key's registration was deleted — the greeting and the refusal are
+unchanged, which is what shows the two credentials were really independent.
+
+- [x] Generate the keypair. **No passphrase**: `git pull` runs non-interactively, and a
+      passphrase would need an agent that survives reboots. Done 2026-10-06.
+
+      ```bash
+      ssh-keygen -t ed25519 -N '' -C 'home_monitoring deploy (rasperypi5)' \
+          -f ~/.ssh/home_monitoring_deploy
+      ```
+
+      ⚠️ Generate it **on the Pi**. The first attempt ran in a laptop shell, which put the
+      private half on a machine that gets backed up and left the Pi's `IdentityFile`
+      pointing at a file that did not exist. It was regenerated on the Pi rather than
+      copied over: a key that has lived on two hosts cannot be made to un-live there, and
+      `scp` plus a `chmod` is more steps than `ssh-keygen` is.
+
+- [x] Add the **public** half as a deploy key: *Settings → Deploy keys → Add deploy key*
+      on this repository, pasting `cat ~/.ssh/home_monitoring_deploy.pub`.
+      ⚠️ Leave **Allow write access** unticked. A write-enabled deploy key fetches exactly
+      as well as a read-only one, so nothing downstream would ever notice the difference —
+      the read-only proof below is the only thing that does. Done 2026-10-06, and readable
+      back with `gh api repos/:owner/:repo/keys`.
+
+- [x] Give it a host alias in the Pi's `~/.ssh/config` and point the remote at the alias:
+
+      ```
+      Host github-home-monitoring
+          HostName github.com
+          User git
+          IdentityFile ~/.ssh/home_monitoring_deploy
+          IdentitiesOnly yes
+      ```
+
+      ```bash
+      git -C /srv/home_monitoring remote set-url origin \
+          git@github-home-monitoring:MichaelWeinhold/home_monitoring.git
+      git -C /srv/home_monitoring fetch
+      ```
+
+      ⚠️ Not `git config core.sshCommand`, which selects the key just as well. The alias is
+      chosen because **it is visible to the observe set**: `git -C <checkout> remote -v` is
+      in it and `git config` is not (ADR 0004 D2), so the alias makes the credential in use
+      readable by anyone, person or agent, while `core.sshCommand` leaves `remote -v`
+      reading exactly as it does today. `IdentitiesOnly yes` is what stops `ssh` offering
+      every other key it can find. Done 2026-10-06.
+
+- [x] Prove it is the deploy key and not the account, **before** removing anything:
+
+      ```bash
+      ssh -T git@github-home-monitoring
+      ```
+
+      It must greet `Hi MichaelWeinhold/home_monitoring!` — a deploy key's greeting names
+      the **repository**; the account key's is `Hi MichaelWeinhold!`. That one word is the
+      whole difference this section exists for. Exit status 1 is normal: GitHub provides no
+      shell. Passed 2026-10-06, verbatim: `Hi MichaelWeinhold/home_monitoring! You've
+      successfully authenticated, but GitHub does not provide shell access.`
+
+- [x] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
       `~/.ssh/id_ed25519`, which authenticates as the **account** and therefore has write
       access to every repository the account owns — routed in silently by a global
       `url.git@github.com:.insteadof=https://github.com/` in the Pi's git config. A host
-      that only ever needs to read one repository should not hold that. Remove the key
-      from the Pi, or scope it, once the deploy key works. → #86.
+      that only ever needs to read one repository should not hold that. Read the rewrite
+      before unsetting it, so what was there is recorded:
+
+      ```bash
+      git config --global --get-regexp '^url\.' || echo 'no url.* rewrite configured'
+      git config --global --unset 'url.git@github.com:.insteadOf'
+      rm ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub
+      ```
+
+      Done 2026-10-06. The rewrite was there, exactly as predicted, and read back as
+      `url.git@github.com:.insteadof https://github.com/` before being unset — the first
+      time that was confirmed rather than inferred, because the observe set has no entry
+      for reading git's global config.
+
+      ⚠️ That `rm` removes the Pi's **only outbound** SSH identity. Before running it,
+      what used that key was established rather than guessed: `/srv/home_monitoring` is the
+      **only** git checkout on the host, its remote is the alias above, `crontab -l` is
+      empty, and no loaded timer pulls anything. So the key's only use was this repository's
+      remote, which no longer needs it. Inbound access from the laptop is unaffected — that
+      is `~/.ssh/authorized_keys`, a different file, and the preflight passed 7/7 after.
+
+- [x] ⚠️ **Delete the account key's GitHub registration.** Removing the private half from
+      the Pi is only half the retirement: the public half stays a registered **account**
+      key, so anyone holding a copy of that private key — from a backup, or an image of the
+      card — still has write access to every repository the account owns. *Settings → SSH
+      and GPG keys*, or:
+
+      ```bash
+      gh api -X DELETE user/keys/<id>
+      ```
+
+      Done 2026-10-06: `id=138854931`, title `RasperyPi_5`, confirmed by title and id
+      before the delete, and the Pi was its only home. Three account keys remain and none
+      of them is the Pi's. Afterwards the deploy key was re-tested — same greeting, same
+      refusal — which is the evidence that the Pi's access never depended on the account
+      key once the alias was in place.
+
+      This box did not exist until 2026-10-06, when running the section found it missing.
+      Nothing above covers it, because the rest of this section is about the Pi and this
+      one is about GitHub. **A host credential is retired in two places or it is not
+      retired.**
+
+- [x] Prove the deploy key is read-only. Run it **after** the account key is gone, or it
+      says nothing about which key answered:
+
+      ```bash
+      git -C /srv/home_monitoring push --dry-run origin production
+      ```
+
+      The server must **refuse** it. `--dry-run` sends no objects either way, so a pass
+      here writes nothing — it is just the bad news, and it means step 2's box was ticked.
+      Passed 2026-10-06, verbatim: `ERROR: The key you are authenticating with has been
+      marked as read only.`, exit 128.
+
+- [x] Confirm the deploy path still works, which is the only thing the credential is for:
+      `git -C /srv/home_monitoring pull`, then `install.sh` as
+      `.claude/skills/promoting-to-production/SKILL.md` prescribes, with the `uv` path from
+      preflight check 3. Done 2026-10-06: the pull fast-forwarded `8118395..c7cb0ef`
+      through the deploy key, and `install.sh` finished with the unit `active/running`,
+      `NRestarts=0` **unmoved** across the deploy.
+
+      ⚠️ `install.sh` does `command -v uv`, so a non-interactive `ssh` needs
+      `PATH=/home/michi/.local/bin:$PATH` exported ahead of it or it fails at line 51 with
+      `uv is not on PATH`. The preflight prints the absolute path; the script still wants
+      the directory.
+
+**What this does not cover, and why it is not a reason to leave a box unticked.** The alias
+lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only
+principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
+`/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
+`install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
+as `root`. The updater script of #12 would — it installs to `/usr/local/sbin` and runs as
+`root`, which reads `/root/.ssh/config` and finds neither the alias nor the key. That is #12's
+to solve when #12 starts, and it is filed there too. It leaves nothing above undone.
 
 ## Raspberry Pi host
 
@@ -351,9 +489,10 @@ matches the exact argument vector, so argument order in the script is load-beari
 has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
 one. `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
-token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It cannot
-see the Pi, so the file here is still the only copy that matters, and it cannot check a target
-*under* `$ROOT` for the same reason.
+token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
+the escaped colon below and strips the escape before comparing, because sudoers syntax is not
+content. It cannot see the Pi, so the file here is still the only copy that matters, and it
+cannot check a target *under* `$ROOT` for the same reason.
 
 `/etc/sudoers.d/020_briefing-deploy`:
 
@@ -362,7 +501,7 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-h
     --shell /usr/sbin/nologin briefing
 Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
-    /usr/bin/chown michi:briefing /srv/home_monitoring/.env, \
+    /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
     /usr/bin/chmod 640 /srv/home_monitoring/.env, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
@@ -391,8 +530,15 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Six things about that file are deliberate:
+Seven things about that file are deliberate:
 
+- **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
+  the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
+  measured on 2026-10-06 and not predicted — and a file in `/etc/sudoers.d` that does not parse
+  takes `sudo` down with it. That is the whole reason the box below validates before installing
+  rather than after. The escape is sudoers' own convention and not a quirk of this file: `sudo
+  -l` prints `secure_path` with every separator escaped the same way. In `install.sh` the colon
+  is a plain one, because a shell argument reserves nothing.
 - **The paths are the ones `secure_path` resolves** — `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
   — so `/usr/bin/install` and `/usr/bin/systemctl`, confirmed present on the Pi.
 - **`BRIEFING_PROBE` takes no argument restriction and does not need one.** It runs as
@@ -420,7 +566,7 @@ doing it, it makes the privileged surface enumerable, and it means an agent hold
 can no longer run an arbitrary root command. ADR 0004 D10 calls D2 "a sentence, not a lock"; it
 is now a sentence plus a lock on these verbs.
 
-- [ ] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
+- [x] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
       then validate it *before* it is in place and install it `root:root` mode `0440`:
 
       ```bash
@@ -428,6 +574,13 @@ is now a sentence plus a lock on these verbs.
       sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
       sudo visudo -c
       ```
+
+      Done on 2026-10-06. The first draft was this file's own block copied verbatim, and
+      `visudo -c -f` **refused it** — `syntax error` at the `chown michi:briefing` line, column
+      26. Escaping that one colon was the only change; the second draft parsed, and after
+      installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
+      installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
+      is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
 
 ### 2. Removing blanket passwordless root
 
@@ -452,18 +605,47 @@ A climbing number is a crash loop whatever `is-active` says a moment later.
       moment the deploy path's output stops being interpretable, because a failed deploy could
       then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
       first attempt at these steps waited on it.
-- [ ] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
+      Read on 2026-10-06 before anything was touched: `NRestarts=0`, `ActiveState=active`,
+      `SubState=running`, `ExecMainStartTimestamp=Tue 2026-10-06 11:07:36 CEST`. The host had
+      been up 2:08 at the time, so that timestamp is the boot and not a restart.
+- [x] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
       only privilege, so this section cannot be applied until #59 is on `production`.
-- [ ] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
+      Already satisfied on 2026-10-06, checked rather than assumed: `production` was at
+      `c7cb0ef`, the Pi's checkout was clean at `c7cb0ef`, and
+      `git diff production..main -- deploy/ src/ scripts/` was empty — the `sudo -n` script and
+      the `$HOME/.cache` staging path had landed on `production` in an earlier promotion. The
+      only thing `main` held ahead of `production` was documentation, so nothing had to be
+      promoted *for this section*.
+- [x] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
       This proves the new staging path works while blanket `sudo` is still there to fall back on.
-- [ ] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
+      Run on 2026-10-06: the install ended `briefing-agent.service installed from
+      /srv/home_monitoring and running`, with `NRestarts=0` both before and after and the start
+      timestamp moving to `11:45:16 CEST`.
+- [x] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
       failure here is the allowlist being wrong rather than missing.
+      ⚠️ **Satisfied by the same deploy, and the reason belongs here.** On 2026-10-06 the
+      allowlist was installed *before* the first deploy, which collapses these two boxes into
+      one: while `010_pi-nopasswd` grants `NOPASSWD: ALL`, an added entry can permit something
+      and can deny nothing, so the two configurations cannot produce different outcomes.
+      `sudo -l` printed all three entries side by side and the deploy under them passed. The
+      box below is what actually distinguishes them, because it is the only one where something
+      is taken away. **Keep the original order anyway** — it costs one deploy and it is what
+      tells a staging-path failure apart from an allowlist failure on a host where the deploy
+      does not pass first time.
 - [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
       `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
       "applied" means.
       ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
       `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd` and typing the password — `michi` is in
       `%sudo`, so password-gated `sudo` survives this step by design.
+
+      Done on 2026-10-06, and this is what "applied" rests on. `sudo -l` afterwards printed
+      three things: `(ALL : ALL) ALL` from `%sudo`, the `(root) NOPASSWD:` allowlist, and
+      `(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`. `(ALL) NOPASSWD: ALL` was gone. The
+      third deploy then completed with `NRestarts=0` unmoved and the start timestamp at
+      `11:45:46 CEST`, and `scripts/pi_preflight.py` came back **7/7 green** — which is the
+      check that 2b landed, because its gate is `sudo -n -u briefing true` and that verb is in
+      the allowlist. Checks 5 and 6 would read `unaskable sudo` under the old gate.
 
 ### 3. `PasswordAuthentication no`, and `PermitRootLogin no`
 
@@ -486,6 +668,17 @@ with `UsePAM yes`, keyboard-interactive is the second route a password can take 
 turning off only `PasswordAuthentication` is the usual way to leave it open.
 
 - [ ] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+      Measured on 2026-10-06, as far as one laptop can measure it: the Pi's
+      `~/.ssh/authorized_keys` holds **exactly one key**, fingerprint
+      `SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8` commented `michi@raspberrypi`, and
+      it is the same fingerprint as this laptop's `~/.ssh/id_ed25519_rpi.pub`. `/home` holds
+      one directory, so no second account has keys either. **That makes this box the opposite
+      of a formality:** any other machine reaching the Pi over SSH today is authenticating with
+      a password, and it stops working the moment the drop-in is installed. Whether such a
+      machine exists is the operator's knowledge and cannot be read off the host — which is why
+      this box is open while section 2 above is closed. If the answer turns out to be wrong the
+      fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
+      `tty1` sessions alongside the `sshd` one.
 - [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
       `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
       and log in from a **second** one before closing the first.
@@ -527,9 +720,12 @@ again.
       directory. `AGENTS.md` requires the platform notifier to use its own bot, so
       nothing here should be reused as-is.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
-- [x] `cockpit.socket` on `[::]:9090` and `rpcbind` on `0.0.0.0:111` left enabled, by
-      decision, rather than swept up with the rest. Cockpit is the larger of the two and
-      is decided in the **Cockpit** section below and in #64, not here.
+- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. ⚠️ It
+      is a second LAN-listening service on a host that serves no NFS, and it has no issue
+      of its own yet. Recorded here so it is not mistaken for something that was examined.
+- [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision was
+      reversed on 2026-10-06 — Cockpit is **removed**, packages and all, under the
+      **Cockpit** section below. → #64.
 
 ## GitHub
 
@@ -633,11 +829,107 @@ gates the code.
 
 ## Cockpit
 
-- [ ] Decide whether Cockpit stays. It is installed, enabled and listening on **every
-      interface** on port 9090, with `cockpit-system`, `-storaged`, `-networkmanager`
-      and `-packagekit`. ⚠️ It is a privileged host console on the LAN, and it predates
-      every rule in this repository — a stricter exposure than anything ADR 0005 adds.
-      Either bind it to loopback and put it behind the same tunnel, or remove it.
+**Decided on 2026-10-06 under #64: removed, not bound to loopback.** Cockpit 356 was
+installed, enabled and listening on **every interface** on port 9090 — a privileged host
+console on the LAN that predates every rule in this repository, and a stricter exposure
+than anything ADR 0005 adds. Keeping it behind a `ListenStream=127.0.0.1:9090` drop-in was
+the alternative; it was rejected because a tunnel plus an `ssh` session already reaches
+everything Cockpit does for this host, so loopback would keep a web stack and a PAM login
+path running to duplicate what SSH gives for free.
+
+What is given up, so it is not a surprise later: `cockpit-storaged` and
+`cockpit-networkmanager` were a disk and network GUI, and `cockpit-packagekit` was a
+visible "updates available" surface. All three become console work. Accepted — a GUI that
+changes the host outside this file is a way to break ADR 0004 D2, not only a convenience.
+`sudo apt install cockpit` puts it all back if ADR 0005's reopen condition is ever met.
+
+Run on the Pi, as `michi`. ⚠️ **Do this before *SSH and sudo on the Pi*** — that section
+takes away passwordless `sudo`, after which every command here needs a password. Nothing
+breaks in the other order; it is only the typing.
+
+**Applied on 2026-10-06.** Verified on the Pi: `dpkg -l | grep -i cockpit` lists nothing,
+`/usr/share/cockpit` is gone, `systemctl cat cockpit.socket` says `No files found for
+cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners are `22`,
+`111`, `631` (loopback) and `1883` (loopback) — the set ADR 0005 measured, minus 9090.
+
+- [x] Stop it listening **before** removing anything, so there is no half-removed state
+      still bound to `*:9090`:
+
+      ```bash
+      sudo systemctl disable --now cockpit.socket cockpit.service
+      ss -ltn | grep ':9090' || echo 'nothing on 9090'
+      ```
+
+- [x] Purge the seven packages **by name**. ⚠️ Not `cockpit*` — a glob hands `apt` whatever
+      else the archive happens to call `cockpit-…`, and this is running as root:
+
+      ```bash
+      sudo apt purge cockpit cockpit-bridge cockpit-ws cockpit-system \
+          cockpit-storaged cockpit-networkmanager cockpit-packagekit
+      ```
+
+- [x] ⚠️ **Read the list before confirming** `autoremove`. ⚠️ Read it with `-s` first, and
+      purge what you want **by name** — on this host a blanket `autoremove` would have taken
+      a package that has nothing to do with Cockpit:
+
+      ```bash
+      sudo apt-get -s autoremove                      # read it
+      sudo apt purge <the ones you mean>              # then take them by name
+      ```
+
+      **What it offered on 2026-10-06**, once the seven were gone — three packages, and the
+      third is the one this box is written for:
+
+      | Package | Outcome |
+      |---|---|
+      | `libevent-pthreads-2.1-7t64` | purged by name |
+      | `libpwquality-tools` | purged by name |
+      | `libwlroots-0.18` | ⚠️ **left installed**, and still queued — see below |
+
+      ⚠️ **`libwlroots-0.18` is not Cockpit's, and is still pending.** It is an orphan of a
+      `labwc` upgrade: installed `labwc` 0.9.2 depends on `libwlroots-0.19 (>= 0.19.0~)` and
+      `libwlroots-0.19` is installed alongside it, so removing 0.18 breaks nothing — the
+      desktop compositor does not use it. It was left anyway, because a Cockpit removal is
+      not the operation that should quietly decide the fate of the desktop stack. Take it by
+      name whenever that is actually the intent; what must not happen is a blanket
+      `autoremove` deciding it. Recorded here because ADR 0004 D2 wants the Pi derivable
+      from the tip of `production` plus this file, and a package pending removal that
+      appears in neither is not.
+
+      **`packagekit` and `polkit` did *not* go, and could not have.** An earlier draft of
+      this box predicted them as typical pull-ins. `pi-package-session` (0.19),
+      `rp-prefapps` (1.10) and `piwiz` (1.6) are all `ii` and each carries a hard
+      `packagekit` dependency, so it was never a candidate — `apt-mark showauto packagekit`
+      prints it, which means the *dependency* retains it, not the mark. `polkitd`, `pkexec`,
+      `lxpolkit` and `mate-polkit` stay for the desktop. Only `cockpit-packagekit`, the
+      Cockpit page, went. → #141.
+
+- [x] ⚠️ **Remove `/etc/cockpit`, which `apt` does not take.** `cockpit-ws` generates a
+      self-signed TLS certificate and its **private key** at runtime, into
+      `/etc/cockpit/ws-certs.d/`. No package owns them — `dpkg -S /etc/cockpit` finds
+      nothing — so they survive both `purge` and `autoremove` and sit there as a root-owned
+      private key for a service that no longer exists. Found on 2026-10-06, after the
+      packages were already gone. By name and with `rmdir`, never `rm -rf` as root:
+
+      ```bash
+      sudo rm -f /etc/cockpit/ws-certs.d/0-self-signed.cert \
+          /etc/cockpit/ws-certs.d/0-self-signed.key
+      sudo rmdir /etc/cockpit/ws-certs.d /etc/cockpit
+      ```
+
+      `rmdir` refuses a directory that still holds something, which is the point: it fails
+      loudly if there is more in there than this box accounts for.
+
+- [x] Confirm it is gone, which is the evidence and also #64's *Done when*:
+
+      ```bash
+      ss -ltn
+      systemctl cat cockpit.socket 2>&1 | head -1
+      ```
+
+      Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
+      should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
+      (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
 
 ## Automatic deployment to the Pi
 

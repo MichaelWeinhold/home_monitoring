@@ -25,6 +25,11 @@ second place gets a pointer.
 A security invariant stays in this file **unscoped**, even when a directory
 would fit — it must not depend on a glob matching.
 
+`.claude/settings.json` is the **only** settings file. Claude Code writes
+`.claude/settings.local.json` on an "always allow" answer; that path is no longer
+gitignored, so the file shows up in `git status` and is folded in or deleted — never
+left as a second truth nobody can see.
+
 ## What this is
 
 A self-hosted platform on a Raspberry Pi carrying two kinds of thing — **agents**

@@ -29,7 +29,7 @@ drift apart:
 |---|---|---|
 | `pr.yml` | PR into `main` or `production` | The five checks. This is the green light on a PR. |
 | `main.yml` | push to `main` | The five checks. **Never installs anything.** |
-| `production.yml` | push to `production`, or manual dispatch | The five checks. The install job is commented out pending #12. |
+| `production.yml` | push to `production`, or manual dispatch | The five checks. **No install job**, by ADR 0001 D1. |
 
 **Adding a check means editing `checks.yml`.** Adding it to one entry point and
 not the others is the mistake this split exists to prevent.
@@ -42,10 +42,11 @@ another feature branch runs nothing. Stacked work targets `main`.
 Deployment belongs to `production.yml` alone. That is what makes `main` safe to
 merge into while the Pi keeps running the previous release.
 
-The install job stays commented out until #12 answers how a pipeline reaches a
-Pi that is not exposed to the internet. A deploy step that cannot reach the Pi
-would hold `production` red, and a permanently red `production` is worse than no
-automation at all.
+There is no install job and none is pending. ADR 0001 D1 rejects anything whose
+purpose is to execute code on the Pi from the pipeline, so the install is run by
+hand through `.claude/skills/promoting-to-production/SKILL.md`. A deploy step
+that cannot reach the Pi would hold `production` red, and a permanently red
+`production` is worse than no automation at all.
 
 ## Adding a check that touches history
 

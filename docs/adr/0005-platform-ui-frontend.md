@@ -3,14 +3,24 @@
 - **Status:** Accepted
 - **Date:** 2026-09-30
 - **Issue:** #8
-- **Supersedes:** nothing. Decides what ADR 0001 D8 and D9 assumed a UI for, and is the
+- **Supersedes:** nothing. Decides what ADR 0001 D9 assumed a UI for, and is the
   first thing on this platform to open a listening socket.
+- **Amended:** 2026-10-06 under #100. **D7's premise is corrected and its conclusion
+  stands.** D7 dismissed the forgeable `Tailscale-User-Login` header because SSH to the Pi
+  carried passwordless `sudo` per #52, so forging it bought an attacker nothing they did
+  not already have. `/etc/sudoers.d/010_pi-nopasswd` was removed on 2026-10-06 under #59
+  and the stated reason went with it. The conclusion survives on two narrower ones — the
+  allowlist that replaced blanket root is still root-equivalent for `michi`, and the
+  principals the old wording left out, local accounts with no SSH at all, gain only what
+  the UI itself may do, which is a read view until #7 decides on start and stop. D7 below
+  is the corrected text, and it names what would reopen it.
 
 ## Context
 
 The platform UI fronts services, agents and correlated logs. It has to look modern, run
-on a Raspberry Pi 5, stream a live log, and carry the update button from ADR 0001 — the
-one whose click kills the server that served the page.
+on a Raspberry Pi 5, and stream a live log across the server dying underneath it — a
+deploy stops `home-monitoring.target`, so the page has to survive losing the process that
+served it and pick the stream up where it broke.
 
 #8 asked for a stack chosen from measurements, not from benchmarks, and named the
 question that inverts every answer: **where does the UI render?** It also carried an
@@ -52,6 +62,9 @@ web console on the LAN already exists on this device, and nothing in this reposi
 records it. That is the strongest "build nothing" alternative and it is answered below.
 
 ## Decision
+
+**Decision numbers are not reused**, so a gap in the sequence below is deliberate:
+`README.md` and `docs/MANUAL_STEPS.md` cite these by number.
 
 ### D1 — HTMX with server-rendered Jinja templates, no build step and no second language
 
@@ -161,7 +174,7 @@ returned by the browser as `Last-Event-ID` on reconnect. These are the same mech
 so wiring one to the other makes resume-after-disconnect free.
 
 Measured against a real Chrome, a 20 records/s generator, and `SIGKILL` on the server —
-ADR 0001 D4's update stopping `home-monitoring.target` under the page:
+the case a deploy creates when it stops `home-monitoring.target` under the page:
 
 - The server emits `id: <__CURSOR>` per row and `retry: 500`.
 - On reconnect it reads `Last-Event-ID` and resumes with `journalctl --after-cursor`.
@@ -170,23 +183,9 @@ ADR 0001 D4's update stopping `home-monitoring.target` under the page:
 - **Zero records lost:** 169 of the 177 the journal held when queried; the 8-record
   difference is the generator still writing at 20 records/s during the ~400 ms between
   the browser's snapshot and the journal query.
-- The status record written before the kill was readable after restart.
 
 WebSockets would need all of that reimplemented — reconnect, backoff, resume token — to
 reach the same place. The traffic is one-directional; commands are ordinary `POST`s.
-
-### D5 — The update outcome lives in the server's status record, never in the browser
-
-ADR 0001 D8 requires the page to show the update in flight, survive the disconnect and
-read the outcome on reconnect. The temptation is to hold "I started an update" in client
-state, and it is wrong in both stacks for the same reason: the browser may be reloaded,
-or opened on the phone instead, while the update is running.
-
-The marker file is written, the page swaps to an in-flight state, and the **server**
-records that an update is in progress. On reconnect the page asks the server what
-happened. The browser holds no state that has to survive anything. Failure still goes to
-Telegram, per ADR 0001 D8, because that is the channel that works when the stack does not
-come back.
 
 ### D6 — The app binds `127.0.0.1` and is reached through a tunnel; nothing new listens on the LAN
 
@@ -206,18 +205,57 @@ a laptop, and it is a working fallback rather than a blocker.
 
 ### D7 — Privileged actions require the tunnel's identity; without it the UI is read-only
 
-The page can trigger a platform update and, once #7 lands, start and stop units. It is a
-console, not a status page.
+Once #7 lands the page can start and stop units. Until then every view it has is a read,
+and it holds no privileged action at all — updating the Pi is a human's action over SSH
+under ADR 0004, and no platform process is given a path to it. It is a console, not a
+status page.
 
 `tailscale serve` injects `Tailscale-User-Login` on the proxied request. The app takes
-identity from that header and **refuses update, start and stop when it is absent**,
-serving the read-only views instead. There is no password, no session store and no login
+identity from that header and **refuses start and stop when it is absent**, serving the
+read-only views instead. There is no password, no session store and no login
 form in the application.
 
-The header is forgeable by anything that can reach the loopback port — which means
-anything with SSH to the Pi. Per #52 that already carries passwordless `sudo`, so
-forging the header buys an attacker nothing they do not already have. The header is a
-usable identity because the socket it arrives on is not reachable from anywhere else.
+The header is forgeable by anything that can reach the loopback port, and the first
+version of this decision disposed of that in one step: SSH to the Pi carried passwordless
+`sudo` per #52, so forging the header bought nothing. **That reason no longer exists.**
+#59 removed `/etc/sudoers.d/010_pi-nopasswd` on 2026-10-06, and what `michi` holds without
+a password is now an allowlist covering the deploy path. The conclusion is unchanged and
+the argument for it is in two parts, because *anything that can reach the loopback port* is
+a wider set than *anything with SSH* and the old sentence treated them as one.
+
+**With SSH, forging still buys nothing** — not because `sudo` is blanket, which it is not,
+but because the allowlist installs a unit file as root from a path `michi` writes
+(`BRIEFING_UNIT`) and can then `daemon-reload` and `start` it (`BRIEFING_CTL`). Installing
+any unit as root is root-equivalent by composition, which #59 records as the honest limit
+of the allowlist rather than a gap in it: it stops a *second* account escalating and makes
+the privileged surface enumerable. So the comparison holds in its strictest reading, where
+the attacker has the key and not the password. D6's `ssh -L` fallback is the same principal
+and gets the same answer — an operator who forges the header over that forward is `michi`,
+and `michi` is already root.
+
+**Without SSH, forging buys something, and the bound is what makes it acceptable.** Every
+local account can open a loopback socket. `briefing` is the one that matters — it runs the
+agent across mail, Telegram and LLM output, so it is the realistic compromise — and the
+allowlist gives it `true` and `test` as itself and nothing more. A forged header would get
+it the privileged views — today none, after #7 the start and stop of units. **That was
+equally true before #59**, and the old wording hid it by equating loopback reachability
+with SSH. It is accepted because the set a forgery buys is exactly the set the UI is
+permitted to do, and the platform holds no privileged path of its own: the deploy runs as
+a human over SSH, so there is nothing behind this app for a forged identity to reach.
+Start and stop are the first grant that would change that, and justifying them is #7's,
+which is why they are named in the reopen condition rather than assumed here.
+
+The header is therefore a usable identity on positive ground rather than on a comparison.
+The socket is loopback-only under D6, so nothing off the device can present the header at
+all; the app reads it from the request `tailscaled` handed it and trusts no
+`X-Forwarded-*` chain, because nothing else is ever in front of it; and a forgery from on
+the device is bounded by what the UI is permitted to do, which is currently nothing.
+**The check D7 does not have** is one that tells the tunnel apart from a local caller, and
+it is not needed while that bound holds. **Reopen D7 if** the UI gains any privileged
+action — #7's start and stop is the first candidate and reopens this by itself — or if a
+second non-platform account appears on the Pi. Either makes the bound the thing being
+relied on, and identifying the peer of a loopback connection is a design change with its
+own ADR rather than a clause in this one.
 
 ### D8 — The Python app serves its own assets; no nginx and no Caddy
 
@@ -243,8 +281,8 @@ unpacked into a scratch directory on the Pi:
 not the constraint.
 
 The decision stands anyway, for a reason that is about the update path rather than the
-hardware. ADR 0001 D1 makes `git pull` the whole update, and D5 keeps the updater free of
-any dependency on the checkout's state. A build step adds a 202 MB Node runtime and 71 MB
+hardware. ADR 0001 D1 makes `git pull` the whole update, and the install that follows it
+adds no packages the lockfile does not name. A build step adds a 202 MB Node runtime and 71 MB
 of `node_modules` to the device, and puts "the npm registry is reachable" on the critical
 path of every release. With D1 there is no build to run, on the Pi or in CI, and nothing
 generated is committed.
@@ -292,9 +330,8 @@ removed, and the Pi's listening sockets are back to what they were.
 **Cockpit, already installed and running.** It does service start/stop, a journal viewer
 and storage, today, for free, with PAM authentication. It is genuinely the cheapest path
 to most of #7. Rejected as the platform UI because it is a host administration console,
-not this platform's: it knows about units, not about agents, briefings, budgets or the
-update marker from ADR 0001 D4, and the screens that matter here are the ones it cannot
-grow. A Cockpit module would be a second language (JavaScript against its API) and a
+not this platform's: it knows about units, not about agents, briefings or budgets, and
+the screens that matter here are the ones it cannot grow. A Cockpit module would be a second language (JavaScript against its API) and a
 second UI toolkit, which is the cost D1 declined for a worse fit.
 
 **Revisit if** the platform UI never gets past showing unit status, in which case it is

@@ -54,8 +54,8 @@ only path.
 ## Telegram — platform alerts
 
 A **second bot**, separate from the briefing agent's. Platform alerts must survive a
-broken agent config, and the updater sends them without loading any Python from this
-repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
+broken agent config, and a deploy stops every platform unit, so the path that carries
+them cannot depend on this repo's Python being up. See #21.
 
 - [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
 - [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
@@ -137,7 +137,12 @@ one component whose entire job is to be trusted.
       `-c` for each one after. **`platform` here is the name already in `.env` as
       `MQTT_USERNAME`** — see *The credential every platform service carries* above, and
       read it out of `.env` rather than retyping it from memory.
-- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees:
+- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees. One
+      `platform` account covers every platform service, so a new one — `platform-ui` under
+      #60 — needs no account and no rule of its own: it connects as `platform` and its two
+      topics, `home/system/platform-ui/status` and the `home/system/+/status` it subscribes
+      to, are inside `home/system/#` already. The client identifier is per service; the
+      broker account is not.
       ```
       user platform
       topic readwrite home/system/#
@@ -168,22 +173,19 @@ one component whose entire job is to be trusted.
       *present* stops being enough — from here on it has to be *right*. The install-time
       check cannot tell the difference, because it never connects.
 
-## Automatic updates on the Pi
+## journald settings for the log views
 
-Everything here belongs to #12 and is decided in
-`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts — **except
-the deploy key, which moved to *The Pi's GitHub credential* below.** It was filed here
-until #86, which is wrong: the first *manual* install clones the repository too, so it
-needs a credential whether or not #12 has started.
+Decided in `docs/adr/0001-platform-update.md` (D9) and needed by the log views of
+`docs/adr/0005-platform-ui-frontend.md`. The deploy key once filed here moved to *The
+Pi's GitHub credential* below under #86: the first install clones the repository, so it
+is needed whether or not any of this has started.
 
-- [ ] Install the updater script to `/usr/local/sbin/`, **outside the checkout**.
-      ⚠️ It must not run from a file `git pull` rewrites — bash reads scripts
-      incrementally and a script replaced mid-run misbehaves unpredictably.
-- [ ] `sudo mkdir -p /var/lib/home-monitoring` for the update marker and the status
-      record. Platform state, separate from the agent's state directory.
 - [ ] journald settings, without which the log views do not work:
-      - remove `StandardOutput=append:…` from the units so they log to the journal
-      - `LogRateLimitIntervalSec=0` on platform units — journald otherwise drops
+      - remove `StandardOutput=append:…` from the units so they log to the journal.
+        `platform-ui.service` never had one and is in the journal already; `briefing-agent.service`
+        still writes to `/var/log/briefing-agent/agent.log` and is not
+      - `LogRateLimitIntervalSec=0` on platform units — set on `platform-ui.service` under
+        #60, still missing on `briefing-agent.service`. journald otherwise drops
         messages beyond ~1000–10000 per 30s per service, which is exactly what a
         crash-looping service after a bad update produces
       - `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
@@ -349,8 +351,9 @@ unchanged, which is what shows the two credentials were really independent.
       ```
 
       Done 2026-10-06: `id=138854931`, title `RasperyPi_5`, confirmed by title and id
-      before the delete, and the Pi was its only home. Three account keys remain and none
-      of them is the Pi's. Afterwards the deploy key was re-tested — same greeting, same
+      before the delete, and the Pi was its only home. Three account keys remained and
+      none of them was the Pi's; one of those three went the same way under #137, leaving
+      two. Afterwards the deploy key was re-tested — same greeting, same
       refusal — which is the evidence that the Pi's access never depended on the account
       key once the alias was in place.
 
@@ -386,11 +389,10 @@ unchanged, which is what shows the two credentials were really independent.
 **What this does not cover, and why it is not a reason to leave a box unticked.** The alias
 lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only
 principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
-`/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
-`install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
-as `root`. The updater script of #12 would — it installs to `/usr/local/sbin` and runs as
-`root`, which reads `/root/.ssh/config` and finds neither the alias nor the key. That is #12's
-to solve when #12 starts, and it is filed there too. It leaves nothing above undone.
+no home-monitoring timer is loaded, and `install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
+as `root`: the pull happens in the operator's own session, with the operator's key, which is
+why the alias living in `michi`'s `~/.ssh/config` is where it belongs. It leaves nothing
+above undone.
 
 ## Raspberry Pi host
 
@@ -471,6 +473,10 @@ of that. **Nothing here needs doing again.**
 ADR 0004 D8 recommended this and #59 applies it. Three changes, and **the order is part of
 the change** — each one is a console step on a live host with a lockout failure mode.
 
+**All three applied on 2026-10-06.** Nothing below needs doing again; it stays because the Pi's
+privilege configuration has to be derivable from this file, and because the order is the part
+worth keeping for the next host.
+
 What makes the order safe was measured on 2026-10-01, before anything was applied:
 
 | Measured | Why it matters |
@@ -485,9 +491,10 @@ What makes the order safe was measured on 2026-10-01, before anything was applie
 ### 1. The sudoers allowlist
 
 `deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
-matches the exact argument vector, so argument order in the script is load-bearing, the unit
-has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
-one. `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
+matches the exact argument vector, so argument order in the script is load-bearing, each unit
+has to be spelled in full — `briefing-agent.service`, `platform-ui.service` and the
+`home-monitoring.target` that groups them — and the checkout path has to be the real one.
+`tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
 token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
 the escaped colon below and strips the escape before comparing, because sudoers syntax is not
@@ -511,13 +518,32 @@ Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
-    /etc/systemd/system/briefing-agent.service
+    /etc/systemd/system/briefing-agent.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
+    /etc/systemd/system/platform-ui.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
+    /etc/systemd/system/home-monitoring.target
 Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl enable briefing-agent.service, \
+    /usr/bin/systemctl reenable briefing-agent.service, \
     /usr/bin/systemctl disable briefing-agent.service, \
     /usr/bin/systemctl start briefing-agent.service, \
     /usr/bin/systemctl stop briefing-agent.service, \
-    /usr/bin/systemctl restart briefing-agent.service
+    /usr/bin/systemctl restart briefing-agent.service, \
+    /usr/bin/systemctl enable platform-ui.service, \
+    /usr/bin/systemctl reenable platform-ui.service, \
+    /usr/bin/systemctl disable platform-ui.service, \
+    /usr/bin/systemctl start platform-ui.service, \
+    /usr/bin/systemctl stop platform-ui.service, \
+    /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable home-monitoring.target, \
+    /usr/bin/systemctl reenable home-monitoring.target, \
+    /usr/bin/systemctl disable home-monitoring.target, \
+    /usr/bin/systemctl start home-monitoring.target, \
+    /usr/bin/systemctl stop home-monitoring.target, \
+    /usr/bin/systemctl restart home-monitoring.target
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
@@ -545,12 +571,17 @@ Seven things about that file are deliberate:
   `briefing`, prints nothing and changes nothing: it is how `install.sh` and
   `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
   this entry must survive the allowlist, or checks 5 and 6 become unaskable.
-- **No wildcard on a `systemctl` verb.** `systemctl edit` opens an editor as root, so the verbs
-  are listed one by one. `start`, `stop` and `disable` are there because the **Change** set in
-  `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent run them outside `install.sh`.
+- **No wildcard on a `systemctl` verb, and none on a unit name.** `systemctl edit` opens an
+  editor as root, so the verbs are listed one by one, and each of the three unit names is
+  written out beside each verb rather than globbed. `start`, `stop` and `disable` are there
+  because the **Change** set in `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent
+  run them outside `install.sh`. `reenable` is there because `enable` alone cannot move a unit
+  between targets: `briefing-agent.service` was `WantedBy=multi-user.target` and is now
+  `WantedBy=home-monitoring.target`, and `enable` adds the new symlink without removing the old
+  one, which would leave the agent started twice over at boot. → #60.
 - **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
-  stages the substituted unit in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not* in
-  `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
+  stages all three substituted files in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
+  in `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
   creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
   and the `sudo install` that copies it, and root then installs that unit. That the staged path
   is writable by `michi` grants nothing new — anything running as `michi` can already use every
@@ -581,6 +612,16 @@ is now a sentence plus a lock on these verbs.
       installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
       installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
       is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
+- [ ] Re-install it with the `platform-ui.service` and `home-monitoring.target` entries added
+      under #60, by the same validate-before-install route. The deploy stops at the first
+      `install` of a unit file otherwise, and `install.sh` and this block change **together** or
+      neither is right:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      ```
 
 ### 2. Removing blanket passwordless root
 
@@ -600,7 +641,7 @@ systemctl show -p ActiveState,SubState,NRestarts briefing-agent.service
 `ActiveState=active`, `SubState=running`, and an `NRestarts` that has **not moved** is the pass.
 A climbing number is a crash loop whatever `is-active` says a moment later.
 
-- [ ] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
+- [x] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
       `active/running` — hardening applied to a crash-looping unit removes the fallback at the
       moment the deploy path's output stops being interpretable, because a failed deploy could
       then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
@@ -632,7 +673,7 @@ A climbing number is a crash loop whatever `is-active` says a moment later.
       is taken away. **Keep the original order anyway** — it costs one deploy and it is what
       tells a staging-path failure apart from an allowlist failure on a host where the deploy
       does not pass first time.
-- [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
+- [x] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
       `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
       "applied" means.
       ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
@@ -667,7 +708,18 @@ PermitRootLogin no
 with `UsePAM yes`, keyboard-interactive is the second route a password can take into `sshd`, and
 turning off only `PasswordAuthentication` is the usual way to leave it open.
 
-- [ ] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+⚠️ **This section is the operator's, and section 2 is what makes it so.** None of `install`,
+`sshd -t` or `systemctl reload ssh` on `ssh.service` is in the allowlist — nor should any of
+them be, since `ssh.service` is not a platform unit — so once `010_pi-nopasswd` is gone they
+need the password, and a non-interactive `ssh` command has no terminal to type one into.
+Measured on 2026-10-06 rather than assumed: `sudo -n sshd -t` returns
+`sudo: a password is required`, exit 1. So an agent can prepare this step and cannot run it,
+which is the intended effect of the order these three sections are in and not a snag in it.
+
+- [x] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
+      **Answered by the operator on 2026-10-06: no other machine has access to the Pi, or is
+      meant to, yet.** That is a statement about the household and not an observation, which is
+      the only form an answer to this box can take — and it agrees with what the host shows.
       Measured on 2026-10-06, as far as one laptop can measure it: the Pi's
       `~/.ssh/authorized_keys` holds **exactly one key**, fingerprint
       `SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8` commented `michi@raspberrypi`, and
@@ -676,16 +728,56 @@ turning off only `PasswordAuthentication` is the usual way to leave it open.
       of a formality:** any other machine reaching the Pi over SSH today is authenticating with
       a password, and it stops working the moment the drop-in is installed. Whether such a
       machine exists is the operator's knowledge and cannot be read off the host — which is why
-      this box is open while section 2 above is closed. If the answer turns out to be wrong the
+      this box could not be closed from here. If the answer ever turns out to be wrong the
       fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
       `tty1` sessions alongside the `sshd` one.
-- [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
+- [x] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
       `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
       and log in from a **second** one before closing the first.
-- [ ] Confirm, which is also the evidence:
+
+      The file is **staged and ready** at `~/10-hardening.conf` on the Pi, 77 bytes,
+      `md5 8899386d4501e0ac547a53a84f5a33b8`, extracted from the block above rather than
+      retyped. So the remaining step is three commands with the password:
+
+      ```bash
+      sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
+      sudo sshd -t
+      sudo systemctl reload ssh
+      ```
+
+      ⚠️ **`sshd -t` before the reload, not after.** It validates the whole configuration
+      including the new drop-in, and a `reload` on a configuration `sshd` rejects leaves the
+      running daemon on the old one — which looks like success until the next restart. Validate
+      first and the bad file is refused while every route in is still open.
+
+      Run by the operator on 2026-10-06. The installed file is `root:root` mode `644`, 77
+      bytes, `md5 8899386d4501e0ac547a53a84f5a33b8` — the same digest as the staged copy, so
+      what `sshd` reads is byte-identical to the block above and not a retyping of it.
+- [x] Confirm, which is also the evidence:
       ```bash
       sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
       ```
+
+      ```
+      permitrootlogin no
+      passwordauthentication no
+      kbdinteractiveauthentication no
+      ```
+
+      All three on 2026-10-06. **And one check the procedure did not ask for, which is worth
+      more than the three above:** `sshd -T` reports the configuration the daemon parsed, not
+      the authentications it will accept. Asking the server directly settles that —
+
+      ```bash
+      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
+      # michi@rasperypi5.local: Permission denied (publickey).
+      # exit 255
+      ```
+
+      `publickey` is the only method the server names, so password authentication is refused
+      rather than merely switched off in a file. Key login was proved by the same connection
+      that read all of this, and `scripts/pi_preflight.py` was **7/7** immediately afterwards
+      with `NRestarts=0` — the reload cost the running unit nothing.
 
 ### What stops being passwordless, and is accepted rather than fixed
 
@@ -759,14 +851,70 @@ again.
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
 
-- [ ] Link `michael.weinhold@pronux.de` to the GitHub account
-      (Settings → Emails), then set `require_extra_approval_for_unattributed_changes`
-      to `true` on both rulesets. ⚠️ **In that order.** Commits pushed from this
-      machine currently carry an email GitHub cannot match to any account, so
-      every one of them counts as an *unattributed change*. Turning the rule on
-      first would demand an approval on every PR that nobody is able to give.
-      Once the email is linked the rule costs nothing and blocks commits forged
-      under someone else's name.
+- [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added
+      2026-05-04 from a work machine that has since been wiped, and it matched
+      none of the keys on this laptop — an account-wide **write** credential to
+      every repository the account owns, whose private half is now wherever that
+      machine went. Deleting the work address it belonged with from
+      *Settings → Emails* did not touch it: an address and a key are two
+      registrations, and only one of them was retired. Confirmed by id and title
+      before the delete, the way the deploy-key section above asks:
+
+      ```bash
+      gh api user/keys/150451623 --jq '"\(.id) \(.title) \(.created_at)"'
+      # 150451623 Pronux_HP 2026-05-04T14:13:11Z
+      gh api -X DELETE user/keys/150451623
+      gh api user/keys --jq '.[] | "\(.id) \(.title)"'
+      # 138851969 Linux_Arch_SSh
+      # 139253582 macbook pro ssh
+      ```
+
+      Two account keys remain: `macbook pro ssh`, matched by its public half to
+      this laptop's `~/.ssh/id_ed25519`, and `Linux_Arch_SSh`, a personal machine
+      the operator confirms is still theirs. The Pi was not searched for a key
+      from the retired machine and does not need to be — the operator states it
+      never had SSH access to the Pi and has since been wiped. That is not
+      verifiable from here, so it is recorded as stated. → #137.
+
+- [x] `require_extra_approval_for_unattributed_changes` stays `false` on both
+      rulesets, and the step that gated it is retired rather than done. It asked
+      for a work address to be linked under *Settings → Emails* first, because
+      commits from this machine then carried an email GitHub could match to no
+      account. Both halves are settled: that address was deleted from the account
+      and is unreachable, so it can never be linked, and the premise expired on
+      its own — `user.email` here is a personal address GitHub does match,
+      verified by reading a commit authored with it back as
+      `"author": "MichaelWeinhold"` from
+      `gh api repos/:owner/:repo/commits/<sha>`.
+
+      Turning the rule on is what is **not** being done, and not for want of the
+      email. Required approvals are `0`, and an unattributed change asks for one
+      above that — on a one-person repo, the lock with no key described two boxes
+      above. The rule costs nothing until the day a commit arrives with an email
+      matching no account, and on that day the pull request carrying it cannot be
+      merged by anyone. What it defends against is forged authorship, and the
+      shapes that produce one are refused already: neither `main` nor
+      `production` takes a direct push, and `.claude/hooks/git_commit_guard.py`
+      refuses an AI author or co-author. Reopen it if a second person ever gets
+      push access — then an approval exists to be given. → #137.
+
+- [x] Eight commits early in `main`'s history are authored with that deleted
+      address and read back from the API as `"author": null` — permanently
+      unattributed. They stay. Repairing them means rewriting published history
+      on `main` and `production`, which both rulesets refuse a force-push on, and
+      a rewritten `main` would diverge from `production` forever. → #137.
+
+- [ ] Confirm in *Settings → Emails* that neither retired work address is still
+      on the account in any role, and in *Settings → SSH and GPG keys* that no
+      GPG key carries one. The token this session held had neither the `user` nor
+      the `admin:gpg_key` scope, so both are taken as stated rather than read
+      back. → #137.
+
+- [ ] Search the login keychain for entries under either retired address —
+      `security find-internet-password -a <address>` and its
+      `find-generic-password` equivalent — and delete what is found. The sandbox
+      refused both commands, so this one is unknown rather than clean, which is
+      why it is a box and not a sentence. → #137.
 
 - [ ] Decide whether `production` should refuse merges from anywhere but `main`.
       No ruleset expresses this — GitHub can restrict who merges, not what gets
@@ -812,6 +960,25 @@ Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is nee
 until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
 gates the code.
 
+`platform-ui.service` is installed by `deploy/systemd/install.sh` like every other unit —
+there is no hand-written unit file and no step here that writes one. It runs as `briefing`,
+the one platform service account, confined per ADR 0001 D10 and grouped by
+`home-monitoring.target` per D3. Its broker credential is the `platform` account already in
+`.env`; see *The credential every platform service carries*.
+
+- [ ] Verify the unit after the first install that carries it, which is where the binding
+      stops being a claim the code makes about itself:
+
+      ```bash
+      systemctl show -p ActiveState,SubState,NRestarts platform-ui.service
+      systemctl list-dependencies home-monitoring.target
+      ss -ltn | grep 8080
+      ```
+
+      `ActiveState=active`, `SubState=running` and an `NRestarts` that does not move; the
+      target listing holds both units; and `ss` shows `127.0.0.1:8080` and **nothing on
+      `0.0.0.0` or the LAN address**. A binding nobody measured is a binding that is not
+      there.
 - [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
       inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
       at all under architecture rule 4.
@@ -825,7 +992,9 @@ gates the code.
 - [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
       else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
       `Tailscale-User-Login` header, so the UI is read-only over it by design — the
-      update button and start/stop do not appear.
+      privileged views, which are start and stop once #7 lands, do not appear. A client on that forward can of course
+      send the header itself, which is not a hole and is not a reason to add a check:
+      whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 
 ## Cockpit
 
@@ -933,16 +1102,16 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
 
 ## Automatic deployment to the Pi
 
-**Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that
-is not exposed to the internet. Deployment is manual until then, and the install
-job in `production.yml` is commented out rather than gated, so `production` shows
-only the checks and a red `production` still means something is actually wrong.
+**Nothing to do here, and nothing pending.** ADR 0001 D1 rejects anything whose
+purpose is to execute code on the Pi from the pipeline, so `production.yml` carries
+no install job rather than a gated one: `production` shows only the checks, and a red
+`production` still means something is actually wrong. Deploying is
+`.claude/skills/promoting-to-production/SKILL.md`, by hand, against the deployment
+checkout created above under *Raspberry Pi host* and reached as described under
+*Reaching the Pi from a laptop*.
 
 The sketch that used to stand here — a self-hosted runner, and a repository
 variable `PI_DEPLOY_ROOT` naming the deployment checkout — was deleted under #58.
 It named the same directory as `HOME_MONITORING_PI_ROOT` under a second name, and
 ADR 0001 D1 had already rejected the runner it assumed.
 
-- [ ] Settle #12 and record the decision. Until then the deployment checkout is
-      created by hand, above under *Raspberry Pi host*, and reached from a laptop,
-      above under *Reaching the Pi from a laptop*.

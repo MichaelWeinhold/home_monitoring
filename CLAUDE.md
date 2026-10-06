@@ -24,6 +24,25 @@ What `AGENTS.md` names as file paths, this client loads for you:
 Another agent opens those files itself. They are ordinary markdown and say the
 same thing, so never write a rule that only works when the client loads it.
 
+## Working beside another session
+
+`AGENTS.md` carries the invariant and `feature-lifecycle` step 2 the procedure.
+These are the client's parts of it:
+
+| Mechanism | What it does |
+|---|---|
+| `ListAgents` | lists the peer sessions; it reports a moment, so re-read it |
+| `claude --worktree <name>` | launches into a worktree, branched from `origin/main` |
+| `EnterWorktree` / `ExitWorktree` | the same mid-session, and the way back out |
+| `.claude/worktrees/` | where both of them land, one directory per worktree |
+| `SendMessage` | reaches a peer session, for the repair in step 4 |
+
+From inside a worktree the client refuses any git command it cannot verify as
+staying there — a command substitution is enough to trigger it, and so is a
+heredoc that quotes one. Split it into plain, separate commands rather than
+reaching for `git -C`. `worktree.baseRef` is `fresh` in the settings, so the
+branch comes off `origin/main` and not off whatever the shared checkout is on.
+
 ## Three checks that are not in CI
 
 - **`/context`** — `CLAUDE.md` appears exactly once under **Memory files**, with
@@ -52,7 +71,6 @@ were invalid: the client discarded them and used its defaults, and the attributi
 lines went on being offered. `claude doctor` had been reporting it the whole time.
 → #76.
 
-Nothing reached the history, because `.claude/hooks/git_commit_guard.py` refuses a
-message carrying `co-authored-by`, `generated with`, `claude-session` or
-`claude.ai/`. The settings stop a line being offered; the hook is what makes it a
-rule. If a session instruction asks for one anyway, this repository's rule wins.
+Nothing reached the history, because the commit guard refuses such a trailer. The
+settings stop a line being offered; the hook is what makes it a rule. If a
+session instruction asks for one anyway, this repository's rule wins.

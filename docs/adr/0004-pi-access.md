@@ -303,10 +303,10 @@ No SSH client, no `paramiko`, no remote-exec `Capability`. The preflight lives i
 
 Architecture rule 8's `Capability` is for the Pi acting on **itself** — hardware reads,
 `systemctl` on its own units. One host reaching another is a different thing, and the
-platform's version of it is already decided and deliberately is not a shell: ADR 0001 D4
-makes a marker file the entire interface between the platform and root, precisely so no
-platform process holds `sudo`. An SSH client in `src/` would hand the web app exactly
-what that decision refused it.
+platform is deliberately given no version of it at all: the privileged path onto the Pi
+is an operator with a shell, which is what this ADR decides, and no platform process
+holds `sudo` or an interface to anything that does. An SSH client in `src/` would hand
+the web app exactly what that keeps away from it.
 
 ### D7 — Nothing in the allowed set can print a secret, and the journal is treated as if it could
 

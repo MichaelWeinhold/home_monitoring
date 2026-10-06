@@ -16,9 +16,9 @@
 
 ## Context
 
-Services on this platform have to talk to each other: a service reports its status, the
-updater reports a failed release, something has to reach Telegram. ADR 0001 decided how
-the platform is deployed and said nothing about how its parts communicate.
+Services on this platform have to talk to each other: a service reports its status, a
+unit fails its readiness check, something has to reach Telegram. ADR 0001 decided how the
+platform is deployed and said nothing about how its parts communicate.
 
 MQTT is the transport. A broker already runs on the Pi, sensor nodes already publish to
 it, and the pattern is a good fit for a set of small services that come and go
@@ -226,11 +226,11 @@ every caller.
 
 ## Consequences
 
-**A new runtime dependency.** The broker is now a dependency of platform alerting. This
-is why ADR 0001 D5's `curl` path is not redundant: during an update the notifier is
-inside `home-monitoring.target` and is killed with everything else, so a failure
-published to the bus has no subscriber. That path bypasses both the bus and the
-platform's Python, deliberately.
+**A new runtime dependency.** The broker is now a dependency of platform alerting, which
+is why #21 cannot rest on the bus alone: a deploy stops `home-monitoring.target`, so the
+notifier is killed with everything else exactly when a failed release is what most needs
+reporting, and an alert published to the bus then has no subscriber. That case needs a
+path bypassing both the bus and the platform's Python.
 
 **Contracts change in one commit.** Extending a payload means extending the model in the
 contracts module, and every publisher and subscriber is type-checked against it in the

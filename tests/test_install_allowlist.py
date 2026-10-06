@@ -19,6 +19,7 @@ UNGUARDED = re.compile(r"^[ \t]*sudo (?!-n\b)", re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 UNIT = "briefing-agent.service"
+INSTALLED = ("briefing-agent.service", "platform-ui.service", "home-monitoring.target")
 UNRESOLVED = "$"
 
 
@@ -129,16 +130,20 @@ def test_the_allowlist_pins_every_systemctl_verb_by_name() -> None:
         assert len(command) >= 2
 
 
-def test_the_staged_unit_is_the_path_the_allowlist_pins() -> None:
+def test_every_staged_file_is_the_path_the_allowlist_pins() -> None:
     directory = STAGE_DIR.search(script())
     assert directory is not None
-    staged = f"{directory.group(1)}/{UNIT}".removeprefix("$HOME/")
+    pinned = commands(allowlist())["BRIEFING_UNIT"]
 
-    source = commands(allowlist())["BRIEFING_UNIT"][0][-2]
+    assert len(pinned) == len(INSTALLED)
+    for name in INSTALLED:
+        staged = f"{directory.group(1)}/{name}".removeprefix("$HOME/")
+        sources = [entry[-2] for entry in pinned if entry[-1].endswith(f"/{name}")]
 
-    assert source.endswith(staged)
-    assert not source.startswith("/tmp/")
-    assert not staged.startswith("/tmp/")
+        assert len(sources) == 1, name
+        assert sources[0].endswith(staged)
+        assert not sources[0].startswith("/tmp/")
+        assert not staged.startswith("/tmp/")
 
 
 def test_the_colon_sudoers_reserves_is_escaped_in_the_documented_file() -> None:

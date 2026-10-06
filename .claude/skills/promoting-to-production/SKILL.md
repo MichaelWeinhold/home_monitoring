@@ -53,10 +53,11 @@ Run it on the Pi, with the **absolute `uv` path the preflight printed**. A
 non-interactive `ssh` command gets a minimal `PATH`, so a bare `uv` there fails
 with `command not found` while the same line typed interactively works.
 
-Automating it is #12 — how a pipeline reaches a Pi that is not exposed to the
-internet — and until that is answered the install job in `production.yml` stays
-commented out. A deploy step that cannot reach the Pi would hold `production`
-red, and a permanently red `production` is worse than no automation at all.
+**This is the only way the Pi is updated.** No platform process triggers it and
+no pipeline reaches the device — ADR 0001 D1 rejects both — so `production.yml`
+carries no install job rather than a gated one. A deploy step that cannot reach
+the Pi would hold `production` red, and a permanently red `production` is worse
+than no automation at all.
 
 ## When an install fails
 

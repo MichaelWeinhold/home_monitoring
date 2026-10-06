@@ -22,10 +22,10 @@ AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)
 
 def alert() -> Notification:
     return Notification(
-        service="updater",
+        service="briefing-agent",
         severity=Severity.CRITICAL,
-        title="update failed",
-        body="the agent never signalled readiness",
+        title="readiness timed out",
+        body="no READY=1 before the timeout",
         at=AT,
     )
 
@@ -48,7 +48,7 @@ async def test_a_published_alert_reaches_telegram() -> None:
     await BusNotifier(bus).notify(alert())
 
     assert len(sent) == 1
-    assert b"update+failed" in sent[0]
+    assert b"readiness+timed+out" in sent[0]
 
 
 async def test_the_notifier_announces_itself_as_online() -> None:

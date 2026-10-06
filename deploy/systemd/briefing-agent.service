@@ -3,6 +3,7 @@ Description=Daily briefing agent
 Documentation=https://github.com/MichaelWeinhold/home_monitoring
 After=network-online.target
 Wants=network-online.target
+PartOf=home-monitoring.target
 
 [Service]
 Type=simple
@@ -19,4 +20,4 @@ StandardOutput=append:/var/log/briefing-agent/agent.log
 StandardError=append:/var/log/briefing-agent/agent.log
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=home-monitoring.target

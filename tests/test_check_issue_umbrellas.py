@@ -124,7 +124,7 @@ def test_a_wrong_parent_is_reported() -> None:
 
 
 def test_one_of_several_named_adrs_is_enough() -> None:
-    body = "From **ADR 0005** (#8), and it waits on the updater from ADR 0006.\n"
+    body = "From **ADR 0005** (#8), and it waits on the rule from ADR 0006.\n"
     assert problems(entry(62, parent=8, body=body)) == []
     assert problems(entry(62, parent=66, body=body)) == []
     assert len(problems(entry(62, parent=77, body=body))) == 1

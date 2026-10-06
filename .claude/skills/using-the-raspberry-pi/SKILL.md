@@ -109,10 +109,17 @@ list; it is not repeated here. What it changes in practice:
   first time the **Change** set above is a mechanism and not only a sentence — ADR
   0004 D10 said it was a sentence, and for everything except these verbs it still is.
 
-## Everything else is a person's console step
+## Ask — everything else, on an explicit yes
 
 `apt`, `rm`, `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a
-one-off `pip` — these go into `docs/MANUAL_STEPS.md` and the person runs them.
+one-off `pip`. Not forbidden, and not yours to type on your own judgement either.
+
+1. **Name the command**, say what it changes and whether it is reversible, and
+   wait for an answer. "May I work on the Pi" is not an ask. The yes is
+   per-command: it does not carry to the next one and it is not a licence for the
+   session.
+2. **Write what it did into `docs/MANUAL_STEPS.md` in the same change** — the
+   command as it was run, and the output that shows what happened.
 
 The reason is not that the commands are dangerous. It is that **the Pi's state
 must stay derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.** A
@@ -120,9 +127,16 @@ file edited by hand on the Pi is a change in no git history, and the next
 `install.sh` either erases it or silently depends on it. That property is what
 makes a broken release diagnosable at 07:00.
 
-So when something outside the allowed set is needed: write the step into
-`docs/MANUAL_STEPS.md` in the same change, and hand it to the person. Do not run
-it because it is small.
+Which is why step 2 is the condition and not the paperwork: **permission
+preserves nothing.** A yes to a command whose effect reaches no tracked file
+leaves the Pi as underivable as running it unasked would have. So still do not
+run it because it is small — run it because it was asked for, and leave the
+record behind.
+
+A step this side cannot verify stays the person's, and the ask says so instead of
+a report claiming success: that key login still works from a machine this session
+cannot reach is not something this session can establish.
+→ ADR 0004 D2, amended under #143.
 
 ## Never print a secret
 

@@ -35,6 +35,13 @@ guess is visible instead of buried.
 **Labels** — applied from the existing set (`gh label list`). Create a new label
 only when nothing fits.
 
+**`bug` is what makes a `Fix:` a bug ticket**, and it goes on one whose subject
+is code behaving wrongly. A `Fix:` that corrects a document, a comment or a line
+of prose takes `documentation` instead — nothing misbehaved there, a sentence was
+wrong. The label is load-bearing: `feature-lifecycle` step 3 reads it to decide
+whether a reproduction test is written before the fix, so an unlabelled bug skips
+that step without anyone noticing.
+
 **Parent** — `--parent <research issue>` when the issue implements a decision
 from an accepted ADR, which is the issue whose work produced it. An issue that
 descends from no decision is left parentless: a theme minted to hold one issue

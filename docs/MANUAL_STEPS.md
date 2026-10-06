@@ -243,16 +243,105 @@ The Pi clones and pulls this repository, so it holds a credential for it. What i
 hold is a **read-only deploy key**: repo-scoped by construction, unable to reach the REST
 API, and it does not expire, so there is nothing to rotate.
 
-- [ ] Generate an SSH key on the Pi and add the public half to this repository as a
-      read-only deploy key (Settings → Deploy keys).
-- [ ] Point the deployment checkout's remote at the SSH URL so the deploy key is the
-      credential actually used, and confirm `git fetch` works in the checkout.
+What it holds instead, observed on 2026-10-06 with `git -C /srv/home_monitoring remote -v`
+and `ls ~/.ssh`: `origin` is already `git@github.com:MichaelWeinhold/home_monitoring.git`,
+and `~/.ssh/id_ed25519` is the Pi's **only** private key. So the remote URL is not the
+problem and never was — the problem is that the only identity that URL can authenticate
+with belongs to the account. Every step below is run **on the Pi**, as `michi`, except the
+browser one. → #120.
+
+- [ ] Generate the keypair. **No passphrase**: `git pull` runs non-interactively, and a
+      passphrase would need an agent that survives reboots.
+
+      ```bash
+      ssh-keygen -t ed25519 -N '' -C 'home_monitoring deploy (rasperypi5)' \
+          -f ~/.ssh/home_monitoring_deploy
+      ```
+
+- [ ] Add the **public** half as a deploy key: *Settings → Deploy keys → Add deploy key*
+      on this repository, pasting `cat ~/.ssh/home_monitoring_deploy.pub`.
+      ⚠️ Leave **Allow write access** unticked. A write-enabled deploy key fetches exactly
+      as well as a read-only one, so nothing downstream would ever notice the difference —
+      the second-to-last box is the only thing that does.
+
+- [ ] Give it a host alias in the Pi's `~/.ssh/config` and point the remote at the alias:
+
+      ```
+      Host github-home-monitoring
+          HostName github.com
+          User git
+          IdentityFile ~/.ssh/home_monitoring_deploy
+          IdentitiesOnly yes
+      ```
+
+      ```bash
+      git -C /srv/home_monitoring remote set-url origin \
+          git@github-home-monitoring:MichaelWeinhold/home_monitoring.git
+      git -C /srv/home_monitoring fetch
+      ```
+
+      ⚠️ Not `git config core.sshCommand`, which selects the key just as well. The alias is
+      chosen because **it is visible to the observe set**: `git -C <checkout> remote -v` is
+      in it and `git config` is not (ADR 0004 D2), so the alias makes the credential in use
+      readable by anyone, person or agent, while `core.sshCommand` leaves `remote -v`
+      reading exactly as it does today. `IdentitiesOnly yes` is what stops `ssh` offering
+      every other key it can find.
+
+- [ ] Prove it is the deploy key and not the account, **before** removing anything:
+
+      ```bash
+      ssh -T git@github-home-monitoring
+      ```
+
+      It must greet `Hi MichaelWeinhold/home_monitoring!` — a deploy key's greeting names
+      the **repository**; the account key's is `Hi MichaelWeinhold!`. That one word is the
+      whole difference this section exists for. Exit status 1 is normal: GitHub provides no
+      shell.
+
 - [ ] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
       `~/.ssh/id_ed25519`, which authenticates as the **account** and therefore has write
       access to every repository the account owns — routed in silently by a global
       `url.git@github.com:.insteadof=https://github.com/` in the Pi's git config. A host
-      that only ever needs to read one repository should not hold that. Remove the key
-      from the Pi, or scope it, once the deploy key works. → #86.
+      that only ever needs to read one repository should not hold that. Read the rewrite
+      before unsetting it, so what was there is recorded:
+
+      ```bash
+      git config --global --get-regexp '^url\.' || echo 'no url.* rewrite configured'
+      git config --global --unset 'url.git@github.com:.insteadOf'
+      rm ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub
+      ```
+
+      ⚠️ That `rm` removes the Pi's **only outbound** SSH identity. Anything else reached
+      *from* the Pi by key stops working, and nothing this repository checks would notice;
+      scope the key rather than delete it if something does. Inbound access from the laptop
+      is unaffected — that is `~/.ssh/authorized_keys`, a different file.
+
+- [ ] Prove the deploy key is read-only. Run it **after** the account key is gone, or it
+      says nothing about which key answered:
+
+      ```bash
+      git -C /srv/home_monitoring push --dry-run origin production
+      ```
+
+      The server must **refuse** it. `--dry-run` sends no objects either way, so a pass
+      here writes nothing — it is just the bad news, and it means step 2's box was ticked.
+
+- [ ] Confirm the deploy path still works, which is the only thing the credential is for:
+      `git -C /srv/home_monitoring pull`, then `install.sh` as
+      `.claude/skills/promoting-to-production/SKILL.md` prescribes, with the `uv` path from
+      preflight check 3.
+
+- [ ] Tick these boxes with the date. That commit is what closes #120; until it exists,
+      the Pi holds the account key and this file says so.
+
+**What this does not cover, and why it is not a reason to leave a box unticked.** The alias
+lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only
+principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
+`/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
+`install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
+as `root`. The updater script of #12 would — it installs to `/usr/local/sbin` and runs as
+`root`, which reads `/root/.ssh/config` and finds neither the alias nor the key. That is #12's
+to solve when #12 starts, and it is filed there too. It leaves nothing above undone.
 
 ## Raspberry Pi host
 

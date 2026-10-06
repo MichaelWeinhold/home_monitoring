@@ -1105,10 +1105,29 @@ non-interactive `ssh` command has no terminal to answer with.
       tailnet` and prints a `https://login.tailscale.com/f/serve?node=…` link that enables
       the feature, HTTPS certificates included. Done on 2026-10-06 through that link. It is
       still a web page and not a command, which is why it keeps a box.
-- [ ] Install Tailscale on the phone and the laptop that open the UI, and sign them into the
-      same tailnet. Not done on 2026-10-06: the laptop has neither `tailscale` on `PATH` nor
-      `Tailscale.app`, which is why the two checks below are split by what could be measured
-      from where.
+- [x] Install Tailscale on the phone and the laptop that open the UI, and sign them into the
+      same tailnet. Done on 2026-10-06. The laptop runs the **Standalone** variant, which is
+      the one Tailscale recommends — more features than the App Store build, no Apple ID, and
+      security updates that do not wait on App Store review. `brew install --cask
+      tailscale-app` stages exactly that `.pkg`.
+
+      ⚠️ **The install needs a terminal, and failed once for the lack of one.** The cask runs
+      `installer` under `sudo`, which has nowhere to read a password from in a
+      non-interactive shell: `sudo: a terminal is required to read the password`. Homebrew
+      then purges the staged cask, so nothing is left half-installed. Either run the `brew`
+      command in a real terminal, or let the graphical installer ask — `brew fetch --cask
+      tailscale-app` leaves the `.pkg` in `~/Library/Caches/Homebrew/downloads/` and `open`
+      on it brings up the normal password dialog. The second route is what worked here.
+
+      The laptop joined as `macbook-pro-von-michi`, `100.125.0.43`, with the CLI at
+      `/usr/local/bin/tailscale`; `tailscale dns status` reported MagicDNS enabled
+      tailnet-wide with suffix `taila0f772.ts.net`. The phone joined too, and the operator
+      confirmed the UI loads on both.
+
+      ⚠️ **The laptop's tunnel was then switched off on purpose**, because it is only wanted
+      when the UI is. So `tailscale status` on the laptop reads `Tailscale is stopped` and the
+      MagicDNS name does not resolve from it — which is the expected state, not a fault, and
+      it is why the box below could not be measured from the laptop either.
 - [x] `sudo tailscale serve --bg 8080`, once `platform-ui.service` is running — so
       `tailscaled` terminates TLS and proxies to the loopback port. Do **not** use
       `tailscale funnel`, which publishes to the internet and ADR 0005 D6 rejects outright.

@@ -18,7 +18,7 @@ from home_platform.bus.topics import (
     encode,
     matches,
 )
-from home_platform.logging import get_logger
+from home_platform.logging import describe, get_logger
 
 QOS: Final = 1
 
@@ -117,7 +117,7 @@ class MqttBus:
             except aiomqtt.MqttError as error:
                 self._client = None
                 self._connected.clear()
-                self._log.warning("bus disconnected", error=str(error), retry_in=delay)
+                self._log.warning("bus disconnected", error=describe(error), retry_in=delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, self._settings.reconnect_max_seconds)
 

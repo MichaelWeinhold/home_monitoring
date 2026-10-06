@@ -131,9 +131,13 @@ depends on one being read. These hold either way, because they are mechanisms:
   push, force push or deletion on `main` or `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.
-- `.claude/hooks/git_commit_guard.py` refuses a commit on `main` or
-  `production`, a message with a body, a malformed prefix, and any AI author,
-  co-author or session trailer.
+- `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`
+  or a branch this session did not switch to, a message with a body, a
+  malformed prefix, and any AI author, co-author or session trailer.
+
+**Commit only on a branch you cut yourself, in a working tree no other session
+is holding.** Another session already in this checkout means working in a
+`git worktree` instead. → ADR 0006, D1.
 
 **Run the five checks above locally before every push.** CI is where a green
 result is confirmed, never where it is discovered. **Never merge a PR whose

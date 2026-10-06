@@ -23,6 +23,13 @@
   would have turned every `[briefing]` check unaskable on the day the allowlist went in, with
   nothing wrong on the Pi. The decision is unchanged: both forms ask the kernel a question as
   the service user and print nothing.
+- **Amended:** 2026-10-06 under #143. **D2 gains a third set.** What falls outside Observe and
+  Change is no longer a person's by definition: an agent may run it **on an explicit yes to a
+  named command**, and writes what it did into `docs/MANUAL_STEPS.md` in the same change. The
+  record is the condition, not the permission — the property D2 defends is derivability, and a
+  yes preserves nothing by itself. This closes a gap the ADR had already documented in D10:
+  three out-of-set removals had been run on request and recorded correctly, each of them
+  against the written rule.
 
 ## Context
 
@@ -134,9 +141,27 @@ git -C <checkout> pull
 systemctl start|stop|restart|enable|disable <platform unit>
 ```
 
-**Everything else is a person's console step, not an agent command.** `apt`, `rm`,
-`useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a one-off `pip` —
-these go into `docs/MANUAL_STEPS.md` and the person runs them.
+**Everything else is asked for first.** `apt`, `rm`, `useradd`, `mosquitto_passwd`, an
+editor, a redirect into `/etc`, a one-off `pip` — an agent does not issue these on its own
+judgement, and is not barred from them either. It names the command, says what the command
+changes and whether the change is reversible, runs it **on an explicit yes**, and writes what
+it did into `docs/MANUAL_STEPS.md` in the same change.
+
+Two conditions, and the second is the one carrying the weight:
+
+1. **The ask names the command.** "May I work on the Pi" is not an ask; `sudo apt-get purge
+   cockpit cockpit-ws cockpit-bridge …`, together with what `autoremove` will then offer, is.
+   The permission is per-request and never becomes standing: a yes about one command is not a
+   yes about the next, and it is not a licence for the rest of the session.
+2. **The record is what preserves the property.** Derivability is the whole reason for this
+   boundary — the paragraph below — and consent does nothing for it. An out-of-set command
+   whose effect reaches no tracked file therefore stays forbidden with a yes exactly as it was
+   without one. That is the half of the old sentence that was always right, and it is why this
+   is an amendment rather than a deletion.
+
+**No yes relaxes D7**, so a secret is still never printed. And a step this side cannot verify
+stays the person's, with the ask saying so rather than a report claiming success — that key
+login still works from a machine this session cannot reach is nobody else's to confirm.
 
 **That list says what an agent may not issue ad hoc. It does not say the work stays a
 person's.** The #95 amendment makes this explicit, because the first reading of it produced
@@ -336,10 +361,18 @@ sudoers allowlist if D8's second item lands. Everything else is an instruction, 
 
 The session that wrote this ADR is the demonstration. Asked to clear the old stack off
 the Pi, it ran `systemctl disable --now`, deleted three unit files and `rm -rf`'d two
-directories — and `rm` is a thing D2 assigns to a person. It was the right outcome, it
-was asked for explicitly, and it is in `docs/MANUAL_STEPS.md` so the Pi stays derivable.
-It is also evidence that the allowed set held only because the agent chose to consult
-it, which is the property a lock would not need.
+directories — and `rm` was a thing D2 assigned to a person. It was the right outcome, it
+was asked for explicitly, and it is in `docs/MANUAL_STEPS.md` so the Pi stays derivable;
+under the #143 amendment that is the Ask set working, not a rule broken well. Two later
+sessions did the same — Cockpit under #64, the borrowed SSH key under #120 — and that is
+what moved the rule. **A rule broken every time it is load-bearing, with the maintainer's
+approval, is the wrong rule**, and the records those sessions left behind are what showed
+the right one was already being kept.
+
+What has not changed is that the allowed set held because the agent consulted it, which is
+the property a lock would not need. The Ask set only makes the consulting explicit by
+putting a person in it, and a person who can be asked is a better instruction — not a
+mechanism.
 
 Two signals, both cheap:
 

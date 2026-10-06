@@ -12,12 +12,34 @@ Five steps are **mandatory** in CI. They run on every PR and on every push to
 |---|---|
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src scripts .claude/hooks` |
+| Type check | `uv run mypy src tests scripts .claude/hooks` |
 | Test | `uv run pytest` |
 | Instruction files | `uv run python scripts/check_instructions.py` |
 
 None of them may be skipped, marked `continue-on-error`, or made conditional on
 the changed paths. A red pipeline blocks the feature.
+
+## What the job stands on is pinned
+
+Three things in `checks.yml` are deliberately exact, and a change that loosens
+one of them undoes the reason it is there:
+
+- **`runs-on: ubuntu-24.04`, never `ubuntu-latest`.** That label migrates to
+  Ubuntu 26 from 2026-10-19 and will keep moving after it. Take a new image in a
+  pull request, where it is confirmed, rather than on the morning it ships.
+- **Every action is a commit SHA with the version in a trailing comment.** A tag
+  moves: the 2026-10-06 run resolved `setup-uv@v7` to one commit and the tag
+  pointed at another the same week. Dependabot's `github-actions` ecosystem
+  bumps a SHA pin and rewrites the comment, so this costs nothing to keep.
+- **`uv sync --locked`, never a bare `uv sync`.** `deploy/systemd/install.sh`
+  installs the Pi with `uv sync --frozen`, so a `pyproject.toml` edit pushed
+  without a relock has to redden a pull request here. A bare `uv sync`
+  re-resolves on the runner, goes green, and leaves the failure to be discovered
+  during a promotion instead. → #16.
+
+The `secrets` job keeps no list of its own. It pipes `git ls-files` through
+`git check-ignore`, so `.gitignore` is the single statement of what must never
+be tracked and the workflow cannot fall behind it.
 
 ## One file, three entry points
 

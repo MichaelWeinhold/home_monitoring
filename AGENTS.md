@@ -105,7 +105,7 @@ strict, `pytest`. Structured logging through `structlog`, JSON output.
 uv sync
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy src scripts .claude/hooks
+uv run mypy src tests scripts .claude/hooks
 uv run pytest
 uv run python scripts/check_instructions.py
 ```

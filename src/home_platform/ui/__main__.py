@@ -1,0 +1,82 @@
+import argparse
+import asyncio
+import sys
+from contextlib import suppress
+from pathlib import Path
+
+from home_platform.bus.contracts import ServiceState
+from home_platform.bus.mqtt import MqttBus
+from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.topics import BusError
+from home_platform.capabilities import describe
+from home_platform.logging import configure_logging, get_logger
+from home_platform.presence import announce, offline_will
+from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.ui.app import build_app
+from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
+from home_platform.ui.status import StatusBoard
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="platform-ui")
+    parser.add_argument("--env-file", type=Path, default=Path(".env"))
+    parser.add_argument("--log-level", type=str, default=None)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run")
+    commands.add_parser("check-config")
+    return parser
+
+
+def check_config(profile: Profile, broker: BrokerSettings) -> int:
+    print(f"profile     {profile}")
+    print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
+    print(f"identifier  {broker.identifier}")
+    print(f"listening   http://{HOST}:{PORT}")
+    print(f"host        {describe(profile)}")
+    return 0
+
+
+async def run(broker: BrokerSettings) -> int:
+    log = get_logger("home_platform.ui")
+    bus = MqttBus(broker, offline_will(SERVICE))
+    board = StatusBoard()
+    stop = asyncio.Event()
+    install_signal_handlers(stop)
+    try:
+        await bus.start()
+    except BusError as error:
+        log.error("the bus could not be reached", error=str(error))
+        return 1
+    try:
+        await board.start(bus)
+        await announce(bus, SERVICE, ServiceState.ONLINE)
+        log.info("platform ui ready", host=HOST, port=PORT)
+        await serve(Server(server_config(build_app(board))), stop, board.close)
+    finally:
+        with suppress(BusError):
+            await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")
+        await bus.stop()
+    return 0
+
+
+def main() -> int:
+    arguments = build_parser().parse_args()
+    try:
+        profile = resolve()
+    except ProfileError as error:
+        print(error, file=sys.stderr)
+        return 2
+    configure_logging(profile, arguments.log_level)
+    try:
+        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
+    except BusError as error:
+        print(error, file=sys.stderr)
+        return 2
+    if arguments.command == "check-config":
+        return check_config(profile, broker)
+    return run_until_complete(run(broker))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

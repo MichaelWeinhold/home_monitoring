@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <title>{% block title %}Home platform{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='pico.classless.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='platform.css') }}">
+  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='sse.js') }}" defer></script>
+</head>
+<body>
+  <header>
+    <nav>
+      <ul><li><strong>Home platform</strong></li></ul>
+      <ul>
+        {% if viewer %}
+        <li>Signed in as <strong>{{ viewer }}</strong></li>
+        {% else %}
+        <li><small>Read-only. Open through the tailnet to act.</small></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+</body>
+</html>

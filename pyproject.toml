@@ -6,14 +6,18 @@ requires-python = ">=3.12"
 dependencies = [
     "aiomqtt>=2.5.1",
     "httpx>=0.28.1",
+    "jinja2>=3.1",
     "pydantic>=2.13",
     "python-dotenv>=1.2",
+    "starlette>=1.7",
     "structlog>=26.1",
+    "uvicorn>=0.54",
 ]
 
 [project.scripts]
 briefing-agent = "briefing_agent.__main__:main"
 platform-notifier = "home_platform.notify.__main__:main"
+platform-ui = "home_platform.ui.__main__:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -24,6 +28,7 @@ packages = ["src/briefing_agent", "src/home_platform"]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.13.1",
     "mypy>=2.3",
     "pytest>=9.1",
     "pytest-asyncio>=1.4",

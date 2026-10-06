@@ -10,8 +10,22 @@ import pytest
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
+UI_UNIT = DEPLOY / "platform-ui.service"
+TARGET = DEPLOY / "home-monitoring.target"
+SERVICES = (UNIT, UI_UNIT)
+INSTALLED = (UNIT, UI_UNIT, TARGET)
 PLACEHOLDER = re.compile(r"__[A-Z]+__")
-STAGED = re.compile(r'^sed .*>"(\$\w+)"$', re.MULTILINE)
+STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
+CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
+DESTINATION = re.compile(r'"/etc/systemd/system/\$(\w+)"')
+CONFINEMENT = (
+    "NoNewPrivileges=yes",
+    "ProtectSystem=strict",
+    "ProtectHome=yes",
+    "PrivateTmp=yes",
+    "CapabilityBoundingSet=",
+    "ReadWritePaths=",
+)
 
 
 @pytest.fixture(scope="module")
@@ -20,8 +34,17 @@ def script() -> str:
 
 
 @pytest.fixture(scope="module")
-def unit() -> str:
-    return UNIT.read_text(encoding="utf-8")
+def ui_unit() -> str:
+    return UI_UNIT.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def services() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in SERVICES}
+
+
+def named(script: str, variable: str) -> str:
+    return dict(CONSTANT.findall(script))[variable]
 
 
 def test_the_script_parses() -> None:
@@ -30,9 +53,10 @@ def test_the_script_parses() -> None:
     assert subprocess.run([bash, "-n", str(SCRIPT)], check=False).returncode == 0
 
 
-def test_every_placeholder_in_the_unit_is_substituted(script: str, unit: str) -> None:
-    for placeholder in sorted(set(PLACEHOLDER.findall(unit))):
-        assert f"s|{placeholder}|" in script
+def test_every_placeholder_in_every_installed_file_is_substituted(script: str) -> None:
+    for path in INSTALLED:
+        for placeholder in sorted(set(PLACEHOLDER.findall(path.read_text(encoding="utf-8")))):
+            assert f"s|{placeholder}|" in script, path.name
 
 
 def test_the_placeholder_guard_reads_the_file_sed_writes(script: str) -> None:
@@ -48,16 +72,22 @@ def test_nothing_is_staged_in_tmp(script: str) -> None:
     assert "/tmp" not in script
 
 
-def test_the_entry_point_it_demands_is_the_one_the_unit_starts(script: str, unit: str) -> None:
-    demanded = re.search(r'grep -q "\^(ExecStart=\S+) "', script)
-    assert demanded is not None
-    assert f"{demanded.group(1)} " in unit
+def test_the_entry_point_it_demands_is_the_one_that_unit_starts(script: str) -> None:
+    demanded = re.findall(r'grep -q "\^(ExecStart=\S+) " "\$HERE/(\$\w+)"', script)
+
+    assert len(demanded) == len(SERVICES)
+    for line, variable in demanded:
+        body = (DEPLOY / named(script, variable.removeprefix("$"))).read_text(encoding="utf-8")
+        assert f"{line} " in body, variable
 
 
-def test_the_profile_line_it_demands_is_the_one_the_unit_sets(script: str, unit: str) -> None:
+def test_the_profile_line_it_demands_is_the_one_every_unit_sets(
+    script: str, services: dict[str, str]
+) -> None:
     demanded = re.search(r'grep -qx "(Environment=\S+)"', script)
     assert demanded is not None
-    assert demanded.group(1) in unit.splitlines()
+    for name, body in services.items():
+        assert demanded.group(1) in body.splitlines(), name
 
 
 def test_nothing_outside_the_checkout_is_chmodded_or_chowned(script: str) -> None:
@@ -125,4 +155,42 @@ def test_the_broker_credential_is_checked_under_the_production_profile(script: s
 
 
 def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) -> None:
-    assert script.index("python -m home_platform.bus") < script.index("systemctl enable")
+    assert script.index("python -m home_platform.bus") < script.index("systemctl reenable")
+
+
+def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> None:
+    present = {path.name for path in DEPLOY.iterdir() if path.suffix in (".service", ".target")}
+    installed = {named(script, variable) for variable in DESTINATION.findall(script)}
+
+    assert present == {path.name for path in INSTALLED}
+    assert installed == present
+
+
+def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: str) -> None:
+    reenabled = set(re.findall(r'sudo -n systemctl reenable "\$(\w+)"', script))
+
+    assert reenabled == {"UNIT", "UI_UNIT", "TARGET"}
+    assert not re.search(r'sudo -n systemctl enable "', script)
+
+
+def test_the_target_wants_every_unit_and_nothing_wants_multi_user_twice(
+    script: str, services: dict[str, str]
+) -> None:
+    target = named(script, "TARGET")
+    for name, body in services.items():
+        assert f"PartOf={target}" in body.splitlines(), name
+        assert f"WantedBy={target}" in body.splitlines(), name
+        assert "WantedBy=multi-user.target" not in body, name
+    assert "WantedBy=multi-user.target" in TARGET.read_text(encoding="utf-8").splitlines()
+
+
+def test_the_ui_unit_is_confined_the_way_adr_0001_d10_says(ui_unit: str) -> None:
+    lines = ui_unit.splitlines()
+
+    for setting in CONFINEMENT:
+        assert setting in lines, setting
+
+
+def test_the_ui_unit_logs_to_the_journal_and_not_to_a_file(ui_unit: str) -> None:
+    assert "append:" not in ui_unit
+    assert "LogRateLimitIntervalSec=0" in ui_unit.splitlines()

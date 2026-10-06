@@ -1,0 +1,65 @@
+:root {
+  --state-online: #1f7a3d;
+  --state-degraded: #a35a00;
+  --state-offline: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --state-online: #5fd38a;
+    --state-degraded: #f5a742;
+    --state-offline: #ff8a80;
+  }
+}
+
+.services {
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.service {
+  list-style: none;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 1rem;
+  row-gap: 0.25rem;
+  align-items: baseline;
+  border: 1px solid var(--pico-muted-border-color);
+  border-left: 0.35rem solid var(--state);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.service[data-state="online"] { --state: var(--state-online); }
+.service[data-state="degraded"] { --state: var(--state-degraded); }
+.service[data-state="offline"] { --state: var(--state-offline); }
+
+.service strong {
+  overflow-wrap: anywhere;
+}
+
+.service .state {
+  justify-self: end;
+  padding: 0.05rem 0.6rem;
+  border-radius: 1rem;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--state);
+  background: color-mix(in srgb, var(--state) 14%, transparent);
+}
+
+.service time {
+  grid-column: 1 / -1;
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+}
+
+.service p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}

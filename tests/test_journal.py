@@ -10,6 +10,7 @@ from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
 from home_platform.ui import journal
 from home_platform.ui.journal import (
+    BACKLOG,
     BATCH,
     MESSAGE_LIMIT,
     UNITS,
@@ -178,9 +179,9 @@ async def test_a_backlog_drains_in_batches_and_ends_with_the_stream() -> None:
     assert sizes == [BATCH, BATCH, 50]
 
 
-async def test_a_quiet_stream_sends_each_record_without_waiting_for_a_batch() -> None:
+async def test_a_quiet_stream_sends_a_record_once_the_window_closes() -> None:
     queue = await queued(item(1))
-    batches = drain(queue)
+    batches = drain(queue, window=0.01)
 
     first = await asyncio.wait_for(anext(batches), timeout=1)
     await queue.put(None)
@@ -190,11 +191,45 @@ async def test_a_quiet_stream_sends_each_record_without_waiting_for_a_batch() ->
         await anext(batches)
 
 
-def fake_journalctl(monkeypatch: pytest.MonkeyPatch, lines: list[bytes], hang: bool) -> None:
-    payload = b"\n".join(lines).decode()
+async def test_records_arriving_within_the_window_share_one_batch() -> None:
+    queue = await queued(item(1))
+    batches = drain(queue, window=0.5)
+    pending = asyncio.ensure_future(anext(batches))
+    await asyncio.sleep(0.05)
+    await queue.put(item(2))
+    await queue.put(None)
+
+    first = await asyncio.wait_for(pending, timeout=1)
+
+    assert [each.message for each in first] == ["message 1", "message 2"]
+
+
+async def test_a_reader_leaving_with_a_full_backlog_still_stops_journalctl(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(
+        monkeypatch, tmp_path, [line(index) for index in range(BACKLOG + BATCH * 2)], hang=True
+    )
+    batches = Journalctl(Profile.PRODUCTION).follow(None)
+
+    first = await asyncio.wait_for(anext(batches), timeout=10)
+    await asyncio.sleep(0.2)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await asyncio.wait_for(batches.aclose(), timeout=5)
+
+    assert len(first) == BATCH
+    assert loop.time() - started < 1
+
+
+def fake_journalctl(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: list[bytes], hang: bool
+) -> None:
+    source = tmp_path / "journal.jsonl"
+    source.write_bytes(b"\n".join(lines) + b"\n")
     script = (
         "import sys, time\n"
-        f"sys.stdout.write({payload!r} + '\\n')\n"
+        f"sys.stdout.buffer.write(open({str(source)!r}, 'rb').read())\n"
         "sys.stdout.flush()\n"
         f"time.sleep(60 if {hang} else 0)\n"
     )
@@ -205,8 +240,10 @@ def fake_journalctl(monkeypatch: pytest.MonkeyPatch, lines: list[bytes], hang: b
     monkeypatch.setattr(journal, "arguments", fake)
 
 
-async def test_the_newest_page_is_returned_oldest_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_journalctl(monkeypatch, [line(3), line(2), line(1)], hang=False)
+async def test_the_newest_page_is_returned_oldest_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(3), line(2), line(1)], hang=False)
 
     page = await Journalctl(Profile.PRODUCTION).newest()
 
@@ -214,9 +251,9 @@ async def test_the_newest_page_is_returned_oldest_first(monkeypatch: pytest.Monk
 
 
 async def test_following_stops_journalctl_when_the_reader_leaves(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fake_journalctl(monkeypatch, [line(1), line(2)], hang=True)
+    fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)], hang=True)
     batches = Journalctl(Profile.PRODUCTION).follow(make_cursor(0))
 
     received = [each.message for each in await asyncio.wait_for(anext(batches), timeout=10)]

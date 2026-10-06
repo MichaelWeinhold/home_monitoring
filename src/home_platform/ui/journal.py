@@ -14,7 +14,8 @@ from home_platform.profile import Profile
 UNITS: Final = ("briefing-agent.service", "platform-ui.service")
 FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 PAGE: Final = 200
-BATCH: Final = 100
+BATCH: Final = 500
+WINDOW: Final = 0.25
 BACKLOG: Final = 2000
 LINE_LIMIT: Final = 1 << 20
 MESSAGE_LIMIT: Final = 4096
@@ -179,20 +180,30 @@ async def pump(process: asyncio.subprocess.Process, queue: asyncio.Queue[Entry |
             raise JournalError("journalctl has no output")
         async for line in process.stdout:
             await queue.put(entry(line))
-    finally:
+    except JournalError:
         await queue.put(None)
+        raise
+    await queue.put(None)
 
 
-async def drain(queue: asyncio.Queue[Entry | None]) -> AsyncGenerator[list[Entry], None]:
+async def drain(
+    queue: asyncio.Queue[Entry | None], window: float = WINDOW
+) -> AsyncGenerator[list[Entry], None]:
+    loop = asyncio.get_running_loop()
     ended = False
     while not ended:
         item = await queue.get()
+        deadline = loop.time() + window
         batch: list[Entry] = []
         while item is not None:
             batch.append(item)
-            if len(batch) >= BATCH or queue.empty():
+            remaining = deadline - loop.time()
+            if len(batch) >= BATCH or remaining <= 0:
                 break
-            item = queue.get_nowait()
+            try:
+                item = await asyncio.wait_for(queue.get(), remaining)
+            except TimeoutError:
+                break
         ended = item is None
         if batch:
             yield batch

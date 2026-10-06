@@ -227,8 +227,14 @@ named once in `home_platform.ui.journal.UNITS` and held equal to the `.service` 
 test. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
 `SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
-SSE with the cursor as the event id (D4), paged backwards with `--reverse --after-cursor`,
-and capped at 2000 rendered rows by `static/logview.js` (D2). Reading the journal is
+SSE with the last cursor of each batch as the event id (D4), paged backwards with
+`--reverse --after-cursor`, and capped at 2000 rendered rows by `static/logview.js` (D2).
+A batch closes at 500 records or 250 ms, whichever comes first: sending each record as it
+arrived made ~70 swaps a second at 2000 records/s, and a throttled phone fell seconds
+behind on the swaps' fixed cost rather than on the rows. `logview.js` also writes the last
+cursor back into `sse-connect`, because a proxy in front — `tailscale serve` — can answer
+a dead backend with an error status, which closes the `EventSource` and loses
+`Last-Event-ID`; the reconnect then opens the URL, and the URL has to be current. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 

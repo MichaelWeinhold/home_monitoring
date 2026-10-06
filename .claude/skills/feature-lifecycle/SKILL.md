@@ -76,13 +76,36 @@ git push -u origin <branch>
 gh pr create
 ```
 
-Reference the issue so the merge closes it. The PR description carries no
-attribution footer either.
+Reference the issue so the merge closes it. **The only issue a pull request may
+close is its own** — the number in the branch's commit prefix, never a second
+one, and never a different one. Write `Part of #<n>` when the merge advances an
+issue without finishing it. The PR description carries no attribution footer
+either.
 
-**One exception: an ADR's pull request must not close its research issue.** A
-research issue is an umbrella — it holds the follow-ups its ADR recommends, and
-it closes when the last of them closes, not on merge day. Write the number so
-GitHub cannot read it as a directive: `answers issue 77`, never `Closes #77`.
+**Every other number in the body is written so GitHub cannot read it as a
+directive.** GitHub parses `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`,
+`resolve`, `resolves` and `resolved` in front of an issue reference, with or
+without a colon between them, anywhere in the body. It is not reading the
+sentence: one that puts a number *out* of scope closes it exactly as readily as
+one that says the work is done — `not this ADR's to fix: #62` is what closed
+issue 62 on pull request 81. Write `issue 62`, or move the number away from the
+keyword.
+
+Then read back what GitHub derived, rather than trusting the prose that produced
+it:
+
+```bash
+gh pr view <n> --json closingIssuesReferences
+```
+
+Worth the second it costs, because this one is invisible afterwards: an
+accidental close carries no commit and no comment, so it is indistinguishable
+from a deliberate one. → #87.
+
+**The narrow case where the count is zero on purpose: an ADR's pull request must
+not close its research issue.** A research issue is an umbrella — it holds the
+follow-ups its ADR recommends, and it closes when the last of them closes, not
+on merge day. So `answers issue 77`, never `Closes #77`.
 
 ## 6. The pipeline has finished and is green
 

@@ -1124,7 +1124,7 @@ non-interactive `ssh` command has no terminal to answer with.
       Done on 2026-10-06. The node is `rasperypi5`, `100.69.36.62`, MagicDNS name
       `rasperypi5.taila0f772.ts.net`, owned by the login account and **not tagged**. The
       next box is a consequence of that last fact.
-- [ ] ⚠️ **Disable key expiry on `rasperypi5`, or the UI goes dark on its own.** A
+- [x] ⚠️ **Disable key expiry on `rasperypi5`, or the UI goes dark on its own.** A
       user-owned, untagged node gets the tailnet's default 180-day key expiry, and when the
       key expires "connections to/from the given endpoint stop working" — so the UI becomes
       unreachable for no visible reason and the cause is six months upstream of the symptom.
@@ -1135,6 +1135,12 @@ non-interactive `ssh` command has no terminal to answer with.
       `tagOwners` entry in the tailnet ACL, so it is the better shape and the longer errand.
       **Re-read `KeyExpiry` afterwards**; the console saying so is not the same as the node
       reporting it.
+
+      Done on 2026-10-06, and re-read from the node rather than from the console:
+      `tailscale status --json` now reports `KeyExpiry: None` and `Expired: None` for
+      `rasperypi5`, where it had read `2027-04-04T16:54:37Z` an hour earlier. The node is
+      still untagged, so a future tagged re-registration would inherit expiry-disabled by
+      default and this box would stop needing a human.
 - [x] Enable serve on the tailnet. This turns out to need no separate MagicDNS or HTTPS
       visit: `tailscale serve` refuses the first time with `Serve is not enabled on your
       tailnet` and prints a `https://login.tailscale.com/f/serve?node=…` link that enables
@@ -1203,7 +1209,22 @@ non-interactive `ssh` command has no terminal to answer with.
       *Read-only*. **This is an operator observation, not a measurement from this
       repository**, and it is recorded as such: `tailscale serve` is what injected the
       header, and nothing in the checkout can see a phone to confirm it independently.
-      ADR 0005 D7 has now run end to end once.
+
+      The same claim was then measured from the laptop, once its tunnel was switched back
+      on, and this part is a measurement: `https://rasperypi5.taila0f772.ts.net/` answered
+      `HTTP/2 200` with the app's three headers, and the header block read **`Signed in as
+      MichaelWeinhold@github`**. That identity came from `tailscaled`, not from a
+      hand-written `curl` header, so ADR 0005 D7 has now run end to end for real. Note the
+      shape of it — the tailnet account is GitHub-backed, so the login is
+      `<user>@github` with no dot in the domain part, and `home_platform.ui.identity`'s
+      allowlist accepts it because it requires an `@` and bounded lengths rather than a
+      hostname. A stricter pattern demanding a dot would have rejected the only identity
+      this tailnet issues.
+
+      **SSE survives the proxy**, which was the risk worth checking and not assuming: a
+      proxy that buffered would leave the status strip permanently stale while the page
+      looked fine. `/status/stream` over the tunnel delivered `retry: 500` immediately and
+      then a `status` event carrying the rendered strip, with no buffering. → ADR 0005 D4.
 - [x] Confirm from the LAN, with Tailscale off, that the UI is **not** reachable. A binding
       nobody tested is a binding that is not there.
 

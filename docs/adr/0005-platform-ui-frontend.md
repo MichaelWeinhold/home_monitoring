@@ -5,6 +5,15 @@
 - **Issue:** #8
 - **Supersedes:** nothing. Decides what ADR 0001 D8 and D9 assumed a UI for, and is the
   first thing on this platform to open a listening socket.
+- **Amended:** 2026-10-06 under #100. **D7's premise is corrected and its conclusion
+  stands.** D7 dismissed the forgeable `Tailscale-User-Login` header because SSH to the Pi
+  carried passwordless `sudo` per #52, so forging it bought an attacker nothing they did
+  not already have. `/etc/sudoers.d/010_pi-nopasswd` was removed on 2026-10-06 under #59
+  and the stated reason went with it. The conclusion survives on two narrower ones — the
+  allowlist that replaced blanket root is still root-equivalent for `michi`, and the
+  principals the old wording left out, local accounts with no SSH at all, gain only what
+  the UI itself may do, which ADR 0001 D4 bounds to a marker file. D7 below is the
+  corrected text, and it names what would reopen it.
 
 ## Context
 
@@ -214,10 +223,46 @@ identity from that header and **refuses update, start and stop when it is absent
 serving the read-only views instead. There is no password, no session store and no login
 form in the application.
 
-The header is forgeable by anything that can reach the loopback port — which means
-anything with SSH to the Pi. Per #52 that already carries passwordless `sudo`, so
-forging the header buys an attacker nothing they do not already have. The header is a
-usable identity because the socket it arrives on is not reachable from anywhere else.
+The header is forgeable by anything that can reach the loopback port, and the first
+version of this decision disposed of that in one step: SSH to the Pi carried passwordless
+`sudo` per #52, so forging the header bought nothing. **That reason no longer exists.**
+#59 removed `/etc/sudoers.d/010_pi-nopasswd` on 2026-10-06, and what `michi` holds without
+a password is now an allowlist covering the deploy path. The conclusion is unchanged and
+the argument for it is in two parts, because *anything that can reach the loopback port* is
+a wider set than *anything with SSH* and the old sentence treated them as one.
+
+**With SSH, forging still buys nothing** — not because `sudo` is blanket, which it is not,
+but because the allowlist installs a unit file as root from a path `michi` writes
+(`BRIEFING_UNIT`) and can then `daemon-reload` and `start` it (`BRIEFING_CTL`). Installing
+any unit as root is root-equivalent by composition, which #59 records as the honest limit
+of the allowlist rather than a gap in it: it stops a *second* account escalating and makes
+the privileged surface enumerable. So the comparison holds in its strictest reading, where
+the attacker has the key and not the password. D6's `ssh -L` fallback is the same principal
+and gets the same answer — an operator who forges the header over that forward is `michi`,
+and `michi` is already root.
+
+**Without SSH, forging buys something, and the bound is what makes it acceptable.** Every
+local account can open a loopback socket. `briefing` is the one that matters — it runs the
+agent across mail, Telegram and LLM output, so it is the realistic compromise — and the
+allowlist gives it `true` and `test` as itself and nothing more. A forged header would get
+it the privileged views: the update trigger, and start/stop of units once #7 lands. **That
+was equally true before #59**, and the old wording hid it by equating loopback reachability
+with SSH. It is accepted because ADR 0001 D4 already bounds the set it buys — the button
+writes a marker file, no platform process gets `sudo`, and a forged click therefore buys an
+update at a moment of the attacker's choosing rather than arbitrary root. The marker file's
+own permissions are the same decision seen from the other side: whatever can write it
+directly needs no header at all.
+
+The header is therefore a usable identity on positive ground rather than on a comparison.
+The socket is loopback-only under D6, so nothing off the device can present the header at
+all; the app reads it from the request `tailscaled` handed it and trusts no
+`X-Forwarded-*` chain, because nothing else is ever in front of it; and a forgery from on
+the device is bounded by what the UI is permitted to do. **The check D7 does not have** is
+one that tells the tunnel apart from a local caller, and it is not needed while that bound
+holds. **Reopen D7 if** the UI gains a privileged action that is not reachable through ADR
+0001 D4's marker file, or a second non-platform account appears on the Pi. Either makes the
+bound the thing being relied on, and identifying the peer of a loopback connection is a
+design change with its own ADR rather than a clause in this one.
 
 ### D8 — The Python app serves its own assets; no nginx and no Caddy
 

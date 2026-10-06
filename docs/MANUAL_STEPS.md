@@ -937,7 +937,9 @@ gates the code.
 - [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
       else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
       `Tailscale-User-Login` header, so the UI is read-only over it by design — the
-      update button and start/stop do not appear.
+      update button and start/stop do not appear. A client on that forward can of course
+      send the header itself, which is not a hole and is not a reason to add a check:
+      whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 
 ## Cockpit
 

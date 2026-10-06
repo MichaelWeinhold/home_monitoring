@@ -612,7 +612,7 @@ is now a sentence plus a lock on these verbs.
       installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
       installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
       is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
-- [ ] Re-install it with the `platform-ui.service` and `home-monitoring.target` entries added
+- [x] Re-install it with the `platform-ui.service` and `home-monitoring.target` entries added
       under #60, by the same validate-before-install route. The deploy stops at the first
       `install` of a unit file otherwise, and `install.sh` and this block change **together** or
       neither is right:
@@ -622,6 +622,12 @@ is now a sentence plus a lock on these verbs.
       sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
       sudo visudo -c
       ```
+
+      Done on 2026-10-06, before the promotion that carried the new units. This time the block
+      was copied with the colon already escaped and `visudo -c -f` answered
+      `/home/michi/020_briefing-deploy: parsed OK` on the first draft; after installing it
+      `visudo -c` read seven files, every one `parsed OK`. The deploy that followed used
+      `reenable` and the two new `install` targets, and sudo refused none of them.
 
 ### 2. Removing blanket passwordless root
 
@@ -966,7 +972,7 @@ the one platform service account, confined per ADR 0001 D10 and grouped by
 `home-monitoring.target` per D3. Its broker credential is the `platform` account already in
 `.env`; see *The credential every platform service carries*.
 
-- [ ] Verify the unit after the first install that carries it, which is where the binding
+- [x] Verify the unit after the first install that carries it, which is where the binding
       stops being a claim the code makes about itself:
 
       ```bash
@@ -979,6 +985,27 @@ the one platform service account, confined per ADR 0001 D10 and grouped by
       target listing holds both units; and `ss` shows `127.0.0.1:8080` and **nothing on
       `0.0.0.0` or the LAN address**. A binding nobody measured is a binding that is not
       there.
+
+      Done on 2026-10-06, on the promotion of `932b665`. `install.sh` ended
+      `home-monitoring.target, briefing-agent.service and platform-ui.service installed from
+      /srv/home_monitoring and running`, and printed the symlink move that made the target real:
+      `Removed '/etc/systemd/system/multi-user.target.wants/briefing-agent.service'` followed by
+      both units linked into `home-monitoring.target.wants`. That move is `reenable`'s whole
+      reason, and it is the one part of this deploy `enable` would have left half-done.
+      Both units then read `ActiveState=active SubState=running NRestarts=0`, the target read
+      `active` with `briefing-agent.service` and `platform-ui.service` under it, and `ss -ltn`
+      showed exactly one listener on 8080 — `127.0.0.1:8080`, with no `0.0.0.0` and no `[::]`
+      line beside it. The other listeners were 22, 111, 631 and mosquitto on 1883; nothing new
+      appeared on the LAN.
+- [x] Load the page over the SSH local forward and confirm it is read-only there. Done on
+      2026-10-06 over `ssh -L 8080:127.0.0.1:8080 rp5`: `/` answered `200` with the three
+      headers the app sets — `default-src 'self'; frame-ancestors 'none'`, `no-referrer`,
+      `nosniff` — and the header block read *Read-only. Open through the tailnet to act.*,
+      because the forward carries no `Tailscale-User-Login`. `/status/stream` opened with
+      `retry: 500` and pushed a `status` event carrying the rendered strip, `platform-ui
+      online, just now`. Sending the header by hand on the same forward flipped the page to
+      *Signed in as …*, which is D7 as written and not a hole: whoever is on that forward is
+      `michi`. → ADR 0005 D7, as amended under #100.
 - [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
       inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
       at all under architecture rule 4.

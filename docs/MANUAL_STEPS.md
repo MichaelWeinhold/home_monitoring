@@ -660,8 +660,9 @@ again.
 - [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. ⚠️ It
       is a second LAN-listening service on a host that serves no NFS, and it has no issue
       of its own yet. Recorded here so it is not mistaken for something that was examined.
-- [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision has since
-      been reversed — Cockpit is **removed**, under the **Cockpit** section below. → #64.
+- [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision was
+      reversed on 2026-10-06 — Cockpit is **removed**, packages and all, under the
+      **Cockpit** section below. → #64.
 
 ## GitHub
 
@@ -783,7 +784,12 @@ Run on the Pi, as `michi`. ⚠️ **Do this before *SSH and sudo on the Pi*** �
 takes away passwordless `sudo`, after which every command here needs a password. Nothing
 breaks in the other order; it is only the typing.
 
-- [ ] Stop it listening **before** removing anything, so there is no half-removed state
+**Applied on 2026-10-06.** Verified on the Pi: `dpkg -l | grep -i cockpit` lists nothing,
+`/usr/share/cockpit` is gone, `systemctl cat cockpit.socket` says `No files found for
+cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners are `22`,
+`111`, `631` (loopback) and `1883` (loopback) — the set ADR 0005 measured, minus 9090.
+
+- [x] Stop it listening **before** removing anything, so there is no half-removed state
       still bound to `*:9090`:
 
       ```bash
@@ -791,7 +797,7 @@ breaks in the other order; it is only the typing.
       ss -ltn | grep ':9090' || echo 'nothing on 9090'
       ```
 
-- [ ] Purge the seven packages **by name**. ⚠️ Not `cockpit*` — a glob hands `apt` whatever
+- [x] Purge the seven packages **by name**. ⚠️ Not `cockpit*` — a glob hands `apt` whatever
       else the archive happens to call `cockpit-…`, and this is running as root:
 
       ```bash
@@ -799,7 +805,7 @@ breaks in the other order; it is only the typing.
           cockpit-storaged cockpit-networkmanager cockpit-packagekit
       ```
 
-- [ ] ⚠️ **Read the list before confirming** `autoremove`. This is where the real surface
+- [x] ⚠️ **Read the list before confirming** `autoremove`. This is where the real surface
       goes — `packagekit` and `polkit` pull-ins are typical — and also where an unrelated
       package can be swept up on a host nobody has audited:
 
@@ -807,7 +813,23 @@ breaks in the other order; it is only the typing.
       sudo apt autoremove
       ```
 
-- [ ] Confirm it is gone, which is the evidence and also #64's *Done when*:
+- [x] ⚠️ **Remove `/etc/cockpit`, which `apt` does not take.** `cockpit-ws` generates a
+      self-signed TLS certificate and its **private key** at runtime, into
+      `/etc/cockpit/ws-certs.d/`. No package owns them — `dpkg -S /etc/cockpit` finds
+      nothing — so they survive both `purge` and `autoremove` and sit there as a root-owned
+      private key for a service that no longer exists. Found on 2026-10-06, after the
+      packages were already gone. By name and with `rmdir`, never `rm -rf` as root:
+
+      ```bash
+      sudo rm -f /etc/cockpit/ws-certs.d/0-self-signed.cert \
+          /etc/cockpit/ws-certs.d/0-self-signed.key
+      sudo rmdir /etc/cockpit/ws-certs.d /etc/cockpit
+      ```
+
+      `rmdir` refuses a directory that still holds something, which is the point: it fails
+      loudly if there is more in there than this box accounts for.
+
+- [x] Confirm it is gone, which is the evidence and also #64's *Done when*:
 
       ```bash
       ss -ltn
@@ -816,10 +838,7 @@ breaks in the other order; it is only the typing.
 
       Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
       should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
-      (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090.
-
-- [ ] Tick these boxes with the date. That commit is what closes #64; until it exists this
-      file still says 9090 is open, and that is the only record anyone has.
+      (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
 
 ## Automatic deployment to the Pi
 

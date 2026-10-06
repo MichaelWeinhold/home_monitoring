@@ -930,9 +930,11 @@ again.
 Not available on this plan: **secret scanning** and **push protection** are
 public-repos-only unless the account has Advanced Security, and the API refuses
 to enable them here. The `secrets` job in `checks.yml` is the substitute — it
-fails the build when `.env`, `config.toml`, `credentials.json` or `token.json`
-is tracked. It catches a committed *file*, not a key pasted into a source line;
-that gap is real and closes only by making the repo public or upgrading.
+asks `.gitignore` which tracked files should not be there, so the list of what
+counts as a secret lives in `.gitignore` alone and is never copied into the
+workflow to drift out of step with it. It catches a committed *file*, not a key
+pasted into a source line; that gap is real and closes only by making the repo
+public or upgrading. → #16.
 
 ## Before every promotion to `production`
 

@@ -44,7 +44,8 @@ def services() -> dict[str, str]:
 
 
 def named(script: str, variable: str) -> str:
-    return dict(CONSTANT.findall(script))[variable]
+    constants: dict[str, str] = dict(CONSTANT.findall(script))
+    return constants[variable]
 
 
 def test_the_script_parses() -> None:

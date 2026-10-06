@@ -58,11 +58,11 @@ never carried across a turn. → ADR 0006, D1 and D10.
 ## 3. All five checks pass locally, with no errors
 
 ```bash
-uv run ruff check .                             # lint — no errors
-uv run ruff format --check .                    # formatting — no diff
-uv run mypy src scripts .claude/hooks           # types — clean under strict
-uv run pytest                                   # tests — green
-uv run python scripts/check_instructions.py     # instruction files — in shape
+uv run ruff check .                          # lint — no errors
+uv run ruff format --check .                 # formatting — no diff
+uv run mypy src tests scripts .claude/hooks  # types — clean under strict
+uv run pytest                                # tests — green
+uv run python scripts/check_instructions.py  # instruction files — in shape
 ```
 
 This step exists so that step 6 is a confirmation rather than a discovery. Do not

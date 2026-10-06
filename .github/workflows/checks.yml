@@ -8,20 +8,23 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Pinned rather than ubuntu-latest: that label migrates to Ubuntu 26 from
+    # 2026-10-19, and an image that changes on a date nobody chose is a green
+    # result discovered rather than confirmed. Bump it deliberately, in a PR.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           enable-cache: true
 
-      - name: Set up Python
-        run: uv python install 3.12
-
+      # --locked, because deploy/systemd/install.sh runs `uv sync --frozen` on the
+      # Pi: a stale lock has to redden a PR here rather than fail a promotion there.
       - name: Sync dependencies
-        run: uv sync --all-extras --dev
+        run: uv sync --locked
 
       - name: Lint
         run: uv run ruff check .
@@ -30,7 +33,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Type check
-        run: uv run mypy src scripts .claude/hooks
+        run: uv run mypy src tests scripts .claude/hooks
 
       - name: Test
         run: uv run pytest -q
@@ -39,12 +42,16 @@ jobs:
         run: uv run python scripts/check_instructions.py
 
   secrets:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # .gitignore is the one list of what must never be tracked; this asks it
+      # rather than keeping a second copy that drifts out of step with it.
       - name: Fail if a secret file is tracked
         run: |
-          if git ls-files | grep -E '(^|/)(\.env$|config\.toml$|credentials\.json$|token\.json$)'; then
-            echo "Secret file is tracked in git"
+          if git ls-files | git check-ignore --no-index --stdin; then
+            echo "The files above are tracked in git and .gitignore says they must not be"
             exit 1
           fi

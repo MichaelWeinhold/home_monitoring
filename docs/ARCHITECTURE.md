@@ -217,8 +217,9 @@ on `mosquitto` today; when the MQTT signal source lands, the agent will.
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
 and an empty `ReadWritePaths=`, because the UI writes nothing: it logs to the journal and
-keeps no state. `briefing-agent.service` is not confined yet, and it is the harder case —
-it writes state, and it still logs to a file rather than to the journal.
+keeps no state. `briefing-agent.service` carries the same five settings under #158, and it
+is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
+rather than being empty. Both log to the journal and neither opens a file.
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the

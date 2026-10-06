@@ -11,7 +11,7 @@ from briefing_agent.storage import SCHEMA_VERSION
 from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
-from home_platform.profile import Profile, ProfileError, layout, resolve
+from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
@@ -52,7 +52,6 @@ def check_config(profile: Profile, config: Config, secrets: Secrets) -> int:
     print(f"briefing    {config.briefing.send_at.isoformat()} {config.general.timezone}")
     print(f"weather     {config.weather.latitude}, {config.weather.longitude}")
     print(f"state       {config.state_path(profile)} (schema {SCHEMA_VERSION})")
-    print(f"logs        {layout(profile).logs}")
     print(f"telegram    chat {secrets.telegram_chat_id}")
     print(f"host        {describe(profile)}")
     return 0

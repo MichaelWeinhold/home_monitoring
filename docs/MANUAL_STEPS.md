@@ -512,7 +512,7 @@ Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent /var/log/briefing-agent
+    /var/lib/briefing-agent
 Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
@@ -596,6 +596,16 @@ doing it, it makes the privileged surface enumerable, and it means an agent hold
 can no longer run an arbitrary root command. ADR 0004 D10 calls D2 "a sentence, not a lock"; it
 is now a sentence plus a lock on these verbs.
 
+⚠️ **And it does not hold while a sudo timestamp is warm.** `010_global-tty` sets
+`timestamp_type=global`, so one password typed in any session satisfies `sudo -n` for
+*everything* `%sudo`'s `(ALL:ALL) ALL` covers until the timestamp expires — the allowlist is not
+consulted at all. Measured on 2026-10-06 at 19:00: `sudo -n /usr/bin/true` as root succeeded,
+which no entry above grants, off a password typed minutes earlier in an interactive session. The
+consequence is about evidence, not about privilege: **`install.sh` completing proves nothing
+about the allowlist unless `sudo -k` ran first**, and the deploy at 18:24 that carried
+`platform-ui.service` succeeded that way against a file that did not permit it. Run `sudo -k`
+before any install whose point is to prove an entry matches. → #162.
+
 - [x] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
       then validate it *before* it is in place and install it `root:root` mode `0440`:
 
@@ -627,6 +637,46 @@ is now a sentence plus a lock on these verbs.
       `/home/michi/020_briefing-deploy: parsed OK` on the first draft; after installing it
       `visudo -c` read seven files, every one `parsed OK`. The deploy that followed used
       `reenable` and the two new `install` targets, and sudo refused none of them.
+
+      ⚠️ **This did not happen, and `sudo -n -l` is what says so.** Read on 2026-10-06 at
+      19:00, the live file is 1476 bytes with mtime `18:22:54` — the first draft's byte count —
+      and the resolved list carries no `platform-ui.service`, no `home-monitoring.target` and
+      no `reenable` verb. The deploy recorded above succeeded on a warm sudo timestamp, not on
+      these entries, which is the warning two paragraphs up. The re-install is **owed**, and
+      #162 is the pass that pays it: its block is this one with `/var/log/briefing-agent`
+      dropped, so one validate-before-install reaches the right state rather than two.
+- [ ] Re-install it with the #60 entries this file already claims **and**
+      `/var/log/briefing-agent` dropped from `BRIEFING_DIRS`, in that one pass. **The order
+      against the code is fixed and the two halves are not symmetric:** the narrowed file still
+      permits the old `install.sh` to create one directory too many, so narrowing early costs
+      nothing, while a narrowed `install.sh` against the old file matches no entry at all and
+      `sudo -n` then refuses the invocation that creates the *state* directory with it. So this
+      pass goes **before** the promotion that carries #162, and the promotion that carries #158
+      goes before both — until that one lands the unit still has
+      `StandardOutput=append:/var/log/briefing-agent/agent.log` and the directory is being
+      written.
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      sudo -n -l
+      ```
+
+      `sudo -n -l` last, because it is the only step that reports what the kernel resolved
+      rather than what was written, and the entry above is the measurement that was missing.
+- [ ] Remove the directory itself, after the promotion that carries #162 and a deploy that
+      completed with `sudo -k` run first. It is outside the allowlist and takes a password:
+
+      ```bash
+      sudo -k
+      /srv/home_monitoring/deploy/systemd/install.sh
+      sudo rm -rf /var/log/briefing-agent
+      ls -d /var/log/briefing-agent
+      ```
+
+      `rm -rf` on a directory the agent no longer opens, so nothing is lost but the stale
+      `agent.log`; `ls` is the evidence it is absent. Record the output here.
 
 ### 2. Removing blanket passwordless root
 

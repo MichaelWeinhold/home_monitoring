@@ -69,7 +69,7 @@ def main() -> int:
         return 2
     configure_logging(profile, arguments.log_level)
     try:
-        broker = broker_settings(SERVICE, Path(arguments.env_file))
+        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
     except BusError as error:
         print(error, file=sys.stderr)
         return 2

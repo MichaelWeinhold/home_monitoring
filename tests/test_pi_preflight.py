@@ -25,6 +25,7 @@ from pi_preflight import (
 HOST = "rp5"
 ROOT = "/srv/home_monitoring"
 ENTRY_POINT = f"{ROOT}/.venv/bin/briefing-agent"
+UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
@@ -393,8 +394,9 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     run(ssh)
 
-    assert entry_points(PurePosixPath(ROOT)) == [ENTRY_POINT]
+    assert entry_points(PurePosixPath(ROOT)) == [ENTRY_POINT, UI_ENTRY_POINT]
     assert ENTRY_POINT in ssh.scripts[DEPLOYMENT]
+    assert UI_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
 
 
 def test_a_crash_looping_unit_is_reported_rather_than_judged(
@@ -451,7 +453,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
     run(ssh)
 
     units = platform_units()
-    assert units == ["briefing-agent.service"]
+    assert units == ["briefing-agent.service", "platform-ui.service"]
     assert all(unit in ssh.scripts[UNITS] for unit in units)
 
 

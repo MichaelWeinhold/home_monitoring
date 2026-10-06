@@ -137,7 +137,12 @@ one component whose entire job is to be trusted.
       `-c` for each one after. **`platform` here is the name already in `.env` as
       `MQTT_USERNAME`** — see *The credential every platform service carries* above, and
       read it out of `.env` rather than retyping it from memory.
-- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees:
+- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees. One
+      `platform` account covers every platform service, so a new one — `platform-ui` under
+      #60 — needs no account and no rule of its own: it connects as `platform` and its two
+      topics, `home/system/platform-ui/status` and the `home/system/+/status` it subscribes
+      to, are inside `home/system/#` already. The client identifier is per service; the
+      broker account is not.
       ```
       user platform
       topic readwrite home/system/#
@@ -176,8 +181,11 @@ Pi's GitHub credential* below under #86: the first install clones the repository
 is needed whether or not any of this has started.
 
 - [ ] journald settings, without which the log views do not work:
-      - remove `StandardOutput=append:…` from the units so they log to the journal
-      - `LogRateLimitIntervalSec=0` on platform units — journald otherwise drops
+      - remove `StandardOutput=append:…` from the units so they log to the journal.
+        `platform-ui.service` never had one and is in the journal already; `briefing-agent.service`
+        still writes to `/var/log/briefing-agent/agent.log` and is not
+      - `LogRateLimitIntervalSec=0` on platform units — set on `platform-ui.service` under
+        #60, still missing on `briefing-agent.service`. journald otherwise drops
         messages beyond ~1000–10000 per 30s per service, which is exactly what a
         crash-looping service after a bad update produces
       - `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
@@ -483,9 +491,10 @@ What makes the order safe was measured on 2026-10-01, before anything was applie
 ### 1. The sudoers allowlist
 
 `deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
-matches the exact argument vector, so argument order in the script is load-bearing, the unit
-has to be spelled `briefing-agent.service` in full, and the checkout path has to be the real
-one. `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
+matches the exact argument vector, so argument order in the script is load-bearing, each unit
+has to be spelled in full — `briefing-agent.service`, `platform-ui.service` and the
+`home-monitoring.target` that groups them — and the checkout path has to be the real one.
+`tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
 token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
 the escaped colon below and strips the escape before comparing, because sudoers syntax is not
@@ -509,13 +518,32 @@ Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
-    /etc/systemd/system/briefing-agent.service
+    /etc/systemd/system/briefing-agent.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
+    /etc/systemd/system/platform-ui.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
+    /etc/systemd/system/home-monitoring.target
 Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl enable briefing-agent.service, \
+    /usr/bin/systemctl reenable briefing-agent.service, \
     /usr/bin/systemctl disable briefing-agent.service, \
     /usr/bin/systemctl start briefing-agent.service, \
     /usr/bin/systemctl stop briefing-agent.service, \
-    /usr/bin/systemctl restart briefing-agent.service
+    /usr/bin/systemctl restart briefing-agent.service, \
+    /usr/bin/systemctl enable platform-ui.service, \
+    /usr/bin/systemctl reenable platform-ui.service, \
+    /usr/bin/systemctl disable platform-ui.service, \
+    /usr/bin/systemctl start platform-ui.service, \
+    /usr/bin/systemctl stop platform-ui.service, \
+    /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable home-monitoring.target, \
+    /usr/bin/systemctl reenable home-monitoring.target, \
+    /usr/bin/systemctl disable home-monitoring.target, \
+    /usr/bin/systemctl start home-monitoring.target, \
+    /usr/bin/systemctl stop home-monitoring.target, \
+    /usr/bin/systemctl restart home-monitoring.target
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
@@ -543,12 +571,17 @@ Seven things about that file are deliberate:
   `briefing`, prints nothing and changes nothing: it is how `install.sh` and
   `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
   this entry must survive the allowlist, or checks 5 and 6 become unaskable.
-- **No wildcard on a `systemctl` verb.** `systemctl edit` opens an editor as root, so the verbs
-  are listed one by one. `start`, `stop` and `disable` are there because the **Change** set in
-  `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent run them outside `install.sh`.
+- **No wildcard on a `systemctl` verb, and none on a unit name.** `systemctl edit` opens an
+  editor as root, so the verbs are listed one by one, and each of the three unit names is
+  written out beside each verb rather than globbed. `start`, `stop` and `disable` are there
+  because the **Change** set in `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent
+  run them outside `install.sh`. `reenable` is there because `enable` alone cannot move a unit
+  between targets: `briefing-agent.service` was `WantedBy=multi-user.target` and is now
+  `WantedBy=home-monitoring.target`, and `enable` adds the new symlink without removing the old
+  one, which would leave the agent started twice over at boot. → #60.
 - **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
-  stages the substituted unit in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not* in
-  `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
+  stages all three substituted files in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
+  in `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
   creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
   and the `sudo install` that copies it, and root then installs that unit. That the staged path
   is writable by `michi` grants nothing new — anything running as `michi` can already use every
@@ -579,6 +612,16 @@ is now a sentence plus a lock on these verbs.
       installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
       installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
       is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
+- [ ] Re-install it with the `platform-ui.service` and `home-monitoring.target` entries added
+      under #60, by the same validate-before-install route. The deploy stops at the first
+      `install` of a unit file otherwise, and `install.sh` and this block change **together** or
+      neither is right:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      ```
 
 ### 2. Removing blanket passwordless root
 
@@ -917,6 +960,25 @@ Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is nee
 until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
 gates the code.
 
+`platform-ui.service` is installed by `deploy/systemd/install.sh` like every other unit —
+there is no hand-written unit file and no step here that writes one. It runs as `briefing`,
+the one platform service account, confined per ADR 0001 D10 and grouped by
+`home-monitoring.target` per D3. Its broker credential is the `platform` account already in
+`.env`; see *The credential every platform service carries*.
+
+- [ ] Verify the unit after the first install that carries it, which is where the binding
+      stops being a claim the code makes about itself:
+
+      ```bash
+      systemctl show -p ActiveState,SubState,NRestarts platform-ui.service
+      systemctl list-dependencies home-monitoring.target
+      ss -ltn | grep 8080
+      ```
+
+      `ActiveState=active`, `SubState=running` and an `NRestarts` that does not move; the
+      target listing holds both units; and `ss` shows `127.0.0.1:8080` and **nothing on
+      `0.0.0.0` or the LAN address**. A binding nobody measured is a binding that is not
+      there.
 - [ ] Install Tailscale on the Pi and join the tailnet. It dials out and accepts nothing
       inbound on the LAN or the WAN, which is the only reason the UI is allowed to exist
       at all under architecture rule 4.

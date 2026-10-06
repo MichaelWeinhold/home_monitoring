@@ -203,11 +203,20 @@ Write volume is a few hundred small rows a day — negligible for SD card wear.
 The layout borrows the shape of `RasperyPi/deploy/systemd/` — copied by hand, not
 shared: a `.service` file with a `__ROOT__`
 placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, and
-enables the unit. The unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
+enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. One service, `briefing-agent.service`, `After=network-online.target`.
-It does not depend on `mosquitto` today; when the MQTT signal source lands, it will.
+the running unit will. Two services, `briefing-agent.service` and `platform-ui.service`,
+both `After=network-online.target` and both grouped by `home-monitoring.target`, which is
+the unit `install.sh` enables into `multi-user.target` — ADR 0001 D3. Each service is
+`PartOf=` the target, so one `systemctl stop` on it takes the stack down. Neither depends
+on `mosquitto` today; when the MQTT signal source lands, the agent will.
+
+`platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
+`ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
+and an empty `ReadWritePaths=`, because the UI writes nothing: it logs to the journal and
+keeps no state. `briefing-agent.service` is not confined yet, and it is the harder case —
+it writes state, and it still logs to a file rather than to the journal.
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the

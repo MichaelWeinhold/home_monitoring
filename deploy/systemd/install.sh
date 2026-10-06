@@ -2,14 +2,19 @@
 set -euo pipefail
 
 UNIT="briefing-agent.service"
+UI_UNIT="platform-ui.service"
+TARGET="home-monitoring.target"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
 LOG_DIR="/var/log/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
+UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
 STAGED_UNIT="$STAGE_DIR/$UNIT"
+STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
+STAGED_TARGET="$STAGE_DIR/$TARGET"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
@@ -24,6 +29,14 @@ fail() {
 
 note() {
     echo "install: $*"
+}
+
+stage() {
+    sed -e "s|__ROOT__|$ROOT|g" "$HERE/$1" >"$2"
+    if grep -qE '__[A-Z]+__' "$2"; then
+        rm -f "$2"
+        fail "$1 still holds a placeholder this script does not substitute"
+    fi
 }
 
 as_service() {
@@ -123,24 +136,38 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$UNIT" \
-    || fail "$UNIT does not set HOME_PLATFORM_PROFILE=production"
+for name in "$UNIT" "$UI_UNIT"; do
+    grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
+        || fail "$name does not set HOME_PLATFORM_PROFILE=production"
+    grep -qx "WantedBy=$TARGET" "$HERE/$name" \
+        || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
+platform unit"
+    grep -qx "PartOf=$TARGET" "$HERE/$name" \
+        || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
+done
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
     || fail "$UNIT does not start the entry point this script builds at $ENTRY_POINT"
 
+grep -q "^ExecStart=__ROOT__/.venv/bin/platform-ui " "$HERE/$UI_UNIT" \
+    || fail "$UI_UNIT does not start the entry point this script builds at $UI_ENTRY_POINT"
+
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config || fail "configuration rejected"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
+    --env-file "$ROOT/.env" check-config || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
 the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
 one without the other is refused in every profile. This check never connects, so it says the
 credential is configured and never that the broker accepts it. See $BROKER"
 
-as_service test -x "$ENTRY_POINT" \
-    || fail "$SERVICE_USER cannot execute $ENTRY_POINT, which is what ExecStart names.
+for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT"; do
+    as_service test -x "$entry" \
+        || fail "$SERVICE_USER cannot execute $entry, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
+done
 
 INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
     || fail "$VENV_PYTHON does not resolve to an interpreter after uv sync"
@@ -157,28 +184,42 @@ pins argument for argument. See $ALLOWLIST"
 
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
-sed -e "s|__ROOT__|$ROOT|g" "$HERE/$UNIT" >"$STAGED_UNIT"
-if grep -qE '__[A-Z]+__' "$STAGED_UNIT"; then
-    rm -f "$STAGED_UNIT"
-    fail "$UNIT still holds a placeholder this script does not substitute"
-fi
+stage "$TARGET" "$STAGED_TARGET"
+stage "$UNIT" "$STAGED_UNIT"
+stage "$UI_UNIT" "$STAGED_UI_UNIT"
+
+sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
+    || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UNIT" "/etc/systemd/system/$UNIT" \
     || fail "sudo refused the install of $STAGED_UNIT into /etc/systemd/system. The
 allowlist pins that exact source path, and it is a directory only the operator can write,
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
-rm -f "$STAGED_UNIT"
+sudo -n install -o root -g root -m 644 "$STAGED_UI_UNIT" "/etc/systemd/system/$UI_UNIT" \
+    || fail "sudo refused the install of $STAGED_UI_UNIT into /etc/systemd/system. See $ALLOWLIST"
+rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
-sudo -n systemctl enable "$UNIT" \
-    || fail "sudo refused systemctl enable $UNIT. See $ALLOWLIST"
+sudo -n systemctl reenable "$TARGET" \
+    || fail "sudo refused systemctl reenable $TARGET. See $ALLOWLIST"
+sudo -n systemctl reenable "$UNIT" \
+    || fail "sudo refused systemctl reenable $UNIT. Reenable rather than enable, because a
+unit that moved from multi-user.target into $TARGET keeps its old symlink otherwise. See $ALLOWLIST"
+sudo -n systemctl reenable "$UI_UNIT" \
+    || fail "sudo refused systemctl reenable $UI_UNIT. See $ALLOWLIST"
+sudo -n systemctl start "$TARGET" \
+    || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 sudo -n systemctl restart "$UNIT" \
     || fail "sudo refused systemctl restart $UNIT. See $ALLOWLIST"
+sudo -n systemctl restart "$UI_UNIT" \
+    || fail "sudo refused systemctl restart $UI_UNIT. See $ALLOWLIST"
 
 sleep 3
-systemctl is-active --quiet "$UNIT" || {
-    systemctl --no-pager --lines=30 status "$UNIT" >&2 || true
-    fail "$UNIT is not active"
-}
+for name in "$TARGET" "$UNIT" "$UI_UNIT"; do
+    systemctl is-active --quiet "$name" || {
+        systemctl --no-pager --lines=30 status "$name" >&2 || true
+        fail "$name is not active"
+    }
+done
 
-echo "$UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT and $UI_UNIT installed from $ROOT and running"

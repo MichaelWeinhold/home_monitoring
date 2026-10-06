@@ -1,0 +1,28 @@
+[Unit]
+Description=Platform UI
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+After=network-online.target
+Wants=network-online.target
+PartOf=home-monitoring.target
+
+[Service]
+Type=simple
+User=briefing
+Group=briefing
+WorkingDirectory=__ROOT__
+Environment=HOME_PLATFORM_PROFILE=production
+EnvironmentFile=__ROOT__/.env
+ExecStart=__ROOT__/.venv/bin/platform-ui --env-file __ROOT__/.env run
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+LogRateLimitIntervalSec=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+ReadWritePaths=
+
+[Install]
+WantedBy=home-monitoring.target

@@ -646,15 +646,9 @@ before any install whose point is to prove an entry matches. → #162.
       #162 is the pass that pays it: its block is this one with `/var/log/briefing-agent`
       dropped, so one validate-before-install reaches the right state rather than two.
 - [ ] Re-install it with the #60 entries this file already claims **and**
-      `/var/log/briefing-agent` dropped from `BRIEFING_DIRS`, in that one pass. **The order
-      against the code is fixed and the two halves are not symmetric:** the narrowed file still
-      permits the old `install.sh` to create one directory too many, so narrowing early costs
-      nothing, while a narrowed `install.sh` against the old file matches no entry at all and
-      `sudo -n` then refuses the invocation that creates the *state* directory with it. So this
-      pass goes **before** the promotion that carries #162, and the promotion that carries #158
-      goes before both — until that one lands the unit still has
-      `StandardOutput=append:/var/log/briefing-agent/agent.log` and the directory is being
-      written.
+      `/var/log/briefing-agent` dropped from `BRIEFING_DIRS`, in that one pass. **Produce the
+      draft from the block above rather than by hand** — the paragraph below is what
+      hand-copying cost — and never from a draft already sitting in `$HOME`:
 
       ```bash
       sudo visudo -c -f ~/020_briefing-deploy
@@ -664,9 +658,21 @@ before any install whose point is to prove an entry matches. → #162.
       ```
 
       `sudo -n -l` last, because it is the only step that reports what the kernel resolved
-      rather than what was written, and the entry above is the measurement that was missing.
-- [ ] Remove the directory itself, after the promotion that carries #162 and a deploy that
-      completed with `sudo -k` run first. It is outside the allowlist and takes a password:
+      rather than what was written. `visudo -c -f` does **not** stand in for it: it checks
+      syntax, and nothing in this sequence checks staleness.
+
+      **The sudoers file and `install.sh` are one change in two places, and sudoers matching is
+      exact in both directions.** The narrowed `BRIEFING_DIRS` does not permit the longer
+      `install -d … "$STATE_DIR" "$LOG_DIR"` the pre-#162 script sends, and the narrowed script
+      matches no entry in the pre-#162 file. So **no deploy succeeds between this pass and the
+      pull that brings the narrowed script**, in either order, and nothing runs `install.sh` in
+      that window. What makes the window acceptable rather than absent is where it breaks:
+      `install -d` runs before any unit is staged or installed, so a refusal there leaves
+      systemd untouched. Both promotions — #158's and #162's — land after this pass; until
+      #158's does, the unit still carries
+      `StandardOutput=append:/var/log/briefing-agent/agent.log`.
+- [ ] Remove the directory itself, **after** the promotion that carries #162 and a deploy that
+      completed, with `sudo -k` run first. It is outside the allowlist and takes a password:
 
       ```bash
       sudo -k
@@ -676,7 +682,36 @@ before any install whose point is to prove an entry matches. → #162.
       ```
 
       `rm -rf` on a directory the agent no longer opens, so nothing is lost but the stale
-      `agent.log`; `ls` is the evidence it is absent. Record the output here.
+      `agent.log`; `ls` is the evidence it is absent. Record the output here. **`after` is the
+      load-bearing word**, and the paragraph below is what it cost the one time these two boxes
+      were read as a single block to paste.
+
+      ⚠️ **First attempt, 2026-10-06 19:20 — stale draft, refused install, early `rm`.** Both
+      boxes above were run in one sitting, neither completed, and nothing in a tracked file
+      would have said so:
+
+      - `~/020_briefing-deploy` was **the first draft**, 1476 bytes, mtime `11:44` that day,
+        with no `platform-ui`, no `home-monitoring.target`, no `reenable`, and
+        `/var/log/briefing-agent` still in `BRIEFING_DIRS`. `visudo -c -f` answered `parsed OK`
+        and `sudo install` copied the old file over the old file — same 1476 bytes, mtime
+        `19:20:39`. **The 18:22 re-install recorded in the box above copied this same file**,
+        which is how the device came to lack entries this document said it had. The command ran
+        every time; the content was never updated.
+      - `install.sh` then failed with `sudo: a password is required` on the
+        `home-monitoring.target` install — the first entry the stale file lacks, now that
+        `sudo -k` had cleared the warm timestamp that had been covering for it. It failed
+        before any unit file was replaced, so systemd's state was untouched.
+      - `sudo rm -rf /var/log/briefing-agent` ran anyway, **before** that failed deploy rather
+        than after a completed one. The deployed unit at `932b665` still appends to
+        `agent.log`, so from that moment the next start of `briefing-agent.service` could not
+        create its output file. Nothing had restarted yet — both units `active`,
+        `NRestarts=0`, `ExecMainStartTimestamp=18:24:53` — so the running process still held
+        the unlinked inode and the breakage was latent rather than visible.
+
+      The draft was replaced at 19:23 with one generated from this file's own block — 2492
+      bytes, `platform-ui` and `home-monitoring.target` eight times each, three `reenable`
+      verbs, the colon escaped, no `/var/log` — which is why the box above now says to produce
+      it that way. → #165.
 
 ### 2. Removing blanket passwordless root
 

@@ -54,8 +54,8 @@ only path.
 ## Telegram — platform alerts
 
 A **second bot**, separate from the briefing agent's. Platform alerts must survive a
-broken agent config, and the updater sends them without loading any Python from this
-repo. See #21 and `docs/adr/0001-platform-update.md` (D8).
+broken agent config, and a deploy stops every platform unit, so the path that carries
+them cannot depend on this repo's Python being up. See #21.
 
 - [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
 - [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
@@ -168,19 +168,13 @@ one component whose entire job is to be trusted.
       *present* stops being enough — from here on it has to be *right*. The install-time
       check cannot tell the difference, because it never connects.
 
-## Automatic updates on the Pi
+## journald settings for the log views
 
-Everything here belongs to #12 and is decided in
-`docs/adr/0001-platform-update.md`. Nothing is needed until that work starts — **except
-the deploy key, which moved to *The Pi's GitHub credential* below.** It was filed here
-until #86, which is wrong: the first *manual* install clones the repository too, so it
-needs a credential whether or not #12 has started.
+Decided in `docs/adr/0001-platform-update.md` (D9) and needed by the log views of
+`docs/adr/0005-platform-ui-frontend.md`. The deploy key once filed here moved to *The
+Pi's GitHub credential* below under #86: the first install clones the repository, so it
+is needed whether or not any of this has started.
 
-- [ ] Install the updater script to `/usr/local/sbin/`, **outside the checkout**.
-      ⚠️ It must not run from a file `git pull` rewrites — bash reads scripts
-      incrementally and a script replaced mid-run misbehaves unpredictably.
-- [ ] `sudo mkdir -p /var/lib/home-monitoring` for the update marker and the status
-      record. Platform state, separate from the agent's state directory.
 - [ ] journald settings, without which the log views do not work:
       - remove `StandardOutput=append:…` from the units so they log to the journal
       - `LogRateLimitIntervalSec=0` on platform units — journald otherwise drops
@@ -389,9 +383,9 @@ lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is
 principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
 `/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
 `install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
-as `root`. The updater script of #12 would — it installs to `/usr/local/sbin` and runs as
-`root`, which reads `/root/.ssh/config` and finds neither the alias nor the key. That is #12's
-to solve when #12 starts, and it is filed there too. It leaves nothing above undone.
+as `root`: the pull happens in the operator's own session, with the operator's key, which is
+why the alias living in `michi`'s `~/.ssh/config` is where it belongs. It leaves nothing
+above undone.
 
 ## Raspberry Pi host
 
@@ -937,7 +931,7 @@ gates the code.
 - [ ] Until Tailscale is installed, reach the UI with an SSH local forward and nothing
       else: `ssh -L 8080:127.0.0.1:8080 rp5`. ⚠️ This path carries no
       `Tailscale-User-Login` header, so the UI is read-only over it by design — the
-      update button and start/stop do not appear. A client on that forward can of course
+      privileged views, which are start and stop once #7 lands, do not appear. A client on that forward can of course
       send the header itself, which is not a hole and is not a reason to add a check:
       whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 
@@ -1047,16 +1041,16 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
 
 ## Automatic deployment to the Pi
 
-**Nothing to do here yet.** This belongs to #12 — how a pipeline reaches a Pi that
-is not exposed to the internet. Deployment is manual until then, and the install
-job in `production.yml` is commented out rather than gated, so `production` shows
-only the checks and a red `production` still means something is actually wrong.
+**Nothing to do here, and nothing pending.** ADR 0001 D1 rejects anything whose
+purpose is to execute code on the Pi from the pipeline, so `production.yml` carries
+no install job rather than a gated one: `production` shows only the checks, and a red
+`production` still means something is actually wrong. Deploying is
+`.claude/skills/promoting-to-production/SKILL.md`, by hand, against the deployment
+checkout created above under *Raspberry Pi host* and reached as described under
+*Reaching the Pi from a laptop*.
 
 The sketch that used to stand here — a self-hosted runner, and a repository
 variable `PI_DEPLOY_ROOT` naming the deployment checkout — was deleted under #58.
 It named the same directory as `HOME_MONITORING_PI_ROOT` under a second name, and
 ADR 0001 D1 had already rejected the runner it assumed.
 
-- [ ] Settle #12 and record the decision. Until then the deployment checkout is
-      created by hand, above under *Raspberry Pi host*, and reached from a laptop,
-      above under *Reaching the Pi from a laptop*.

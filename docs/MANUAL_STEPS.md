@@ -813,13 +813,41 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
           cockpit-storaged cockpit-networkmanager cockpit-packagekit
       ```
 
-- [x] ⚠️ **Read the list before confirming** `autoremove`. This is where the real surface
-      goes — `packagekit` and `polkit` pull-ins are typical — and also where an unrelated
-      package can be swept up on a host nobody has audited:
+- [x] ⚠️ **Read the list before confirming** `autoremove`. ⚠️ Read it with `-s` first, and
+      purge what you want **by name** — on this host a blanket `autoremove` would have taken
+      a package that has nothing to do with Cockpit:
 
       ```bash
-      sudo apt autoremove
+      sudo apt-get -s autoremove                      # read it
+      sudo apt purge <the ones you mean>              # then take them by name
       ```
+
+      **What it offered on 2026-10-06**, once the seven were gone — three packages, and the
+      third is the one this box is written for:
+
+      | Package | Outcome |
+      |---|---|
+      | `libevent-pthreads-2.1-7t64` | purged by name |
+      | `libpwquality-tools` | purged by name |
+      | `libwlroots-0.18` | ⚠️ **left installed**, and still queued — see below |
+
+      ⚠️ **`libwlroots-0.18` is not Cockpit's, and is still pending.** It is an orphan of a
+      `labwc` upgrade: installed `labwc` 0.9.2 depends on `libwlroots-0.19 (>= 0.19.0~)` and
+      `libwlroots-0.19` is installed alongside it, so removing 0.18 breaks nothing — the
+      desktop compositor does not use it. It was left anyway, because a Cockpit removal is
+      not the operation that should quietly decide the fate of the desktop stack. Take it by
+      name whenever that is actually the intent; what must not happen is a blanket
+      `autoremove` deciding it. Recorded here because ADR 0004 D2 wants the Pi derivable
+      from the tip of `production` plus this file, and a package pending removal that
+      appears in neither is not.
+
+      **`packagekit` and `polkit` did *not* go, and could not have.** An earlier draft of
+      this box predicted them as typical pull-ins. `pi-package-session` (0.19),
+      `rp-prefapps` (1.10) and `piwiz` (1.6) are all `ii` and each carries a hard
+      `packagekit` dependency, so it was never a candidate — `apt-mark showauto packagekit`
+      prints it, which means the *dependency* retains it, not the mark. `polkitd`, `pkexec`,
+      `lxpolkit` and `mate-polkit` stay for the desktop. Only `cockpit-packagekit`, the
+      Cockpit page, went. → #141.
 
 - [x] ⚠️ **Remove `/etc/cockpit`, which `apt` does not take.** `cockpit-ws` generates a
       self-signed TLS certificate and its **private key** at runtime, into

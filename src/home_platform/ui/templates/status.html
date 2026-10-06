@@ -4,7 +4,8 @@
   <li class="service" data-state="{{ status.state.value }}">
     <strong>{{ status.service }}</strong>
     <span class="state">{{ status.state.value }}</span>
-    {% if status.at %}<time datetime="{{ status.at.isoformat() }}" title="{{ status.at | local }}">{{ status.at | ago(now) }}</time>{% endif %}
+    {% set reported = status | when(now) %}
+    {% if status.at %}<time datetime="{{ status.at.isoformat() }}" title="{{ status.at | local }}">{{ reported }}</time>{% else %}<span class="when">{{ reported }}</span>{% endif %}
     {% if status.detail %}<p>{{ status.detail }}</p>{% endif %}
   </li>
   {% endfor %}

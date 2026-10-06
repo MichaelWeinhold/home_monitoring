@@ -10,13 +10,14 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from home_platform.bus.contracts import SystemStatus
+from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.ui.identity import viewer
 from home_platform.ui.status import StatusBoard
 
 PACKAGE: Final = Path(__file__).resolve().parent
 RETRY_MILLISECONDS: Final = 500
 REFRESH_SECONDS: Final = 30.0
+UNKNOWN: Final = "time unknown"
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
@@ -35,13 +36,30 @@ def ago(at: datetime, now: datetime) -> str:
     return f"{minutes // (24 * 60)} d ago"
 
 
+def since(at: datetime, now: datetime) -> str:
+    start = at.astimezone()
+    if start.date() == now.astimezone().date():
+        return f"since {start:%H:%M}"
+    return f"since {start.day} {start:%b} {start:%H:%M}"
+
+
 def local(at: datetime) -> str:
     return at.astimezone().strftime("%Y-%m-%d %H:%M %Z")
 
 
+def when(status: SystemStatus, now: datetime) -> str:
+    if status.at is None:
+        return UNKNOWN
+    if status.state is ServiceState.ONLINE:
+        return since(status.at, now)
+    return ago(status.at, now)
+
+
 templates: Final = Jinja2Templates(directory=PACKAGE / "templates")
 templates.env.filters["ago"] = ago
+templates.env.filters["since"] = since
 templates.env.filters["local"] = local
+templates.env.filters["when"] = when
 
 
 def event(name: str, data: str) -> str:

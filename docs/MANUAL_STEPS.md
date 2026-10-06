@@ -250,11 +250,12 @@ problem and never had been — the problem was that the only identity that URL c
 authenticate with belonged to the account. Every step below is run **on the Pi**, as
 `michi`, except the GitHub ones. → #120.
 
-**Applied on 2026-10-06.** The Pi now authenticates to this repository with a read-only
-deploy key, fingerprint `SHA256:XdvBXUNC24sRBZAeizylOwl5u3x6MVppLgkrKXBawyE`, registered as
-deploy key `165533075` with `read_only=true`. The borrowed account key is gone from the
-host, and both proofs below were run and passed. **One box is still open** — the retired
-key's registration on GitHub, which nothing in the original procedure covered.
+**Done on 2026-10-06.** The Pi authenticates to this repository with a read-only deploy
+key, fingerprint `SHA256:XdvBXUNC24sRBZAeizylOwl5u3x6MVppLgkrKXBawyE`, registered as deploy
+key `165533075` with `read_only=true`, and it is the only key the host holds. The borrowed
+account key is gone from both the Pi and GitHub. Both proofs below were run and passed, and
+re-run after the account key's registration was deleted — the greeting and the refusal are
+unchanged, which is what shows the two credentials were really independent.
 
 - [x] Generate the keypair. **No passphrase**: `git pull` runs non-interactively, and a
       passphrase would need an agent that survives reboots. Done 2026-10-06.
@@ -337,19 +338,26 @@ key's registration on GitHub, which nothing in the original procedure covered.
       remote, which no longer needs it. Inbound access from the laptop is unaffected — that
       is `~/.ssh/authorized_keys`, a different file, and the preflight passed 7/7 after.
 
-- [ ] ⚠️ **Delete the account key's GitHub registration.** Removing the private half from
-      the Pi is only half the retirement: the public half is still a registered **account**
-      key — `id=138854931`, title `RasperyPi_5` — so anyone holding a copy of that private
-      key, from a backup or an image of the card, still has write access to every
-      repository the account owns. *Settings → SSH and GPG keys*, or:
+- [x] ⚠️ **Delete the account key's GitHub registration.** Removing the private half from
+      the Pi is only half the retirement: the public half stays a registered **account**
+      key, so anyone holding a copy of that private key — from a backup, or an image of the
+      card — still has write access to every repository the account owns. *Settings → SSH
+      and GPG keys*, or:
 
       ```bash
-      gh api -X DELETE user/keys/138854931
+      gh api -X DELETE user/keys/<id>
       ```
+
+      Done 2026-10-06: `id=138854931`, title `RasperyPi_5`, confirmed by title and id
+      before the delete, and the Pi was its only home. Three account keys remain and none
+      of them is the Pi's. Afterwards the deploy key was re-tested — same greeting, same
+      refusal — which is the evidence that the Pi's access never depended on the account
+      key once the alias was in place.
 
       This box did not exist until 2026-10-06, when running the section found it missing.
       Nothing above covers it, because the rest of this section is about the Pi and this
-      one is about GitHub.
+      one is about GitHub. **A host credential is retired in two places or it is not
+      retired.**
 
 - [x] Prove the deploy key is read-only. Run it **after** the account key is gone, or it
       says nothing about which key answered:

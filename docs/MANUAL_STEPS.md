@@ -349,8 +349,9 @@ unchanged, which is what shows the two credentials were really independent.
       ```
 
       Done 2026-10-06: `id=138854931`, title `RasperyPi_5`, confirmed by title and id
-      before the delete, and the Pi was its only home. Three account keys remain and none
-      of them is the Pi's. Afterwards the deploy key was re-tested — same greeting, same
+      before the delete, and the Pi was its only home. Three account keys remained and
+      none of them was the Pi's; one of those three went the same way under #137, leaving
+      two. Afterwards the deploy key was re-tested — same greeting, same
       refusal — which is the evidence that the Pi's access never depended on the account
       key once the alias was in place.
 
@@ -759,14 +760,70 @@ again.
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
 
-- [ ] Link `michael.weinhold@pronux.de` to the GitHub account
-      (Settings → Emails), then set `require_extra_approval_for_unattributed_changes`
-      to `true` on both rulesets. ⚠️ **In that order.** Commits pushed from this
-      machine currently carry an email GitHub cannot match to any account, so
-      every one of them counts as an *unattributed change*. Turning the rule on
-      first would demand an approval on every PR that nobody is able to give.
-      Once the email is linked the rule costs nothing and blocks commits forged
-      under someone else's name.
+- [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added
+      2026-05-04 from a work machine that has since been wiped, and it matched
+      none of the keys on this laptop — an account-wide **write** credential to
+      every repository the account owns, whose private half is now wherever that
+      machine went. Deleting the work address it belonged with from
+      *Settings → Emails* did not touch it: an address and a key are two
+      registrations, and only one of them was retired. Confirmed by id and title
+      before the delete, the way the deploy-key section above asks:
+
+      ```bash
+      gh api user/keys/150451623 --jq '"\(.id) \(.title) \(.created_at)"'
+      # 150451623 Pronux_HP 2026-05-04T14:13:11Z
+      gh api -X DELETE user/keys/150451623
+      gh api user/keys --jq '.[] | "\(.id) \(.title)"'
+      # 138851969 Linux_Arch_SSh
+      # 139253582 macbook pro ssh
+      ```
+
+      Two account keys remain: `macbook pro ssh`, matched by its public half to
+      this laptop's `~/.ssh/id_ed25519`, and `Linux_Arch_SSh`, a personal machine
+      the operator confirms is still theirs. The Pi was not searched for a key
+      from the retired machine and does not need to be — the operator states it
+      never had SSH access to the Pi and has since been wiped. That is not
+      verifiable from here, so it is recorded as stated. → #137.
+
+- [x] `require_extra_approval_for_unattributed_changes` stays `false` on both
+      rulesets, and the step that gated it is retired rather than done. It asked
+      for a work address to be linked under *Settings → Emails* first, because
+      commits from this machine then carried an email GitHub could match to no
+      account. Both halves are settled: that address was deleted from the account
+      and is unreachable, so it can never be linked, and the premise expired on
+      its own — `user.email` here is a personal address GitHub does match,
+      verified by reading a commit authored with it back as
+      `"author": "MichaelWeinhold"` from
+      `gh api repos/:owner/:repo/commits/<sha>`.
+
+      Turning the rule on is what is **not** being done, and not for want of the
+      email. Required approvals are `0`, and an unattributed change asks for one
+      above that — on a one-person repo, the lock with no key described two boxes
+      above. The rule costs nothing until the day a commit arrives with an email
+      matching no account, and on that day the pull request carrying it cannot be
+      merged by anyone. What it defends against is forged authorship, and the
+      shapes that produce one are refused already: neither `main` nor
+      `production` takes a direct push, and `.claude/hooks/git_commit_guard.py`
+      refuses an AI author or co-author. Reopen it if a second person ever gets
+      push access — then an approval exists to be given. → #137.
+
+- [x] Eight commits early in `main`'s history are authored with that deleted
+      address and read back from the API as `"author": null` — permanently
+      unattributed. They stay. Repairing them means rewriting published history
+      on `main` and `production`, which both rulesets refuse a force-push on, and
+      a rewritten `main` would diverge from `production` forever. → #137.
+
+- [ ] Confirm in *Settings → Emails* that neither retired work address is still
+      on the account in any role, and in *Settings → SSH and GPG keys* that no
+      GPG key carries one. The token this session held had neither the `user` nor
+      the `admin:gpg_key` scope, so both are taken as stated rather than read
+      back. → #137.
+
+- [ ] Search the login keychain for entries under either retired address —
+      `security find-internet-password -a <address>` and its
+      `find-generic-password` equivalent — and delete what is found. The sandbox
+      refused both commands, so this one is unknown rather than clean, which is
+      why it is a box and not a sentence. → #137.
 
 - [ ] Decide whether `production` should refuse merges from anywhere but `main`.
       No ruleset expresses this — GitHub can restrict who merges, not what gets

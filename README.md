@@ -192,9 +192,14 @@ selects it, and `home_platform.profile` is the only place that reads it.
 | | `development` | `production` |
 |---|---|---|
 | state | your OS user directory | `/var/lib/briefing-agent` |
-| logs | same, under `logs/` | `/var/log/briefing-agent` |
+| logs | same, under `logs/` | `/var/log/briefing-agent`, created and unwritten |
 | log level | `DEBUG` | `INFO` |
-| log output | readable console | JSON, for the journal |
+| log output | readable console | JSON on stderr, filed by systemd in the journal |
+
+The production `logs` directory is a residue. Every unit logs to the journal rather than
+to a file (ADR 0001, D9), so `layout(profile).logs` is printed by `check-config` and read
+nowhere else; retiring it means editing the Pi's sudoers allowlist by hand, which is
+issue 162's to do.
 
 **Unset means `development`, and that direction is deliberate.** The two mistakes are
 not symmetric: an unset variable on the Pi gives a service writing state under a home

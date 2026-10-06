@@ -183,7 +183,6 @@ the case a deploy creates when it stops `home-monitoring.target` under the page:
 - **Zero records lost:** 169 of the 177 the journal held when queried; the 8-record
   difference is the generator still writing at 20 records/s during the ~400 ms between
   the browser's snapshot and the journal query.
-- The status record written before the kill was readable after restart.
 
 WebSockets would need all of that reimplemented — reconnect, backoff, resume token — to
 reach the same place. The traffic is one-directional; commands are ordinary `POST`s.

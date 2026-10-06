@@ -381,8 +381,7 @@ unchanged, which is what shows the two credentials were really independent.
 **What this does not cover, and why it is not a reason to leave a box unticked.** The alias
 lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only
 principal that uses this credential today. Checked on 2026-10-06: `/usr/local/sbin` is empty,
-`/var/lib/home-monitoring` does not exist, no home-monitoring timer is loaded, and
-`install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
+no home-monitoring timer is loaded, and `install.sh` contains no `git` at all. Nothing on the Pi pulls on its own, and nothing pulls
 as `root`: the pull happens in the operator's own session, with the operator's key, which is
 why the alias living in `michi`'s `~/.ssh/config` is where it belongs. It leaves nothing
 above undone.

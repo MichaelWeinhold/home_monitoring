@@ -8,7 +8,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
-LOG_DIR="/var/log/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
@@ -32,8 +31,8 @@ note() {
 }
 
 stage() {
-    sed -e "s|__ROOT__|$ROOT|g" "$HERE/$1" >"$2"
-    if grep -qE '__[A-Z]+__' "$2"; then
+    sed -e "s|__ROOT__|$ROOT|g" -e "s|__STATE_DIR__|$STATE_DIR|g" "$HERE/$1" >"$2"
+    if grep -qE '__[A-Z_]+__' "$2"; then
         rm -f "$2"
         fail "$1 still holds a placeholder this script does not substitute"
     fi
@@ -153,8 +152,21 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/platform-ui " "$HERE/$UI_UNIT" \
     || fail "$UI_UNIT does not start the entry point this script builds at $UI_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
-HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
-    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config || fail "configuration rejected"
+AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
+    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config)" || fail "configuration rejected"
+printf '%s\n' "$AGENT_CONFIG"
+STATE_PATH="$(printf '%s\n' "$AGENT_CONFIG" | sed -n 's|^state  *\(.*\) (schema .*$|\1|p')"
+[ -n "$STATE_PATH" ] \
+    || fail "check-config printed no state path, so this script cannot tell whether the
+state database is a path $UNIT is allowed to write. Its ReadWritePaths= covers $STATE_DIR
+and nothing else, because ProtectSystem=strict makes the rest of /var read-only."
+case "$STATE_PATH" in
+    "$STATE_DIR"/*) ;;
+    *) fail "the production state database is $STATE_PATH, which is outside $STATE_DIR.
+$UNIT sets ProtectSystem=strict and ReadWritePaths=$STATE_DIR, so the agent would start and
+then fail to open its own state. Either drop [general] state_db from $ROOT/config.toml and
+let the profile layout choose the path, or point it inside $STATE_DIR." ;;
+esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
     --env-file "$ROOT/.env" check-config || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
@@ -178,9 +190,9 @@ fails with 203/EXEC and systemd reports it as the unit, not as the interpreter. 
 managed interpreter under \$HOME unless UV_PYTHON_INSTALL_DIR says otherwise, which this
 script sets to $PYTHON_DIR. See $STEPS"
 
-sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" "$LOG_DIR" \
-    || fail "sudo refused install -d for $STATE_DIR and $LOG_DIR, which the allowlist
-pins argument for argument. See $ALLOWLIST"
+sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" \
+    || fail "sudo refused install -d for $STATE_DIR, which the allowlist pins argument for
+argument. See $ALLOWLIST"
 
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
-from home_platform.profile import PRODUCTION_LOGS, PRODUCTION_STATE
+from home_platform.profile import PRODUCTION_STATE
 
 HOST_ENV: Final = "HOME_MONITORING_PI_HOST"
 ROOT_ENV: Final = "HOME_MONITORING_PI_ROOT"
@@ -36,7 +36,7 @@ SERVICE_USER: Final = "briefing"
 SYSTEM: Final = "system"
 DEPLOYED_FILES: Final = ("config.toml", ".env")
 VENV_PYTHON: Final = ".venv/bin/python"
-DIRECTORIES: Final = (PRODUCTION_STATE.as_posix(), PRODUCTION_LOGS.as_posix())
+STATE_DIRECTORY: Final = PRODUCTION_STATE.as_posix()
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 ROOT_PLACEHOLDER: Final = "__ROOT__"
 EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
@@ -264,22 +264,21 @@ def check_checkout(remote: Remote) -> str:
 ACCOUNT_SCRIPT: Final = """
 if ! id {user} >/dev/null 2>&1; then echo "absent user {user}"; exit 0; fi
 if ! sudo -n -u {user} true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
-for directory in {directories}; do
-    if [ ! -d "$directory" ]; then
-        echo "absent $directory"
-    elif sudo -n -u {user} test -w "$directory"; then
-        echo "writable $directory"
-    else
-        echo "unwritable $directory"
-    fi
-done
+if [ ! -d {directory} ]; then
+    echo "absent {directory}"
+elif sudo -n -u {user} test -w {directory}; then
+    echo "writable {directory}"
+else
+    echo "unwritable {directory}"
+fi
 """
 
 
 def check_account(remote: Remote) -> str:
     user = shlex.quote(SERVICE_USER)
-    directories = " ".join(shlex.quote(directory) for directory in DIRECTORIES)
-    result = remote.remotely(ACCOUNT_SCRIPT.format(user=user, directories=directories))
+    result = remote.remotely(
+        ACCOUNT_SCRIPT.format(user=user, directory=shlex.quote(STATE_DIRECTORY))
+    )
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
     if marked(result, "unaskable"):
@@ -290,11 +289,11 @@ def check_account(remote: Remote) -> str:
     unwritable = marked(result, "unwritable")
     if unwritable:
         raise PreflightError(
-            f"{SERVICE_USER} cannot write {', '.join(unwritable)} — install.sh creates both "
-            f"owned by {SERVICE_USER}, so whatever made them did it another way",
+            f"{SERVICE_USER} cannot write {', '.join(unwritable)} — install.sh creates it "
+            f"owned by {SERVICE_USER}, so whatever made it did it another way",
             PI_SECTION,
         )
-    return f"user {SERVICE_USER} exists and can write {' and '.join(DIRECTORIES)}"
+    return f"user {SERVICE_USER} exists and can write {STATE_DIRECTORY}"
 
 
 DEPLOYMENT_SCRIPT: Final = """

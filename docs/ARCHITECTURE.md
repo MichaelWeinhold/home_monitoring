@@ -190,8 +190,10 @@ machines are Windows and macOS where `/var` is either wrong or unwritable. An ex
 `state_db` in `config.toml` overrides both. See the profile section of the README.
 
 State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
-therefore volatile. Production logs go to `/var/log/briefing-agent/` in structlog JSON;
-development logs render to the console and are not written to a file at all.
+therefore volatile. In production nothing is written there either: every unit renders
+structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
+production logs are read (ADR 0001, D9). Development logs render to the console and are
+not written to a file at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
@@ -215,8 +217,9 @@ on `mosquitto` today; when the MQTT signal source lands, the agent will.
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
 and an empty `ReadWritePaths=`, because the UI writes nothing: it logs to the journal and
-keeps no state. `briefing-agent.service` is not confined yet, and it is the harder case —
-it writes state, and it still logs to a file rather than to the journal.
+keeps no state. `briefing-agent.service` carries the same five settings under #158, and it
+is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
+rather than being empty. Both log to the journal and neither opens a file.
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the

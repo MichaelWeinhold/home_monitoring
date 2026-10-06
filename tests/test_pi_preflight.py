@@ -36,7 +36,7 @@ BLANKET_ROOT = "sudo -n true"
 CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed25519_rpi\n"
 UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
 CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
-ACCOUNT_REPLY = "writable /var/lib/briefing-agent\nwritable /var/log/briefing-agent\n"
+ACCOUNT_REPLY = "writable /var/lib/briefing-agent\n"
 INTERPRETER = "/opt/uv/python/cpython-3.12.13-linux-aarch64-gnu/bin/python3.12"
 DEPLOYMENT_REPLY = (
     f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
@@ -264,7 +264,7 @@ def test_a_state_directory_the_service_user_cannot_write_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ssh = healthy(
-        "unwritable /var/lib/briefing-agent\nwritable /var/log/briefing-agent\n",
+        "unwritable /var/lib/briefing-agent\n",
         DEPLOYMENT_REPLY,
         UNITS_REPLY,
     )
@@ -273,7 +273,6 @@ def test_a_state_directory_the_service_user_cannot_write_fails(
 
     error = capsys.readouterr().err
     assert "cannot write /var/lib/briefing-agent" in error
-    assert "/var/log/briefing-agent" not in error
 
 
 def test_a_root_the_service_user_cannot_traverse_fails(

@@ -192,9 +192,15 @@ selects it, and `home_platform.profile` is the only place that reads it.
 | | `development` | `production` |
 |---|---|---|
 | state | your OS user directory | `/var/lib/briefing-agent` |
-| logs | same, under `logs/` | `/var/log/briefing-agent` |
 | log level | `DEBUG` | `INFO` |
-| log output | readable console | JSON, for the journal |
+| log output | readable console | JSON on stderr, filed by systemd in the journal |
+
+There is no log *directory* in either profile, and `Layout` carries no `logs` field.
+`configure_logging` writes to `sys.stderr` and opens no file, so in production systemd
+files those lines in the journal (ADR 0001, D9) and in development they land in the
+terminal. `/var/log/briefing-agent` was created on every deploy and written by nothing
+once #158 removed the unit's redirect; it is gone, and so is the sudoers entry that
+pinned it. → issue 162.
 
 **Unset means `development`, and that direction is deliberate.** The two mistakes are
 not symmetric: an unset variable on the Pi gives a service writing state under a home

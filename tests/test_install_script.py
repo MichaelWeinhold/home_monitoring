@@ -12,9 +12,9 @@ SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 TARGET = DEPLOY / "home-monitoring.target"
-SERVICES = (UNIT, UI_UNIT)
+SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 INSTALLED = (UNIT, UI_UNIT, TARGET)
-PLACEHOLDER = re.compile(r"__[A-Z]+__")
+PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 DESTINATION = re.compile(r'"/etc/systemd/system/\$(\w+)"')
@@ -24,7 +24,6 @@ CONFINEMENT = (
     "ProtectHome=yes",
     "PrivateTmp=yes",
     "CapabilityBoundingSet=",
-    "ReadWritePaths=",
 )
 
 
@@ -34,17 +33,17 @@ def script() -> str:
 
 
 @pytest.fixture(scope="module")
-def ui_unit() -> str:
-    return UI_UNIT.read_text(encoding="utf-8")
-
-
-@pytest.fixture(scope="module")
 def services() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in SERVICES}
 
 
+def unit_name(path: Path) -> str:
+    return path.name
+
+
 def named(script: str, variable: str) -> str:
-    return dict(CONSTANT.findall(script))[variable]
+    constants: dict[str, str] = dict(CONSTANT.findall(script))
+    return constants[variable]
 
 
 def test_the_script_parses() -> None:
@@ -64,7 +63,7 @@ def test_the_placeholder_guard_reads_the_file_sed_writes(script: str) -> None:
     assert written is not None
     staged = written.group(1)
 
-    assert f"grep -qE '__[A-Z]+__' \"{staged}\"" in script
+    assert f"grep -qE '__[A-Z_]+__' \"{staged}\"" in script
     assert f'rm -f "{staged}"' in script
 
 
@@ -92,7 +91,7 @@ def test_the_profile_line_it_demands_is_the_one_every_unit_sets(
 
 def test_nothing_outside_the_checkout_is_chmodded_or_chowned(script: str) -> None:
     for command in re.findall(r"sudo -n (?:chmod|chown|chgrp) \S+ (\S+)", script):
-        assert command.startswith(('"$ROOT', '"$STATE_DIR', '"$LOG_DIR')), command
+        assert command.startswith(('"$ROOT', '"$STATE_DIR')), command
 
 
 def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None:
@@ -184,13 +183,44 @@ def test_the_target_wants_every_unit_and_nothing_wants_multi_user_twice(
     assert "WantedBy=multi-user.target" in TARGET.read_text(encoding="utf-8").splitlines()
 
 
-def test_the_ui_unit_is_confined_the_way_adr_0001_d10_says(ui_unit: str) -> None:
-    lines = ui_unit.splitlines()
+def test_the_agent_may_write_exactly_the_directory_the_install_creates(script: str) -> None:
+    writable = [
+        line.removeprefix("ReadWritePaths=")
+        for line in UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ReadWritePaths=")
+    ]
+
+    assert writable == ["__STATE_DIR__"]
+    assert 'install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR"' in script
+    assert "s|__STATE_DIR__|$STATE_DIR|g" in script
+
+
+def test_a_state_db_the_unit_cannot_write_fails_before_any_unit_is_installed(
+    script: str,
+) -> None:
+    printed = re.search(
+        r'AGENT_CONFIG="\$\(HOME_PLATFORM_PROFILE=production [^\n]*briefing-agent', script
+    )
+    derived = re.search(r'STATE_PATH="\$\(printf [^\n]*"\$AGENT_CONFIG"[^\n]*\)"', script)
+
+    assert printed is not None
+    assert derived is not None
+    assert '"$STATE_DIR"/*) ;;' in script
+    assert script.index("STATE_PATH=") < script.index("systemctl reenable")
+
+
+@pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
+def test_every_unit_is_confined_the_way_adr_0001_d10_says(unit: Path) -> None:
+    lines = unit.read_text(encoding="utf-8").splitlines()
 
     for setting in CONFINEMENT:
-        assert setting in lines, setting
+        assert setting in lines, f"{unit.name}: {setting}"
+    assert any(line.startswith("ReadWritePaths=") for line in lines), unit.name
 
 
-def test_the_ui_unit_logs_to_the_journal_and_not_to_a_file(ui_unit: str) -> None:
-    assert "append:" not in ui_unit
-    assert "LogRateLimitIntervalSec=0" in ui_unit.splitlines()
+@pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
+def test_every_unit_logs_to_the_journal_and_not_to_a_file(unit: Path) -> None:
+    body = unit.read_text(encoding="utf-8")
+
+    assert "append:" not in body, unit.name
+    assert "LogRateLimitIntervalSec=0" in body.splitlines(), unit.name

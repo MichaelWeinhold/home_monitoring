@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from structlog.testing import capture_logs
 
 from briefing_agent import __version__
 from briefing_agent.app import Application
@@ -31,6 +32,13 @@ class BrokenConversation(FakeConversation):
         await asyncio.sleep(0)
         self.polls += 1
         raise RuntimeError("telegram unreachable")
+
+
+class SilentlyBrokenConversation(FakeConversation):
+    async def poll(self) -> list[Command]:
+        await asyncio.sleep(0)
+        self.polls += 1
+        raise RuntimeError
 
 
 def command(name: str) -> Command:
@@ -102,3 +110,42 @@ async def test_run_survives_a_failing_poll(
     await asyncio.gather(application.run(stop), stopper())
 
     assert conversation.polls >= 2
+
+
+async def poll_failures(
+    conversation: FakeConversation,
+    config: Config,
+    connection: sqlite3.Connection,
+) -> list[str]:
+    application = Application(config, conversation, connection, error_backoff=0.0)
+    stop = asyncio.Event()
+
+    async def stopper() -> None:
+        while conversation.polls < 1:
+            await asyncio.sleep(0)
+        stop.set()
+
+    with capture_logs() as entries:
+        await asyncio.gather(application.run(stop), stopper())
+
+    return [str(entry["error"]) for entry in entries if entry["event"] == "poll failed"]
+
+
+async def test_a_failing_poll_names_the_exception_class(
+    config: Config,
+    connection: sqlite3.Connection,
+) -> None:
+    errors = await poll_failures(SilentlyBrokenConversation([]), config, connection)
+
+    assert errors
+    assert all(error.startswith("RuntimeError") for error in errors)
+
+
+async def test_a_failing_poll_keeps_the_exception_message(
+    config: Config,
+    connection: sqlite3.Connection,
+) -> None:
+    errors = await poll_failures(BrokenConversation([]), config, connection)
+
+    assert errors
+    assert all("telegram unreachable" in error for error in errors)

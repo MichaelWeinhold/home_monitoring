@@ -232,9 +232,11 @@ SSE with the last cursor of each batch as the event id (D4), paged backwards wit
 A batch closes at 500 records or 250 ms, whichever comes first: sending each record as it
 arrived made ~70 swaps a second at 2000 records/s, and a throttled phone fell seconds
 behind on the swaps' fixed cost rather than on the rows. `logview.js` also writes the last
-cursor back into `sse-connect`, because a proxy in front — `tailscale serve` — can answer
-a dead backend with an error status, which closes the `EventSource` and loses
-`Last-Event-ID`; the reconnect then opens the URL, and the URL has to be current. Reading the journal is
+cursor back into `sse-connect`, because `tailscale serve` answers a stopped backend with
+`HTTP/2 502` (measured 2026-10-06). That closes the `EventSource`, the extension's reconnect
+opens a new one without `Last-Event-ID`, and the URL is all it has, so the URL has to be
+current. ADR 0005 D4 measured resume over `ssh -L`, where the refused connection keeps the
+browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 

@@ -1155,12 +1155,20 @@ non-interactive `ssh` command has no terminal to answer with.
       `100.64.0.0/10` and `fd7a:115c:a1e0::/48` are Tailscale's ranges, reachable only
       inside the tailnet. The pre-existing `0.0.0.0` listeners — 22 and 111 — were there
       before and are untouched. `tailscaled` read `active`.
-- [ ] Confirm from a phone **off the home network** that the UI loads over the tailnet URL,
+- [x] Confirm from a phone **off the home network** that the UI loads over the tailnet URL,
       and that the header block now reads *Signed in as …* rather than *Read-only*. This is
       the first time `Tailscale-User-Login` arrives from `tailscaled` instead of from a
       hand-written `curl` header, so it is the first real exercise of ADR 0005 D7. **This
       box stays a person's**: no session on the laptop can reach a phone, and a report
       claiming it is not evidence.
+
+      Confirmed by the operator on 2026-10-06, on **mobile data with Wi-Fi off** — which is
+      the part that matters, because on home Wi-Fi the page could load for reasons that have
+      nothing to do with the tunnel. The page showed the signed-in header rather than
+      *Read-only*. **This is an operator observation, not a measurement from this
+      repository**, and it is recorded as such: `tailscale serve` is what injected the
+      header, and nothing in the checkout can see a phone to confirm it independently.
+      ADR 0005 D7 has now run end to end once.
 - [x] Confirm from the LAN, with Tailscale off, that the UI is **not** reachable. A binding
       nobody tested is a binding that is not there.
 

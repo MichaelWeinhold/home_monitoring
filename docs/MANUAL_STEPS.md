@@ -472,6 +472,10 @@ of that. **Nothing here needs doing again.**
 ADR 0004 D8 recommended this and #59 applies it. Three changes, and **the order is part of
 the change** — each one is a console step on a live host with a lockout failure mode.
 
+**All three applied on 2026-10-06.** Nothing below needs doing again; it stays because the Pi's
+privilege configuration has to be derivable from this file, and because the order is the part
+worth keeping for the next host.
+
 What makes the order safe was measured on 2026-10-01, before anything was applied:
 
 | Measured | Why it matters |
@@ -601,7 +605,7 @@ systemctl show -p ActiveState,SubState,NRestarts briefing-agent.service
 `ActiveState=active`, `SubState=running`, and an `NRestarts` that has **not moved** is the pass.
 A climbing number is a crash loop whatever `is-active` says a moment later.
 
-- [ ] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
+- [x] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
       `active/running` — hardening applied to a crash-looping unit removes the fallback at the
       moment the deploy path's output stops being interpretable, because a failed deploy could
       then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
@@ -633,7 +637,7 @@ A climbing number is a crash loop whatever `is-active` says a moment later.
       is taken away. **Keep the original order anyway** — it costs one deploy and it is what
       tells a staging-path failure apart from an allowlist failure on a host where the deploy
       does not pass first time.
-- [ ] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
+- [x] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
       `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
       "applied" means.
       ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
@@ -691,7 +695,7 @@ which is the intended effect of the order these three sections are in and not a 
       this box could not be closed from here. If the answer ever turns out to be wrong the
       fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
       `tty1` sessions alongside the `sshd` one.
-- [ ] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
+- [x] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
       `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
       and log in from a **second** one before closing the first.
 
@@ -709,10 +713,35 @@ which is the intended effect of the order these three sections are in and not a 
       including the new drop-in, and a `reload` on a configuration `sshd` rejects leaves the
       running daemon on the old one — which looks like success until the next restart. Validate
       first and the bad file is refused while every route in is still open.
-- [ ] Confirm, which is also the evidence:
+
+      Run by the operator on 2026-10-06. The installed file is `root:root` mode `644`, 77
+      bytes, `md5 8899386d4501e0ac547a53a84f5a33b8` — the same digest as the staged copy, so
+      what `sshd` reads is byte-identical to the block above and not a retyping of it.
+- [x] Confirm, which is also the evidence:
       ```bash
       sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
       ```
+
+      ```
+      permitrootlogin no
+      passwordauthentication no
+      kbdinteractiveauthentication no
+      ```
+
+      All three on 2026-10-06. **And one check the procedure did not ask for, which is worth
+      more than the three above:** `sshd -T` reports the configuration the daemon parsed, not
+      the authentications it will accept. Asking the server directly settles that —
+
+      ```bash
+      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
+      # michi@rasperypi5.local: Permission denied (publickey).
+      # exit 255
+      ```
+
+      `publickey` is the only method the server names, so password authentication is refused
+      rather than merely switched off in a file. Key login was proved by the same connection
+      that read all of this, and `scripts/pi_preflight.py` was **7/7** immediately afterwards
+      with `NRestarts=0` — the reload cost the running unit nothing.
 
 ### What stops being passwordless, and is accepted rather than fixed
 

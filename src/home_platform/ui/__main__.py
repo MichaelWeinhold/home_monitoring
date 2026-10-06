@@ -14,6 +14,7 @@ from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.ui.app import build_app
+from home_platform.ui.journal import Journalctl
 from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
 
@@ -37,7 +38,7 @@ def check_config(profile: Profile, broker: BrokerSettings) -> int:
     return 0
 
 
-async def run(broker: BrokerSettings) -> int:
+async def run(profile: Profile, broker: BrokerSettings) -> int:
     log = get_logger("home_platform.ui")
     bus = MqttBus(broker, offline_will(SERVICE))
     board = StatusBoard()
@@ -52,7 +53,7 @@ async def run(broker: BrokerSettings) -> int:
         await board.start(bus)
         await announce(bus, SERVICE, ServiceState.ONLINE)
         log.info("platform ui ready", host=HOST, port=PORT)
-        await serve(Server(server_config(build_app(board))), stop, board.close)
+        await serve(Server(server_config(build_app(board, Journalctl(profile)))), stop, board.close)
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")
@@ -75,7 +76,7 @@ def main() -> int:
         return 2
     if arguments.command == "check-config":
         return check_config(profile, broker)
-    return run_until_complete(run(broker))
+    return run_until_complete(run(profile, broker))
 
 
 if __name__ == "__main__":

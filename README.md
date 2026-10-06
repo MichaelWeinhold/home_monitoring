@@ -25,7 +25,7 @@ the briefing normalises to one `Signal` type.
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Service management | **Research.** See [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7) — registry, health, log aggregation, start/stop. |
-| Platform UI | **In progress.** `platform-ui`, HTMX on loopback with a live status strip — [#60](https://github.com/MichaelWeinhold/home_monitoring/issues/60). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8); the log view and the update button follow. |
+| Platform UI | **In progress.** `platform-ui`, HTMX on loopback with a live status strip — [#60](https://github.com/MichaelWeinhold/home_monitoring/issues/60) — and the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:
 

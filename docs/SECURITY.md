@@ -120,7 +120,11 @@ puts anything on the LAN:
 - **`tailscale serve`**, which terminates TLS inside `tailscaled`, proxies to the loopback
   port, and dials out to the tailnet rather than accepting anything inbound on the LAN or
   the WAN. It is what supplies `Tailscale-User-Login`, and therefore the only path on
-  which the UI is not read-only.
+  which the UI is not read-only. Measured on 2026-10-06 rather than taken on trust: it adds
+  listeners on the Pi's tailnet addresses only — `100.69.36.62:443` and the matching
+  `fd7a:115c:a1e0::/48` address — while `8080` stays `127.0.0.1` and the LAN gains nothing.
+  From the LAN without Tailscale, 8080 and 443 both refuse the connection and the MagicDNS
+  name does not resolve. Never `tailscale funnel`, which publishes to the internet.
 
 So the exception to "no inbound listener" is one process, on loopback, reachable only by
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;

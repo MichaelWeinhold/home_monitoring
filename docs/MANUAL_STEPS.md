@@ -243,28 +243,41 @@ The Pi clones and pulls this repository, so it holds a credential for it. What i
 hold is a **read-only deploy key**: repo-scoped by construction, unable to reach the REST
 API, and it does not expire, so there is nothing to rotate.
 
-What it holds instead, observed on 2026-10-06 with `git -C /srv/home_monitoring remote -v`
-and `ls ~/.ssh`: `origin` is already `git@github.com:MichaelWeinhold/home_monitoring.git`,
-and `~/.ssh/id_ed25519` is the Pi's **only** private key. So the remote URL is not the
-problem and never was — the problem is that the only identity that URL can authenticate
-with belongs to the account. Every step below is run **on the Pi**, as `michi`, except the
-browser one. → #120.
+What it held instead, observed on 2026-10-06 with `git -C /srv/home_monitoring remote -v`
+and `ls ~/.ssh`: `origin` was already `git@github.com:MichaelWeinhold/home_monitoring.git`,
+and `~/.ssh/id_ed25519` was the Pi's **only** private key. So the remote URL was not the
+problem and never had been — the problem was that the only identity that URL could
+authenticate with belonged to the account. Every step below is run **on the Pi**, as
+`michi`, except the GitHub ones. → #120.
 
-- [ ] Generate the keypair. **No passphrase**: `git pull` runs non-interactively, and a
-      passphrase would need an agent that survives reboots.
+**Applied on 2026-10-06.** The Pi now authenticates to this repository with a read-only
+deploy key, fingerprint `SHA256:XdvBXUNC24sRBZAeizylOwl5u3x6MVppLgkrKXBawyE`, registered as
+deploy key `165533075` with `read_only=true`. The borrowed account key is gone from the
+host, and both proofs below were run and passed. **One box is still open** — the retired
+key's registration on GitHub, which nothing in the original procedure covered.
+
+- [x] Generate the keypair. **No passphrase**: `git pull` runs non-interactively, and a
+      passphrase would need an agent that survives reboots. Done 2026-10-06.
 
       ```bash
       ssh-keygen -t ed25519 -N '' -C 'home_monitoring deploy (rasperypi5)' \
           -f ~/.ssh/home_monitoring_deploy
       ```
 
-- [ ] Add the **public** half as a deploy key: *Settings → Deploy keys → Add deploy key*
+      ⚠️ Generate it **on the Pi**. The first attempt ran in a laptop shell, which put the
+      private half on a machine that gets backed up and left the Pi's `IdentityFile`
+      pointing at a file that did not exist. It was regenerated on the Pi rather than
+      copied over: a key that has lived on two hosts cannot be made to un-live there, and
+      `scp` plus a `chmod` is more steps than `ssh-keygen` is.
+
+- [x] Add the **public** half as a deploy key: *Settings → Deploy keys → Add deploy key*
       on this repository, pasting `cat ~/.ssh/home_monitoring_deploy.pub`.
       ⚠️ Leave **Allow write access** unticked. A write-enabled deploy key fetches exactly
       as well as a read-only one, so nothing downstream would ever notice the difference —
-      the second-to-last box is the only thing that does.
+      the read-only proof below is the only thing that does. Done 2026-10-06, and readable
+      back with `gh api repos/:owner/:repo/keys`.
 
-- [ ] Give it a host alias in the Pi's `~/.ssh/config` and point the remote at the alias:
+- [x] Give it a host alias in the Pi's `~/.ssh/config` and point the remote at the alias:
 
       ```
       Host github-home-monitoring
@@ -285,9 +298,9 @@ browser one. → #120.
       in it and `git config` is not (ADR 0004 D2), so the alias makes the credential in use
       readable by anyone, person or agent, while `core.sshCommand` leaves `remote -v`
       reading exactly as it does today. `IdentitiesOnly yes` is what stops `ssh` offering
-      every other key it can find.
+      every other key it can find. Done 2026-10-06.
 
-- [ ] Prove it is the deploy key and not the account, **before** removing anything:
+- [x] Prove it is the deploy key and not the account, **before** removing anything:
 
       ```bash
       ssh -T git@github-home-monitoring
@@ -296,9 +309,10 @@ browser one. → #120.
       It must greet `Hi MichaelWeinhold/home_monitoring!` — a deploy key's greeting names
       the **repository**; the account key's is `Hi MichaelWeinhold!`. That one word is the
       whole difference this section exists for. Exit status 1 is normal: GitHub provides no
-      shell.
+      shell. Passed 2026-10-06, verbatim: `Hi MichaelWeinhold/home_monitoring! You've
+      successfully authenticated, but GitHub does not provide shell access.`
 
-- [ ] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
+- [x] ⚠️ **Retire what the first install borrowed.** The clone on 2026-09-30 used
       `~/.ssh/id_ed25519`, which authenticates as the **account** and therefore has write
       access to every repository the account owns — routed in silently by a global
       `url.git@github.com:.insteadof=https://github.com/` in the Pi's git config. A host
@@ -311,12 +325,33 @@ browser one. → #120.
       rm ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub
       ```
 
-      ⚠️ That `rm` removes the Pi's **only outbound** SSH identity. Anything else reached
-      *from* the Pi by key stops working, and nothing this repository checks would notice;
-      scope the key rather than delete it if something does. Inbound access from the laptop
-      is unaffected — that is `~/.ssh/authorized_keys`, a different file.
+      Done 2026-10-06. The rewrite was there, exactly as predicted, and read back as
+      `url.git@github.com:.insteadof https://github.com/` before being unset — the first
+      time that was confirmed rather than inferred, because the observe set has no entry
+      for reading git's global config.
 
-- [ ] Prove the deploy key is read-only. Run it **after** the account key is gone, or it
+      ⚠️ That `rm` removes the Pi's **only outbound** SSH identity. Before running it,
+      what used that key was established rather than guessed: `/srv/home_monitoring` is the
+      **only** git checkout on the host, its remote is the alias above, `crontab -l` is
+      empty, and no loaded timer pulls anything. So the key's only use was this repository's
+      remote, which no longer needs it. Inbound access from the laptop is unaffected — that
+      is `~/.ssh/authorized_keys`, a different file, and the preflight passed 7/7 after.
+
+- [ ] ⚠️ **Delete the account key's GitHub registration.** Removing the private half from
+      the Pi is only half the retirement: the public half is still a registered **account**
+      key — `id=138854931`, title `RasperyPi_5` — so anyone holding a copy of that private
+      key, from a backup or an image of the card, still has write access to every
+      repository the account owns. *Settings → SSH and GPG keys*, or:
+
+      ```bash
+      gh api -X DELETE user/keys/138854931
+      ```
+
+      This box did not exist until 2026-10-06, when running the section found it missing.
+      Nothing above covers it, because the rest of this section is about the Pi and this
+      one is about GitHub.
+
+- [x] Prove the deploy key is read-only. Run it **after** the account key is gone, or it
       says nothing about which key answered:
 
       ```bash
@@ -325,14 +360,20 @@ browser one. → #120.
 
       The server must **refuse** it. `--dry-run` sends no objects either way, so a pass
       here writes nothing — it is just the bad news, and it means step 2's box was ticked.
+      Passed 2026-10-06, verbatim: `ERROR: The key you are authenticating with has been
+      marked as read only.`, exit 128.
 
-- [ ] Confirm the deploy path still works, which is the only thing the credential is for:
+- [x] Confirm the deploy path still works, which is the only thing the credential is for:
       `git -C /srv/home_monitoring pull`, then `install.sh` as
       `.claude/skills/promoting-to-production/SKILL.md` prescribes, with the `uv` path from
-      preflight check 3.
+      preflight check 3. Done 2026-10-06: the pull fast-forwarded `8118395..c7cb0ef`
+      through the deploy key, and `install.sh` finished with the unit `active/running`,
+      `NRestarts=0` **unmoved** across the deploy.
 
-- [ ] Tick these boxes with the date. That commit is what closes #120; until it exists,
-      the Pi holds the account key and this file says so.
+      ⚠️ `install.sh` does `command -v uv`, so a non-interactive `ssh` needs
+      `PATH=/home/michi/.local/bin:$PATH` exported ahead of it or it fails at line 51 with
+      `uv is not on PATH`. The preflight prints the absolute path; the script still wants
+      the directory.
 
 **What this does not cover, and why it is not a reason to leave a box unticked.** The alias
 lives in **`michi`'s** `~/.ssh/config`, so it belongs to the operator — who is the only

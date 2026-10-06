@@ -22,15 +22,38 @@ Cut no branch before the issue exists and reads correctly.
 
 ## 2. It is on its own feature branch, cut from `main`
 
+**Find out who else is in this checkout, before the branch.** The first session
+in a checkout keeps it; a session that finds another already there works in its
+own worktree instead — in Claude Code `ListAgents` asks the question and
+`EnterWorktree` makes the move, for any other agent it is `git worktree add`.
+
 ```bash
 git checkout main && git pull
 git checkout -b <type>/<shortname>
 ```
 
 `feat/<shortname>` for a capability, `fix/<shortname>` for a bug,
-`chore/<shortname>` for the rest. Verify the branch before the first edit —
-`.claude/hooks/git_commit_guard.py` refuses a commit on `main` or `production`,
-but it cannot undo work already made in the wrong place.
+`chore/<shortname>` for the rest. **A worktree's branch is not named what you
+asked for, and renaming it is yours to do**: the client cuts
+`worktree-chore+adr-x` where this requires `chore/adr-x`, so run
+`git branch -m <type>/<shortname>` inside the worktree before the first commit.
+Nothing breaks loudly if it is skipped — the ruleset and the commit guard both
+accept the client's name — which is why it is written here.
+
+Verify the branch before the first edit — `.claude/hooks/git_commit_guard.py`
+refuses a commit on `main` or `production`, and a commit on a branch this
+session did not switch to, but it cannot undo work already made in the wrong
+place.
+
+**Staying in a shared checkout costs a reading discipline instead.** A content
+read names a revision — `git show <ref>:<path>`, `git diff <refA>..<refB>`,
+`git ls-tree <ref>` — because none of those can be falsified by a peer's
+`checkout`, `rebase` or step 7's own `git pull`, while `cat`, `grep -r` and
+`git log` with no revision answer for whatever branch the tree is on at that
+instant. A live-state read — `git status`, `git branch --show-current`,
+`git worktree list`, `ListAgents`, anything about the Pi — has no revision to
+name and no fix: it is a timestamped observation, re-read where it is used and
+never carried across a turn. → ADR 0006, D1 and D10.
 
 ## 3. All five checks pass locally, with no errors
 
@@ -69,6 +92,24 @@ Push after each commit:
 ```bash
 git push -u origin <branch>
 ```
+
+### If the commit landed on a peer's branch
+
+A peer cutting a branch between your `git checkout -b` and your `git commit`
+puts the commit on their branch, and verifying the branch beforehand does not
+prevent it. Repair it at the ref level, so the peer's `HEAD` and working tree
+never move:
+
+```bash
+git branch -f <your-branch> <sha>   # the commit, onto the branch it belongs on
+git push -u origin <your-branch>
+git reset --soft <peer-tip>         # the peer's branch, back where they left it
+git restore --staged .
+```
+
+Then tell the peer — in Claude Code, `SendMessage`. What is **not** the recipe:
+`git reset --hard`, a checkout of the peer's branch, or a force-push of anything
+that is not your own branch. → ADR 0006, D6.
 
 ## 5. A PR is open
 

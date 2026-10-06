@@ -5,6 +5,12 @@
 - **Issue:** #66
 - **Supersedes:** nothing. ADR 0003 decided how *one* agent is steered in this
   repository. This decides what happens when there are two of them at once.
+- **Amended:** 2026-10-06 under #128, after a second incident in the same checkout. **D1 is
+  narrowed and D10 is added.** Every mechanism here guards a *write*; on 2026-10-01 the
+  shared tree falsified two sessions' *reads* instead, for seven minutes, while neither of
+  them wrote anything. D1's exemption — worktrees are not mandatory — was written about a
+  HEAD collision, and a session that only reads has no HEAD to collide. D10 states what a
+  read in a shared tree may rest on. The decision itself is unchanged.
 
 ## Context
 
@@ -127,6 +133,12 @@ Worktrees are **not** mandatory for every session. One session in a repository i
 common case here, and charging it 106 MB and an extra sync buys nothing — there is no
 second HEAD to collide with. What is mandatory is the check that decides which case it is.
 
+> **Narrowed by the #128 amendment.** "No second HEAD to collide with" is a statement about
+> writes. A session that shares a tree and never writes still reads through whatever `HEAD`
+> that tree is on, and a peer moves it without telling anyone. So the exemption holds for
+> the cost of a worktree and not for the trustworthiness of a read: a session that declines
+> a worktree takes on D10 instead.
+
 ### D2 — The branch you commit on is the branch you cut, and the hook checks it
 
 `.claude/hooks/git_commit_guard.py` gains one rule. It already sees every `Bash` call, so
@@ -241,12 +253,88 @@ running two sessions turns out to be rare, D1's check is a line nobody needs; if
 out to be normal, D1 becomes "always a worktree" and D2 becomes the thing that catches the
 exception. The signal to watch is how often `ListAgents` finds a peer.
 
+> **A second data point, added by the #128 amendment.** 2026-10-01, three sessions in the
+> one checkout, which answers the question above: two sessions is normal here, not rare. It
+> is not a second instance of the same race — nothing was miscommitted, and the sessions
+> involved were reading. That changes what the signal is. `ListAgents` finding a peer was
+> already the trigger for a worktree; what this adds is that a session count is not the
+> only thing worth watching, because the damage this time was done by sessions that
+> behaved correctly throughout. What wants watching is whether a report ever rests on a
+> read nobody can re-derive, and that is invisible in a transcript unless the read named a
+> revision. D10 is the response.
+
 **Neither the ruff numbers nor the venv cost is a guess.** Each pair was measured before
 and after on one tree, which is what makes the doubling exact; the absolute counts drift
 with every file added, and drifted by one between the probe and this ADR's own worktree.
 The claim that one
 `.gitignore` line fixes the lint contamination depends on ruff's `respect-gitignore`
 default staying true.
+
+### D10 — In a shared tree, a read is only as good as the revision it names
+
+Added by the #128 amendment. Two sessions in one checkout, both following this
+repository's own procedures, spent part of 2026-10-01 reporting on a tree that was not on
+the branch either of them believed. `git reflog --date=iso` is what showed it:
+
+```
+13:45:48  rebase (start): checkout origin/main
+13:57:55  checkout: moving from main to fix/validation-error-leak
+14:02:52  commit: Fix(#116): format every validation error through complaints…
+14:04:15  checkout: moving from fix/validation-error-leak to main
+14:04:16  pull --ff-only origin main: Fast-forward
+```
+
+**The hazard is not `git checkout -b`.** The switch at 14:04:15 and the fast-forward at
+14:04:16 are `feature-lifecycle` step 7 closing a change correctly. D1 and D2 both aim at
+the moment a branch is *cut*, but the tree is moved more often by the step that finishes
+the work, and `pull` moves the branch the other sessions are standing on. A rule that
+names only `checkout -b` is pointed at the least dangerous end of the procedure.
+
+**Reads divide into two classes, and only one of them has a fix.**
+
+| Class | Examples | Falsified by | Fix |
+|---|---|---|---|
+| Content | `cat`, `sed`, `grep -r`, `git log` with no revision | a peer's `checkout`, `pull` or `rebase` | **name a revision** |
+| Live state | `git status`, `git branch --show-current`, `git worktree list`, `ListAgents`, anything about the Pi | nothing — each was true when printed | **none exists** |
+
+A content read becomes verifiable by naming a revision: `git show <ref>:<path>`,
+`git diff <refA>..<refB>`, `git ls-tree <ref>`. None of them can be falsified by another
+session's `HEAD`, and each is *self-evidencing* — the command carries its own proof, so
+anyone can re-run it and get the same answer. **So in a shared tree, read through a
+revision rather than through the working tree.** It costs nothing.
+
+A live-state read has no revision to name, because it reports a moment rather than
+content. Naming one does nothing for it and nothing makes it checkable afterwards. Its
+only honest form is a timestamped observation, re-read at the moment of use and **never
+cached across a turn** — and a report resting on one says so, since a reader otherwise
+cannot tell whether it can be re-derived or only re-taken.
+
+**A remote-tracking ref moves with nobody having run `fetch`.** `origin/production` went
+`fa61542` → `8118395` at 14:11:37, three seconds after a third session merged a PR, logged
+as `fetch origin --quiet: fast-forward`. A peer's `gh` invocation writes remote refs as
+readily as an explicit fetch, so *"nobody here ran fetch"* is not a defence — and one
+session's true statement about that ref read as a flat contradiction to another's. Before
+concluding a peer is wrong about a ref, establish whether your own view of it moved: a
+stale premise and a false one look identical.
+
+**Two commands answer the two questions, and neither was reached for until after the
+confusion:**
+
+```bash
+git reflog show <remote-ref> --date=iso   # did my view of the remote move, and from what
+git reflog --date=iso                     # was this tree ever on the branch I assumed
+```
+
+Each carries the command that wrote the ref and the transition it made, which is what
+settles an attribution that otherwise comes down to whose account is believed. On
+2026-10-01 it exonerated two sessions in turn, both of which had been blamed on the
+strength of a plausible reading.
+
+**A claim that predicts its own evidence is not an observation.** "The Pi is still on the
+old commit" is exactly what a check would print if nobody had deployed, so finding it
+confirms nothing beyond the assumption, and only the other outcome carries information.
+The same goes for a peer's report received as text: it is evidence of what the peer said,
+one hop from the thing itself. Count the hops before calling something verified.
 
 ## Consequences
 
@@ -257,6 +345,12 @@ if they do anyway, the commit is refused rather than misfiled.
 
 **The five checks become trustworthy again in the parent checkout.** Today, with one
 worktree present, two of them lint another branch's code.
+
+**A session that declines a worktree takes on a reading discipline instead.** That is the
+#128 amendment's cost, and D10 is the only part of this ADR that is a habit rather than a
+mechanism: nothing refuses a `cat` in a shared tree, and nothing can, because the identical
+command is correct in a tree the session owns. D10 is therefore the weakest rule here,
+which is an argument for taking the worktree rather than for trusting the habit.
 
 **The repository writes state into `.git` for the first time.** D2's per-session record is
 small, is outside the work tree and is not portable between clones — all intentional, but

@@ -1,6 +1,6 @@
 ---
 name: feature-lifecycle
-description: The Definition of Done for this repository — issue, feature branch, four local checks, single-line prefixed commit, PR, green pipeline, squash merge. Use before starting any feature, fix or chore, before every commit, and before reporting any work finished.
+description: The Definition of Done for this repository — issue, feature branch, five local checks, single-line prefixed commit, PR, green pipeline, squash merge. Use before starting any feature, fix or chore, before every commit, and before reporting any work finished.
 ---
 
 # Working a change from issue to merge
@@ -16,7 +16,9 @@ Every change starts from one.
 - An issue number was handed over → groom it first with the `grooming-an-issue`
   skill, report the grooming back, then follow it.
 - A description was handed over → open the issue first with `gh issue create`,
-  then follow it.
+  then follow it. A description of something behaving wrongly opens as
+  `gh issue create --label bug`, titled `Fix:` — the label is what step 3 below
+  reads. `grooming-an-issue` has which `Fix:` is a bug and which is not.
 
 Cut no branch before the issue exists and reads correctly.
 
@@ -67,6 +69,43 @@ uv run python scripts/check_instructions.py  # instruction files — in shape
 
 This step exists so that step 6 is a confirmation rather than a discovery. Do not
 use CI as the first place the checks run.
+
+### On a `bug`, pytest runs twice
+
+A fix for an issue labelled `bug` starts with a test that fails **because of the
+bug** — written against the unfixed code and watched failing, before a line of
+the fix exists:
+
+```bash
+uv run pytest tests/test_<thing>.py -k <name>   # red, and red for the bug's reason
+#   … then the fix …
+uv run pytest                                   # green, and nothing else moved
+```
+
+The order is the point, not the test. A test written after the fix agrees with
+whatever the fix happened to do; a test watched failing first proves that the bug
+is the thing that got fixed. Read the red output before continuing — a test that
+fails on a typo or a missing import reproduces nothing.
+
+Both land in **one** commit. Step 4 commits only with the five checks green, so a
+committed red test would redden the pull request on purpose. "First" is the order
+they are written in, not two commits.
+
+**Where it does not apply.** This is a judgement to make out loud, not a silence:
+
+- The subject is a document, a comment or a message. Nothing misbehaved, so there
+  is nothing to assert — and such an issue carries `documentation` rather than
+  `bug`, so it never reaches this subsection.
+- Reproducing it would need production data, a paid provider or the real Telegram
+  account. `AGENTS.md` forbids all three outright, and that rule wins.
+- It happens only on the Pi. Look for the part that is testable here before
+  accepting this one: issue 107 and issue 114 were both Pi outages, and both fixes
+  are covered by `tests/test_install_script.py`, because `install.sh` is a file
+  this laptop can read. Only when nothing is left does the check belong in
+  `scripts/pi_preflight.py` or `docs/MANUAL_STEPS.md` instead.
+
+Name which of these applied in the PR body. A fix with no test and no sentence
+about it reads as an oversight, and afterwards nobody can tell the two apart.
 
 ## 4. It is committed
 

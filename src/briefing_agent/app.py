@@ -32,7 +32,7 @@ class Application:
             try:
                 commands = await self._conversation.poll()
             except Exception as error:
-                self._log.warning("poll failed", error=str(error))
+                self._log.warning("poll failed", error=f"{type(error).__name__}: {error}")
                 await asyncio.sleep(self._error_backoff)
                 continue
             for command in commands:

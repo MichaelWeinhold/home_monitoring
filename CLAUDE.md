@@ -49,8 +49,13 @@ branch comes off `origin/main` and not off whatever the shared checkout is on.
   `AGENTS.md` inside it. Twice means something else is loading `AGENTS.md` as
   well, and the rules are in context in duplicate.
 - **`/doctor prompt-audit`** — run it before promoting to `production`, as
-  `.claude/skills/promoting-to-production/SKILL.md` says. It needs Claude Code
-  v2.1.283 or later; below that, record that it was skipped.
+  `.claude/skills/promoting-to-production/SKILL.md` says. `prompt-audit` is an
+  argument to the `/doctor` slash command, not a subcommand of the
+  `claude doctor` CLI — `claude doctor --help` takes `-h` and nothing else, at
+  every version. It needs Claude Code v2.1.283 or later, where it was added;
+  below that, record that it was skipped. It hands off to the bundled
+  `claude-api` skill, so a session with that skill disabled gets a sentence
+  saying so and no audit — which counts as skipped, not as run.
 - **`claude doctor`** — reports **no invalid settings**. It reads
   `.claude/settings.json` without a trust prompt, and it is the only check that
   sees a key whose value has the wrong type. Run it after editing that file.

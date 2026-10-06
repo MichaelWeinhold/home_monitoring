@@ -645,7 +645,7 @@ before any install whose point is to prove an entry matches. → #162.
       these entries, which is the warning two paragraphs up. The re-install is **owed**, and
       #162 is the pass that pays it: its block is this one with `/var/log/briefing-agent`
       dropped, so one validate-before-install reaches the right state rather than two.
-- [ ] Re-install it with the #60 entries this file already claims **and**
+- [x] Re-install it with the #60 entries this file already claims **and**
       `/var/log/briefing-agent` dropped from `BRIEFING_DIRS`, in that one pass. **Produce the
       draft from the block above rather than by hand** — the paragraph below is what
       hand-copying cost — and never from a draft already sitting in `$HOME`:
@@ -671,7 +671,21 @@ before any install whose point is to prove an entry matches. → #162.
       systemd untouched. Both promotions — #158's and #162's — land after this pass; until
       #158's does, the unit still carries
       `StandardOutput=append:/var/log/briefing-agent/agent.log`.
-- [ ] Remove the directory itself, **after** the promotion that carries #162 and a deploy that
+
+      Done on 2026-10-06, and `sudo -n -l` is the evidence rather than the install completing.
+      The installed file is `-r--r----- root root`, **2492 bytes**, mtime `19:34` — not the
+      1476 of the first draft, and that byte count is the measurement the warning above was
+      missing. The draft was generated from this file's own block, `visudo -c -f` answered
+      `/home/michi/020_briefing-deploy: parsed OK`, and after installing it `visudo -c` read
+      seven files, every one `parsed OK`.
+
+      The resolved list matches the block above command-for-command: **31** `(root)` entries in
+      the same order, `platform-ui.service` and `home-monitoring.target` each carrying its
+      `install` plus all six `systemctl` verbs, `reenable` present for all three units, and
+      `BRIEFING_DIRS` naming `/var/lib/briefing-agent` **alone**. `(briefing) NOPASSWD:
+      /usr/bin/true, /usr/bin/test` is unchanged. The deploy in the box below then ran on a
+      cleared timestamp, which is the other half of the proof.
+- [x] Remove the directory itself, **after** the promotion that carries #162 and a deploy that
       completed, with `sudo -k` run first. It is outside the allowlist and takes a password:
 
       ```bash
@@ -712,6 +726,29 @@ before any install whose point is to prove an entry matches. → #162.
       bytes, `platform-ui` and `home-monitoring.target` eight times each, three `reenable`
       verbs, the colon escaped, no `/var/log` — which is why the box above now says to produce
       it that way. → #165.
+
+      Done on 2026-10-06 — in the wrong order, with the intended end state. `production` took
+      #162 as merge commit `5593614`, `/srv/home_monitoring` pulled clean to that tip, and
+      `install.sh` ran to completion after `sudo -k`, ending `home-monitoring.target,
+      briefing-agent.service and platform-ui.service installed from /srv/home_monitoring and
+      running`. Both units came up at `22:20:04 CEST` with `NRestarts=0`, `ActiveState=active`,
+      `SubState=running` and `enabled`, and `home-monitoring.target` `active` and `enabled`.
+      That install is also the first on this Pi whose success means something: the timestamp
+      was cleared first, so the allowlist entries carried it rather than a warm password.
+
+      `ls -d /var/log/briefing-agent` answers `ls: cannot access '/var/log/briefing-agent': No
+      such file or directory`, and `systemctl cat briefing-agent.service` carries
+      `ReadWritePaths=/var/lib/briefing-agent` and **no** `StandardOutput=append:` line. The
+      journal carries the structlog JSON directly. → #173 for the one warning it did show.
+
+      **No `rm` was run in this pass; the directory was already gone.** The early `rm -rf` in
+      the warning above took effect at 19:20 even though the install it was paired with was
+      refused, so the removal came before the promotion and the deploy instead of after them.
+      The latent breakage that warning describes never surfaced — the unit that would have
+      failed to create `agent.log` was replaced by the one that never opens it, in the same
+      `install.sh` run that restarted it. **The order was wrong and the outcome is right,
+      which is not the same as the order not having mattered**: between 19:20 and 22:20 any
+      restart of the old unit would have failed, and nothing was holding one back.
 
 ### 2. Removing blanket passwordless root
 
@@ -1036,10 +1073,27 @@ pipeline can do.
       models, and it proposes edits without applying any. It is interactive and
       cannot run in CI, which is why it sits here and not in `checks.yml`.
 
+      `prompt-audit` is an **argument to the `/doctor` slash command**, not a
+      subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
+      else, so `claude doctor --help` is not where to check for this and never
+      will be. `/doctor` recognises the argument and hands off to the bundled
+      `claude-api` skill, which carries the audit itself.
+
       Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
-      Below that the subcommand does not exist, and the honest thing is to note
-      in the promotion PR that the audit was skipped and why, rather than
-      leaving the step silently unticked.
+      That is the release the argument was added in. Below it, and equally when
+      the bundled `claude-api` skill is disabled — `skillOverrides`,
+      `disableBundledSkills`, or `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the
+      command audits nothing and says so in one sentence. Either way the honest
+      thing is to note in the promotion PR that the audit was skipped and why,
+      rather than leaving the step silently unticked. A tick on this box means a
+      report was read, never that the command was typed.
+
+      Its scope is the instruction files that load into a session: `CLAUDE.md`,
+      `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,
+      and any commands, agent definitions and output styles. It does not read
+      `docs/` or `.claude/settings.json` — the latter because it can hold
+      secrets — so this file, `docs/SECURITY.md` and `docs/adr/` are nobody's
+      audit but the reader's.
 
       The two mechanical signals are already in `checks.yml`: no always-on
       instruction file over 200 lines, and consecutive architecture rule

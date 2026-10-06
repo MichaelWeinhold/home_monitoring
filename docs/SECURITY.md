@@ -140,6 +140,18 @@ the platform holds no privileged path of its own, and the deploy is a human over
 first privileged action the UI gains reopens this**, which is why ADR 0005 D7 names it as
 the reopen condition rather than assuming it away.
 
+**The UI process can read the whole system journal.** The log view needs
+`systemd-journal`, which grants every unit's journal and not only the platform's — `sshd`
+and `sudo` included. `SupplementaryGroups=` puts it on `platform-ui.service` alone rather
+than on the `briefing` account, so the agent's process does not hold it. That is a narrower
+grant than it looks and not a boundary: both units run as the same uid, so a compromised
+agent that can attach to the UI process reaches what it reads. It is accepted on the same
+ground as the forged header above — `briefing` is already the realistic compromise, and
+what the UI exposes over HTTP is bounded to the platform units by the `journalctl`
+arguments it builds itself. A cursor from the browser — `Last-Event-ID`, `?after=`,
+`?before=` — is matched against journald's cursor format before it reaches `argv`, and
+anything else is a 400. → #61.
+
 ## Data leaving the Pi
 
 Be explicit with yourself about this: with a cloud provider in the route, email

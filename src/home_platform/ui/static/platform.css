@@ -51,7 +51,8 @@
   background: color-mix(in srgb, var(--state) 14%, transparent);
 }
 
-.service time {
+.service time,
+.service .when {
   grid-column: 1 / -1;
   font-size: 0.85em;
   color: var(--pico-muted-color);
@@ -62,4 +63,53 @@
   margin: 0;
   font-size: 0.9em;
   overflow-wrap: anywhere;
+}
+
+.log {
+  max-height: 70vh;
+  margin: 0;
+  padding: 0.5rem 0;
+  overflow-y: auto;
+  overflow-anchor: auto;
+  font-family: var(--pico-font-family-monospace);
+  font-size: 0.8em;
+  line-height: 1.4;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.log li {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log time,
+.log .unit {
+  color: var(--pico-muted-color);
+}
+
+.log li[data-priority="0"],
+.log li[data-priority="1"],
+.log li[data-priority="2"],
+.log li[data-priority="3"] {
+  color: var(--state-offline);
+}
+
+.log li[data-priority="4"] {
+  color: var(--state-degraded);
+}
+
+#log-more {
+  margin-bottom: 0.5rem;
+}
+
+#log-more button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85em;
 }

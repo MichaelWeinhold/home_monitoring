@@ -224,3 +224,14 @@ def test_every_unit_logs_to_the_journal_and_not_to_a_file(unit: Path) -> None:
 
     assert "append:" not in body, unit.name
     assert "LogRateLimitIntervalSec=0" in body.splitlines(), unit.name
+
+
+def test_only_the_ui_may_read_the_journal(services: dict[str, str]) -> None:
+    readers = {
+        name
+        for name, body in services.items()
+        if any(line.startswith("SupplementaryGroups=") for line in body.splitlines())
+    }
+
+    assert readers == {UI_UNIT.name}
+    assert "SupplementaryGroups=systemd-journal" in UI_UNIT.read_text(encoding="utf-8").splitlines()

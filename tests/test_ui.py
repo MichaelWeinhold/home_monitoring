@@ -1,6 +1,8 @@
 import asyncio
+from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from starlette.applications import Starlette
@@ -11,12 +13,18 @@ from starlette.testclient import TestClient
 
 from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
-from home_platform.ui.app import PACKAGE, ago, build_app, event, status_strip
+from home_platform.capabilities import CapabilityError
+from home_platform.presence import offline_will
+from home_platform.ui.app import PACKAGE, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
+from home_platform.ui.journal import PAGE, Entry, JournalError, Priority, cursor
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
 
 AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
+LOCAL_AT = AT.astimezone()
+LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
+IN_TWO_DAYS = LATER_TODAY + timedelta(days=2)
 STATIC = PACKAGE / "static"
 
 
@@ -26,8 +34,61 @@ def status(
     return SystemStatus(service=service, state=state, detail=detail, at=AT)
 
 
-def client(board: StatusBoard | None = None) -> TestClient:
-    return TestClient(build_app(board or StatusBoard()))
+def make_cursor(index: int) -> str:
+    boot = "4bfd46c972254952940e0caecfefcba2"
+    return f"s=a468490dd4e24a368a4e1319b6c4fa25;i={index:x};b={boot};m=1;t=2;x=3"
+
+
+def log_entry(index: int, message: str = "", priority: Priority = Priority.INFO) -> Entry:
+    return Entry(
+        cursor=make_cursor(index),
+        at=AT,
+        unit="platform-ui.service",
+        priority=priority,
+        message=message or f"message {index}",
+    )
+
+
+class FakeJournal:
+    def __init__(
+        self,
+        newest: Sequence[Entry] = (),
+        older: Sequence[Entry] = (),
+        batches: Sequence[list[Entry]] = (),
+        missing: bool = False,
+    ) -> None:
+        self._newest = list(newest)
+        self._older = list(older)
+        self._batches = list(batches)
+        self._missing = missing
+        self.befores: list[str] = []
+        self.afters: list[str | None] = []
+
+    def _require(self) -> None:
+        if self._missing:
+            raise CapabilityError("systemd needs the Raspberry Pi")
+
+    async def newest(self) -> list[Entry]:
+        self._require()
+        return self._newest
+
+    async def older(self, before: str) -> list[Entry]:
+        self._require()
+        self.befores.append(cursor(before))
+        return self._older
+
+    def follow(self, after: str | None) -> AsyncGenerator[list[Entry], None]:
+        self._require()
+        self.afters.append(after)
+        return self._follow()
+
+    async def _follow(self) -> AsyncGenerator[list[Entry], None]:
+        for batch in self._batches:
+            yield batch
+
+
+def client(board: StatusBoard | None = None, journal: FakeJournal | None = None) -> TestClient:
+    return TestClient(build_app(board or StatusBoard(), journal or FakeJournal()))
 
 
 async def act(request: Request, login: str) -> Response:
@@ -39,7 +100,7 @@ def guarded() -> TestClient:
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
-    config = server_config(build_app(StatusBoard()))
+    config = server_config(build_app(StatusBoard(), FakeJournal()))
 
     assert (HOST, PORT) == ("127.0.0.1", 8080)
     assert (config.host, config.port) == (HOST, PORT)
@@ -159,7 +220,7 @@ def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> 
 
 
 @pytest.mark.parametrize(
-    "name", ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css"]
+    "name", ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css", "logview.js"]
 )
 def test_the_app_serves_its_own_assets(name: str) -> None:
     response = client().get(f"/static/{name}")
@@ -196,11 +257,37 @@ def test_a_status_says_how_long_ago_it_was_reported(elapsed: timedelta, text: st
     assert ago(AT, AT + elapsed) == text
 
 
-def test_the_strip_shows_the_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
-    rendered = status_strip([status("notifier")], AT + timedelta(minutes=12))
+def test_a_degraded_service_shows_its_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
+    rendered = status_strip([status("notifier", ServiceState.DEGRADED)], AT + timedelta(minutes=12))
 
     assert ">12 min ago</time>" in rendered
     assert 'title="2026-10-01 ' in rendered
+
+
+def test_an_online_service_reads_as_when_it_started_rather_than_as_an_age() -> None:
+    rendered = status_strip([status("notifier")], LATER_TODAY)
+
+    assert "ago" not in rendered
+    assert f">since {LOCAL_AT:%H:%M}</time>" in rendered
+    assert 'title="2026-10-01 ' in rendered
+
+
+@pytest.mark.parametrize(
+    ("now", "text"),
+    [
+        (LATER_TODAY, f"since {LOCAL_AT:%H:%M}"),
+        (IN_TWO_DAYS, f"since {LOCAL_AT.day} {LOCAL_AT:%b} {LOCAL_AT:%H:%M}"),
+    ],
+)
+def test_a_start_time_gains_its_date_once_it_is_not_today(now: datetime, text: str) -> None:
+    assert since(AT, now) == text
+
+
+def test_a_status_the_broker_reported_says_its_time_is_unknown() -> None:
+    rendered = status_strip([offline_will("notifier").payload], AT)
+
+    assert "time unknown" in rendered
+    assert "<time" not in rendered
 
 
 async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:
@@ -212,3 +299,133 @@ async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:
     second = await asyncio.wait_for(anext(changes), timeout=1)
 
     assert first == second
+
+
+def test_an_event_carries_its_id_first() -> None:
+    assert (
+        event("log", "<li>", make_cursor(1)) == f"id: {make_cursor(1)}\nevent: log\ndata: <li>\n\n"
+    )
+
+
+def test_the_page_renders_the_newest_records_and_streams_from_the_last() -> None:
+    journal = FakeJournal(newest=[log_entry(1), log_entry(2, "<b>bold</b>")])
+
+    text = client(journal=journal).get("/").text
+
+    assert text.index("message 1") < text.index("&lt;b&gt;bold&lt;/b&gt;")
+    assert "<b>bold</b>" not in text
+    assert f'sse-connect="/logs/stream?after={quote(make_cursor(2), safe="")}"' in text
+    assert f'data-cursor="{make_cursor(1)}"' in text
+
+
+def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/").text
+
+    assert "hidden>Load older</button>" in text
+    assert '<small class="log-start">Start of the boot</small>' in text
+
+
+def test_a_full_first_page_offers_older_records() -> None:
+    journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
+
+    text = client(journal=journal).get("/").text
+
+    assert 'hx-swap="afterbegin">Load older</button>' in text
+    assert '<small class="log-start" hidden>' in text
+
+
+def test_an_empty_journal_streams_from_now() -> None:
+    assert 'sse-connect="/logs/stream"' in client().get("/").text
+
+
+def test_without_the_journal_the_page_says_so_and_opens_no_stream() -> None:
+    text = client(journal=FakeJournal(missing=True)).get("/").text
+
+    assert "The journal is not available: systemd needs the Raspberry Pi" in text
+    assert "/logs/stream" not in text
+
+
+def test_the_stream_sends_the_cursor_of_each_batch_as_its_id() -> None:
+    journal = FakeJournal(batches=[[log_entry(1), log_entry(2)], [log_entry(3)]])
+
+    response = client(journal=journal).get("/logs/stream")
+
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-store"
+    frames = response.text.split("\n\n")
+    assert frames[0] == "retry: 500"
+    assert frames[1].startswith(f"id: {make_cursor(2)}\nevent: log\n")
+    assert "message 1" in frames[1]
+    assert "message 2" in frames[1]
+    assert frames[2].startswith(f"id: {make_cursor(3)}\nevent: log\n")
+    assert journal.afters == [None]
+
+
+def test_the_stream_resumes_from_the_last_event_id_before_the_url() -> None:
+    journal = FakeJournal()
+
+    client(journal=journal).get(
+        "/logs/stream", params={"after": make_cursor(1)}, headers={"Last-Event-ID": make_cursor(7)}
+    )
+    client(journal=journal).get("/logs/stream", params={"after": make_cursor(1)})
+
+    assert journal.afters == [make_cursor(7), make_cursor(1)]
+
+
+@pytest.mark.parametrize("hostile", ["--reverse", f"{make_cursor(1)};x", "s=1"])
+def test_a_hostile_resume_point_is_refused(hostile: str) -> None:
+    journal = FakeJournal()
+
+    by_header = client(journal=journal).get("/logs/stream", headers={"Last-Event-ID": hostile})
+    by_url = client(journal=journal).get("/logs/stream", params={"after": hostile})
+
+    assert (by_header.status_code, by_url.status_code) == (400, 400)
+    assert journal.afters == []
+
+
+def test_the_stream_does_not_exist_without_the_journal() -> None:
+    assert client(journal=FakeJournal(missing=True)).get("/logs/stream").status_code == 404
+
+
+def test_an_older_page_prepends_rows_and_replaces_the_control() -> None:
+    journal = FakeJournal(older=[log_entry(index) for index in range(PAGE)])
+
+    response = client(journal=journal).get("/logs/older", params={"before": make_cursor(500)})
+
+    assert response.status_code == 200
+    assert journal.befores == [make_cursor(500)]
+    assert response.text.index("message 0") < response.text.index('id="log-more"')
+    assert 'id="log-more" hx-swap-oob="true"' in response.text
+    assert '<small class="log-start" hidden>' in response.text
+
+
+def test_a_short_older_page_reaches_the_start_of_the_boot() -> None:
+    journal = FakeJournal(older=[log_entry(1)])
+
+    text = client(journal=journal).get("/logs/older", params={"before": make_cursor(2)}).text
+
+    assert '<small class="log-start">Start of the boot</small>' in text
+
+
+@pytest.mark.parametrize("before", ["", "garbage", f"{make_cursor(1)}\n"])
+def test_an_older_page_needs_a_real_cursor(before: str) -> None:
+    journal = FakeJournal()
+
+    assert client(journal=journal).get("/logs/older", params={"before": before}).status_code == 400
+    assert journal.befores == []
+
+
+def test_a_journal_failure_on_an_older_page_is_a_bad_request() -> None:
+    class Failing(FakeJournal):
+        async def older(self, before: str) -> list[Entry]:
+            raise JournalError("journalctl exited with 1")
+
+    response = client(journal=Failing()).get("/logs/older", params={"before": make_cursor(1)})
+
+    assert response.status_code == 400
+
+
+def test_a_record_carries_its_priority_for_the_stylesheet() -> None:
+    journal = FakeJournal(newest=[log_entry(1, priority=Priority.ERROR)])
+
+    assert 'data-priority="3"' in client(journal=journal).get("/").text

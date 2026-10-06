@@ -221,6 +221,25 @@ keeps no state. `briefing-agent.service` carries the same five settings under #1
 is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
 rather than being empty. Both log to the journal and neither opens a file.
 
+**The UI reads the journal, and it is the only unit that may.** Its log view runs
+`journalctl` as a subprocess — never a shell — for this boot and the platform units only,
+named once in `home_platform.ui.journal.UNITS` and held equal to the `.service` files by a
+test. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
+`SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
+on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
+SSE with the last cursor of each batch as the event id (D4), paged backwards with
+`--reverse --after-cursor`, and capped at 2000 rendered rows by `static/logview.js` (D2).
+A batch closes at 500 records or 250 ms, whichever comes first: sending each record as it
+arrived made ~70 swaps a second at 2000 records/s, and a throttled phone fell seconds
+behind on the swaps' fixed cost rather than on the rows. `logview.js` also writes the last
+cursor back into `sse-connect`, because `tailscale serve` answers a stopped backend with
+`HTTP/2 502` (measured 2026-10-06). That closes the `EventSource`, the extension's reconnect
+opens a new one without `Last-Event-ID`, and the URL is all it has, so the URL has to be
+current. ADR 0005 D4 measured resume over `ssh -L`, where the refused connection keeps the
+browser's own reconnect, and so did not meet this. Reading the journal is
+`Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
+an empty log. → #61.
+
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so the service account needs no `uv`, no

@@ -138,6 +138,15 @@ consumer that sees `null` knows the time is unavailable and can use its own rece
 time; a consumer handed a wrong timestamp cannot tell. Statuses a service publishes
 itself are always stamped.
 
+**A broker that refuses a credential is not a broker that is down**, and the platform
+says which it was. The connect loop carries the last refusal out to whoever started the
+bus, so `[code:135] Not authorized` reads as a refused account rather than as silence —
+the two are different operational problems and only one of them is the broker's fault.
+`platform-ui` then serves the page anyway, with the bus marked unreachable and the log
+view working, because a credential is not a fault that restarting repairs; the notifier,
+whose only input is the bus, still exits. → ADR 0005, D10, and
+[#206](https://github.com/MichaelWeinhold/home_monitoring/issues/206).
+
 Payloads are pydantic models serialised as JSON — validated on receive, and readable
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).

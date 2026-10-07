@@ -1,3 +1,6 @@
+{% if unreachable %}
+<p class="bus-unavailable">The bus is not available, so these states may be stale: {{ unreachable }}</p>
+{% endif %}
 {% set online = services | selectattr("state.value", "equalto", "online") | list | length %}
 {% set degraded = services | selectattr("state.value", "equalto", "degraded") | list | length %}
 <dl class="tally">

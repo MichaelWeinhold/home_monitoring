@@ -93,6 +93,9 @@ def verdict(credential: Attempt, anonymous: Attempt) -> Verdict:
     return Verdict.LOCKED_OUT
 
 
+type Link = Callable[[str | None], Awaitable[None]]
+
+
 @dataclass(frozen=True, slots=True)
 class Will(Generic[P]):
     topic: Topic[P]
@@ -115,16 +118,20 @@ def will_message(will: Will[P]) -> aiomqtt.Will:
 
 
 class MqttBus:
-    def __init__(self, settings: BrokerSettings, will: Will[P] | None = None) -> None:
+    def __init__(
+        self, settings: BrokerSettings, will: Will[P] | None = None, link: Link | None = None
+    ) -> None:
         self._settings = settings
         self._will = None if will is None else will_message(will)
+        self._link = link
         self._registrations: list[Registration] = []
         self._client: aiomqtt.Client | None = None
         self._connected = asyncio.Event()
+        self._failure: aiomqtt.MqttError | None = None
         self._task: asyncio.Task[None] | None = None
         self._log = get_logger("home_platform.bus")
 
-    async def start(self) -> None:
+    async def connect(self) -> str | None:
         if self._task is not None:
             raise BusError("bus is already started")
         self._task = asyncio.create_task(self._run())
@@ -132,10 +139,17 @@ class MqttBus:
             async with asyncio.timeout(self._settings.connect_timeout_seconds):
                 await self._connected.wait()
         except TimeoutError:
-            await self.stop()
-            raise BusError(
-                f"broker at {self._settings.host}:{self._settings.port} did not answer"
-            ) from None
+            complaint = self._complaint()
+            await self._report(complaint)
+            return complaint
+        return None
+
+    async def start(self) -> None:
+        complaint = await self.connect()
+        if complaint is None:
+            return
+        await self.stop()
+        raise BusError(complaint)
 
     async def stop(self) -> None:
         task = self._task
@@ -147,6 +161,19 @@ class MqttBus:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+    def _complaint(self) -> str:
+        broker = f"broker at {self._settings.host}:{self._settings.port}"
+        error = self._failure
+        if error is None:
+            return f"{broker} did not answer"
+        if isinstance(error, aiomqtt.MqttCodeError) and is_auth_refusal(error):
+            return f"{broker} refused this account: {describe(error)}"
+        return f"{broker} could not be reached: {describe(error)}"
+
+    async def _report(self, unreachable: str | None) -> None:
+        if self._link is not None:
+            await self._link(unreachable)
 
     async def publish(self, topic: Topic[P], payload: P) -> None:
         client = self._client
@@ -180,14 +207,18 @@ class MqttBus:
                     for registration in self._registrations:
                         await client.subscribe(registration.filter, qos=QOS)
                     delay = self._settings.reconnect_min_seconds
+                    self._failure = None
                     self._connected.set()
                     self._log.info("bus connected", host=self._settings.host)
+                    await self._report(None)
                     async for message in client.messages:
                         await self._dispatch(message)
             except aiomqtt.MqttError as error:
                 self._client = None
+                self._failure = error
                 self._connected.clear()
                 self._log.warning("bus disconnected", error=describe(error), retry_in=delay)
+                await self._report(self._complaint())
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, self._settings.reconnect_max_seconds)
 

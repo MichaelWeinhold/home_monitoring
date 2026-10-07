@@ -1,14 +1,32 @@
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Self
 
 import aiomqtt
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 from structlog.testing import capture_logs
 
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings
+from home_platform.bus.topics import BusError
 
 DROPPED = "Disconnected during message iteration"
+REFUSED = "Not authorized"
+SOCKET = "[Errno 61] Connection refused"
+QUICK = BrokerSettings(
+    identifier="ui",
+    connect_timeout_seconds=0.1,
+    reconnect_min_seconds=0.01,
+    reconnect_max_seconds=0.01,
+)
+PATIENT = BrokerSettings(
+    identifier="ui",
+    connect_timeout_seconds=0.02,
+    reconnect_min_seconds=0.05,
+    reconnect_max_seconds=0.05,
+)
 
 
 class DisconnectingBroker:
@@ -37,6 +55,58 @@ class DisconnectingBroker:
         raise aiomqtt.MqttError(DROPPED) from self._cause
 
 
+class RefusingBroker:
+    def __init__(self, error: aiomqtt.MqttError, failures: int | None = None) -> None:
+        self.attempts = 0
+        self._error = error
+        self._failures = failures
+
+    def __call__(self, **_: object) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        self.attempts += 1
+        if self._failures is None or self.attempts <= self._failures:
+            raise self._error
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def subscribe(self, *_: object, **__: object) -> None: ...
+
+    @property
+    def messages(self) -> AsyncIterator[aiomqtt.Message]:
+        return self
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> aiomqtt.Message:
+        await asyncio.sleep(3600)
+        raise StopAsyncIteration
+
+
+class SilentBroker:
+    def __call__(self, **_: object) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        await asyncio.sleep(3600)
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+
+def refusing(
+    error: aiomqtt.MqttError, monkeypatch: pytest.MonkeyPatch, failures: int | None = None
+) -> RefusingBroker:
+    broker = RefusingBroker(error, failures)
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    return broker
+
+
 async def disconnect_once(cause: BaseException | None, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", DisconnectingBroker(cause))
     bus = MqttBus(BrokerSettings(identifier="ui"))
@@ -47,6 +117,14 @@ async def disconnect_once(cause: BaseException | None, monkeypatch: pytest.Monke
     error = entry["error"]
     assert isinstance(error, str)
     return error
+
+
+async def refused_by(error: aiomqtt.MqttError, monkeypatch: pytest.MonkeyPatch) -> str:
+    refusing(error, monkeypatch)
+    bus = MqttBus(QUICK)
+    with pytest.raises(BusError) as raised:
+        await bus.start()
+    return str(raised.value)
 
 
 async def test_a_disconnect_logs_the_reason_chained_behind_it(
@@ -64,3 +142,88 @@ async def test_a_disconnect_with_nothing_behind_it_logs_only_itself(
 ) -> None:
     error = await disconnect_once(None, monkeypatch)
     assert error == f"MqttError: {DROPPED}"
+
+
+async def test_a_refused_credential_is_reported_as_a_refusal_and_not_as_silence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    message = await refused_by(aiomqtt.MqttCodeError(135, REFUSED), monkeypatch)
+    assert "broker at localhost:1883 refused this account" in message
+    assert "[code:135]" in message
+    assert "did not answer" not in message
+
+
+async def test_a_refusal_paho_spells_as_a_reason_code_reads_the_same_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code = ReasonCode(PacketTypes.CONNACK, REFUSED)
+    message = await refused_by(aiomqtt.MqttCodeError(code), monkeypatch)
+    assert "refused this account" in message
+    assert REFUSED in message
+
+
+async def test_a_broker_that_cannot_be_reached_is_reported_with_what_the_socket_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    message = await refused_by(aiomqtt.MqttError(SOCKET), monkeypatch)
+    assert "broker at localhost:1883 could not be reached" in message
+    assert SOCKET in message
+    assert "did not answer" not in message
+
+
+async def test_a_broker_that_says_nothing_at_all_is_still_reported_as_silence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", SilentBroker())
+    bus = MqttBus(QUICK)
+    with pytest.raises(BusError) as raised:
+        await bus.start()
+    assert str(raised.value) == "broker at localhost:1883 did not answer"
+
+
+async def test_a_refusal_the_caller_tolerates_leaves_the_bus_retrying(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = refusing(aiomqtt.MqttCodeError(135, REFUSED), monkeypatch)
+    bus = MqttBus(QUICK)
+    complaint = await bus.connect()
+    assert complaint is not None
+    assert "refused this account" in complaint
+    attempts = broker.attempts
+    await asyncio.sleep(0.05)
+    assert broker.attempts > attempts
+    await bus.stop()
+
+
+async def test_a_tolerated_refusal_tells_the_link_what_is_wrong_and_then_that_it_is_well(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refusing(aiomqtt.MqttCodeError(135, REFUSED), monkeypatch, failures=1)
+    reported: list[str | None] = []
+
+    async def link(unreachable: str | None) -> None:
+        reported.append(unreachable)
+
+    bus = MqttBus(PATIENT, link=link)
+    complaint = await bus.connect()
+    assert complaint is not None
+    await asyncio.sleep(0.15)
+    await bus.stop()
+    assert reported[0] is not None
+    assert "refused this account" in reported[0]
+    assert reported[-1] is None
+
+
+async def test_a_connected_bus_tells_the_link_nothing_is_wrong(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", DisconnectingBroker(None))
+    reported: list[str | None] = []
+
+    async def link(unreachable: str | None) -> None:
+        reported.append(unreachable)
+
+    bus = MqttBus(BrokerSettings(identifier="ui"), link=link)
+    await bus.start()
+    await bus.stop()
+    assert reported[0] is None

@@ -22,7 +22,7 @@ was written, installed or removed.
 
 | What | Value |
 |---|---|
-| Model | Raspberry Pi 5 Model B Rev 1.1, firmware `2226a853` (2025-12-08) |
+| Model | Raspberry Pi 5 Model B Rev 1.1, firmware `2226a853` (2025-12-08) — re-confirmed 2026-10-07 |
 | RTC | `rpi-rtc soc@107c000000:rpi_rtc` as `rtc0` |
 | `/sys/class/rtc/rtc0/wakealarm` | empty — no alarm set; `root:root 0644` |
 | `POWER_OFF_ON_HALT` | `1` |
@@ -167,7 +167,12 @@ follows from it.
 
 ### D4 — A window that would sleep through the briefing is refused, by both halves
 
-`[briefing] send_at` is `06:45`. A window that is in effect at that minute makes the only
+`[briefing] send_at` is `06:45` in `config.example.toml`. ⚠️ That is the example value, not a
+measured one — the Pi's real `config.toml` is not in the observe set of
+`.claude/skills/using-the-raspberry-pi/SKILL.md`, and the agent logs the timezone it resolved
+but not the send time, so this session could not confirm it. Nothing here depends on the
+number: the enactor and the form both read `send_at` from the configuration, and `06:45` below
+is only the illustration. A window that is in effect at that minute makes the only
 thing this platform produces vanish with no error anywhere. So the schedule is validated
 against `send_at` plus a wake margin, and it is validated **twice**: in the panel, where it
 is a form error a person can read, and in the enactor, which refuses to halt into such a

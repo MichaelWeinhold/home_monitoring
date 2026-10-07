@@ -353,12 +353,13 @@ ADR is `Accepted` rather than `Proposed`: the board woke itself on 2026-10-07 at
 `docs/MANUAL_STEPS.md` so the next person can repeat it rather than re-derive it, and D9 is what
 makes the arming half repeatable without somebody at the keyboard.
 
-⚠️ **The allowlist entry D9 grants was not installed when that measurement was taken.** The test
-ran on an interactive `sudo` with a password, which is why it needed an operator at all; `sudo -n`
-answered `a password is required`, correctly, because `BRIEFING_WAKE` is not yet in the Pi's
-sudoers file. Installing it is an open item in `docs/MANUAL_STEPS.md`. It blocks nothing in this
-decision — the enactor runs as root and never consults the allowlist — and what it buys is the
-measurement above being repeatable by something other than a person.
+**The allowlist entry D9 grants was not installed when that measurement was taken, and is
+now.** The test ran on an interactive `sudo` with a password, which is why it needed an operator at
+all; `sudo -n` answered `a password is required`, correctly, because `BRIEFING_WAKE` was not yet in
+the Pi's sudoers file. It was installed later the same day — 2026-10-07 at 21:53, recorded in
+`docs/MANUAL_STEPS.md` — so the next run of that measurement needs nobody at the keyboard for the
+arming half. It blocked nothing in this decision either way: the enactor runs as root and never
+consults the allowlist.
 
 ## Alternatives considered
 

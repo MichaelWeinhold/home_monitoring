@@ -890,9 +890,9 @@ before any install whose point is to prove an entry matches. → #162.
       `/home/michi/020_briefing-deploy: parsed OK` on the first draft; after installing it
       `visudo -c` read seven files, every one `parsed OK`. The deploy that followed used
       `reenable` and the two new `install` targets, and sudo refused none of them.
-- [ ] Re-install it with the `BRIEFING_WAKE` entry added under #18, by the same
-      validate-before-install route. No deploy needs this entry, so nothing breaks while it is
-      missing, and the wake measurement above does not need it either — that one runs with an
+- [x] Re-install it with the `BRIEFING_WAKE` entry added under #18, by the same
+      validate-before-install route. No deploy needs this entry, so nothing broke while it was
+      missing, and the wake measurement above did not need it either — that one ran with an
       interactive password. What this entry buys is arming the alarm **without a person at the
       keyboard**, which is what makes the measurement repeatable and what ADR 0008 D9 grants it
       for:
@@ -901,14 +901,22 @@ before any install whose point is to prove an entry matches. → #162.
       sudo visudo -c -f ~/020_briefing-deploy
       sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
       sudo visudo -c
+      sudo -k
+      sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm </dev/null
       ```
 
-      ⚠️ Confirmed **not installed** as of 2026-10-07: during the wake test above,
-      `sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm` answered
-      `sudo: a password is required`. Run `sudo -k` first and then that same command with
-      `</dev/null`, or the entry is not proven — `010_global-tty`'s warm timestamp satisfies
-      `sudo -n` for everything and the allowlist is not consulted at all. → #162, and the
-      paragraph above.
+      **Done 2026-10-07 at 21:53.** `visudo -c -f` parsed the draft, `visudo -c` then read seven
+      files and every one answered `parsed OK`, and the live file is 2577 bytes,
+      `-r--r----- root:root`. The draft was diffed against the block above before installing and
+      differed by exactly the two `BRIEFING_WAKE` lines, so nothing else moved with it.
+
+      ⚠️ The last two lines are the proof, not decoration: `sudo -k` first, or `010_global-tty`'s
+      warm timestamp satisfies `sudo -n` for everything and the allowlist is never consulted.
+      → #162, and the paragraph above. Proven twice here — the `sudo -n` returned silently where
+      it had answered `sudo: a password is required` before the install, and `sudo -n -l` resolves
+      `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm` in the NOPASSWD set. The `</dev/null` arms
+      nothing; `/sys/class/rtc/rtc0/wakealarm` was read back empty and `alarm_IRQ: no`
+      afterwards.
 
       ⚠️ **This did not happen, and `sudo -n -l` is what says so.** Read on 2026-10-06 at
       19:00, the live file is 1476 bytes with mtime `18:22:54` — the first draft's byte count —

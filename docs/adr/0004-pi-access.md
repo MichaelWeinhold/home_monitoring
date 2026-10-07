@@ -30,6 +30,14 @@
   yes preserves nothing by itself. This closes a gap the ADR had already documented in D10:
   three out-of-set removals had been run on request and recorded correctly, each of them
   against the written rule.
+- **Amended:** 2026-10-07 under #198. **D9 is reversed on its facts and kept on its
+  manners.** The Pi joined a tailnet on 2026-10-06 under #161, so "off the home network,
+  this does not work" stopped being true the day after it was last quoted — and an agent
+  reaching the Pi over that tailnet is **sanctioned**, because it is the same alias, the
+  same key and the same login D1 already borrows, over a different transport. No listener,
+  no credential and no line of code changes. What D9 keeps is the part that was never about
+  mDNS: the preflight fails with a sentence rather than hanging, and a precondition this
+  session cannot verify is named and handed back rather than assumed.
 
 ## Context
 
@@ -337,10 +345,32 @@ None is bundled into this ADR. Each is a console change on a live host with a lo
 failure mode, which is the definition of a `docs/MANUAL_STEPS.md` step, and #2 changes
 `install.sh` as well.
 
-### D9 — Off the home network, this does not work, and it says so
+### D9 — Off the home network, the tailnet is the way in, and an unmet precondition says so
 
 `rasperypi5.local` is mDNS: it resolves at home and nowhere else. The preflight fails at
-check 1 with that sentence rather than hanging on a connect timeout.
+check 1 with that sentence rather than hanging on a connect timeout. Off the home network
+the Pi is reached over the tailnet instead, with the laptop's tunnel up and an alias whose
+`HostName` is the MagicDNS name — the laptop's side of that is
+`docs/MANUAL_STEPS.md`, *Reaching the Pi from a laptop*, by D4. Neither precondition is an
+agent's to satisfy or to assume: when one is unmet, it is named and handed back, because
+the tunnel is off in its normal state and turning it on is the person's.
+
+> **Amended 2026-10-07 under #198.** As written, D9 said off the home network "this does
+> not work" and the skill and the checklist both quoted it as *there is nothing to work
+> around — there is no tunnel today*. #161 put the Pi on a tailnet on 2026-10-06, one day
+> before `scripts/prompt_audit.py` flagged the sentence on its first run. The permission
+> this amendment settles is **not** a capability: measured on 2026-10-07, `sshd`'s
+> pre-existing `0.0.0.0:22` already answers on `100.69.36.62`, `tailscale serve` publishes
+> 8080 and nothing else, and `pi_preflight.py` takes its host from `ssh -G <alias>`, so the
+> tailnet path needed no listener, no `serve` entry and no code. It is the same borrowed
+> session D1 decided on, over a different transport, which is why the answer is yes rather
+> than a new set in D2. The alternative — *the tunnel is the UI's alone* — was rejected as
+> an instruction with nothing behind it: D10 already concedes D2 "is a sentence, not a
+> lock", and a rule forbidding a path one `~/.ssh/config` line reaches is the shape the
+> #143 amendment removed. **What would reopen it:** a tailnet that stops being
+> single-owner — a tagged node, a shared node, or an ACL admitting a device this operator
+> does not hold — because D1's control is that the session is the person's and watched, and
+> none of those is.
 
 ### D10 — What is honest about this, and what gets watched
 
@@ -441,7 +471,10 @@ and it destroys D1's control by moving the key off the attended laptop onto the 
 **Reopened by** nothing, for this host.
 
 **Tailscale or WireGuard for off-LAN access.** Deferred by D9 rather than rejected on
-merit. **Reopened by** needing to diagnose the Pi while away from home.
+merit. **Reopened by** needing to diagnose the Pi while away from home — and it was, by
+#161, which installed Tailscale for the UI on 2026-10-06. The 2026-10-07 amendment to D9
+settles the part #161 did not ask: SSH over that tailnet is an agent's to use, under two
+preconditions it may not assume.
 
 **A second skill that owns installation**, as #52 suggested. Rejected in D5: one
 procedure, two files, and the pair drifts.

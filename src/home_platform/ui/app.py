@@ -22,6 +22,7 @@ PACKAGE: Final = Path(__file__).resolve().parent
 RETRY_MILLISECONDS: Final = 500
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
+PAGES: Final = (("/", "Dashboard"), ("/logs", "Logs"))
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
@@ -63,12 +64,18 @@ def clock(at: datetime) -> str:
     return at.astimezone().strftime("%H:%M:%S.%f")[:-3]
 
 
+def unit(name: str) -> str:
+    return name.removesuffix(".service")
+
+
 templates: Final = Jinja2Templates(directory=PACKAGE / "templates")
 templates.env.filters["ago"] = ago
 templates.env.filters["since"] = since
 templates.env.filters["local"] = local
 templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
+templates.env.filters["unit"] = unit
+templates.env.globals["pages"] = PAGES
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -106,26 +113,33 @@ def status_strip(services: list[SystemStatus], now: datetime) -> str:
 
 
 def build_app(board: StatusBoard, journal: Journal) -> Starlette:
+    def page(request: Request, name: str, context: dict[str, object]) -> Response:
+        return templates.TemplateResponse(
+            request,
+            name,
+            {"viewer": viewer(request), "current": request.url.path, **context},
+            headers=HEADERS,
+        )
+
     async def index(request: Request) -> Response:
+        return page(request, "index.html", {"services": board.snapshot(), "now": datetime.now(UTC)})
+
+    async def logs(request: Request) -> Response:
         entries: list[Entry] = []
         unavailable = None
         try:
             entries = await journal.newest()
         except (CapabilityError, JournalError) as error:
             unavailable = str(error)
-        return templates.TemplateResponse(
+        return page(
             request,
-            "index.html",
+            "logs.html",
             {
-                "viewer": viewer(request),
-                "services": board.snapshot(),
-                "now": datetime.now(UTC),
                 "entries": entries,
                 "at_start": len(entries) < PAGE,
                 "stream": stream_url(entries),
                 "unavailable": unavailable,
             },
-            headers=HEADERS,
         )
 
     async def status_stream(request: Request) -> Response:
@@ -174,6 +188,7 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
     return Starlette(
         routes=[
             Route("/", index),
+            Route("/logs", logs),
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),

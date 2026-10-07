@@ -55,6 +55,7 @@ def run_command(argv: Sequence[str], timeout: float, cwd: Path) -> Result:
     try:
         completed = subprocess.run(
             list(argv),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -70,7 +71,7 @@ def run_command(argv: Sequence[str], timeout: float, cwd: Path) -> Result:
 
 def detail(result: Result) -> str:
     text = result.err.strip() or result.out.strip()
-    return text.splitlines()[0] if text else f"exit status {result.code}"
+    return text.splitlines()[-1] if text else f"exit status {result.code}"
 
 
 def rendered(version: tuple[int, ...]) -> str:

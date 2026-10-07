@@ -2,28 +2,36 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
-  <title>{% block title %}Home platform{% endblock %}</title>
+  <title>{% block title %}{% endblock %} · Home platform</title>
   <link rel="stylesheet" href="{{ url_for('static', path='pico.classless.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='platform.css') }}">
   <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
   <script src="{{ url_for('static', path='sse.js') }}" defer></script>
-  <script src="{{ url_for('static', path='logview.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
 </head>
-<body>
-  <header>
-    <nav>
-      <ul><li><strong>Home platform</strong></li></ul>
-      <ul>
-        {% if viewer %}
-        <li>Signed in as <strong>{{ viewer }}</strong></li>
-        {% else %}
-        <li><small>Read-only. Open through the tailnet to act.</small></li>
-        {% endif %}
-      </ul>
+<body class="{% block layout %}page{% endblock %}">
+  {% macro links() %}
+  {% for path, label in pages %}
+  <li><a href="{{ path }}"{% if path == current %} aria-current="page"{% endif %}>{{ label }}</a></li>
+  {% endfor %}
+  {% endmacro %}
+  <header class="bar">
+    <nav aria-label="Main">
+      <a class="brand" href="/">Home platform</a>
+      <ul class="links">{{ links() }}</ul>
+      <details class="menu">
+        <summary>Menu</summary>
+        <ul>{{ links() }}</ul>
+      </details>
     </nav>
+    {% if viewer %}
+    <p class="viewer">Signed in as <strong>{{ viewer }}</strong></p>
+    {% else %}
+    <p class="viewer">Read-only. Open through the tailnet to act.</p>
+    {% endif %}
   </header>
   <main>{% block main %}{% endblock %}</main>
 </body>

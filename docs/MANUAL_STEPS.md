@@ -259,6 +259,20 @@ and in no tracked source or config (ADR 0004 D4).
 - [ ] The Pi's host key in `~/.ssh/known_hosts`. The preflight connects with
       `StrictHostKeyChecking=yes` and adds no fingerprint logic of its own — it only
       refuses to fall back to a prompt or to `accept-new`.
+- [ ] **A second alias, for off the home network.** The alias above is mDNS and reaches
+      nothing off the LAN; a second `Host` entry whose `HostName` is the MagicDNS name
+      `rasperypi5.taila0f772.ts.net` does, and `HOME_MONITORING_PI_HOST` points at that one
+      for such a session. SSH over the tailnet is sanctioned — ADR 0004 D9, amended under
+      #198 — and needs the laptop's tunnel up, which is **off in its normal state**
+      (*The tunnel, under #161*).
+
+      ⚠️ **Give that entry `HostKeyAlias rasperypi5.local`.** A host key is trusted per
+      hostname, so the same Pi under its tailnet name is an *unknown host* and
+      `StrictHostKeyChecking=yes` fails rather than prompting. Measured on 2026-10-07 with
+      `ssh-keygen -F`: three entries for `rasperypi5.local`, and **none** for the MagicDNS
+      name or for `100.69.36.62`. `HostKeyAlias` points the check at the name that was
+      already verified at home, which is better than accepting a fresh fingerprint from a
+      network you are not on.
 - [ ] Two variables in the shell, **neither of which has a default**:
 
       | Variable | What it holds |
@@ -280,9 +294,11 @@ and in no tracked source or config (ADR 0004 D4).
       uv run python scripts/pi_preflight.py
       ```
 
-      ⚠️ `rasperypi5.local` is mDNS: it resolves at home and nowhere else. Off the home
-      network check 1 fails saying so, and there is nothing to work around — no tunnel
-      exists today.
+      ⚠️ `rasperypi5.local` is mDNS: it resolves at home and nowhere else, so off the home
+      network check 1 fails saying so. **That is worked around with the tailnet alias two
+      boxes up**, which needs the tunnel switched on first — so the answer off the home
+      network is *turn the tunnel on and point `HOME_MONITORING_PI_HOST` at the tailnet
+      alias*, never *it already works*.
 
 ## The Pi's GitHub credential
 
@@ -1355,6 +1371,24 @@ non-interactive `ssh` command has no terminal to answer with.
       The middle row is the one worth keeping: it is the difference between *the app* binding
       loopback, which a test already asserts, and *the tunnel* adding nothing to the LAN,
       which only the Pi can answer.
+
+**What the tailnet carries besides the UI**, measured on 2026-10-07 from the laptop with its
+tunnel on, under #198:
+
+| Asked | Answer |
+|---|---|
+| `tailscale status` | `rasperypi5` at `100.69.36.62`, as recorded above a day earlier |
+| `dscacheutil -q host -a name rasperypi5.taila0f772.ts.net` | `100.69.36.62` |
+| `tailscale ping rasperypi5` | `pong` over a **direct** path, 402 ms, no relay |
+| `nc -z 100.69.36.62 22` | **open** — `sshd`'s pre-existing `0.0.0.0:22` answers on the tailnet address too |
+
+So the tailnet carries SSH, and that is what ADR 0004 D9 was amended on: **no new listener**,
+no `serve` entry beyond 8080, and no change to the Pi — `serve` publishes the UI, while `ssh`
+reaches the host the way a mesh address always could.
+
+⚠️ **The laptop was on the home LAN while this was measured**, so `rasperypi5.local` answered
+as well. These rows establish that the tailnet address carries SSH; they do **not** establish
+it from a foreign network, which stays an operator observation like the phone's box above.
 
 **The SSH local forward stays**, and is not replaced by any of the above: it needs nothing
 installed and it is how the Pi is reached when the tailnet is not.

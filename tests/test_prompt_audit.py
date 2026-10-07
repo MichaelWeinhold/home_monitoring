@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from prompt_audit import (
+    ALLOWED_TOOLS,
+    CLAUDE,
+    DISABLE_ENV,
+    DISABLE_KEY,
+    FAILED,
+    SETTINGS,
+    SHORTEST_REPORT,
+    SKIPPED,
+    Result,
+    main,
+)
+
+VERSION = "2.1.285 (Claude Code)\n"
+REPORT = "# Prompt audit\n\n" + "\n".join(f"| {n} | a finding |" for n in range(SHORTEST_REPORT))
+WRITERS = ("Edit", "Write", "Bash", "NotebookEdit", "Task")
+
+
+class Claude:
+    def __init__(self, *replies: Result | str) -> None:
+        self.replies = [
+            reply if isinstance(reply, Result) else Result(0, reply, "") for reply in replies
+        ]
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: Sequence[str], timeout: float, cwd: Path) -> Result:
+        self.calls.append(list(argv))
+        return self.replies.pop(0) if self.replies else Result(0, "", "")
+
+
+@pytest.fixture(autouse=True)
+def an_installed_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("prompt_audit.shutil.which", lambda _: "/opt/bin/claude")
+    monkeypatch.setattr("prompt_audit.Path.home", lambda: tmp_path / "home")
+    monkeypatch.delenv(DISABLE_ENV, raising=False)
+
+
+def test_the_report_is_printed_and_findings_are_not_graded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = Claude(VERSION, REPORT)
+    assert main(["prompt_audit.py", str(tmp_path)], run) == 0
+    assert REPORT in capsys.readouterr().out
+
+
+def test_the_audit_is_given_tools_that_cannot_write(tmp_path: Path) -> None:
+    run = Claude(VERSION, REPORT)
+    main(["prompt_audit.py", str(tmp_path)], run)
+    argv = run.calls[-1]
+    assert argv[:3] == [CLAUDE, "-p", "/doctor prompt-audit"]
+    assert argv[argv.index("--allowed-tools") + 1] == "Read,Glob,Grep,Skill"
+    assert set(ALLOWED_TOOLS).isdisjoint(WRITERS)
+    assert not any(writer in argv for writer in WRITERS)
+
+
+def test_it_runs_where_the_instruction_files_are(tmp_path: Path) -> None:
+    seen: list[Path] = []
+
+    def run(argv: Sequence[str], timeout: float, cwd: Path) -> Result:
+        seen.append(cwd)
+        return Result(0, VERSION if "--version" in argv else REPORT, "")
+
+    assert main(["prompt_audit.py", str(tmp_path)], run) == 0
+    assert seen == [tmp_path, tmp_path]
+
+
+def test_an_absent_claude_is_a_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("prompt_audit.shutil.which", lambda _: None)
+    run = Claude(VERSION, REPORT)
+    assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
+    captured = capsys.readouterr()
+    assert "not on PATH" in captured.err
+    assert "docs/MANUAL_STEPS.md" in captured.err
+    assert run.calls == []
+
+
+def test_a_version_below_the_floor_is_a_skip(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = Claude("2.1.282 (Claude Code)\n", REPORT)
+    assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
+    assert "2.1.282" in capsys.readouterr().err
+    assert len(run.calls) == 1
+
+
+def test_bundled_skills_off_by_environment_is_a_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(DISABLE_ENV, "1")
+    run = Claude(VERSION, REPORT)
+    assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
+    assert "claude-api" in capsys.readouterr().err
+    assert len(run.calls) == 1
+
+
+@pytest.mark.parametrize("relative", SETTINGS)
+def test_bundled_skills_off_by_settings_is_a_skip(
+    tmp_path: Path, relative: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / relative
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({DISABLE_KEY: True}), encoding="utf-8")
+    run = Claude(VERSION, REPORT)
+    assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
+    assert DISABLE_KEY in capsys.readouterr().err
+
+
+def test_settings_that_say_nothing_about_skills_are_no_obstacle(tmp_path: Path) -> None:
+    settings = tmp_path / SETTINGS[0]
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"attribution": {"commit": ""}}), encoding="utf-8")
+    assert main(["prompt_audit.py", str(tmp_path)], Claude(VERSION, REPORT)) == 0
+
+
+def test_a_one_sentence_answer_is_a_skip_rather_than_a_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = Claude(VERSION, "The claude-api skill is disabled, so there is nothing to audit.\n")
+    assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
+    assert "its own absence" in capsys.readouterr().err
+
+
+def test_a_failed_run_is_not_a_skip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = Claude(VERSION, Result(1, "", "Invalid API key\n"))
+    assert main(["prompt_audit.py", str(tmp_path)], run) == FAILED
+    captured = capsys.readouterr()
+    assert "failed: Invalid API key" in captured.err
+    assert "MANUAL_STEPS" not in captured.err

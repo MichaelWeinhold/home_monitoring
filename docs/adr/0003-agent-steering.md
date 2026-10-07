@@ -4,6 +4,14 @@
 - **Date:** 2026-09-30
 - **Issue:** #40
 - **Supersedes:** nothing. It changes where the rules in `CLAUDE.md` live, not what they say.
+- **Amended:** 2026-10-07 under #189. **D9's third signal keeps its conclusion and loses
+  its reason.** The audit is not interactive: `claude -p "/doctor prompt-audit"` at the
+  repository root on v2.1.285 completed without pausing once, so "cannot run in CI" was
+  never what kept it out. It stays a promotion step on two narrower reasons — a runner has
+  no `claude` binary, no credential to give one and no `~/.claude`, and the report raises
+  findings at a confidence rather than returning a verdict, so a job built on it would
+  redden `main` over a `Low` flag. `scripts/prompt_audit.py` now runs it, which costs
+  nobody a typed command. D9 below is the corrected text.
 
 ## Context
 
@@ -213,9 +221,19 @@ in increasing cost:
 2. **Numbering.** The architecture rules are consecutive. This is a small check for a
    small bug, and it is the one defect this audit found unaided.
 3. **Contradiction.** `/doctor prompt-audit` reports instructions that conflict, reference
-   things that no longer exist, or were written for older models. It is interactive and
-   cannot run in CI, so it runs before a promotion to `production`, alongside the
-   `docs/MANUAL_STEPS.md` check that already happens there.
+   things that no longer exist, or were written for older models. `scripts/prompt_audit.py`
+   runs it, so it costs nobody a typed command, and it runs before a promotion to
+   `production`, alongside the `docs/MANUAL_STEPS.md` check that already happens there —
+   not in CI, because a runner has no `claude` binary and the report grades nothing: it
+   raises findings at `High`, `Medium` and `Low` confidence for a person to decide on.
+
+> **Amended 2026-10-07 under #189.** This item originally read "it is interactive and
+> cannot run in CI". The first half was wrong, and the audit is what found it: run headless
+> on v2.1.285 it completed without pausing and flagged those very words where this
+> repository had written them, at `Low` confidence, as a volatile claim about an installed
+> tool. The conclusion survives on the two reasons above. What would reopen it: a runner
+> that can hold a `claude` credential **together with** a report that separates a
+> contradiction from a suggestion — the first on its own buys only a flaky gate.
 
 Adherence is not on this list, because nothing measured here can support a claim about it.
 If a rule is violated and the violation matters, the answer is D5, not a better sentence.

@@ -288,7 +288,7 @@ part of this feature ships enabled on a Pi where a wake has never been observed.
 **Every wake starts with an empty journal.** `Storage=volatile` is the vendor default here, so
 the log views built in ADR 0005 lose their whole history at every boot — on a sleep cycle, and
 equally on an ordinary reboot today. That is a defect in the log views independent of this
-feature and it gets its own issue rather than a fix smuggled into this one. It is also why the
+feature and it is #196 rather than a fix smuggled into this one. It is also why the
 evidence above had to be read from `/proc/uptime` and the timesync file: a sleep cycle leaves no
 journal behind to reconstruct.
 

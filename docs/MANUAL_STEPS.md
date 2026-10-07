@@ -314,8 +314,8 @@ land without them. The third setting is `journald.conf`, which no deploy touches
       `/run/log/journal/<machine-id>/system.journal`, `/var/log/journal` is empty, and
       `journalctl --list-boots` lists exactly **one** boot however many there have been. So
       the knob is `RuntimeMaxUse=` and not `SystemMaxUse=`, and the question underneath it is
-      whether the log views of ADR 0005 may lose their whole history at every boot. → ADR
-      0008, *Consequences*.
+      whether the log views of ADR 0005 may lose their whole history at every boot — which is
+      **#196**, where it is decided. → ADR 0008, *Consequences*.
 
 ## LLM providers
 

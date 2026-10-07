@@ -14,8 +14,9 @@ issue's only pointer is a repository `AGENTS.md` forbids reading, and because tw
 about this Pi that lived in tracked files turned out to be false the first time anybody
 looked (ADR 0004, *Context*).
 
-Everything below was measured on the Pi on 2026-10-06, after `scripts/pi_preflight.py`
-passed checks 1–7. The probes were read-only: nothing was written, installed or removed.
+Everything below was measured on the Pi on 2026-10-06 and re-read on 2026-10-07, after
+`scripts/pi_preflight.py` passed checks 1–7 on both days. The probes were read-only: nothing
+was written, installed or removed.
 
 ### The Pi is already configured to wake itself
 
@@ -29,8 +30,10 @@ passed checks 1–7. The probes were read-only: nothing was written, installed o
 | `RTC in local TZ` | `no` — the RTC runs UTC, the host is `Europe/Berlin` |
 | RTC backup battery | **absent** — `/sys/class/power_supply/` is empty and no `rtc_bbat_vchg` is set, so charging is off |
 | `rtcwake` | not installed |
-| Cold boot | `2.341s (kernel) + 12.042s (userspace) = 14.384s` |
-| Boots in the journal | **one**, since 2026-10-01 — this Pi has not been halted in that window |
+| Cold boot | `2.341s + 12.042s = 14.384s` on 2026-10-06, `2.962s + 16.017s = 18.980s` on 2026-10-07 |
+| `/sys/power/state` | **empty** — the kernel offers no sleep state at all, not even `freeze` |
+| Journal storage | `Storage=volatile`, set by the vendor drop-in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf` |
+| Boots in the journal | **one**, and always one — a volatile journal starts empty at every boot |
 
 `POWER_OFF_ON_HALT=1` with `WAKE_ON_GPIO=0` is exactly the pair the official RTC
 documentation tells you to set, and it is already set, so **this decision requires no
@@ -44,6 +47,40 @@ sudo halt
 which "halts the board into a very low-power state, then wakes and restarts after 10
 minutes", drawing ~3 mA while down. → `raspberrypi/documentation`,
 `computers/raspberry-pi/rtc.adoc`.
+
+### The wake was attempted on 2026-10-06, and the board did not come back
+
+The operator ran the two documented lines that evening and reported that both commands work.
+They do: `sudo` accepted them and the driver took the write. The board still did not wake
+itself. What the host's own records show, read on 2026-10-07:
+
+```
+kernel: rpi-rtc soc@107c000000:rpi_rtc: setting system clock to 1970-01-01T00:00:14 UTC (14)
+systemd[1]: System time advanced to timestamp on /var/lib/systemd/timesync/clock: Tue 2026-10-06 23:22:33 CEST
+systemd-timesyncd[381]: Timed out waiting for reply from … (2.debian.pool.ntp.org).
+systemd-timesyncd[381]: Initial clock synchronization to Wed 2026-10-07 09:20:07 CEST.
+```
+
+`/proc/uptime` read 771 s at 09:32:12 CEST, so the board powered on at about **09:19:21** — ten
+hours after the halt, not the fifteen minutes the alarm was armed for. There is one boot in the
+journal and no second one to find.
+
+**The RTC came up at 14 seconds past the epoch.** That is the line that settles it. The counter
+was not running while the board was down, so the alarm register sharing its power domain was not
+holding a value either: nothing was waiting to fire, and the board came back when somebody
+pressed the button.
+
+Two causes fit, and this session cannot tell them apart:
+
+1. **The PSU was disconnected or switched off** during the window. The RTC is then on its own,
+   and with no coin cell fitted it loses everything — documented, expected, and nothing to fix
+   in software.
+2. **`POWER_OFF_ON_HALT=1` does not keep this board's RTC domain alive** without a cell, in
+   which case D1's mechanism cannot work on this Pi until one is fitted.
+
+The conclusion for this ADR is the same either way, and it is not the one the first draft
+assumed: **the alarm surviving the halt is unproven on this hardware.** The first draft wrote it
+down as a consequence that followed from the configuration. It is a precondition, and it is open.
 
 ### What "sleep" cannot mean
 
@@ -116,6 +153,12 @@ hours in summer here — which is the kind of mistake that is invisible until Oc
 left over from a previous cycle would power the board up again after it had been shut down
 on purpose.
 
+**And it refuses on an implausible clock.** The RTC can hand the kernel the epoch, measured
+above, after which systemd advances the clock to the mtime of
+`/var/lib/systemd/timesync/clock` — roughly *the moment of the last halt*. A window evaluated
+against that value is answering "is it night?" with last night's answer. D8 is the rule that
+follows from it.
+
 ### D4 — A window that would sleep through the briefing is refused, by both halves
 
 `[briefing] send_at` is `06:45`. A window that is in effect at that minute makes the only
@@ -179,6 +222,55 @@ alerts on them today, so the cost is cosmetic — and whoever adds offline alert
 read the schedule before paging, which is written down here because it is invisible until
 that day.
 
+### D8 — The enactor does nothing until the clock is synchronised
+
+`pi-sleep.service` reads the synchronisation state before anything else and exits without acting
+unless the clock is synchronised. This is not a refinement; without it the feature has a failure
+mode that strands the installation.
+
+The measured sequence on this Pi: the RTC hands the kernel `1970-01-01T00:00:14`, systemd
+advances the clock to the timestamp file's mtime — **23:22:33, the previous halt** — and NTP
+corrects it 46 s later. A minutely timer firing inside those 46 s asks whether 23:22 falls inside
+the sleep window, and for any plausible night schedule the answer is yes. The enactor arms an
+alarm and halts, seconds after waking. If the alarm does not survive the halt the board stays
+down; if it does, the cycle repeats at every boot. Either way the panel that would correct the
+schedule is behind the host that is now off.
+
+So the order inside one tick is: clock synchronised, schedule parsed, window evaluated, alarm
+written, alarm read back, halt. Every step short-circuits to "stay up", which is the only safe
+default — D6 already makes the inert default the derivable one.
+
+### D9 — A pinned `wakealarm` write joins the allowlist; `halt` never does
+
+Raised while this ADR was open: both documented commands were confirmed to work by hand, so
+should both become passwordless? They are not the same kind of thing, and the answer differs.
+
+**`/usr/bin/tee /sys/class/rtc/rtc0/wakealarm` is granted** to `michi`, as root, pinned to that
+one path. It is the half that diagnoses without committing anything: arm an alarm, read it back,
+clear it with a `0`, and find out whether this RTC holds a value across a power-off at all —
+which is precisely the question left open above. Its blast radius is one sysfs file whose driver
+takes an integer and rejects everything else, and a `0` undoes it. `install.sh` does not use it
+and it is no part of the deploy path: it is there so the open measurement stops needing a person
+at a keyboard.
+
+**`halt` is granted to nobody, and a test keeps it that way.** Three reasons, heaviest first:
+
+- **It is the one verb within this repository's reach whose failure is not recoverable over the
+  network.** Everything in the Pi skill's **Change** set self-recovers — a bad `restart` leaves
+  a unit to diagnose and a host that answers. A halt leaves nothing to ask, and on the evidence
+  above it needs a finger on a button in one specific room.
+- **Production never needs it.** D2 puts the enactor in a root unit, and root does not consult
+  sudoers. The entry would exist only so that an SSH session — or an agent holding that key —
+  can turn the platform off without being asked for a password.
+- **It would widen D5 on its own.** What carries D5 is that a forgery buys a *future, validated*
+  write. A passwordless `halt` anywhere on the box moves the honest answer toward "immediate",
+  and the grant would outlive the reasoning that let it in.
+
+`tests/test_install_allowlist.py` asserts that no power-off verb — `halt`, `poweroff`, `reboot`,
+`shutdown`, or `systemctl` carrying any of them — appears in the documented file for either
+principal. The decision is a mechanism and not a sentence, because the next agent to edit the
+allowlist is not guaranteed to have read this ADR first.
+
 ## Consequences
 
 **`install.sh`, the sudoers allowlist and `docs/MANUAL_STEPS.md` change together**, as they
@@ -186,12 +278,19 @@ already must — `tests/test_install_allowlist.py` compares the script's argumen
 against the documented file token by token, so the two new unit installs appear in both or
 CI fails.
 
-**The RTC has no battery, and that is the one unrecoverable case.** While the board is
-halted the RTC is powered from the PSU, so the alarm fires and the schedule works. Cut the
-mains during a window and the clock is lost: nothing wakes the board, and no amount of
-software helps. Fitting the official coin cell and setting
-`dtparam=rtc_bbat_vchg=3000000` is the fix; it is a hardware step for a person, it goes in
-`docs/MANUAL_STEPS.md` as unchecked, and this decision does not depend on it.
+**The RTC backup cell is a precondition, not an improvement.** The first draft said the alarm
+fires because the PSU powers the RTC through the halt, and that this decision did not depend on
+the battery. The measurement says otherwise: the one time it was tried, the RTC came up at the
+epoch and nothing fired. Fitting the official coin cell and setting
+`dtparam=rtc_bbat_vchg=3000000` is therefore a blocking item in `docs/MANUAL_STEPS.md`, and no
+part of this feature ships enabled on a Pi where a wake has never been observed.
+
+**Every wake starts with an empty journal.** `Storage=volatile` is the vendor default here, so
+the log views built in ADR 0005 lose their whole history at every boot — on a sleep cycle, and
+equally on an ordinary reboot today. That is a defect in the log views independent of this
+feature and it gets its own issue rather than a fix smuggled into this one. It is also why the
+evidence above had to be read from `/proc/uptime` and the timesync file: a sleep cycle leaves no
+journal behind to reconstruct.
 
 **The power button is the recovery path**, and it works regardless of `WAKE_ON_GPIO`
 on a Pi 5. Worth writing down because `WAKE_ON_GPIO=0` reads like it disables exactly that.
@@ -199,12 +298,14 @@ on a Pi 5. Worth writing down because `WAKE_ON_GPIO=0` reads like it disables ex
 **Nothing in the agent track is touched.** The agent does not learn about sleeping; it is
 stopped and started by the host coming and going, which is what systemd already handles.
 
-**One measurement is still open.** The alarm has never been fired on this box. The
-configuration is proven and the behaviour is not, and confirming it needs `sudo tee` into
-`wakealarm` and `sudo halt` — neither in the sudoers allowlist, neither in the Pi skill's
-observe set, so it is the operator's command and not an agent's. **This ADR does not move
-to `Accepted` until that cycle has been observed** and its output recorded in
-`docs/MANUAL_STEPS.md`.
+**The measurement was taken, and it failed.** The alarm was armed and the board halted, and it
+did not come back on its own. That is a better position than the first draft's — the mechanism
+is no longer unproven, it is proven not to work as the board is wired today — but it is further
+from `Accepted` rather than closer. **This ADR stays `Proposed` until a wake is observed**: the
+board down, nobody touching it, and a return read off `/proc/uptime` against the wall clock,
+since the journal cannot be the witness until it is made persistent. What has to happen first is
+a cell in the holder, or the PSU confirmed live across the whole window, and D9's `wakealarm`
+entry in place so the arming half can be repeated without a person.
 
 ## Alternatives considered
 
@@ -239,3 +340,9 @@ anybody looks for.
 **Letting the panel configure arbitrary `shutdown` times with no wake.** Rejected: a halt
 with no alarm is the one state the schedule cannot leave on its own (D3), so it is not
 offered as a setting.
+
+**Granting the operator a passwordless `sudo halt`** so that an agent could repeat the open
+measurement unattended. Rejected in D9, where the reasoning is. **Revisit if** a wake is ever
+observed to work reliably *and* something outside this room can power the board back on — a
+network-controlled socket on the PSU would do it, and would change the answer by removing the
+irrecoverable case rather than by accepting it.

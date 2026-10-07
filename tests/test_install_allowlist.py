@@ -21,6 +21,20 @@ STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 UNIT = "briefing-agent.service"
 INSTALLED = ("briefing-agent.service", "platform-ui.service", "home-monitoring.target")
 UNRESOLVED = "$"
+WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
+POWER = frozenset(
+    {
+        "halt",
+        "poweroff",
+        "reboot",
+        "shutdown",
+        "kexec",
+        "suspend",
+        "hibernate",
+        "hybrid-sleep",
+        "suspend-then-hibernate",
+    }
+)
 
 
 def block() -> str:
@@ -152,3 +166,21 @@ def test_the_colon_sudoers_reserves_is_escaped_in_the_documented_file() -> None:
     assert "/usr/bin/chown michi\\:briefing" in raw
     assert "/usr/bin/chown michi:briefing" not in raw
     assert ["chown", "michi:briefing", "/srv/home_monitoring/.env"] in granted(allowlist(), "root")
+
+
+def test_the_wake_alarm_write_is_pinned_to_the_one_sysfs_path() -> None:
+    allowed = granted(allowlist(), "root")
+
+    assert ["tee", WAKEALARM] in allowed
+    for command in allowed:
+        assert command[0] != "tee" or command == ["tee", WAKEALARM], command
+    assert "tee" not in {command[0] for command in granted(allowlist(), "briefing")}
+
+
+def test_no_power_off_verb_is_in_the_allowlist() -> None:
+    text = allowlist()
+
+    for runas in ("root", "briefing"):
+        for command in granted(text, runas):
+            offending = POWER & set(command)
+            assert not offending, f"granted to {runas}: {shlex.join(command)}"

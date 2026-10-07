@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from prompt_audit import (
     SKIPPED,
     Result,
     main,
+    run_command,
 )
 
 VERSION = "2.1.285 (Claude Code)\n"
@@ -136,3 +138,26 @@ def test_a_failed_run_is_not_a_skip(tmp_path: Path, capsys: pytest.CaptureFixtur
     captured = capsys.readouterr()
     assert "failed: Invalid API key" in captured.err
     assert "MANUAL_STEPS" not in captured.err
+
+
+def test_a_failure_reports_its_cause_rather_than_a_leading_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stderr = "Warning: no stdin data received in 3s, proceeding without it.\nRate limit reached\n"
+    run = Claude(VERSION, Result(1, "", stderr))
+    assert main(["prompt_audit.py", str(tmp_path)], run) == FAILED
+    assert "failed: Rate limit reached" in capsys.readouterr().err
+
+
+def test_claude_is_given_no_stdin_to_wait_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake(argv: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+        seen.update(options)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr("prompt_audit.subprocess.run", fake)
+    run_command([CLAUDE, "--version"], 1.0, tmp_path)
+    assert seen["stdin"] is subprocess.DEVNULL

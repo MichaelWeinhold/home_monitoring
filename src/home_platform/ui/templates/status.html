@@ -1,3 +1,10 @@
+{% set online = services | selectattr("state.value", "equalto", "online") | list | length %}
+{% set degraded = services | selectattr("state.value", "equalto", "degraded") | list | length %}
+<dl class="tally">
+  <div data-state="online"><dt>Online</dt><dd>{{ online }}</dd></div>
+  <div data-state="degraded"><dt>Degraded</dt><dd>{{ degraded }}</dd></div>
+  <div data-state="offline"><dt>Offline</dt><dd>{{ services | length - online - degraded }}</dd></div>
+</dl>
 {% if services %}
 <ul class="services">
   {% for status in services %}
@@ -11,5 +18,5 @@
   {% endfor %}
 </ul>
 {% else %}
-<p>No service has reported its status yet.</p>
+<p class="empty">No service has reported its status yet.</p>
 {% endif %}

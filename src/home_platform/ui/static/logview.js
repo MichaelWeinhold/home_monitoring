@@ -9,6 +9,10 @@
     return document.getElementById("log");
   }
 
+  function box() {
+    return document.getElementById("log-box");
+  }
+
   function trim(list) {
     var excess = list.children.length - CAP;
     if (excess <= 0) {
@@ -25,10 +29,17 @@
     }
   }
 
+  function follow() {
+    var scroller = box();
+    if (scroller && pinned) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
   document.addEventListener("scroll", function (event) {
-    var list = event.target;
-    if (list instanceof HTMLElement && list.id === "log") {
-      pinned = list.scrollHeight - list.scrollTop - list.clientHeight < PINNED_SLACK;
+    var scroller = event.target;
+    if (scroller instanceof HTMLElement && scroller.id === "log-box") {
+      pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < PINNED_SLACK;
     }
   }, true);
 
@@ -41,9 +52,7 @@
       list.setAttribute("sse-connect", "/logs/stream?after=" + encodeURIComponent(event.detail.lastEventId));
     }
     trim(list);
-    if (pinned) {
-      list.scrollTop = list.scrollHeight;
-    }
+    follow();
   });
 
   document.addEventListener("htmx:configRequest", function (event) {
@@ -59,10 +68,5 @@
     event.detail.parameters.before = first.getAttribute("data-cursor");
   });
 
-  document.addEventListener("DOMContentLoaded", function () {
-    var list = log();
-    if (list) {
-      list.scrollTop = list.scrollHeight;
-    }
-  });
+  document.addEventListener("DOMContentLoaded", follow);
 })();

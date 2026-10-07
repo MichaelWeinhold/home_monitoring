@@ -592,30 +592,36 @@ of the code and a credential on the machine — and the values only a person can
       Confirmed 2026-10-07: `Time zone: Europe/Berlin (CEST, +0200)`, `RTC in local TZ: no`,
       `System clock synchronized: yes`, `NTP service: active`. The RTC running UTC is what
       ADR 0008 D3 writes the wake alarm against.
-- [ ] ⚠️ Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
-      `/boot/firmware/config.txt`. `/sys/class/power_supply/` is empty and no charge voltage
-      is set, so there is no cell today — and on 2026-10-06 the RTC came up at
-      `1970-01-01T00:00:14` after a halt, which means it is not holding time across a
-      power-off as wired. **This blocks ADR 0008**: a wake alarm that does not survive the
-      halt leaves the board down until somebody presses the power button. → *The halt and
-      wake attempt on 2026-10-06* below.
+- [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
+      `/boot/firmware/config.txt`. `/sys/class/power_supply/` is empty and no charge voltage is
+      set, so there is no cell today, and on 2026-10-07 the RTC was measured coming up at
+      `1970-01-01T00:00:14` after an overnight power-off — expected without a cell, and the
+      reason this is worth doing. ⚠️ Needed by ADR 0008 for a schedule to survive a mains cut,
+      and the **first thing to try** if the wake test fails. → *What is known about halt and RTC
+      wake, as of 2026-10-07* below.
 
-### The halt and wake attempt on 2026-10-06
+### What is known about halt and RTC wake, as of 2026-10-07
 
-Asked for and run by the operator at the keyboard, not by an agent — `sudo halt` is in no
-allowlist and a non-interactive `ssh` has no terminal for a password. Recorded here because ADR
-0008 turns on the result.
+Needed by ADR 0008. Two separate things, and an earlier version of this section ran them
+together and got the conclusion wrong.
+
+**The two commands are permitted and parse.** Run by hand by the operator, at the keyboard,
+**about three months before 2026-10-07** — `sudo halt` is in no allowlist and a non-interactive
+`ssh` has no terminal for a password, so it is the operator's command and not an agent's:
 
 ```bash
 echo +900 | sudo tee /sys/class/rtc/rtc0/wakealarm
 sudo halt
 ```
 
-Both commands were accepted: `sudo` permitted them in an interactive session and the driver took
-the write. The board halted at **23:22:33 CEST** and **did not wake**. It came back at about
-**09:19:21** the next morning, by the power button.
+`sudo` accepted both and the driver took the write. ⚠️ **Nobody watched for the wake**, and no
+record of that cycle survives — the journal is volatile (#196), so there is nothing left to
+read. So this establishes that the commands work in the sense of being accepted, and **nothing
+about whether the board wakes.**
 
-Read back on 2026-10-07, from this boot's journal and `/proc/uptime`:
+**The power cycle of 2026-10-06 was an operator restart, not a wake test.** No alarm was armed.
+It is recorded here only because it is the one measurement of what the RTC does across a
+power-off, read on 2026-10-07:
 
 ```
 kernel: rpi-rtc soc@107c000000:rpi_rtc: setting system clock to 1970-01-01T00:00:14 UTC (14)
@@ -624,18 +630,39 @@ systemd-timesyncd[381]: Timed out waiting for reply from [2a03:4000:2:155:3::2]:
 systemd-timesyncd[381]: Initial clock synchronization to Wed 2026-10-07 09:20:07 CEST.
 ```
 
-`/proc/uptime` read `771.47` at 09:32:12 CEST, which puts the power-on ten hours after the halt
-rather than the fifteen minutes the alarm was armed for. `cat /proc/driver/rtc` then showed
-`alarm_IRQ: no` and `alrm_date: 1970-01-01`, and `/sys/class/rtc/rtc0/wakealarm` was empty.
+`/proc/uptime` read `771.47` at 09:32:12 CEST, so the board powered on at about **09:19:21**,
+and the previous boot was alive until at least **23:22:33** — ten hours down, by hand at both
+ends. `cat /proc/driver/rtc` then showed `alarm_IRQ: no` and `alrm_date: 1970-01-01`, and
+`/sys/class/rtc/rtc0/wakealarm` was empty.
 
-**The RTC came up at 14 seconds past the epoch**, so it was not counting while the board was
-down and the alarm register that shares its power domain held nothing. Either the PSU was off
-during the window, or `POWER_OFF_ON_HALT=1` does not keep this board's RTC alive without a cell.
-The item above is the fix to try first; until a wake is observed, ADR 0008 stays `Proposed`.
+Two things follow, and only two:
 
-⚠️ Note what this *also* shows: for 46 s after boot the clock read **23:22:33 of the previous
-evening** before NTP corrected it. Anything that decides whether to halt must check that the
-clock is synchronised first — ADR 0008 D8.
+- **The RTC came up at 14 seconds past the epoch**, so it was not counting while the board was
+  down. With no backup cell that is expected for a mains-off period, and it is consistent with
+  the board having been switched off at the wall. Whether the RTC survives a *halt with the PSU
+  live* — the case ADR 0008 D1 depends on — is still untested.
+- ⚠️ **For 46 s after boot the clock read 23:22:33 of the previous evening** before NTP corrected
+  it. That one needs no further measurement: it happens on any boot after a power-off. Anything
+  deciding whether to halt must check that the clock is synchronised first — ADR 0008 D8.
+
+- [ ] Run the wake test properly, with the PSU connected and switched on for the whole window —
+      that condition is the variable the cycle above did not control for. ADR 0008 stays
+      `Proposed` until it passes.
+
+      ```bash
+      sudo -k
+      echo +120 | sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
+      cat /sys/class/rtc/rtc0/wakealarm
+      sudo halt
+      ```
+
+      Confirm the second line prints a future epoch before halting — an armed alarm that did not
+      take is the one state nothing recovers from. Then leave the board alone for three minutes.
+      On return, `cat /proc/uptime` against `date` gives the real power-on time and
+      `cat /proc/driver/rtc` shows whether the alarm cleared; the journal cannot be the witness
+      until #196 is decided, because it starts empty. A return in about two minutes accepts
+      ADR 0008 D1. No return in five, and the RTC cell above is the next thing to try.
+
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 

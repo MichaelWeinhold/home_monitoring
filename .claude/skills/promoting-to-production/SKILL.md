@@ -27,15 +27,27 @@ directly; it only ever moves forward from `main`.
    checkout must be clean and on `production` before anything is pulled into it.
    `.claude/skills/using-the-raspberry-pi/SKILL.md` is how the Pi is reached at
    all.
-4. **Run `/doctor prompt-audit`** over the instruction files. `prompt-audit` is
-   an argument to the `/doctor` slash command — not a subcommand of the
-   `claude doctor` CLI, which has none — and it is interactive, so promotion is
-   where it runs rather than CI. Requires Claude Code v2.1.283 or later, where
-   the argument was added; below that version, note that it was skipped. It is
-   also skipped, with the same note, when the bundled `claude-api` skill it
-   hands off to is disabled: the command then reports its own absence and
-   audits nothing. It reads the instruction files only — `docs/` is outside its
-   scope, so `docs/MANUAL_STEPS.md` is still step 2's job.
+4. **Run `uv run python scripts/prompt_audit.py`** over the instruction files,
+   and read the report it prints. It runs `claude -p "/doctor prompt-audit"`
+   for you — `prompt-audit` is an argument to the `/doctor` slash command, not a
+   subcommand of the `claude doctor` CLI, which has none — so this step never
+   waits for a human to type a command. It stays out of CI because a runner has
+   no `claude` and the findings carry a confidence rather than a verdict.
+
+   Exit `0` means the audit ran: the report proposes edits and applies none, and
+   the tools it was given can only read, so nothing it suggested has already
+   happened. Taking a proposal is an ordinary issue and branch, not part of the
+   promotion. Exit `3` means it could not run at all — `claude` absent, below
+   v2.1.283, the bundled `claude-api` skill disabled, or an answer under ten
+   lines, which is the command describing its own absence rather than a report —
+   and the script names which; put that sentence in the promotion PR rather than
+   leaving the step silently unticked. Exit `1` is none of those: `claude -p`
+   itself failed, and that is a broken tool to fix, not a step to tick.
+   A report the run produced locally also covers
+   `~/.claude`, whose findings are the laptop's and nobody's PR here.
+
+   It reads the instruction files only — `docs/` is outside its scope, so
+   `docs/MANUAL_STEPS.md` is still step 2's job.
 
 ## The promotion
 

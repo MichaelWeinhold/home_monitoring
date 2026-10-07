@@ -71,8 +71,12 @@ The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, bui
 #23. A broker already runs on the Pi and **it is bound to loopback**, so platform
 alerting works today with none of the broker steps below taken. The rest of this section
 is about the sensor nodes, which cannot reach the broker until a LAN listener is opened.
-The one step that is not about them is the credential `.env` carries — it is a
-precondition of an install rather than of the listener, so it has its own subsection.
+They are **ESP32 / ESPHome / Zigbee class**, confirmed 2026-10-06 under #183, so they
+cannot join the tailnet and a listener on the LAN is the only way they reach the broker —
+binding `tailscale0` instead was considered and does not fit the hardware. They have
+nothing to publish to yet either: issue 187. The one step that is not about them is the
+credential `.env` carries — it is a precondition of an install rather than of the
+listener, so it has its own subsection.
 
 - [x] Confirm the broker is the only thing from the old setup still expected on the
       Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
@@ -84,6 +88,36 @@ precondition of an install rather than of the listener, so it has its own subsec
       only, with anonymous connections permitted, so `allow_anonymous` is in fact **on**.
       The old `radio-listener` reached the broker from the same host, which is why
       nobody noticed. → ADR 0002's amendment, #57.
+- [x] Re-measure it rather than citing the box above, which is what #183 asked for.
+      Done on 2026-10-06, and nothing has moved: the same two loopback listeners,
+      `conf.d` still holding only the packaged `README`, and only the package's
+      `.example` files where a `passwd` and an `acl` would be. mosquitto is 2.0.21-1 and
+      `dpkg -V mosquitto` is **silent**, so `mosquitto.conf` is the Debian default and
+      provably unedited — conffiles included, which is the part `ls` cannot tell you.
+      `ss -tnp | grep 1883` shows a client connected over `[::1]` while no password file
+      exists: the platform's own services, connecting anonymously. That is the
+      measurement the inference above was standing in for.
+- [x] Read it with the command rather than from `/etc`, which is what #183 built.
+      `check-broker` is not on the Pi until the next promotion, so this run is from the
+      laptop through an SSH local forward — the Pi's broker is loopback-bound and that is
+      the whole point. Done on 2026-10-06:
+      ```
+      $ ssh -f -N -L 18830:127.0.0.1:1883 rp5
+      $ MQTT_PORT=18830 uv run python -m home_platform.bus check-broker
+      profile     development
+      broker      localhost:18830
+      credential  none, and this profile allows an anonymous broker
+      anonymous   accepted
+      verdict     it accepts anonymous clients, so it enforces nothing
+      $ echo $?
+      0
+      ```
+      The forward changed nothing on the Pi: one anonymous CONNECT and DISCONNECT, no
+      publish and no subscribe. `credential none` is the laptop having no `.env`, not the
+      Pi having none — and it did not need one, because an **accepted anonymous
+      connection settles the verdict by itself**. That is the state the listener section
+      below starts from, and after it the same command has to print `it enforces
+      credentials, and this account is accepted`.
 
 ### The credential every platform service carries
 
@@ -122,7 +156,9 @@ with `allow_anonymous true` and no password file, mosquitto accepts a client tha
 credentials and ignores them. The pair sits unused in `.env` until the account exists, and
 the platform never has to gain a credential and lose the broker in the same minute.
 `uv run python -m home_platform.bus check-config` prints what is configured, and never a
-password.
+password. `check-broker` is the one that asks the broker instead of `.env`, and it is how
+the verification step below is read — it needs no `mosquitto-clients`, which this Pi does
+not have.
 
 ### Opening the listener to the LAN
 
@@ -163,9 +199,19 @@ one component whose entire job is to be trusted.
       **not** narrow it to the LAN address alone — the platform services connect to
       `localhost`, which would then need a second `listener 1883 127.0.0.1` beside it.
 - [ ] Restart mosquitto and verify all three, because a rule nobody tested is a rule
-      that is not there: `ss -tlnp | grep 1883` shows the LAN address, an anonymous
-      `mosquitto_sub` is **refused**, and a sensor account is **refused** on
-      `home/notify/telegram`.
+      that is not there: `ss -tln | grep 1883` shows the LAN address, an anonymous
+      connection is **refused**, and a sensor account is **refused** on
+      `home/notify/telegram`. The middle one is
+      `/srv/home_monitoring/.venv/bin/python -m home_platform.bus check-broker`, which
+      has to print **it enforces credentials, and this account is accepted** and exit
+      `0`. Read it before the other two: it connects twice, as the account in `.env` and
+      anonymously, and **only the anonymous refusal proves anything** — a broker with
+      `allow_anonymous true` accepts the credential and ignores it, so a working
+      connection is not evidence. Exit `1` is this account refused, which is every
+      platform service locked out, loopback included. Plain `ss -tlnp` asks for a
+      password now that `sudo` is an allowlist; `ss -tln` lists the ports and omits the
+      process names. The third check is the one that still needs
+      `sudo apt install mosquitto-clients` — an *Ask*, recorded here when it is run.
 - [ ] Confirm `MQTT_USERNAME` / `MQTT_PASSWORD` in `.env` are the account
       `mosquitto_passwd` just created, for every platform service, in the same sitting.
       `allow_anonymous false` applies to loopback clients too, so the services on the Pi
@@ -1067,11 +1113,18 @@ pipeline can do.
 - [ ] Any config change or console action the release needs is written into this
       file **before** the promotion, rather than discovered afterwards at 07:00.
 
-- [ ] Run `/doctor prompt-audit` in a Claude Code session at the repository
-      root. It reports instructions that contradict each other, that reference
-      files or commands which no longer exist, or that were written for older
-      models, and it proposes edits without applying any. It is interactive and
-      cannot run in CI, which is why it sits here and not in `checks.yml`.
+- [ ] Run `uv run python scripts/prompt_audit.py` at the repository root and
+      read the report. It reports instructions that contradict each other, that
+      reference files or commands which no longer exist, or that were written for
+      older models, and it proposes edits without applying any.
+
+      **Nobody types this command into a session.** The script runs
+      `claude -p "/doctor prompt-audit"` itself — measured on 2026-10-07 with
+      v2.1.285: the run completed without pausing once. What keeps it out of
+      `checks.yml` is not that it needs a terminal but that a runner has no
+      `claude` binary, no credential for one and no `~/.claude`, and that its
+      findings carry `High`/`Medium`/`Low` confidence rather than a pass or a
+      fail. → `docs/adr/0003-agent-steering.md`, D9.3.
 
       `prompt-audit` is an **argument to the `/doctor` slash command**, not a
       subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
@@ -1079,14 +1132,21 @@ pipeline can do.
       will be. `/doctor` recognises the argument and hands off to the bundled
       `claude-api` skill, which carries the audit itself.
 
-      Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
-      That is the release the argument was added in. Below it, and equally when
-      the bundled `claude-api` skill is disabled — `skillOverrides`,
-      `disableBundledSkills`, or `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the
-      command audits nothing and says so in one sentence. Either way the honest
-      thing is to note in the promotion PR that the audit was skipped and why,
-      rather than leaving the step silently unticked. A tick on this box means a
-      report was read, never that the command was typed.
+      Needs Claude Code **v2.1.283 or later** — the release the argument was
+      added in. Below it, and equally when the bundled `claude-api` skill is
+      disabled — `skillOverrides`, `disableBundledSkills`, or
+      `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the command audits nothing and says
+      so in one sentence. The script checks the version and the two it can read
+      deterministically, treats an answer too short to be a report as the same
+      thing, and exits `3` naming which; the honest thing is then to put that
+      sentence in the promotion PR rather than leaving the step silently
+      unticked. A tick on this box means a report was read, never that a command
+      exited `0`.
+
+      Run locally the audit also reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`
+      and the user-level skills, because they load into the same session. Those
+      findings affect every project on the laptop and are not this repository's
+      to fix — the 2026-10-07 run raised three of them.
 
       Its scope is the instruction files that load into a session: `CLAUDE.md`,
       `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,

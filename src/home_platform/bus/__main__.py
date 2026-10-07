@@ -1,13 +1,27 @@
 import argparse
+import asyncio
 import sys
 from pathlib import Path
 from typing import Final
 
+from home_platform.bus.mqtt import Attempt, Reach, Verdict, attempt_connection, verdict
 from home_platform.bus.settings import BrokerSettings, broker_settings
 from home_platform.bus.topics import BusError
 from home_platform.profile import Profile, ProfileError, resolve
 
-IDENTIFIER: Final = "check-config"
+EXIT: Final[dict[Verdict, int]] = {
+    Verdict.ENFORCED: 0,
+    Verdict.NOT_ENFORCED: 0,
+    Verdict.LOCKED_OUT: 1,
+    Verdict.UNREACHABLE: 2,
+}
+
+SUMMARY: Final[dict[Verdict, str]] = {
+    Verdict.ENFORCED: "it enforces credentials, and this account is accepted",
+    Verdict.NOT_ENFORCED: "it accepts anonymous clients, so it enforces nothing",
+    Verdict.LOCKED_OUT: "it enforces credentials and refuses this account",
+    Verdict.UNREACHABLE: "it could not be reached, so nothing is proven",
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -15,18 +29,48 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-config")
+    commands.add_parser("check-broker")
     return parser
+
+
+def credential_line(broker: BrokerSettings) -> str:
+    if broker.is_anonymous:
+        return "none, and this profile allows an anonymous broker"
+    length = len(broker.password or "")
+    return f"{broker.username}, with a password of {length} characters"
+
+
+def report(label: str, attempt: Attempt) -> None:
+    detail = f" — {attempt.detail}" if attempt.detail else ""
+    print(f"{label:<12}{attempt.reach}{detail}")
 
 
 def check_config(profile: Profile, broker: BrokerSettings) -> int:
     print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port}")
-    if broker.is_anonymous:
-        print("credential  none, and this profile allows an anonymous broker")
-    else:
-        length = len(broker.password or "")
-        print(f"credential  {broker.username}, with a password of {length} characters")
+    print(f"credential  {credential_line(broker)}")
     return 0
+
+
+async def check_broker(profile: Profile, broker: BrokerSettings) -> int:
+    print(f"profile     {profile}")
+    print(f"broker      {broker.host}:{broker.port}")
+    print(f"credential  {credential_line(broker)}")
+    if broker.is_anonymous:
+        credential = await attempt_connection(broker, anonymous=True)
+        anonymous = credential
+    else:
+        credential = await attempt_connection(broker)
+        report(f"as {broker.username}", credential)
+        anonymous = await attempt_connection(broker, anonymous=True)
+    report("anonymous", anonymous)
+    answer = verdict(credential, anonymous)
+    print(f"verdict     {SUMMARY[answer]}")
+    if answer is Verdict.NOT_ENFORCED and not broker.is_anonymous:
+        print("            the credential this platform offers was ignored, not checked")
+    if answer is Verdict.LOCKED_OUT and anonymous.reach is Reach.REFUSED:
+        print("            every platform service on this Pi is refused, loopback included")
+    return EXIT[answer]
 
 
 def main() -> int:
@@ -37,10 +81,12 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     try:
-        broker = broker_settings(IDENTIFIER, profile, Path(arguments.env_file))
+        broker = broker_settings(arguments.command, profile, Path(arguments.env_file))
     except BusError as error:
         print(error, file=sys.stderr)
         return 2
+    if arguments.command == "check-broker":
+        return asyncio.run(check_broker(profile, broker))
     return check_config(profile, broker)
 
 

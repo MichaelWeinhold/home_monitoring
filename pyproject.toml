@@ -48,6 +48,7 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # The preflight and the commit guard shell out on purpose, and both name their binary.
 "scripts/pi_preflight.py" = ["S603", "S607"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
+"scripts/prompt_audit.py" = ["S603", "S607"]
 ".claude/hooks/*.py" = ["S603", "S607"]
 "tests/test_git_commit_guard.py" = ["S603", "S607"]
 # S108 is the assertion that install.sh stages nothing in /tmp, not a use of it.

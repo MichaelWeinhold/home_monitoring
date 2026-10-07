@@ -650,11 +650,18 @@ Two things follow, and only two:
       `Proposed` until it passes.
 
       ```bash
-      sudo -k
-      echo +120 | sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
+      echo +120 | sudo tee /sys/class/rtc/rtc0/wakealarm
       cat /sys/class/rtc/rtc0/wakealarm
       sudo halt
       ```
+
+      ⚠️ **Interactive `sudo`, at the keyboard, with a password — not `sudo -n`.** An earlier
+      revision of this item opened with `sudo -k` and wrote the `tee` as `sudo -n`, which
+      conflated this measurement with the allowlist proof in the `BRIEFING_WAKE` item below.
+      They are separate tests and this one needs no allowlist entry at all: `sudo -n` can only
+      succeed once `BRIEFING_WAKE` is installed, so until then it answers
+      `sudo: a password is required` and no alarm is ever armed. Attempted that way on
+      2026-10-07 and it failed exactly so.
 
       Confirm the second line prints a future epoch before halting — an armed alarm that did not
       take is the one state nothing recovers from. Then leave the board alone for three minutes.
@@ -867,7 +874,10 @@ before any install whose point is to prove an entry matches. → #162.
       `reenable` and the two new `install` targets, and sudo refused none of them.
 - [ ] Re-install it with the `BRIEFING_WAKE` entry added under #18, by the same
       validate-before-install route. No deploy needs this entry, so nothing breaks while it is
-      missing — what is blocked without it is repeating the wake measurement ADR 0008 waits on:
+      missing, and the wake measurement above does not need it either — that one runs with an
+      interactive password. What this entry buys is arming the alarm **without a person at the
+      keyboard**, which is what makes the measurement repeatable and what ADR 0008 D9 grants it
+      for:
 
       ```bash
       sudo visudo -c -f ~/020_briefing-deploy

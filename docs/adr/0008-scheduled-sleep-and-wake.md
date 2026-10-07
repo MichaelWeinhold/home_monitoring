@@ -338,8 +338,8 @@ no longer as a prerequisite for believing this decision.
 the log views built in ADR 0005 lose their whole history at every boot — on a sleep cycle, and
 equally on an ordinary reboot today. That is a defect in the log views independent of this
 feature and it is #196 rather than a fix smuggled into this one. It is also why the evidence
-above had to be read from `/proc/uptime` and the timesync file, and why the test below cannot
-use a second boot entry as its witness: a power cycle leaves no journal behind to reconstruct.
+above had to be read from `/proc/uptime` and the timesync file, and why the observed wake had to
+be witnessed live rather than reconstructed afterwards: a power cycle leaves no journal behind.
 
 **The power button is the recovery path**, and it works regardless of `WAKE_ON_GPIO`
 on a Pi 5. Worth writing down because `WAKE_ON_GPIO=0` reads like it disables exactly that.

@@ -1,6 +1,6 @@
 ---
 name: using-the-raspberry-pi
-description: How an agent reaches the Raspberry Pi over SSH — run scripts/pi_preflight.py first, observe freely, change only through the deploy path, never print a secret, and say plainly when the Pi cannot be reached. Use whenever something on the Pi needs looking at or changing.
+description: How an agent reaches the Raspberry Pi over SSH — run scripts/pi_preflight.py first, observe freely, change only through the deploy path, never print a secret, reach it over the tailnet when mDNS does not resolve, and say plainly when it cannot be reached at all. Use whenever something on the Pi needs looking at or changing.
 ---
 
 # Reaching the Pi
@@ -153,11 +153,33 @@ The Pi holds `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`.
   into an issue, a PR, a commit message or a chat message without having read it
   first is not.
 
+## Off the home network, the tailnet is the way in
+
+`rasperypi5.local` is mDNS: it resolves on the home network and nowhere else, so
+off that network the preflight fails at check 1 saying so. The Pi has been on the
+tailnet since 2026-10-06, and **SSH over it is sanctioned** — the same alias, the
+same key and the same login over a different transport, so the borrowed session
+D1 decided on is unchanged and nothing new listens on the Pi.
+→ ADR 0004 D9, amended under #198.
+
+Two preconditions, neither of which this session may assume:
+
+1. **The laptop's tunnel is up.** It is off in its normal state, because it is
+   only wanted when the UI is, so `tailscale status` reading `Tailscale is
+   stopped` is the expected state and not a fault. Turning it on is the person's
+   — ask for it by name.
+2. **The alias resolves over the tailnet, and its host key is known under that
+   name.** The preflight reads the hostname out of `ssh -G <alias>` and connects
+   with `StrictHostKeyChecking=yes`, so both are `~/.ssh/config`'s to provide and
+   neither is in this repository. → `docs/MANUAL_STEPS.md`, *Reaching the Pi from
+   a laptop*.
+
+So off the home network the answer is **turn the tunnel on first**, never *it
+already works*. When a precondition is unmet, name which one and stop.
+
 ## When the Pi cannot be reached
 
-Say so and stop. `rasperypi5.local` is mDNS: it resolves on the home network and
-nowhere else, so off that network the preflight fails at check 1 and there is
-nothing to work around — there is no tunnel today.
+Say so and stop.
 
 **Never answer from memory about a host you could not reach.** A plausible
 answer about the Pi is worse than no answer, because something downstream acts

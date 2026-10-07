@@ -324,13 +324,20 @@ needs no Telegram bot and no unit of its own:
 
 ```bash
 uv run python -m home_platform.bus check-config   # host, port, account — never the password
+uv run python -m home_platform.bus check-broker   # connects, and reports what it found
 ```
 
 **Under `production` the broker credential is required**, and one half of it is refused in
 every profile. A development run talks to an anonymous local broker, so the difference
-comes from the profile rather than from a config key — architecture rule 5. The check is
-offline on purpose: it says the credential is configured, never that the broker would
-accept it. Putting it in `.env` is safe long before mosquitto knows the account, since an
+comes from the profile rather than from a config key — architecture rule 5. `check-config`
+is offline on purpose: it says the credential is configured, never that the broker would
+accept it. `check-broker` is the one that asks, by connecting twice — once with the
+credential, once without — because **only the anonymous refusal proves anything**. A
+broker with `allow_anonymous true` accepts a credential and ignores it, so a connection
+that works is not evidence that the account exists. It publishes nothing and subscribes to
+nothing, exits `1` when the account is refused and `2` when the broker cannot be reached,
+and the reason it exists is that the install-time check cannot tell a credential that is
+*present* from one that is *right*. Putting it in `.env` is safe long before mosquitto knows the account, since an
 anonymous broker ignores credentials it is offered, so the platform never has to gain a
 credential and lose its broker in the same minute. → `docs/MANUAL_STEPS.md`, *The
 credential every platform service carries*; #103.

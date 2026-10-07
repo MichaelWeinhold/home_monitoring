@@ -215,6 +215,30 @@ than against the one this ADR used to assert. And **`allow_anonymous false` bind
 clients too**, so the platform's own services need their credentials in the same sitting
 as the listener; they are not grandfathered in by being local.
 
+> **Split on 2026-10-07 under issue 205.** "One console change" has been taken apart, and
+> only the first half applied: `/etc/mosquitto/conf.d/auth.conf` carries `allow_anonymous
+> false` and a `password_file`, the `platform` account exists, and **no listener was
+> opened** — the broker is still on `127.0.0.1:1883` and `[::1]:1883`.
+>
+> This does not weaken the decision, because the order is what D8 protects rather than the
+> simultaneity. The forbidden state is a broker that listens before it authenticates; a
+> broker that authenticates while listening to nobody is the same state as before, minus a
+> credential nobody could have used remotely anyway. What the bundling was for is the
+> *other* consequence above — that `allow_anonymous false` cuts off loopback clients too —
+> and that risk was taken deliberately and verified: `check-broker` reported `as platform
+> accepted` with `anonymous refused`, and `platform-ui` reconnected after six restarts.
+>
+> Two reasons to split it. The ACL cannot land alone — with no `platform` rule it denies
+> this platform's own services everything — and the sensor accounts it exists to confine do
+> not exist yet, nor does the topic they would be confined to (issue 187). And the
+> credential half is the half that can break the Pi silently, so doing it on its own, with
+> the services watched, is cheaper than doing it in the same minute as a port opening.
+>
+> **The second half is still owed**, and the condition is unchanged: the ACL and the
+> `listener` line go on together, never the listener alone. `docs/MANUAL_STEPS.md`,
+> *Opening the listener to the LAN*, holds what is left, and its first box now creates
+> sensor accounts only.
+
 ### D9 — `aiomqtt` is the client
 
 Async, typed, maintained, a thin wrapper over paho. The repo is already async, and a

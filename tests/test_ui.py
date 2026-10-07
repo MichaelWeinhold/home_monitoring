@@ -1,6 +1,8 @@
 import asyncio
+import re
 from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
@@ -15,7 +17,7 @@ from home_platform.bus.contracts import ServiceState, SystemStatus, service_stat
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.presence import offline_will
-from home_platform.ui.app import PACKAGE, ago, build_app, event, since, status_strip
+from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Entry, JournalError, Priority, cursor
 from home_platform.ui.server import HOST, PORT, server_config
@@ -25,7 +27,6 @@ AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
 LOCAL_AT = AT.astimezone()
 LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
 IN_TWO_DAYS = LATER_TODAY + timedelta(days=2)
-STATIC = PACKAGE / "static"
 
 
 def status(
@@ -227,6 +228,33 @@ def test_the_app_serves_its_own_assets(name: str) -> None:
 
     assert response.status_code == 200
     assert response.content == (STATIC / name).read_bytes()
+
+
+@pytest.mark.parametrize("path", ["/", "/logs"])
+def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
+    html = client().get(path).text
+    urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
+
+    assert urls
+    for url in urls:
+        name, _, version = url.partition("/static/")[2].partition("?v=")
+        assert version == sha256((STATIC / name).read_bytes()).hexdigest()[:12], url
+
+
+def test_a_versioned_asset_is_cached_as_immutable() -> None:
+    html = client().get("/").text
+    url = re.findall(r'href="(/static/platform\.css[^"]*)"', html)[0]
+
+    response = client().get(url)
+
+    assert response.status_code == 200
+    assert "immutable" in response.headers["cache-control"]
+
+
+def test_an_unversioned_asset_is_revalidated() -> None:
+    response = client().get("/static/platform.css")
+
+    assert response.headers["cache-control"] == "no-cache"
 
 
 async def test_closing_the_board_ends_every_change_stream() -> None:

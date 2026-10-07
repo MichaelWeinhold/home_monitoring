@@ -1,8 +1,10 @@
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from functools import cache
+from hashlib import sha256
 from pathlib import Path
 from typing import Final
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -11,6 +13,7 @@ from starlette.responses import Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
+from starlette.types import Scope
 
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
@@ -19,6 +22,7 @@ from home_platform.ui.journal import PAGE, Entry, Journal, JournalError, cursor
 from home_platform.ui.status import StatusBoard
 
 PACKAGE: Final = Path(__file__).resolve().parent
+STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
@@ -28,6 +32,7 @@ HEADERS: Final = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
+IMMUTABLE: Final = "public, max-age=31536000, immutable"
 
 
 def ago(at: datetime, now: datetime) -> str:
@@ -68,6 +73,23 @@ def unit(name: str) -> str:
     return name.removesuffix(".service")
 
 
+@cache
+def version(name: str) -> str:
+    return sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+
+
+def asset(name: str) -> str:
+    return f"/static/{name}?v={version(name)}"
+
+
+class Assets(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        versioned = "v" in parse_qs(bytes(scope["query_string"]).decode("latin-1"))
+        response.headers["Cache-Control"] = IMMUTABLE if versioned else "no-cache"
+        return response
+
+
 templates: Final = Jinja2Templates(directory=PACKAGE / "templates")
 templates.env.filters["ago"] = ago
 templates.env.filters["since"] = since
@@ -76,6 +98,7 @@ templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
 templates.env.filters["unit"] = unit
 templates.env.globals["pages"] = PAGES
+templates.env.globals["asset"] = asset
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -192,6 +215,6 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),
-            Mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static"),
+            Mount("/static", Assets(directory=STATIC), name="static"),
         ]
     )

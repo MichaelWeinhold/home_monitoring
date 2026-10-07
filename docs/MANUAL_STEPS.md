@@ -305,9 +305,17 @@ no `StandardOutput=append:…` on either unit, and `LogRateLimitIntervalSec=0` o
 `tests/test_install_script.py` asserts them over every unit file, so a third unit cannot
 land without them. The third setting is `journald.conf`, which no deploy touches.
 
-- [ ] `SystemMaxUse=` in `journald.conf` sized against the Log2Ram volume, since
-      `/var/log/journal` lives on it. Without it journald sizes itself against the
-      volume it finds, which is RAM here.
+- [ ] ⚠️ **The premise of this item was wrong, measured 2026-10-07 under #18.** There is no
+      Log2Ram on this Pi — `systemctl is-enabled log2ram` answers `not-found` and
+      `findmnt /var/log` puts it on `/dev/mmcblk0p2`, the SD card. What makes the journal
+      volatile is the vendor drop-in
+      `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, which sets
+      `Storage=volatile`: `journalctl --header` reports the active file as
+      `/run/log/journal/<machine-id>/system.journal`, `/var/log/journal` is empty, and
+      `journalctl --list-boots` lists exactly **one** boot however many there have been. So
+      the knob is `RuntimeMaxUse=` and not `SystemMaxUse=`, and the question underneath it is
+      whether the log views of ADR 0005 may lose their whole history at every boot — which is
+      **#196**, where it is decided. → ADR 0008, *Consequences*.
 
 ## LLM providers
 
@@ -579,8 +587,107 @@ of the code and a credential on the machine — and the values only a person can
       there; the value was never displayed.
 - [ ] Set `latitude` / `longitude` in `config.toml`. ⚠️ Still the Munich placeholder
       `48.1372, 11.5756`, so today's weather is for the wrong place.
-- [ ] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
+- [x] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
       logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
+      Confirmed 2026-10-07: `Time zone: Europe/Berlin (CEST, +0200)`, `RTC in local TZ: no`,
+      `System clock synchronized: yes`, `NTP service: active`. The RTC running UTC is what
+      ADR 0008 D3 writes the wake alarm against.
+- [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
+      `/boot/firmware/config.txt`. `/sys/class/power_supply/` is empty and no charge voltage is
+      set, so there is no cell today, and on 2026-10-07 the RTC was measured coming up at
+      `1970-01-01T00:00:14` after an overnight power-off — expected without a cell, and the
+      reason this is worth doing. ⚠️ Needed by ADR 0008 only for a schedule to survive a **mains
+      cut** — not for the wake itself, which was observed working without a cell on 2026-10-07,
+      the RTC having kept correct time across a halt with the PSU live. → *What is known about
+      halt and RTC wake, as of 2026-10-07* below.
+
+### What is known about halt and RTC wake, as of 2026-10-07
+
+Needed by ADR 0008. Two separate things, and an earlier version of this section ran them
+together and got the conclusion wrong.
+
+**The two commands are permitted and parse.** Run by hand by the operator, at the keyboard,
+**about three months before 2026-10-07** — `sudo halt` is in no allowlist and a non-interactive
+`ssh` has no terminal for a password, so it is the operator's command and not an agent's:
+
+```bash
+echo +900 | sudo tee /sys/class/rtc/rtc0/wakealarm
+sudo halt
+```
+
+`sudo` accepted both and the driver took the write. ⚠️ **Nobody watched for the wake**, and no
+record of that cycle survives — the journal is volatile (#196), so there is nothing left to
+read. So this establishes that the commands work in the sense of being accepted, and **nothing
+about whether the board wakes.**
+
+**The power cycle of 2026-10-06 was an operator restart, not a wake test.** No alarm was armed.
+It is recorded here only because it is the one measurement of what the RTC does across a
+power-off, read on 2026-10-07:
+
+```
+kernel: rpi-rtc soc@107c000000:rpi_rtc: setting system clock to 1970-01-01T00:00:14 UTC (14)
+systemd[1]: System time advanced to timestamp on /var/lib/systemd/timesync/clock: Tue 2026-10-06 23:22:33 CEST
+systemd-timesyncd[381]: Timed out waiting for reply from [2a03:4000:2:155:3::2]:123 (2.debian.pool.ntp.org).
+systemd-timesyncd[381]: Initial clock synchronization to Wed 2026-10-07 09:20:07 CEST.
+```
+
+`/proc/uptime` read `771.47` at 09:32:12 CEST, so the board powered on at about **09:19:21**,
+and the previous boot was alive until at least **23:22:33** — ten hours down, by hand at both
+ends. `cat /proc/driver/rtc` then showed `alarm_IRQ: no` and `alrm_date: 1970-01-01`, and
+`/sys/class/rtc/rtc0/wakealarm` was empty.
+
+Two things follow, and only two:
+
+- **The RTC came up at 14 seconds past the epoch**, so it was not counting while the board was
+  down. With no backup cell that is expected for a mains-off period, and it is consistent with
+  the board having been switched off at the wall. Whether the RTC survives a *halt with the PSU
+  live* — the case ADR 0008 D1 depends on — is still untested.
+- ⚠️ **For 46 s after boot the clock read 23:22:33 of the previous evening** before NTP corrected
+  it. That one needs no further measurement: it happens on any boot after a power-off. Anything
+  deciding whether to halt must check that the clock is synchronised first — ADR 0008 D8.
+
+- [x] **The board woke itself. Run 2026-10-07 at 21:34:34 CEST and it passed**, with the PSU
+      connected and switched on for the whole window — the condition the cycle above did not
+      control for. ADR 0008 is `Accepted` on the strength of it. To repeat it:
+
+      ```bash
+      echo +120 | sudo tee /sys/class/rtc/rtc0/wakealarm
+      cat /sys/class/rtc/rtc0/wakealarm
+      sudo halt
+      ```
+
+      ⚠️ **Interactive `sudo`, at the keyboard, with a password — not `sudo -n`.** An earlier
+      revision of this item opened with `sudo -k` and wrote the `tee` as `sudo -n`, which
+      conflated this measurement with the allowlist proof in the `BRIEFING_WAKE` item below.
+      They are separate tests and this one needs no allowlist entry at all: `sudo -n` can only
+      succeed once `BRIEFING_WAKE` is installed, so until then it answers
+      `sudo: a password is required` and no alarm is ever armed. Attempted that way first on
+      2026-10-07 and it failed exactly so, which is how the two got separated.
+
+      Confirm the second line prints a future epoch before halting — an armed alarm that did not
+      take is the one state nothing recovers from. On 2026-10-07 `+120` read back as
+      `1791401674`, so the driver resolves the relative form into an absolute epoch itself. Then
+      leave the board alone for three minutes.
+
+      What was measured on return, with `date`, `/proc/uptime`, `/proc/driver/rtc`,
+      `systemd-analyze` and `timedatectl`:
+
+      | What | Measured |
+      |---|---|
+      | Kernel start after the alarm fired | ~12.6 s — bootloader and firmware, before uptime begins |
+      | Boot | `1.710s` kernel + `12.435s` userspace = 14.146 s |
+      | `ssh` answering | 29 s after the alarm epoch |
+      | `System clock synchronized` | still `no` at uptime 27 s, `yes` at uptime 51 s |
+      | RTC across the halt | kept counting — `rtc_date: 2026-10-07`, correct on return |
+      | Alarm afterwards | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty |
+
+      So the alarm fires, the board powers itself back on, the alarm clears itself, and the RTC
+      does hold time across a halt when the PSU stays live — which is the case the mains-off
+      cycle above left untested. ⚠️ The clock is **not** reported synchronised for the first
+      ~51 s even though the RTC had kept it correctly; anything deciding whether to halt must
+      wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
+      `journalctl --list-boots` showed one boot, as #196 describes.
+
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
@@ -679,9 +786,10 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl stop home-monitoring.target, \
     /usr/bin/systemctl restart home-monitoring.target
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
+Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_CTL
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_CTL, BRIEFING_WAKE
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
 ```
 
@@ -690,7 +798,7 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Seven things about that file are deliberate:
+Eight things about that file are deliberate:
 
 - **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
   the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
@@ -720,6 +828,16 @@ Seven things about that file are deliberate:
   and the `sudo install` that copies it, and root then installs that unit. That the staged path
   is writable by `michi` grants nothing new — anything running as `michi` can already use every
   verb in this file — and what the move buys is that no *other* account can win that race.
+- **`BRIEFING_WAKE` is the only entry no deploy uses, and `halt` is deliberately not beside
+  it.** Added 2026-10-07 under #18. It arms and clears the RTC wake alarm so that the
+  measurement ADR 0008 is waiting on can be repeated without a person at the keyboard; the
+  driver takes an integer on that one path and rejects everything else, and a `0` clears it, so
+  the whole blast radius is one sysfs file. `halt` is the other half of the documented wake
+  recipe and is **not** granted to anybody, because it is the one verb in reach here whose
+  failure cannot be undone over the network — the board sits in the low-power state until
+  somebody presses the button. ADR 0008 D9 holds the reasoning, and
+  `tests/test_install_allowlist.py` asserts that no power-off verb ever appears in this block,
+  so the decision does not depend on the next agent having read the ADR.
 - **`BRIEFING_REPAIR` pins the deployment checkout by name**, because sudoers matches a literal
   argument vector and `chmod` with a free argument is root. The cost is a coupling worth
   knowing: **moving the deployment checkout means editing this file too**, or the next deploy
@@ -772,6 +890,25 @@ before any install whose point is to prove an entry matches. → #162.
       `/home/michi/020_briefing-deploy: parsed OK` on the first draft; after installing it
       `visudo -c` read seven files, every one `parsed OK`. The deploy that followed used
       `reenable` and the two new `install` targets, and sudo refused none of them.
+- [ ] Re-install it with the `BRIEFING_WAKE` entry added under #18, by the same
+      validate-before-install route. No deploy needs this entry, so nothing breaks while it is
+      missing, and the wake measurement above does not need it either — that one runs with an
+      interactive password. What this entry buys is arming the alarm **without a person at the
+      keyboard**, which is what makes the measurement repeatable and what ADR 0008 D9 grants it
+      for:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      ```
+
+      ⚠️ Confirmed **not installed** as of 2026-10-07: during the wake test above,
+      `sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm` answered
+      `sudo: a password is required`. Run `sudo -k` first and then that same command with
+      `</dev/null`, or the entry is not proven — `010_global-tty`'s warm timestamp satisfies
+      `sudo -n` for everything and the allowlist is not consulted at all. → #162, and the
+      paragraph above.
 
       ⚠️ **This did not happen, and `sudo -n -l` is what says so.** Read on 2026-10-06 at
       19:00, the live file is 1476 bytes with mtime `18:22:54` — the first draft's byte count —

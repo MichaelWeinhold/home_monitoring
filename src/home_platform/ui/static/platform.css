@@ -18,101 +18,169 @@
 [data-state="offline"] { --state: var(--state-offline); }
 
 body > header.bar {
-  padding-bottom: 0;
-}
-
-.bar nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.bar a {
-  display: flex;
-  align-items: center;
-  min-height: var(--touch);
+  gap: 0.5rem;
+  max-width: none;
   margin: 0;
-  text-decoration: none;
+  padding: 0.25rem max(0.5rem, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  background: var(--pico-background-color);
+}
+
+.bar,
+.drawer > article {
+  --ink: var(--pico-color);
+  --wash: color-mix(in srgb, var(--pico-color) 8%, transparent);
+}
+
+.icon {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.burger,
+.drawer .close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pico-border-radius);
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+}
+
+.burger:hover,
+.drawer .close:hover {
+  color: var(--ink);
+  background: var(--wash);
 }
 
 .brand {
   font-weight: 700;
   color: var(--pico-h1-color);
+  text-decoration: none;
 }
 
-.bar ul {
+.bar .viewer {
+  margin: 0 0 0 auto;
+  padding-right: 0.5rem;
+  overflow: hidden;
+  font-size: 0.8em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--pico-muted-color);
+}
+
+dialog.drawer {
+  justify-content: flex-start;
+  align-items: stretch;
+}
+
+.drawer > article {
+  display: flex;
+  flex-direction: column;
+  width: min(18rem, 85vw);
+  height: 100%;
+  max-height: none;
   margin: 0;
   padding: 0;
-  list-style: none;
+  border-radius: 0;
+  overflow-y: auto;
+  animation: slide-in 160ms ease-out;
 }
 
-.bar li {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.links {
-  display: none;
-}
-
-.menu {
-  position: relative;
-  margin: 0;
-}
-
-.menu summary {
+.drawer > article > header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.drawer nav {
+  display: block;
+  flex: 1;
+  padding: 0.5rem;
+}
+
+.drawer nav ul {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+}
+
+.drawer nav li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   min-height: var(--touch);
-  padding: 0 0.875rem;
-  border: 1px solid var(--pico-muted-border-color);
+  margin: 0;
+  padding: 0 0.75rem;
   border-radius: var(--pico-border-radius);
-  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
 }
 
-.menu[open] > summary {
-  margin-bottom: 0;
+.drawer nav a:hover {
+  color: var(--ink);
+  background: var(--wash);
 }
 
-.menu ul {
-  display: block;
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  right: 0;
-  z-index: 10;
-  min-width: 12rem;
-  padding: 0.375rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
-  box-shadow: var(--pico-card-box-shadow);
-}
-
-.menu li,
-.links li {
-  display: block;
-}
-
-.menu a,
-.links a {
-  padding: 0 0.875rem;
-  border-radius: var(--pico-border-radius);
-  color: var(--pico-color);
-}
-
-.bar a[aria-current="page"] {
+.drawer nav a[aria-current="page"] {
   font-weight: 600;
   color: var(--pico-primary);
   background: color-mix(in srgb, var(--pico-primary) 12%, transparent);
 }
 
-.viewer {
-  margin: 0.25rem 0 0;
+.drawer > article > footer {
+  margin: 0;
+  padding: 0.75rem 1rem;
   font-size: 0.8em;
-  color: var(--pico-muted-color);
+  text-align: left;
   overflow-wrap: anywhere;
+  color: var(--pico-muted-color);
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.drawer > article > footer p {
+  margin: 0;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer > article {
+    animation: none;
+  }
 }
 
 main hgroup {
@@ -317,16 +385,6 @@ body.fill > main {
 }
 
 @media (min-width: 48rem) {
-  .links {
-    display: flex;
-    gap: 0.25rem;
-    margin-left: auto;
-  }
-
-  .menu {
-    display: none;
-  }
-
   .log-head,
   .row {
     display: grid;

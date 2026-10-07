@@ -26,7 +26,7 @@ STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
-PAGES: Final = (("/", "Dashboard"), ("/logs", "Logs"))
+PAGES: Final = (("/", "Dashboard", "dashboard"), ("/logs", "Logs", "logs"))
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",

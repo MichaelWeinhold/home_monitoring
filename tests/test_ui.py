@@ -310,7 +310,7 @@ def test_an_event_carries_its_id_first() -> None:
 def test_the_page_renders_the_newest_records_and_streams_from_the_last() -> None:
     journal = FakeJournal(newest=[log_entry(1), log_entry(2, "<b>bold</b>")])
 
-    text = client(journal=journal).get("/").text
+    text = client(journal=journal).get("/logs").text
 
     assert text.index("message 1") < text.index("&lt;b&gt;bold&lt;/b&gt;")
     assert "<b>bold</b>" not in text
@@ -319,7 +319,7 @@ def test_the_page_renders_the_newest_records_and_streams_from_the_last() -> None
 
 
 def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/").text
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
 
     assert "hidden>Load older</button>" in text
     assert '<small class="log-start">Start of the boot</small>' in text
@@ -328,18 +328,18 @@ def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
 def test_a_full_first_page_offers_older_records() -> None:
     journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
 
-    text = client(journal=journal).get("/").text
+    text = client(journal=journal).get("/logs").text
 
     assert 'hx-swap="afterbegin">Load older</button>' in text
     assert '<small class="log-start" hidden>' in text
 
 
 def test_an_empty_journal_streams_from_now() -> None:
-    assert 'sse-connect="/logs/stream"' in client().get("/").text
+    assert 'sse-connect="/logs/stream"' in client().get("/logs").text
 
 
 def test_without_the_journal_the_page_says_so_and_opens_no_stream() -> None:
-    text = client(journal=FakeJournal(missing=True)).get("/").text
+    text = client(journal=FakeJournal(missing=True)).get("/logs").text
 
     assert "The journal is not available: systemd needs the Raspberry Pi" in text
     assert "/logs/stream" not in text
@@ -428,4 +428,62 @@ def test_a_journal_failure_on_an_older_page_is_a_bad_request() -> None:
 def test_a_record_carries_its_priority_for_the_stylesheet() -> None:
     journal = FakeJournal(newest=[log_entry(1, priority=Priority.ERROR)])
 
-    assert 'data-priority="3"' in client(journal=journal).get("/").text
+    assert 'data-priority="3"' in client(journal=journal).get("/logs").text
+
+
+def test_the_dashboard_carries_no_log() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/").text
+
+    assert "message 1" not in text
+    assert "/logs/stream" not in text
+    assert "logview.js" not in text
+
+
+async def test_the_dashboard_tallies_the_services_by_state() -> None:
+    board = StatusBoard()
+    await board.record("a", status("a"))
+    await board.record("b", status("b"))
+    await board.record("c", status("c", ServiceState.OFFLINE))
+
+    text = client(board).get("/").text
+
+    assert '<div data-state="online"><dt>Online</dt><dd>2</dd></div>' in text
+    assert '<div data-state="degraded"><dt>Degraded</dt><dd>0</dd></div>' in text
+    assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
+
+
+@pytest.mark.parametrize(("path", "label"), [("/", "Dashboard"), ("/logs", "Logs")])
+def test_every_page_links_every_page_and_marks_its_own(path: str, label: str) -> None:
+    text = client().get(path).text
+
+    assert f'<a href="{path}" aria-current="page">{label}</a>' in text
+    assert text.count('aria-current="page"') == 2
+    assert '<a href="/">Dashboard</a>' in text or path == "/"
+    assert '<a href="/logs">Logs</a>' in text or path == "/logs"
+
+
+def test_the_log_page_fills_the_window_and_scrolls_inside_its_box() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
+
+    assert '<body class="page fill">' in text
+    assert '<div id="log-box" class="log-box" role="table"' in text
+    assert "logview.js" in text
+
+
+def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
+    text = (
+        client(journal=FakeJournal(newest=[log_entry(1, priority=Priority.WARNING)]))
+        .get("/logs")
+        .text
+    )
+
+    assert text.count('role="columnheader"') == 4
+    assert '<span role="cell" class="level">warning</span>' in text
+    assert '<span role="cell" class="unit" title="platform-ui.service">platform-ui</span>' in text
+
+
+def test_the_stylesheet_is_mobile_first() -> None:
+    css = (STATIC / "platform.css").read_text(encoding="utf-8")
+
+    assert "max-width" not in css
+    assert "@media (min-width" in css

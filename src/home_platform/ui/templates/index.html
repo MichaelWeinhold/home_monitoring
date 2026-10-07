@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
 {% block main %}
-<section>
-  <h2>Services</h2>
-  <div id="status" hx-ext="sse" sse-connect="/status/stream" sse-swap="status">
-    {% include "status.html" %}
-  </div>
-</section>
-{% include "logs.html" %}
+<hgroup>
+  <h1>Dashboard</h1>
+  <p>What is running on the Pi, live.</p>
+</hgroup>
+<div id="status" hx-ext="sse" sse-connect="/status/stream" sse-swap="status">
+  {% include "status.html" %}
+</div>
 {% endblock %}

@@ -240,6 +240,14 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 
+**The UI is two pages behind one menu.** `/` is the dashboard — the service status, tallied
+and carded, live over `/status/stream` — and `/logs` is the log view above, alone on its
+page, in a box that fills the window and scrolls inside itself while the page does not.
+`PAGES` in `home_platform.ui.app` lists them, and a page for #7 or #18 is added there with
+its content, never ahead of it. `platform.css` is mobile first: it is written for the
+narrowest screen and widened with `min-width` queries only, and a test refuses a
+`max-width` in it. → #190.
+
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so the service account needs no `uv`, no

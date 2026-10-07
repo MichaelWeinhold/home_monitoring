@@ -1,7 +1,7 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by root and only configured by the UI
 
 - **Status:** Proposed
-- **Date:** 2026-10-06
+- **Date:** 2026-10-06, revised 2026-10-07
 - **Issue:** #18
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
@@ -87,7 +87,6 @@ of the previous boot — and NTP corrected it at 09:20:07. This one needs no fur
 it happens on any boot that follows a power-off, it is reproducible, and it is what D8 exists
 for.
 
-
 ### What "sleep" cannot mean
 
 There is no suspend-to-RAM on a Pi. Nothing is resumed: the board is halted, the PMIC
@@ -167,20 +166,24 @@ follows from it.
 
 ### D4 — A window that would sleep through the briefing is refused, by both halves
 
-`[briefing] send_at` is `06:45` in `config.example.toml`. ⚠️ That is the example value, not a
-measured one — the Pi's real `config.toml` is not in the observe set of
-`.claude/skills/using-the-raspberry-pi/SKILL.md`, and the agent logs the timezone it resolved
-but not the send time, so this session could not confirm it. Nothing here depends on the
-number: the enactor and the form both read `send_at` from the configuration, and `06:45` below
-is only the illustration. A window that is in effect at that minute makes the only
-thing this platform produces vanish with no error anywhere. So the schedule is validated
-against `send_at` plus a wake margin, and it is validated **twice**: in the panel, where it
-is a form error a person can read, and in the enactor, which refuses to halt into such a
-window whatever the file says. The enactor's copy is the one that counts — it is the half
-that cannot be reached by forging an identity.
+A window that is in effect at the minute the briefing is sent makes the only thing this
+platform produces vanish with no error anywhere. So the schedule is validated against
+`send_at` plus a wake margin, and it is validated **twice**: in the panel, where it is a form
+error a person can read, and in the enactor, which refuses to halt into such a window whatever
+the file says. The enactor's copy is the one that counts — it is the half that cannot be
+reached by forging an identity.
 
-The margin is **10 minutes**, against a 14.4 s measured boot. The slack is not for systemd;
-it is for NTP to resynchronise and for the agent to reach the point where it can send.
+The margin is **10 minutes**, against a boot measured at 14.4 s and 19.0 s on two days. The
+slack is not for systemd; it is for NTP to resynchronise — 46 s of it, measured — and for the
+agent to reach the point where it can send.
+
+⚠️ **The send time itself is read from the configuration, never written into this design.**
+`config.example.toml` has `send_at = "06:45"` and that is the number used for illustration
+throughout, but it is the example value and not a measured one: the Pi's real `config.toml` is
+not in the observe set of `.claude/skills/using-the-raspberry-pi/SKILL.md`, and the agent logs
+the timezone it resolved but not the send time, so this session could not confirm what the Pi
+actually sends at. Both halves of the validation read the live value, so a different one costs
+nothing — but an implementation that hard-codes `06:45` is wrong.
 
 ### D5 — ADR 0005 D7 is amended: the UI may write a future schedule, and may not halt
 
@@ -253,8 +256,9 @@ default — D6 already makes the inert default the derivable one.
 
 ### D9 — A pinned `wakealarm` write joins the allowlist; `halt` never does
 
-Raised while this ADR was open: both documented commands were confirmed to work by hand, so
-should both become passwordless? They are not the same kind of thing, and the answer differs.
+Raised while this ADR was open: both documented commands have been run by hand and accepted, so
+should both become passwordless? They are not the same kind of thing, and the answer differs —
+and note that "accepted" is all that hand-run established, per the section above.
 
 **`/usr/bin/tee /sys/class/rtc/rtc0/wakealarm` is granted** to `michi`, as root, pinned to that
 one path. It is the half that diagnoses without committing anything: arm an alarm, read it back,

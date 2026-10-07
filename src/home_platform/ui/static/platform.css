@@ -374,6 +374,129 @@ body.fill > main {
   color: var(--pico-muted-color);
 }
 
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.filters select,
+.filters summary {
+  box-sizing: border-box;
+  height: var(--touch);
+  margin: 0;
+  padding-block: 0;
+  font-size: 0.9em;
+}
+
+.filters select:disabled {
+  opacity: 0.5;
+}
+
+.pick {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pick > summary {
+  display: flex;
+  align-items: center;
+  padding: 0 2.25rem 0 var(--pico-form-element-spacing-horizontal);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  list-style: none;
+  border: var(--pico-border-width) solid var(--pico-form-element-border-color);
+  border-radius: var(--pico-border-radius);
+  color: var(--pico-form-element-color);
+  background: var(--pico-form-element-background-color) var(--pico-icon-chevron) no-repeat right 0.75rem center / 1rem auto;
+  line-height: 1.2;
+}
+
+.pick > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pick > summary::after {
+  display: none;
+}
+
+.pick[open] > summary {
+  margin: 0;
+  border-color: var(--pico-primary);
+}
+
+.pick > fieldset {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 4;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 100%;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+.pick:nth-of-type(2n) > fieldset {
+  right: 0;
+  left: auto;
+}
+
+.pick legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pico-muted-color);
+}
+
+.pick label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--touch);
+  margin: 0;
+}
+
+.pick label input[type="checkbox"] {
+  margin: 0;
+}
+
+.pick input[type="datetime-local"] {
+  min-height: var(--touch);
+  margin: 0;
+}
+
+.pick label:has(input[type="datetime-local"]) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+}
+
+.filters .reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  font-size: 0.9em;
+}
+
 @media (min-width: 40rem) {
   .services {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -385,6 +508,15 @@ body.fill > main {
 }
 
 @media (min-width: 48rem) {
+  .filters {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  }
+
+  .pick:nth-of-type(2n) > fieldset {
+    right: auto;
+    left: 0;
+  }
+
   .log-head,
   .row {
     display: grid;

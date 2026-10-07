@@ -1,0 +1,35 @@
+<form class="filters" method="get" action="/logs" aria-label="Filter the log">
+  <details class="pick" data-apply="close">
+    <summary>{% if not chosen.unit %}All units{% elif chosen.unit | length == 1 %}{{ chosen.unit[0] | unit }}{% else %}{{ chosen.unit | length }} units{% endif %}</summary>
+    <fieldset>
+      <legend>Units</legend>
+      {% for name in units %}
+      <label><input type="checkbox" name="unit" value="{{ name }}"{% if name in chosen.unit %} checked{% endif %}> {{ name | unit }}</label>
+      {% endfor %}
+    </fieldset>
+  </details>
+  <details class="pick" data-apply="close">
+    <summary>{% if chosen.since and chosen.until %}{{ chosen.since | minute }} – {{ chosen.until | minute }}{% elif chosen.since %}Since {{ chosen.since | minute }}{% elif chosen.until %}Until {{ chosen.until | minute }}{% else %}Any time{% endif %}</summary>
+    <fieldset>
+      <legend>Time</legend>
+      <label>Since <input type="datetime-local" name="since" value="{{ chosen.since | field }}"></label>
+      <label>Until <input type="datetime-local" name="until" value="{{ chosen.until | field }}"></label>
+    </fieldset>
+  </details>
+  <select name="level" aria-label="Level" data-apply="change">
+    <option value="">All levels</option>
+    {% for level in priorities %}
+    <option value="{{ level.name | lower }}"{% if chosen.level == level %} selected{% endif %}>{{ level.name | lower }}</option>
+    {% endfor %}
+  </select>
+  <select name="include" aria-label="Include" data-apply="change"{% if chosen.level is none %} disabled{% endif %}>
+    <option value="severe"{% if chosen.include == Include.SEVERE %} selected{% endif %}>and more severe</option>
+    <option value="mild"{% if chosen.include == Include.MILD %} selected{% endif %}>and less severe</option>
+  </select>
+  <select name="order" aria-label="Order" data-apply="change">
+    <option value="oldest"{% if not chosen.newest_first %} selected{% endif %}>Oldest first</option>
+    <option value="newest"{% if chosen.newest_first %} selected{% endif %}>Newest first</option>
+  </select>
+  <noscript><button type="submit">Apply</button></noscript>
+  {% if chosen.query() %}<a class="reset" href="/logs">Reset</a>{% endif %}
+</form>

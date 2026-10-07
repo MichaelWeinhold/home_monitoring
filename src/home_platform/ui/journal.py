@@ -5,8 +5,11 @@ from collections.abc import AsyncGenerator
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import IntEnum
-from typing import Final, Protocol
+from enum import IntEnum, StrEnum
+from typing import Final, Protocol, Self
+from urllib.parse import urlencode
+
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.profile import Profile
@@ -41,6 +44,99 @@ class Priority(IntEnum):
     DEBUG = 7
 
 
+class Include(StrEnum):
+    SEVERE = "severe"
+    MILD = "mild"
+
+
+class Order(StrEnum):
+    OLDEST = "oldest"
+    NEWEST = "newest"
+
+
+class Filter(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    unit: tuple[str, ...] = ()
+    level: Priority | None = None
+    include: Include = Include.SEVERE
+    order: Order = Order.OLDEST
+    since: datetime | None = None
+    until: datetime | None = None
+
+    @field_validator("unit")
+    @classmethod
+    def known_units(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        unknown = set(value) - set(UNITS)
+        if unknown or len(set(value)) != len(value):
+            raise ValueError("not a set of platform units")
+        return tuple(unit for unit in UNITS if unit in value)
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def level_by_name(cls, value: object) -> Priority | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, Priority):
+            return value
+        if isinstance(value, str) and value.upper() in Priority.__members__:
+            return Priority[value.upper()]
+        raise ValueError("not a syslog level")
+
+    @field_validator("since", "until", mode="before")
+    @classmethod
+    def blank_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("since", "until")
+    @classmethod
+    def aware(cls, value: datetime | None) -> datetime | None:
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.astimezone()
+
+    @model_validator(mode="after")
+    def ordered_window(self) -> Self:
+        if self.since and self.until and self.since > self.until:
+            raise ValueError("since is after until")
+        return self
+
+    @property
+    def newest_first(self) -> bool:
+        return self.order is Order.NEWEST
+
+    def levels(self) -> tuple[Priority, ...]:
+        if self.level is None:
+            return tuple(Priority)
+        if self.include is Include.SEVERE:
+            return tuple(level for level in Priority if level <= self.level)
+        return tuple(level for level in Priority if level >= self.level)
+
+    def flags(self) -> list[str]:
+        units = [flag for unit in self.unit or UNITS for flag in ("-u", unit)]
+        chosen = self.levels()
+        levels = ["-p", f"{min(chosen)}..{max(chosen)}"] if self.level is not None else []
+        window = [
+            f"--{name}=@{int(at.timestamp())}"
+            for name, at in (("since", self.since), ("until", self.until))
+            if at is not None
+        ]
+        return [*units, *levels, *window]
+
+    def query(self) -> str:
+        pairs = [("unit", unit) for unit in self.unit]
+        if self.level is not None:
+            pairs += [("level", self.level.name.lower()), ("include", self.include.value)]
+        if self.newest_first:
+            pairs.append(("order", self.order.value))
+        pairs += [
+            (name, at.isoformat(timespec="minutes"))
+            for name, at in (("since", self.since), ("until", self.until))
+            if at is not None
+        ]
+        return urlencode(pairs)
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     cursor: str
@@ -51,11 +147,11 @@ class Entry:
 
 
 class Journal(Protocol):
-    async def newest(self) -> list[Entry]: ...
+    async def newest(self, chosen: Filter) -> list[Entry]: ...
 
-    async def older(self, before: str) -> list[Entry]: ...
+    async def older(self, before: str, chosen: Filter) -> list[Entry]: ...
 
-    def follow(self, after: str | None) -> AsyncGenerator[list[Entry], None]: ...
+    def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]: ...
 
 
 def cursor(value: str) -> str:
@@ -106,8 +202,7 @@ def entry(line: bytes) -> Entry:
     )
 
 
-def arguments(*extra: str) -> list[str]:
-    units = [flag for unit in UNITS for flag in ("-u", unit)]
+def arguments(chosen: Filter, *extra: str) -> list[str]:
     return [
         "journalctl",
         "--boot",
@@ -115,7 +210,7 @@ def arguments(*extra: str) -> list[str]:
         "--all",
         "--no-pager",
         f"--output-fields={','.join(FIELDS)}",
-        *units,
+        *chosen.flags(),
         *extra,
     ]
 
@@ -124,23 +219,25 @@ class Journalctl:
     def __init__(self, profile: Profile) -> None:
         self._profile = profile
 
-    async def newest(self) -> list[Entry]:
-        return list(reversed(await self._read("--reverse", f"--lines={PAGE}")))
+    async def newest(self, chosen: Filter) -> list[Entry]:
+        return list(reversed(await self._read(chosen, "--reverse", f"--lines={PAGE}")))
 
-    async def older(self, before: str) -> list[Entry]:
+    async def older(self, before: str, chosen: Filter) -> list[Entry]:
         return list(
             reversed(
-                await self._read("--reverse", f"--lines={PAGE}", f"--after-cursor={cursor(before)}")
+                await self._read(
+                    chosen, "--reverse", f"--lines={PAGE}", f"--after-cursor={cursor(before)}"
+                )
             )
         )
 
-    def follow(self, after: str | None) -> AsyncGenerator[list[Entry], None]:
+    def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]:
         require(Capability.SYSTEMD, self._profile)
         start = f"--after-cursor={cursor(after)}" if after else "--lines=0"
-        return self._follow(start)
+        return self._follow(chosen, start)
 
-    async def _follow(self, start: str) -> AsyncGenerator[list[Entry], None]:
-        process = await self._spawn("--follow", start)
+    async def _follow(self, chosen: Filter, start: str) -> AsyncGenerator[list[Entry], None]:
+        process = await self._spawn(chosen, "--follow", start)
         queue: asyncio.Queue[Entry | None] = asyncio.Queue(BACKLOG)
         reading = asyncio.create_task(pump(process, queue))
         try:
@@ -153,18 +250,18 @@ class Journalctl:
                 await reading
             await stop(process)
 
-    async def _read(self, *extra: str) -> list[Entry]:
-        process = await self._spawn(*extra)
+    async def _read(self, chosen: Filter, *extra: str) -> list[Entry]:
+        process = await self._spawn(chosen, *extra)
         output, _ = await process.communicate()
         if process.returncode != 0:
             raise JournalError(f"journalctl exited with {process.returncode}")
         return [entry(line) for line in output.splitlines() if line]
 
-    async def _spawn(self, *extra: str) -> asyncio.subprocess.Process:
+    async def _spawn(self, chosen: Filter, *extra: str) -> asyncio.subprocess.Process:
         require(Capability.SYSTEMD, self._profile)
         try:
             return await asyncio.create_subprocess_exec(
-                *arguments(*extra),
+                *arguments(chosen, *extra),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

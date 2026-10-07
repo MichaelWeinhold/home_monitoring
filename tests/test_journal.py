@@ -3,8 +3,10 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
+from pydantic import ValidationError
 
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
@@ -15,6 +17,7 @@ from home_platform.ui.journal import (
     MESSAGE_LIMIT,
     UNITS,
     Entry,
+    Filter,
     Journalctl,
     JournalError,
     Priority,
@@ -138,7 +141,7 @@ def test_the_correlation_set_is_every_platform_service() -> None:
 
 
 def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None:
-    argv = arguments("--follow")
+    argv = arguments(Filter(), "--follow")
 
     assert argv[0] == "journalctl"
     assert "--boot" in argv
@@ -152,16 +155,16 @@ async def test_without_systemd_the_journal_raises_instead_of_reading_empty() -> 
     development = Journalctl(Profile.DEVELOPMENT)
 
     with pytest.raises(CapabilityError):
-        await development.newest()
+        await development.newest(Filter())
     with pytest.raises(CapabilityError):
-        await development.older(make_cursor(1))
+        await development.older(make_cursor(1), Filter())
     with pytest.raises(CapabilityError):
-        development.follow(None)
+        development.follow(None, Filter())
 
 
 def test_a_hostile_resume_point_is_refused_before_anything_starts() -> None:
     with pytest.raises(JournalError):
-        Journalctl(Profile.PRODUCTION).follow("--reverse")
+        Journalctl(Profile.PRODUCTION).follow("--reverse", Filter())
 
 
 async def queued(*items: Entry | None) -> asyncio.Queue[Entry | None]:
@@ -210,7 +213,7 @@ async def test_a_reader_leaving_with_a_full_backlog_still_stops_journalctl(
     fake_journalctl(
         monkeypatch, tmp_path, [line(index) for index in range(BACKLOG + BATCH * 2)], hang=True
     )
-    batches = Journalctl(Profile.PRODUCTION).follow(None)
+    batches = Journalctl(Profile.PRODUCTION).follow(None, Filter())
 
     first = await asyncio.wait_for(anext(batches), timeout=10)
     await asyncio.sleep(0.2)
@@ -234,7 +237,7 @@ def fake_journalctl(
         f"time.sleep(60 if {hang} else 0)\n"
     )
 
-    def fake(*extra: str) -> list[str]:
+    def fake(chosen: Filter, *extra: str) -> list[str]:
         return [sys.executable, "-c", script]
 
     monkeypatch.setattr(journal, "arguments", fake)
@@ -245,7 +248,7 @@ async def test_the_newest_page_is_returned_oldest_first(
 ) -> None:
     fake_journalctl(monkeypatch, tmp_path, [line(3), line(2), line(1)], hang=False)
 
-    page = await Journalctl(Profile.PRODUCTION).newest()
+    page = await Journalctl(Profile.PRODUCTION).newest(Filter())
 
     assert [each.message for each in page] == ["message 1", "message 2", "message 3"]
 
@@ -254,7 +257,7 @@ async def test_following_stops_journalctl_when_the_reader_leaves(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)], hang=True)
-    batches = Journalctl(Profile.PRODUCTION).follow(make_cursor(0))
+    batches = Journalctl(Profile.PRODUCTION).follow(make_cursor(0), Filter())
 
     received = [each.message for each in await asyncio.wait_for(anext(batches), timeout=10)]
     while len(received) < 2:
@@ -262,3 +265,87 @@ async def test_following_stops_journalctl_when_the_reader_leaves(
     await asyncio.wait_for(batches.aclose(), timeout=5)
 
     assert received == ["message 1", "message 2"]
+
+
+def test_no_filter_asks_for_every_platform_unit_and_nothing_else() -> None:
+    assert Filter().flags() == [flag for unit in UNITS for flag in ("-u", unit)]
+
+
+def test_a_unit_filter_narrows_journalctl_to_that_unit() -> None:
+    assert Filter(unit=("platform-ui.service",)).flags() == ["-u", "platform-ui.service"]
+
+
+@pytest.mark.parametrize(
+    ("level", "include", "levels"),
+    [
+        ("info", "severe", "0..6"),
+        ("error", "severe", "0..3"),
+        ("emergency", "severe", "0..0"),
+        ("warning", "mild", "4..7"),
+        ("emergency", "mild", "0..7"),
+    ],
+)
+def test_a_level_and_its_direction_become_a_priority_range(
+    level: str, include: str, levels: str
+) -> None:
+    flags = Filter.model_validate({"level": level, "include": include}).flags()
+
+    assert flags[flags.index("-p") + 1] == levels
+
+
+def test_a_time_window_is_passed_as_epoch_seconds_never_as_text() -> None:
+    since = datetime(2026, 10, 7, 19, 0, tzinfo=UTC)
+    until = datetime(2026, 10, 7, 20, 0, tzinfo=UTC)
+
+    flags = Filter(since=since, until=until).flags()
+
+    assert f"--since=@{int(since.timestamp())}" in flags
+    assert f"--until=@{int(until.timestamp())}" in flags
+
+
+def test_a_time_without_a_zone_is_read_as_the_hosts_local_time() -> None:
+    chosen = Filter.model_validate({"since": "2026-10-07T21:00"})
+
+    assert chosen.since == datetime(2026, 10, 7, 21, 0).astimezone()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"unit": ("sshd.service",)},
+        {"unit": ("platform-ui.service", "platform-ui.service")},
+        {"level": "loud"},
+        {"level": "6"},
+        {"include": "both"},
+        {"order": "random"},
+        {"since": "yesterday"},
+        {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
+        {"grep": "token"},
+    ],
+)
+def test_anything_outside_the_allowlist_is_refused(data: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Filter.model_validate(data)
+
+
+def test_a_filter_survives_its_own_query_string() -> None:
+    chosen = Filter.model_validate(
+        {
+            "unit": ("briefing-agent.service",),
+            "level": "warning",
+            "include": "mild",
+            "order": "newest",
+            "since": "2026-10-07T21:00",
+        }
+    )
+    pairs = parse_qs(chosen.query())
+
+    again = Filter.model_validate(
+        {key: tuple(values) if key == "unit" else values[0] for key, values in pairs.items()}
+    )
+
+    assert again == chosen
+
+
+def test_the_default_filter_has_an_empty_query() -> None:
+    assert Filter().query() == ""

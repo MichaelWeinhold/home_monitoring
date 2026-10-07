@@ -1,3 +1,4 @@
+{% from "icons.html" import icon %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -10,29 +11,37 @@
   <link rel="stylesheet" href="{{ asset('platform.css') }}">
   <script src="{{ asset('htmx.min.js') }}" defer></script>
   <script src="{{ asset('sse.js') }}" defer></script>
+  <script src="{{ asset('drawer.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </head>
 <body class="{% block layout %}page{% endblock %}">
-  {% macro links() %}
-  {% for path, label in pages %}
-  <li><a href="{{ path }}"{% if path == current %} aria-current="page"{% endif %}>{{ label }}</a></li>
-  {% endfor %}
-  {% endmacro %}
   <header class="bar">
-    <nav aria-label="Main">
-      <a class="brand" href="/">Home platform</a>
-      <ul class="links">{{ links() }}</ul>
-      <details class="menu">
-        <summary>Menu</summary>
-        <ul>{{ links() }}</ul>
-      </details>
-    </nav>
-    {% if viewer %}
-    <p class="viewer">Signed in as <strong>{{ viewer }}</strong></p>
-    {% else %}
-    <p class="viewer">Read-only. Open through the tailnet to act.</p>
-    {% endif %}
+    <button type="button" class="burger" aria-controls="drawer" aria-expanded="false" aria-label="Open navigation">{{ icon("menu") }}</button>
+    <a class="brand" href="/">Home platform</a>
+    <p class="viewer">{% if viewer %}{{ viewer }}{% else %}Read-only{% endif %}</p>
   </header>
+  <dialog id="drawer" class="drawer" aria-label="Navigation">
+    <article>
+      <header>
+        <span class="brand">Home platform</span>
+        <button type="button" class="close" aria-label="Close navigation">{{ icon("close") }}</button>
+      </header>
+      <nav aria-label="Main">
+        <ul>
+          {% for path, label, symbol in pages %}
+          <li><a href="{{ path }}"{% if path == current %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <footer>
+        {% if viewer %}
+        <p>Signed in as <strong>{{ viewer }}</strong></p>
+        {% else %}
+        <p>Read-only. Open through the tailnet to act.</p>
+        {% endif %}
+      </footer>
+    </article>
+  </dialog>
   <main>{% block main %}{% endblock %}</main>
 </body>
 </html>

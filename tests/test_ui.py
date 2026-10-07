@@ -221,7 +221,8 @@ def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> 
 
 
 @pytest.mark.parametrize(
-    "name", ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css", "logview.js"]
+    "name",
+    ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css", "logview.js", "drawer.js"],
 )
 def test_the_app_serves_its_own_assets(name: str) -> None:
     response = client().get(f"/static/{name}")
@@ -480,14 +481,25 @@ async def test_the_dashboard_tallies_the_services_by_state() -> None:
     assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
 
 
-@pytest.mark.parametrize(("path", "label"), [("/", "Dashboard"), ("/logs", "Logs")])
-def test_every_page_links_every_page_and_marks_its_own(path: str, label: str) -> None:
+@pytest.mark.parametrize("path", ["/", "/logs"])
+def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str) -> None:
     text = client().get(path).text
+    drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
-    assert f'<a href="{path}" aria-current="page">{label}</a>' in text
-    assert text.count('aria-current="page"') == 2
-    assert '<a href="/">Dashboard</a>' in text or path == "/"
-    assert '<a href="/logs">Logs</a>' in text or path == "/logs"
+    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs"]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
+    assert "<span>Dashboard</span>" in drawer
+    assert "<span>Logs</span>" in drawer
+
+
+def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:
+    text = client().get("/").text
+    bar = text[text.index('<header class="bar">') : text.index("</header>")]
+
+    assert bar.index('class="burger"') < bar.index('class="brand"')
+    assert 'aria-controls="drawer"' in bar
+    assert "drawer.js" in text
+    assert "<details" not in text
 
 
 def test_the_log_page_fills_the_window_and_scrolls_inside_its_box() -> None:
@@ -513,5 +525,5 @@ def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
 def test_the_stylesheet_is_mobile_first() -> None:
     css = (STATIC / "platform.css").read_text(encoding="utf-8")
 
-    assert "max-width" not in css
+    assert re.findall(r"@media[^{]*max-width", css) == []
     assert "@media (min-width" in css

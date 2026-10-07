@@ -13,14 +13,23 @@
     return document.getElementById("log-box");
   }
 
+  function newestFirst(list) {
+    return list.getAttribute("data-order") === "newest";
+  }
+
   function trim(list) {
     var excess = list.children.length - CAP;
     if (excess <= 0) {
       return;
     }
     var range = document.createRange();
-    range.setStartBefore(list.firstElementChild);
-    range.setEndAfter(list.children[excess - 1]);
+    if (newestFirst(list)) {
+      range.setStartAfter(list.children[CAP - 1]);
+      range.setEndAfter(list.lastElementChild);
+    } else {
+      range.setStartBefore(list.firstElementChild);
+      range.setEndAfter(list.children[excess - 1]);
+    }
     range.deleteContents();
     var more = document.getElementById("log-more");
     if (more) {
@@ -31,15 +40,19 @@
 
   function follow() {
     var scroller = box();
-    if (scroller && pinned) {
-      scroller.scrollTop = scroller.scrollHeight;
+    var list = log();
+    if (scroller && list && pinned) {
+      scroller.scrollTop = newestFirst(list) ? 0 : scroller.scrollHeight;
     }
   }
 
   document.addEventListener("scroll", function (event) {
     var scroller = event.target;
-    if (scroller instanceof HTMLElement && scroller.id === "log-box") {
-      pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < PINNED_SLACK;
+    var list = log();
+    if (scroller instanceof HTMLElement && scroller.id === "log-box" && list) {
+      pinned = newestFirst(list)
+        ? scroller.scrollTop < PINNED_SLACK
+        : scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < PINNED_SLACK;
     }
   }, true);
 
@@ -49,23 +62,25 @@
       return;
     }
     if (event.detail && event.detail.lastEventId) {
-      list.setAttribute("sse-connect", "/logs/stream?after=" + encodeURIComponent(event.detail.lastEventId));
+      var query = list.getAttribute("data-query");
+      var after = "after=" + encodeURIComponent(event.detail.lastEventId);
+      list.setAttribute("sse-connect", "/logs/stream?" + (query ? query + "&" : "") + after);
     }
     trim(list);
     follow();
   });
 
   document.addEventListener("htmx:configRequest", function (event) {
-    if (event.detail.path !== "/logs/older") {
+    if (event.detail.path.split("?")[0] !== "/logs/older") {
       return;
     }
     var list = log();
-    var first = list && list.firstElementChild;
-    if (!first) {
+    var oldest = list && (newestFirst(list) ? list.lastElementChild : list.firstElementChild);
+    if (!oldest) {
       event.preventDefault();
       return;
     }
-    event.detail.parameters.before = first.getAttribute("data-cursor");
+    event.detail.parameters.before = oldest.getAttribute("data-cursor");
   });
 
   document.addEventListener("DOMContentLoaded", follow);

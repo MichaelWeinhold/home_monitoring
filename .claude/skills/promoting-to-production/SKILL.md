@@ -38,9 +38,12 @@ directly; it only ever moves forward from `main`.
    the tools it was given can only read, so nothing it suggested has already
    happened. Taking a proposal is an ordinary issue and branch, not part of the
    promotion. Exit `3` means it could not run at all — `claude` absent, below
-   v2.1.283, or the bundled `claude-api` skill disabled — and the script names
-   which; put that sentence in the promotion PR rather than leaving the step
-   silently unticked. A report the run produced locally also covers
+   v2.1.283, the bundled `claude-api` skill disabled, or an answer under ten
+   lines, which is the command describing its own absence rather than a report —
+   and the script names which; put that sentence in the promotion PR rather than
+   leaving the step silently unticked. Exit `1` is none of those: `claude -p`
+   itself failed, and that is a broken tool to fix, not a step to tick.
+   A report the run produced locally also covers
    `~/.claude`, whose findings are the laptop's and nobody's PR here.
 
    It reads the instruction files only — `docs/` is outside its scope, so

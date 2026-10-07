@@ -596,9 +596,10 @@ of the code and a credential on the machine — and the values only a person can
       `/boot/firmware/config.txt`. `/sys/class/power_supply/` is empty and no charge voltage is
       set, so there is no cell today, and on 2026-10-07 the RTC was measured coming up at
       `1970-01-01T00:00:14` after an overnight power-off — expected without a cell, and the
-      reason this is worth doing. ⚠️ Needed by ADR 0008 for a schedule to survive a mains cut,
-      and the **first thing to try** if the wake test fails. → *What is known about halt and RTC
-      wake, as of 2026-10-07* below.
+      reason this is worth doing. ⚠️ Needed by ADR 0008 only for a schedule to survive a **mains
+      cut** — not for the wake itself, which was observed working without a cell on 2026-10-07,
+      the RTC having kept correct time across a halt with the PSU live. → *What is known about
+      halt and RTC wake, as of 2026-10-07* below.
 
 ### What is known about halt and RTC wake, as of 2026-10-07
 
@@ -645,9 +646,9 @@ Two things follow, and only two:
   it. That one needs no further measurement: it happens on any boot after a power-off. Anything
   deciding whether to halt must check that the clock is synchronised first — ADR 0008 D8.
 
-- [ ] Run the wake test properly, with the PSU connected and switched on for the whole window —
-      that condition is the variable the cycle above did not control for. ADR 0008 stays
-      `Proposed` until it passes.
+- [x] **The board woke itself. Run 2026-10-07 at 21:34:34 CEST and it passed**, with the PSU
+      connected and switched on for the whole window — the condition the cycle above did not
+      control for. ADR 0008 is `Accepted` on the strength of it. To repeat it:
 
       ```bash
       echo +120 | sudo tee /sys/class/rtc/rtc0/wakealarm
@@ -660,15 +661,32 @@ Two things follow, and only two:
       conflated this measurement with the allowlist proof in the `BRIEFING_WAKE` item below.
       They are separate tests and this one needs no allowlist entry at all: `sudo -n` can only
       succeed once `BRIEFING_WAKE` is installed, so until then it answers
-      `sudo: a password is required` and no alarm is ever armed. Attempted that way on
-      2026-10-07 and it failed exactly so.
+      `sudo: a password is required` and no alarm is ever armed. Attempted that way first on
+      2026-10-07 and it failed exactly so, which is how the two got separated.
 
       Confirm the second line prints a future epoch before halting — an armed alarm that did not
-      take is the one state nothing recovers from. Then leave the board alone for three minutes.
-      On return, `cat /proc/uptime` against `date` gives the real power-on time and
-      `cat /proc/driver/rtc` shows whether the alarm cleared; the journal cannot be the witness
-      until #196 is decided, because it starts empty. A return in about two minutes accepts
-      ADR 0008 D1. No return in five, and the RTC cell above is the next thing to try.
+      take is the one state nothing recovers from. On 2026-10-07 `+120` read back as
+      `1791401674`, so the driver resolves the relative form into an absolute epoch itself. Then
+      leave the board alone for three minutes.
+
+      What was measured on return, with `date`, `/proc/uptime`, `/proc/driver/rtc`,
+      `systemd-analyze` and `timedatectl`:
+
+      | What | Measured |
+      |---|---|
+      | Kernel start after the alarm fired | ~12.6 s — bootloader and firmware, before uptime begins |
+      | Boot | `1.710s` kernel + `12.435s` userspace = 14.146 s |
+      | `ssh` answering | 29 s after the alarm epoch |
+      | `System clock synchronized` | still `no` at uptime 27 s, `yes` at uptime 51 s |
+      | RTC across the halt | kept counting — `rtc_date: 2026-10-07`, correct on return |
+      | Alarm afterwards | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty |
+
+      So the alarm fires, the board powers itself back on, the alarm clears itself, and the RTC
+      does hold time across a halt when the PSU stays live — which is the case the mains-off
+      cycle above left untested. ⚠️ The clock is **not** reported synchronised for the first
+      ~51 s even though the RTC had kept it correctly; anything deciding whether to halt must
+      wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
+      `journalctl --list-boots` showed one boot, as #196 describes.
 
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
@@ -885,8 +903,10 @@ before any install whose point is to prove an entry matches. → #162.
       sudo visudo -c
       ```
 
-      ⚠️ Run `sudo -k` first and then `sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
-      </dev/null`, or the entry is not proven — `010_global-tty`'s warm timestamp satisfies
+      ⚠️ Confirmed **not installed** as of 2026-10-07: during the wake test above,
+      `sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm` answered
+      `sudo: a password is required`. Run `sudo -k` first and then that same command with
+      `</dev/null`, or the entry is not proven — `010_global-tty`'s warm timestamp satisfies
       `sudo -n` for everything and the allowlist is not consulted at all. → #162, and the
       paragraph above.
 

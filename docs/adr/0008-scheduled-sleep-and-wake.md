@@ -1,7 +1,7 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by root and only configured by the UI
 
-- **Status:** Proposed
-- **Date:** 2026-10-06, revised 2026-10-07
+- **Status:** Accepted
+- **Date:** 2026-10-06, revised and accepted 2026-10-07
 - **Issue:** #18
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
@@ -48,16 +48,37 @@ which "halts the board into a very low-power state, then wakes and restarts afte
 minutes", drawing ~3 mA while down. → `raspberrypi/documentation`,
 `computers/raspberry-pi/rtc.adoc`.
 
-### No wake has been observed, and the one hand-check proves less than it looks
+### The wake is observed, and the RTC does survive a halt
 
-The two documented commands were run by hand and both were accepted — `sudo` permitted them and
-the driver took the write. That was **about three months before this ADR**, on a firmware and OS
-state nobody recorded. It establishes that the commands are permitted and parse. It does not
-establish that the board wakes, because nobody watched for the wake and no record of it survives.
+Measured on **2026-10-07 at 21:34:34 CEST**, with the alarm armed by hand, the PSU connected and
+switched on throughout, and nobody touching the board. `+120` was written to the alarm file and
+read back as the absolute epoch `1791401674`, so the driver resolved the relative form itself:
+
+| What | Measured |
+|---|---|
+| Alarm armed, read back | `1791401674` = 21:34:34 CEST, from `+120` |
+| Kernel start after the alarm fired | **~12.6 s** — bootloader and firmware, before `/proc/uptime` begins |
+| Boot | `1.710s` kernel + `12.435s` userspace = **14.146 s** |
+| `ssh` answering | **29 s** after the alarm epoch |
+| Clock reporting synchronised | uptime **51 s**, so ~64 s after the alarm |
+| RTC across the halt | **kept counting** — `rtc_date: 2026-10-07`, correct on return |
+| Alarm afterwards | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — fired and cleared |
+
+So **D1 works on this board as documented**, the alarm clears itself, and the whole wake costs
+about a minute from fired alarm to a host that can send. The third cold-boot figure also lands
+inside the spread already in the table above.
+
+Two things that are *not* established. The commands had also been run by hand about three months
+earlier and were accepted then; that earlier run is what this ADR previously leaned on, and on
+its own it proved only that the commands are permitted and parse — the wake itself was unobserved
+until the measurement above. And this is **one** observation, on one firmware, with one alarm
+120 s out. It is enough to accept D1 and not enough to call the mechanism characterised; D3 exists
+because an alarm that silently fails to take is the one unrecoverable state.
 
 The overnight power cycle of 2026-10-06 is **not** evidence either way, and an earlier draft of
-this ADR read it as a failed wake. It was an operator restart with no alarm armed. What the
-records actually show, read on 2026-10-07:
+this ADR read it as a failed wake. It was an operator restart with no alarm armed. It is kept
+here because it measures the opposite case — mains off rather than halted. What the records show,
+read on 2026-10-07:
 
 ```
 kernel: rpi-rtc soc@107c000000:rpi_rtc: setting system clock to 1970-01-01T00:00:14 UTC (14)
@@ -75,11 +96,11 @@ Two facts do come out of it, and they are the useful part:
 **The RTC lost its counter across that window.** It handed the kernel
 `1970-01-01T00:00:14` — fourteen seconds of its own, started at power-on. With no backup cell
 fitted that is exactly what a mains-off period should look like, so it is consistent with the
-board having been switched off at the wall rather than merely halted. **What it leaves untested
-is the case D1 depends on**: an alarm armed, the board halted, and the PSU live throughout. The
-RTC and its alarm register share a power domain, so if the domain goes down in that case too,
-D1 cannot work on this board without a cell. That is the open question, and it is one
-observation away from an answer.
+board having been switched off at the wall rather than merely halted. Set beside the wake
+measurement above, where the RTC came back holding the correct date, the two together draw the
+line precisely: **the RTC keeps time on a halt with the PSU live, and loses it when the mains
+go.** The halt case is the one D1 depends on and it holds. The mains case is what the backup cell
+in *Consequences* is for, and it is the only exposure left.
 
 **For 46 seconds after boot the clock was ten hours wrong.** The RTC gave the kernel the epoch,
 systemd advanced the clock to the mtime of `/var/lib/systemd/timesync/clock` — 23:22:33, the end
@@ -242,17 +263,27 @@ that day.
 unless the clock is synchronised. This is not a refinement; without it the feature has a failure
 mode that strands the installation.
 
-The measured sequence on this Pi: the RTC hands the kernel `1970-01-01T00:00:14`, systemd
-advances the clock to the timestamp file's mtime — **23:22:33, the previous halt** — and NTP
-corrects it 46 s later. A minutely timer firing inside those 46 s asks whether 23:22 falls inside
-the sleep window, and for any plausible night schedule the answer is yes. The enactor arms an
-alarm and halts, seconds after waking. If the alarm does not survive the halt the board stays
-down; if it does, the cycle repeats at every boot. Either way the panel that would correct the
-schedule is behind the host that is now off.
+The measured sequence on this Pi, after a mains-off period: the RTC hands the kernel
+`1970-01-01T00:00:14`, systemd advances the clock to the timestamp file's mtime — **23:22:33, the
+previous halt** — and NTP corrects it 46 s later. A minutely timer firing inside those 46 s asks
+whether 23:22 falls inside the sleep window, and for any plausible night schedule the answer is
+yes. The enactor arms an alarm and halts, seconds after waking. If the alarm does not survive the
+halt the board stays down; if it does, the cycle repeats at every boot. Either way the panel that
+would correct the schedule is behind the host that is now off.
+
+The gate is needed on a *good* clock too, and that is the less obvious half. On the observed RTC
+wake the clock was correct from the moment the kernel started, because the RTC had kept it — and
+`timedatectl` still reported `System clock synchronized: no` until uptime **51 s**. The flag
+tracks whether a time source has been confirmed, not whether the reading looks sane, so the
+enactor is blind for about a minute after every wake whatever the RTC did.
 
 So the order inside one tick is: clock synchronised, schedule parsed, window evaluated, alarm
 written, alarm read back, halt. Every step short-circuits to "stay up", which is the only safe
-default — D6 already makes the inert default the derivable one.
+default — D6 already makes the inert default the derivable one. ⚠️ That includes the case where
+NTP never comes back: with no reachable time source the flag stays `no` and **the board simply
+never sleeps**, losing the power saving and nothing else. That is the correct failure and it is
+deliberate, so an implementation must not add a fallback that treats a plausible-looking RTC
+reading as good enough — D3's clock check is a second guard, never a substitute for this one.
 
 ### D9 — A pinned `wakealarm` write joins the allowlist; `halt` never does
 
@@ -294,14 +325,14 @@ already must — `tests/test_install_allowlist.py` compares the script's argumen
 against the documented file token by token, so the two new unit installs appear in both or
 CI fails.
 
-**The RTC backup cell is cheap insurance against the one case that has been measured.** The
-first draft called it optional on the reasoning that the PSU powers the RTC through a halt, so
-mains loss was the only exposure. That reasoning is still the documented behaviour and is still
-untested here — but the RTC *has* now been seen to come up at the epoch after a power-off, so
-the exposure is real and observed rather than theoretical. Fitting the official coin cell and
-setting `dtparam=rtc_bbat_vchg=3000000` goes in `docs/MANUAL_STEPS.md` as the first thing to try
-if the wake test below fails, and as a standing recommendation if it passes: without a cell, a
-mains cut inside a sleep window leaves the board down with nothing to wake it.
+**The RTC backup cell is insurance against a mains cut, and nothing more.** The first draft
+called it optional on the reasoning that the PSU powers the RTC through a halt, so mains loss was
+the only exposure. Both halves of that are now measured and both hold: the RTC kept correct time
+across the observed halt, and came up at the epoch after a ten-hour mains-off window. So the cell
+is not needed for D1 to work — it is needed so that a power cut inside a sleep window does not
+leave the board down with nothing to wake it. Fitting the official coin cell and setting
+`dtparam=rtc_bbat_vchg=3000000` stays in `docs/MANUAL_STEPS.md` as a standing recommendation,
+no longer as a prerequisite for believing this decision.
 
 **Every wake starts with an empty journal.** `Storage=volatile` is the vendor default here, so
 the log views built in ADR 0005 lose their whole history at every boot — on a sleep cycle, and
@@ -316,23 +347,18 @@ on a Pi 5. Worth writing down because `WAKE_ON_GPIO=0` reads like it disables ex
 **Nothing in the agent track is touched.** The agent does not learn about sleeping; it is
 stopped and started by the host coming and going, which is what systemd already handles.
 
-**One measurement is still open, and it is the one this decision rests on.** The commands are
-proven permitted — by hand, about three months ago — and the wake itself has never been
-observed. **This ADR stays `Proposed` until it is**, and the test is specific, because a vague
-one has already been misread once:
+**The measurement this decision rested on has been taken, and it passed.** That is why this
+ADR is `Accepted` rather than `Proposed`: the board woke itself on 2026-10-07 at 21:34:34 CEST,
+29 s to a reachable host, and the alarm cleared on its own. The procedure and the numbers are in
+`docs/MANUAL_STEPS.md` so the next person can repeat it rather than re-derive it, and D9 is what
+makes the arming half repeatable without somebody at the keyboard.
 
-1. `sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm` with `+120` on stdin, then read the file
-   back and confirm it holds a future epoch. D9 is what makes this half repeatable without a
-   person.
-2. `sudo halt`, with the PSU left connected and switched on for the whole window — that
-   condition is the variable, and it is what the 2026-10-06 cycle did not control for.
-3. Nobody touches the board for three minutes.
-4. If it returns, read `/proc/uptime` against the wall clock to confirm the power-on time, and
-   `cat /proc/driver/rtc` to confirm the alarm cleared. The journal cannot be the witness until
-   #196 is decided, because it starts empty.
-
-A return in about two minutes accepts D1. No return in five, and the cell from the item above is
-the next thing to try before D1 is believed at all.
+⚠️ **The allowlist entry D9 grants was not installed when that measurement was taken.** The test
+ran on an interactive `sudo` with a password, which is why it needed an operator at all; `sudo -n`
+answered `a password is required`, correctly, because `BRIEFING_WAKE` is not yet in the Pi's
+sudoers file. Installing it is an open item in `docs/MANUAL_STEPS.md`. It blocks nothing in this
+decision — the enactor runs as root and never consults the allowlist — and what it buys is the
+measurement above being repeatable by something other than a person.
 
 ## Alternatives considered
 

@@ -1113,11 +1113,18 @@ pipeline can do.
 - [ ] Any config change or console action the release needs is written into this
       file **before** the promotion, rather than discovered afterwards at 07:00.
 
-- [ ] Run `/doctor prompt-audit` in a Claude Code session at the repository
-      root. It reports instructions that contradict each other, that reference
-      files or commands which no longer exist, or that were written for older
-      models, and it proposes edits without applying any. It is interactive and
-      cannot run in CI, which is why it sits here and not in `checks.yml`.
+- [ ] Run `uv run python scripts/prompt_audit.py` at the repository root and
+      read the report. It reports instructions that contradict each other, that
+      reference files or commands which no longer exist, or that were written for
+      older models, and it proposes edits without applying any.
+
+      **Nobody types this command into a session.** The script runs
+      `claude -p "/doctor prompt-audit"` itself — measured on 2026-10-07 with
+      v2.1.285: the run completed without pausing once. What keeps it out of
+      `checks.yml` is not that it needs a terminal but that a runner has no
+      `claude` binary, no credential for one and no `~/.claude`, and that its
+      findings carry `High`/`Medium`/`Low` confidence rather than a pass or a
+      fail. → `docs/adr/0003-agent-steering.md`, D9.3.
 
       `prompt-audit` is an **argument to the `/doctor` slash command**, not a
       subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
@@ -1125,14 +1132,21 @@ pipeline can do.
       will be. `/doctor` recognises the argument and hands off to the bundled
       `claude-api` skill, which carries the audit itself.
 
-      Needs Claude Code **v2.1.283 or later** — check with `claude --version`.
-      That is the release the argument was added in. Below it, and equally when
-      the bundled `claude-api` skill is disabled — `skillOverrides`,
-      `disableBundledSkills`, or `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the
-      command audits nothing and says so in one sentence. Either way the honest
-      thing is to note in the promotion PR that the audit was skipped and why,
-      rather than leaving the step silently unticked. A tick on this box means a
-      report was read, never that the command was typed.
+      Needs Claude Code **v2.1.283 or later** — the release the argument was
+      added in. Below it, and equally when the bundled `claude-api` skill is
+      disabled — `skillOverrides`, `disableBundledSkills`, or
+      `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the command audits nothing and says
+      so in one sentence. The script checks the version and the two it can read
+      deterministically, treats an answer too short to be a report as the same
+      thing, and exits `3` naming which; the honest thing is then to put that
+      sentence in the promotion PR rather than leaving the step silently
+      unticked. A tick on this box means a report was read, never that a command
+      exited `0`.
+
+      Run locally the audit also reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`
+      and the user-level skills, because they load into the same session. Those
+      findings affect every project on the laptop and are not this repository's
+      to fix — the 2026-10-07 run raised three of them.
 
       Its scope is the instruction files that load into a session: `CLAUDE.md`,
       `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,

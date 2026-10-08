@@ -102,6 +102,15 @@ Restart=on-failure
 RestartSec=30
 ```
 
+**One unit on the box runs as root, and it is the smallest one.** `pi-sleep.service` is a
+oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
+code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
+five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
+and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer can
+make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
+the network: the one thing that can influence it is the schedule file, whose every bound is
+re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+
 ## Network posture
 
 **Outbound only, with one listener, and it is on loopback.** Telegram is long-polling, so

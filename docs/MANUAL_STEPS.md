@@ -751,6 +751,36 @@ Two things follow, and only two:
       wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
       `journalctl --list-boots` showed one boot, as #196 describes.
 
+- [ ] **`pi-sleep.timer` sleeps and wakes the board on its own, once, end to end.** What the
+      item above proved by hand, the unit from #209 has to do unattended, and that is the last
+      thing #209 is waiting on. Needs the allowlist re-installed and `production` promoted
+      first, so that `install.sh` puts `pi-sleep.service` and `pi-sleep.timer` in place.
+
+      With the PSU connected and switched on for the whole window, and nobody touching the
+      board:
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      systemctl list-timers pi-sleep.timer
+      ```
+
+      `check-config` must print the window it read, the briefing time it read out of
+      `config.toml`, and whether the current minute is inside a window. Then write a window that
+      opens two minutes from now and closes five minutes after that — through the panel once
+      #210 is in, or by hand into `/var/lib/briefing-agent/sleep-schedule.json` as the
+      `briefing` user — and leave the board alone for ten minutes.
+
+      What to read on return, the same five sources as above: `date`, `/proc/uptime`,
+      `/proc/driver/rtc`, `systemd-analyze` and `timedatectl`. The board must have gone down at
+      the window's start and come back at its end, `wakealarm` must be empty, and
+      `systemctl show pi-sleep.service -p NRestarts -p Result` must report a clean oneshot.
+      ⚠️ Nothing will happen in the first minute after a boot — the clock gate holds the enactor
+      off until `System clock synchronized` reads `yes`, which was uptime 51 s above, and that is
+      ADR 0008 D8 working rather than a fault.
+
+      ⚠️ **If the board goes down and does not come back**, the recovery is the power button, in
+      the room. That is the whole reason `halt` is in no allowlist.
+
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
@@ -827,6 +857,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
     /etc/systemd/system/platform-ui.service, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
+    /etc/systemd/system/pi-sleep.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
+    /etc/systemd/system/pi-sleep.timer, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
 Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
@@ -842,6 +878,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-ui.service, \
     /usr/bin/systemctl stop platform-ui.service, \
     /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable pi-sleep.timer, \
+    /usr/bin/systemctl reenable pi-sleep.timer, \
+    /usr/bin/systemctl disable pi-sleep.timer, \
+    /usr/bin/systemctl start pi-sleep.timer, \
+    /usr/bin/systemctl stop pi-sleep.timer, \
+    /usr/bin/systemctl restart pi-sleep.timer, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \
@@ -861,7 +903,7 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Eight things about that file are deliberate:
+Nine things about that file are deliberate:
 
 - **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
   the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
@@ -901,6 +943,15 @@ Eight things about that file are deliberate:
   somebody presses the button. ADR 0008 D9 holds the reasoning, and
   `tests/test_install_allowlist.py` asserts that no power-off verb ever appears in this block,
   so the decision does not depend on the next agent having read the ADR.
+- **`pi-sleep.timer` has the six verbs and `pi-sleep.service` has none.** The timer is what
+  `install.sh` reenables and starts; the unit it triggers is never enabled and never named in this
+  file, because `systemctl start pi-sleep.service` arms the alarm and halts the board whenever the
+  window is open — a passwordless `halt` by another route, which is exactly what ADR 0008 D9
+  refuses. `tests/test_install_allowlist.py` asserts that no `systemctl` verb in this block names
+  `pi-sleep.service`, for the same reason the power-off assertion exists: the next agent to edit
+  the allowlist is not guaranteed to have read the ADR. To run a tick by hand, stop the timer and
+  run the entry point: `sudo .venv/bin/pi-sleep --config config.toml check-config` reports what it
+  would do and halts nothing.
 - **`BRIEFING_REPAIR` pins the deployment checkout by name**, because sudoers matches a literal
   argument vector and `chmod` with a free argument is root. The cost is a coupling worth
   knowing: **moving the deployment checkout means editing this file too**, or the next deploy
@@ -1092,6 +1143,25 @@ before any install whose point is to prove an entry matches. → #162.
       `install.sh` run that restarted it. **The order was wrong and the outcome is right,
       which is not the same as the order not having mattered**: between 19:20 and 22:20 any
       restart of the old unit would have failed, and nothing was holding one back.
+- [ ] Re-install it with the two `pi-sleep` unit installs and the six `pi-sleep.timer` verbs
+      added under #209, by the same validate-before-install route, and **before** the
+      promotion that carries them. `install.sh` installs two unit files and reenables and starts
+      the timer, so a deploy against the current file stops at the first `install` of
+      `pi-sleep.service` — after the units have been staged and before any of them is in place.
+      Produce the draft from the block above rather than by hand:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      sudo -k
+      sudo -n -l | grep pi-sleep
+      ```
+
+      The last two lines are the proof and not decoration, for the reason two paragraphs up: a
+      warm timestamp satisfies `sudo -n` whatever the file says. The resolved list must carry the
+      two `install` targets and the six `pi-sleep.timer` verbs, and **no** line naming
+      `pi-sleep.service` after a `systemctl` verb.
 
 ### 2. Removing blanket passwordless root
 

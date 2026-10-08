@@ -1,3 +1,4 @@
+from home_platform.sleep.enactor import WAKEALARM, Decision, Enactor, Host, Systemd
 from home_platform.sleep.schedule import (
     FILENAME,
     MARGIN,
@@ -7,6 +8,7 @@ from home_platform.sleep.schedule import (
     Weekday,
     Window,
     load,
+    loaded,
     path,
     read,
     save,
@@ -17,12 +19,18 @@ from home_platform.sleep.schedule import (
 __all__ = [
     "FILENAME",
     "MARGIN",
+    "WAKEALARM",
     "WEEKDAYS",
+    "Decision",
+    "Enactor",
+    "Host",
     "Schedule",
     "ScheduleError",
+    "Systemd",
     "Weekday",
     "Window",
     "load",
+    "loaded",
     "path",
     "read",
     "save",

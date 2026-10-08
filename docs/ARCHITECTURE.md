@@ -208,11 +208,22 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Two services, `briefing-agent.service` and `platform-ui.service`,
-both `After=network-online.target` and both grouped by `home-monitoring.target`, which is
-the unit `install.sh` enables into `multi-user.target` — ADR 0001 D3. Each service is
-`PartOf=` the target, so one `systemctl stop` on it takes the stack down. Neither depends
-on `mosquitto` today; when the MQTT signal source lands, the agent will.
+the running unit will. Two long-running services, `briefing-agent.service` and
+`platform-ui.service`, both `After=network-online.target`, and one root oneshot,
+`pi-sleep.service`, fired every minute by `pi-sleep.timer`. All four are grouped by
+`home-monitoring.target`, which is the unit `install.sh` enables into `multi-user.target` —
+ADR 0001 D3. Each is `PartOf=` the target, so one `systemctl stop` on it takes the stack
+down. Nothing depends on `mosquitto` today; when the MQTT signal source lands, the agent
+will.
+
+**The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
+carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
+`systemctl start pi-sleep.service` arms the RTC alarm and halts the board whenever the
+window is open — which would be a passwordless `halt` by another route, and ADR 0008 D9
+refuses that. So the schedule is read a minute at a time by a unit nobody can trigger by
+hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
+`pi-sleep.service` that has grown an `[Install]` section or a `User=`, and
+`tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
@@ -220,6 +231,10 @@ and an empty `ReadWritePaths=`, because the UI writes nothing: it logs to the jo
 keeps no state. `briefing-agent.service` carries the same five settings under #158, and it
 is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
 rather than being empty. Both log to the journal and neither opens a file.
+`pi-sleep.service` carries the same five, with `ReadWritePaths=/run/systemd` so that the
+root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
+`ProtectSystem=strict` leaves the API filesystems writable and the RTC alarm is one file
+under `/sys` that root owns.
 
 **The UI reads the journal, and it is the only unit that may.** Its log view runs
 `journalctl` as a subprocess — never a shell — for this boot and the platform units only,

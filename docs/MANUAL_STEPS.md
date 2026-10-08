@@ -193,11 +193,11 @@ issue 205*.
       sudo chown root:mosquitto /etc/mosquitto/passwd
       sudo chmod 640 /etc/mosquitto/passwd
       ```
-      ⚠️ mosquitto then warns `File /etc/mosquitto/passwd group is not root. Future versions
-      will refuse to load this file`. So the ownership that works today is one a later
-      mosquitto rejects, and which one is correct is **unsettled**: mosquitto reads this file
-      as root at startup, but has dropped to the `mosquitto` user by the time a SIGHUP reload
-      re-reads it. Settle it before the listener sitting rather than copying these two lines.
+      ⚠️ The next `sudo mosquitto_passwd` then warns `File /etc/mosquitto/passwd group is not
+      root. Future versions will refuse to load this file`. **Do not answer it with
+      `chown root:root`** — that takes the read away from the broker and it stops loading the
+      file. `root:mosquitto 0640` is correct for 2.0.21; *The password file's ownership* below
+      is why, and what changes when a mosquitto that enforces the check arrives.
 - [x] Turn authentication on **without a listener**. The file is `auth.conf`, not the
       `lan.conf` below — that name belongs to the step that opens the port:
       ```
@@ -233,6 +233,67 @@ issue 205*.
       `MqttBus.start()` reported `broker at localhost:1883 did not answer`, which is wrong
       about a broker that answered four times. That is issue 206, not a broker problem.
 
+### The password file's ownership, settled under #213
+
+**`/etc/mosquitto/passwd` is `root:mosquitto 0640`, and stays so while the Pi runs 2.0.x.**
+Owner `root`, so the broker cannot rewrite its own credentials; group `mosquitto`, so it can
+read them. Read from the source on 2026-10-08 rather than from the warning's wording:
+
+| Fact | Where it is |
+|---|---|
+| The check compares the file with the **calling process's** `getuid()` and `getgid()`, not with root | `mosquitto__fopen` in `lib/misc_mosq.c` at `v2.0.21`; `mosquitto_fopen` in `libcommon/file_common.c` at `v2.1.2` and on `develop` |
+| So `group is not root` came from `mosquitto_passwd` running under `sudo` — it says nothing about what the broker needs | the same function; `mosquitto_passwd` opens the file through it |
+| The broker drops to `mosquitto:mosquitto` **before** it loads `password_file`, at startup as well as on a SIGHUP reload | `src/mosquitto.c` at `v2.0.21`: `drop_privileges` at line 521, `mosquitto_security_init` at 551 |
+| `root:root` is the broken answer, and upstream has it reported under that title | eclipse-mosquitto/mosquitto#2925 |
+| Every refusal is still `#if 0` — a warning, nowhere enforced | `v2.0.21`, `v2.1.2` and `develop`, all read on 2026-10-08 |
+| The rule that will be enforced: owner **and** group equal to the user and group the broker runs as, and no world bits | 2.1.0's `ChangeLog.txt`: *"In future versions the broker will refuse to open these files"* |
+
+The arrangement that works today therefore **cannot satisfy** the enforced rule: the broker
+runs as `mosquitto`, and the rule wants a file it owns. That is the migration below, owed
+when — and only when — a mosquitto that enforces it is about to be installed.
+
+Measured on the Pi on 2026-10-08, which is why none of this is urgent:
+
+- `mosquitto` is `2.0.21-1` from `trixie/main`, and `apt-cache policy` shows the candidate
+  equal to it. `trixie-backports` carries no mosquitto, and Debian testing carries 2.1.2,
+  which still only warns.
+- `unattended-upgrades` is not installed. `apt-daily-upgrade.timer` is enabled, but without
+  that package it installs nothing, so a new mosquitto arrives only through an `apt upgrade`
+  typed by the operator.
+- `id mosquitto` is `uid=110(mosquitto) gid=116(mosquitto) groups=116(mosquitto)`, and
+  `/etc/mosquitto` is `root:root 0755`.
+- The broker logs to `/var/log/mosquitto/mosquitto.log`, `0600 mosquitto`. Read from the
+  source, its own warning there is `owner is not mosquitto` on every start. This has not been
+  read on the Pi, because that file needs a password.
+
+- [ ] **Before every `apt upgrade` that moves `mosquitto`**, read `apt-cache policy
+      mosquitto`. If the candidate is not `2.0.x`, read that version's `ChangeLog.txt` for
+      *refuse* before installing. If the refusal is enforced there, do the migration in the
+      same sitting as the upgrade, never after it: `allow_anonymous false` means a broker
+      that cannot load the file locks every platform client out at once, loopback included.
+- [ ] **After every one**, run `check-broker` as in the box above. `as platform accepted`
+      and exit `0` is the only proof that the file still loaded. A broker that cannot open
+      it logs `Unable to open pwfile` and exits, and `Restart=on-failure` in the packaged unit
+      brings it back to the same refusal, so a moment's `is-active` proves nothing either.
+
+The migration is **not to be applied before then**: until then it only gives up the root
+ownership that stops the broker from writing to the file, and gets nothing back.
+`mosquitto_passwd` writes `passwd.backup.XXXXXX` into the file's own directory, which is
+`root:root` here, so a mosquitto-owned file needs a mosquitto-owned directory to be editable
+as `mosquitto`:
+
+```
+sudo install -d -o mosquitto -g mosquitto -m 0700 /etc/mosquitto/auth
+sudo install -o mosquitto -g mosquitto -m 0600 /etc/mosquitto/passwd /etc/mosquitto/auth/passwd
+sudo -u mosquitto mosquitto_passwd -b /etc/mosquitto/auth/passwd <user> "<password>"
+```
+
+followed by `password_file /etc/mosquitto/auth/passwd` in `auth.conf`, a restart and
+`check-broker`. **Copy the file. Do not symlink it**: 2.1 opens it with `O_NOFOLLOW`. 2.1
+also deprecates `password_file` in favour of the password-file plugin, so the same sitting
+reads whether that option still exists. `/etc/mosquitto/acl` falls under the same check and
+takes the same ownership.
+
 ### Opening the listener to the LAN
 
 Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (decided
@@ -260,6 +321,8 @@ one component whose entire job is to be trusted.
       user sensor-<name>
       topic write home/<room>/<device>/value
       ```
+      Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
+      through the same check. → *The password file's ownership, settled under #213*.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`. Only this step takes the broker off
       loopback, and it is deliberately the last one. `allow_anonymous false` and
       `password_file` are already in `auth.conf`, so this file adds the two that are not:

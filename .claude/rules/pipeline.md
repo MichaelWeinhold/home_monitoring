@@ -5,19 +5,21 @@ paths:
 
 # The pipeline
 
-Five steps are **mandatory** in CI. They run on every PR into `main` or
-`production` and on every push to either:
+Five steps are **mandatory** in CI — lint, format, type check, test and
+instruction files. They run on every PR into `main` or `production` and on every
+push to either.
 
-| Step | Command |
-|---|---|
-| Lint | `uv run ruff check .` |
-| Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src tests scripts .claude/hooks` |
-| Test | `uv run pytest` |
-| Instruction files | `uv run python scripts/check_instructions.py` |
+The commands are the `## Tooling` block in `AGENTS.md`, and the `check` job in
+`checks.yml` must run exactly those five in that order after its
+`uv sync --locked`. That is not a convention to remember:
+`scripts/check_instructions.py` compares the two lists for **equality** and
+fails on any difference, so a flag added on one side has to be added to the other
+or dropped. A prefix comparison would have accepted
+`uv run pytest --ignore=tests/test_x.py` as agreeing with `uv run pytest`.
+→ ADR 0009, D2 and D4.
 
-None of them may be skipped, marked `continue-on-error`, or made conditional on
-the changed paths. A red pipeline blocks the feature.
+None of the five may be skipped, marked `continue-on-error`, or made conditional
+on the changed paths. A red pipeline blocks the feature.
 
 ## What the job stands on is pinned
 
@@ -52,8 +54,15 @@ drift apart:
 | `main.yml` | push to `main` | The five checks. **Never installs anything.** |
 | `production.yml` | push to `production`, or manual dispatch | The five checks. **No install job**, by ADR 0001 D1. |
 
-**Adding a check means editing `checks.yml`.** Adding it to one entry point and
-not the others is the mistake this split exists to prevent.
+**Adding a check means editing `checks.yml` and the `## Tooling` block in
+`AGENTS.md`, in the same commit.** Adding it to one entry point and not the
+others is the mistake this split exists to prevent; the equality assertion is
+what now makes the second half of it unskippable.
+
+A check that needs the network or a credential is not one of the five and does
+not belong here at all — `scripts/check_issue_umbrellas.py` and
+`scripts/prompt_audit.py` both run on demand, because a check that fails on a
+plane is a check that gets commented out. → ADR 0007, D9.
 
 `pr.yml` triggers on PRs into `main` or `production` only, so a PR based on
 another feature branch runs nothing. Stacked work targets `main`.

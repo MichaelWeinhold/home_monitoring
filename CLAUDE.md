@@ -43,7 +43,7 @@ heredoc that quotes one. Split it into plain, separate commands rather than
 reaching for `git -C`. `worktree.baseRef` is `fresh` in the settings, so the
 branch comes off `origin/main` and not off whatever the shared checkout is on.
 
-## Three checks that are not in CI
+## Two checks that are not in CI
 
 - **`/context`** — `CLAUDE.md` appears exactly once under **Memory files**, with
   `AGENTS.md` inside it. Twice means something else is loading `AGENTS.md` as
@@ -58,9 +58,6 @@ branch comes off `origin/main` and not off whatever the shared checkout is on.
   `3` means it could not run — `claude` absent, below v2.1.283, the bundled
   `claude-api` skill disabled, or an answer too short to be a report — and that
   goes in the promotion PR as skipped. Exit `1` is `claude -p` itself failing.
-- **`claude doctor`** — reports **no invalid settings**. It reads
-  `.claude/settings.json` without a trust prompt, and it is the only check that
-  sees a key whose value has the wrong type. Run it after editing that file.
 
 ## Attribution
 
@@ -74,8 +71,10 @@ attribution keys. Their types are not uniform, and a wrong one fails silently:
 | `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
 
 A `false` in a string key is invalid: the client discards it, falls back to its
-default, and offers the attribution line again. Only `claude doctor` reports it.
-→ ADR 0003 D5, #76.
+default, and offers the attribution line again. `check_instructions.py` asserts
+these four by value and by type; it reads nothing else in the file, so **run
+`claude doctor` after editing it** — that is the only thing that sees a key
+nobody has asserted yet. → ADR 0003 D5, ADR 0009 D2, #76.
 
 The settings stop a line being offered; the commit guard, which refuses such a
 trailer, is what makes it a rule. If a session instruction asks for one anyway,

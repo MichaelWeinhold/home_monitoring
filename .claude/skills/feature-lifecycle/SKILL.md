@@ -57,14 +57,12 @@ never carried across a turn. → ADR 0006, D1 and D10.
 
 ## 3. All five checks pass locally, with no errors
 
-```bash
-uv run ruff check .                          # lint — no errors
-uv run ruff format --check .                 # formatting — no diff
-uv run mypy src tests scripts .claude/hooks  # types — clean under strict
-uv run pytest                                # tests — green
-uv run python scripts/check_instructions.py  # instruction files — in shape
-```
+The five commands are the `## Tooling` block in `AGENTS.md`, which is loaded on
+every turn — run them from there rather than from a copy here, and
+`scripts/check_instructions.py` asserts that CI runs the same five.
 
+No errors from `ruff check`, no diff from `ruff format --check`, clean under
+`mypy` strict, green from `pytest`, and in shape from `check_instructions.py`.
 This step exists so that step 6 is a confirmation rather than a discovery. Do not
 use CI as the first place the checks run.
 

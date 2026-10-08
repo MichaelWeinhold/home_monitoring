@@ -54,15 +54,31 @@ drift apart:
 | `main.yml` | push to `main` | The five checks. **Never installs anything.** |
 | `production.yml` | push to `production`, or manual dispatch | The five checks. **No install job**, by ADR 0001 D1. |
 
-**Adding a check means editing `checks.yml` and the `## Tooling` block in
-`AGENTS.md`, in the same commit.** Adding it to one entry point and not the
-others is the mistake this split exists to prevent; the equality assertion is
-what now makes the second half of it unskippable.
+A fourth workflow file exists and is **not** an entry point:
 
-A check that needs the network or a credential is not one of the five and does
-not belong here at all — `scripts/check_issue_umbrellas.py` and
-`scripts/prompt_audit.py` both run on demand, because a check that fails on a
-plane is a check that gets commented out. → ADR 0007, D9.
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `pr-closes.yml` | PR into `main` or `production`, including on `edited` | One gate on the PR's closing references. Calls nothing. |
+
+**Adding one of the five means editing `checks.yml` and the `## Tooling` block in
+`AGENTS.md`, in the same commit.** Adding it to one entry point and not the
+others is the mistake the split above exists to prevent; the equality assertion
+is what now makes the second half of it unskippable.
+
+That sentence is about **the five mandatory offline checks**, and two other kinds
+of check are deliberately not among them:
+
+- **A check that needs the network or a credential.**
+  `scripts/check_issue_umbrellas.py` and `scripts/prompt_audit.py` run on demand,
+  because a check that fails on a plane is a check that gets commented out.
+  → ADR 0007, D9.
+- **A gate that reads the pull request itself.** `pr-closes.yml` gets its own
+  file because `checks.yml` is also called by `main.yml` and `production.yml`,
+  where no PR body exists, and because it needs `edited` in its trigger — on
+  `pr.yml` that would re-run all five offline checks every time a description is
+  corrected. It keeps its own `concurrency` group for the same reason: `pr.yml`
+  cancels in progress, and a shared group would have the two cancel each other.
+  → ADR 0009, D3.
 
 `pr.yml` triggers on PRs into `main` or `production` only, so a PR based on
 another feature branch runs nothing. Stacked work targets `main`.

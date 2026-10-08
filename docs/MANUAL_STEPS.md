@@ -1391,6 +1391,24 @@ again.
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
 
+- [ ] Add `closing-references` to the required checks on `main` and `production`.
+      `.github/workflows/pr-closes.yml` landed on 2026-10-08 (ADR 0009 D3) and
+      runs on every PR into either branch, but **a ruleset edit is the only thing
+      that makes a check block a merge**, and that edit is manual. Until this box
+      is ticked the gate is a **visible red and not a block**: a PR that closes a
+      second issue, or that closes its own research issue, shows a failed check
+      and can still be merged. Not ambiguous, just soft — and recorded as soft.
+
+      The two required checks today are `checks / check` and `checks / secrets`,
+      named in the table above. This one is a third, and the name is
+      `closing-references` — the job id in `pr-closes.yml`, with no reusable
+      workflow in front of it, confirmed from the run on PR #244.
+
+      ```bash
+      gh api repos/:owner/:repo/rulesets                      # read both back first
+      gh api repos/:owner/:repo/rulesets/<id> --method PUT ...  # add the context
+      ```
+
 - [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added
       2026-05-04 from a work machine that has since been wiped, and it matched
       none of the keys on this laptop — an account-wide **write** credential to

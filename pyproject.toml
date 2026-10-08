@@ -52,6 +52,7 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # Both run as root from a unit file in production, and both name their binary.
 "src/home_platform/sleep/enactor.py" = ["S603", "S607"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
+"scripts/check_pr_closes.py" = ["S603", "S607"]
 "scripts/prompt_audit.py" = ["S603", "S607"]
 ".claude/hooks/*.py" = ["S603", "S607"]
 "tests/test_git_commit_guard.py" = ["S603", "S607"]

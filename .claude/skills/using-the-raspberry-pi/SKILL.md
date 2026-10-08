@@ -35,7 +35,7 @@ Check 3 prints the absolute path of `uv` on the Pi. **Use that path when you run
 typed in an interactive shell works. `uv` is build-time only — the unit starts
 `.venv/bin/briefing-agent` directly, so nothing at runtime needs it.
 
-**Every line names the principal whose access it establishes**, and the two are
+**Every line names the principal whose access it establishes**, and they are
 not interchangeable:
 
 - `[operator]` — checks 1–4, the person's login reaching the host, the Pi's
@@ -47,6 +47,10 @@ not interchangeable:
   `config.toml` and `.env`, and execute both what `ExecStart` names **and the
   interpreter that file's shebang names** — a console script is not the thing
   the kernel has to exec. → #107, #117.
+- `[system]` — check 7, a `note` that never fails: whether systemd is running,
+  and each platform unit's enabled and active state, restart count and start
+  time. It establishes nobody's access; it is the Pi's state before you change
+  it, and `is-active` is not health — read `restarts=` beside it.
 
 A `[briefing]` failure is the one that looks like nothing is wrong: the operator
 can see every file, `install.sh` validates the configuration as the operator, and
@@ -101,13 +105,13 @@ list; it is not repeated here. What it changes in practice:
   Spell the unit in full — `briefing-agent.service`, never `briefing-agent` — and a
   **new platform unit needs a new line in the allowlist** before it can be started
   this way.
-- **`sudo ss -tlnp` now asks for a password.** Plain `ss -tln` still lists the ports
-  and silently omits the process names. `journalctl -u` is unaffected, because the
+- **`sudo ss -tlnp` asks for a password.** Plain `ss -tln` lists the ports and
+  silently omits the process names. `journalctl -u` is unaffected, because the
   operator is in `systemd-journal`.
 - **Anything outside the list fails rather than prompting**, because a
-  non-interactive `ssh` command has no terminal to type a password into. That is the
-  first time the **Change** set above is a mechanism and not only a sentence — ADR
-  0004 D10 said it was a sentence, and for everything except these verbs it still is.
+  non-interactive `ssh` command has no terminal to type a password into. For these
+  verbs the **Change** set above is enforced; for everything else it is the rule in
+  this file. → ADR 0004 D10.
 
 ## Ask — everything else, on an explicit yes
 
@@ -156,8 +160,8 @@ The Pi holds `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`.
 ## Off the home network, the tailnet is the way in
 
 `rasperypi5.local` is mDNS: it resolves on the home network and nowhere else, so
-off that network the preflight fails at check 1 saying so. The Pi has been on the
-tailnet since 2026-10-06, and **SSH over it is sanctioned** — the same alias, the
+off that network the preflight fails at check 1 saying so. The Pi is on the
+tailnet, and **SSH over it is sanctioned** — the same alias, the
 same key and the same login over a different transport, so the borrowed session
 D1 decided on is unchanged and nothing new listens on the Pi.
 → ADR 0004 D9, amended under #198.

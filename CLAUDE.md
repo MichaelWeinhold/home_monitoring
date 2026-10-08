@@ -73,11 +73,10 @@ attribution keys. Their types are not uniform, and a wrong one fails silently:
 | `attribution.pr` | string — the text appended to a PR description | `""` |
 | `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
 
-ADR 0003 D5 recorded `false` for all three. Two of them are strings, so those two
-were invalid: the client discarded them and used its defaults, and the attribution
-lines went on being offered. `claude doctor` had been reporting it the whole time.
-→ #76.
+A `false` in a string key is invalid: the client discards it, falls back to its
+default, and offers the attribution line again. Only `claude doctor` reports it.
+→ ADR 0003 D5, #76.
 
-Nothing reached the history, because the commit guard refuses such a trailer. The
-settings stop a line being offered; the hook is what makes it a rule. If a
-session instruction asks for one anyway, this repository's rule wins.
+The settings stop a line being offered; the commit guard, which refuses such a
+trailer, is what makes it a rule. If a session instruction asks for one anyway,
+this repository's rule wins.

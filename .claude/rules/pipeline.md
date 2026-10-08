@@ -5,8 +5,8 @@ paths:
 
 # The pipeline
 
-Five steps are **mandatory** in CI. They run on every PR and on every push to
-`main` and `production`:
+Five steps are **mandatory** in CI. They run on every PR into `main` or
+`production` and on every push to either:
 
 | Step | Command |
 |---|---|
@@ -24,12 +24,11 @@ the changed paths. A red pipeline blocks the feature.
 Three things in `checks.yml` are deliberately exact, and a change that loosens
 one of them undoes the reason it is there:
 
-- **`runs-on: ubuntu-24.04`, never `ubuntu-latest`.** That label migrates to
-  Ubuntu 26 from 2026-10-19 and will keep moving after it. Take a new image in a
-  pull request, where it is confirmed, rather than on the morning it ships.
+- **`runs-on: ubuntu-24.04`, never `ubuntu-latest`.** That label moves to each
+  new Ubuntu release. Take a new image in a pull request, where it is confirmed,
+  rather than on the morning it ships.
 - **Every action is a commit SHA with the version in a trailing comment.** A tag
-  moves: the 2026-10-06 run resolved `setup-uv@v7` to one commit and the tag
-  pointed at another the same week. Dependabot's `github-actions` ecosystem
+  can be moved to another commit; a SHA cannot. Dependabot's `github-actions` ecosystem
   bumps a SHA pin and rewrites the comment, so this costs nothing to keep.
 - **`uv sync --locked`, never a bare `uv sync`.** `deploy/systemd/install.sh`
   installs the Pi with `uv sync --frozen`, so a `pyproject.toml` edit pushed

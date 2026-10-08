@@ -43,6 +43,20 @@ def test_a_pr_closing_only_its_own_issue_passes(tmp_path: Path) -> None:
     assert run(root, 236, payload(236, [223], ["Chore(#223): refuse a stray branch"])) == 0
 
 
+def test_the_run_reports_what_it_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = adr_tree(tmp_path)
+    assert run(root, 236, payload(236, [223], ["Chore(#223): refuse a stray branch"])) == 0
+    assert capsys.readouterr().out == "PR #236 closes #223; its commits claim #223\n"
+
+
+def test_an_empty_reading_is_reported_rather_than_passing_in_silence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = adr_tree(tmp_path)
+    assert run(root, 236, payload(236, [], [])) == 0
+    assert capsys.readouterr().out == "PR #236 closes nothing; its commits claim nothing\n"
+
+
 def test_a_pr_closing_a_second_issue_fails(tmp_path: Path) -> None:
     root = adr_tree(tmp_path)
     body = payload(81, [77, 62], ["Chore(#77): propose ADR 0006"])

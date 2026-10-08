@@ -114,6 +114,10 @@ def main(argv: list[str], reading: Reading = from_gh) -> int:
     except AuditError as error:
         print(error, file=sys.stderr)
         return 2
+    print(
+        f"PR #{pull.number} closes {listed(pull.closes) or 'nothing'}; "
+        f"its commits claim {listed(pull.claimed) or 'nothing'}"
+    )
     for problem in found:
         print(problem, file=sys.stderr)
     return 1 if found else 0

@@ -279,6 +279,16 @@ main h1 {
   color: var(--pico-muted-color);
 }
 
+.bus-unavailable {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--state-offline);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--state-offline) 10%, transparent);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
 body.fill {
   display: flex;
   flex-direction: column;

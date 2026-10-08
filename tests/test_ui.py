@@ -179,6 +179,51 @@ def test_the_status_strip_says_when_nothing_has_reported() -> None:
     assert "No service has reported" in status_strip([], AT)
 
 
+REFUSAL = "broker at localhost:1883 refused this account: MqttCodeError: [code:135] Not authorized"
+
+
+async def test_the_dashboard_says_the_states_are_stale_when_the_bus_is_unreachable() -> None:
+    board = StatusBoard()
+    await board.record("notifier", status("notifier"))
+    await board.link(REFUSAL)
+
+    text = client(board).get("/").text
+
+    assert "bus-unavailable" in text
+    assert "these states may be stale" in text
+    assert "[code:135] Not authorized" in text
+    assert "notifier" in text
+
+
+async def test_the_dashboard_drops_the_notice_once_the_bus_is_reached() -> None:
+    board = StatusBoard()
+    await board.link(REFUSAL)
+    await board.link(None)
+
+    assert "bus-unavailable" not in client(board).get("/").text
+
+
+def test_the_status_strip_escapes_what_the_broker_said() -> None:
+    rendered = status_strip([], AT, "<script>alert(1)</script>")
+
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;" in rendered
+
+
+async def test_losing_the_bus_pushes_the_notice_down_every_change_stream() -> None:
+    board = StatusBoard()
+    changes = board.changes(60)
+
+    await anext(changes)
+    pending = asyncio.ensure_future(anext(changes))
+    await asyncio.sleep(0)
+    assert not pending.done()
+    await board.link(REFUSAL)
+    await asyncio.wait_for(pending, timeout=1)
+
+    assert board.unreachable == REFUSAL
+
+
 async def test_the_board_follows_the_retained_status_topics() -> None:
     bus = MemoryBus()
     board = StatusBoard()

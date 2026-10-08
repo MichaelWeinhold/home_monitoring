@@ -15,6 +15,10 @@
   the UI itself may do, which is a read view until #7 decides on start and stop. D7 below
   is the corrected text, and it names what would reopen it.
 
+- **Amended:** 2026-10-07 under #206. **D10 added**, deciding what the UI does with a
+  broker that refuses it: serve the page, say on it that the bus is gone, and keep
+  retrying, rather than exit into a restart loop that cannot repair a credential.
+
 ## Context
 
 The platform UI fronts services, agents and correlated logs. It has to look modern, run
@@ -286,6 +290,37 @@ adds no packages the lockfile does not name. A build step adds a 202 MB Node run
 of `node_modules` to the device, and puts "the npm registry is reachable" on the critical
 path of every release. With D1 there is no build to run, on the Pi or in CI, and nothing
 generated is committed.
+
+### D10 — The UI degrades when the bus refuses it; the notifier still exits
+
+Added on 2026-10-07 under issue 206, after a broker account with an empty password
+restarted `platform-ui` six times.
+
+**`platform-ui` serves the page without the bus.** A bus it cannot reach is something to
+display rather than something to die of: the dashboard carries a notice naming what the
+broker said and marks the states below it as stale, the reconnect loop keeps running, and
+the notice clears and the UI announces itself the moment the broker accepts it.
+
+What decides it is **what the page can still do**. The log view reads the journal
+directly — D3 projects records on the Pi, and none of that path touches the broker — so a
+bus-less UI still shows every unit's log, which is the one view that explains where the
+bus went. Exiting removes it exactly when it is wanted. `Restart=on-failure` then turns a
+wrong credential into a unit that flaps and reads `active` between attempts, and a
+credential is not a fault a restart repairs, so the loop does not terminate either.
+
+**`platform-notifier` keeps exiting**, and the asymmetry is the point rather than an
+inconsistency: the notifier's only input is the bus, so there is nothing to degrade to and
+no page on which to say so. It fails, and the journal carries the reason.
+
+Rejected: **failing loudly in both**, which is what this replaces. It is honest and it is
+one rule, and it took the log view away during the only bus outage this platform has had.
+Rejected too: **serving a page that does not say the bus is down** — states that are stale
+but look live are worse than no dashboard at all.
+
+Reopened if the UI gains an action that writes to the bus. A read view can be honest about
+being stale; a control that silently does nothing cannot, and the answer then is to
+disable the controls rather than to exit. → D7, which keeps the UI read-only until #7
+decides on start and stop.
 
 ## Consequences
 

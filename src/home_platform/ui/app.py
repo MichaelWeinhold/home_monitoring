@@ -179,8 +179,12 @@ def resume_from(request: Request) -> str | None:
         raise HTTPException(status_code=400) from None
 
 
-def status_strip(services: list[SystemStatus], now: datetime) -> str:
-    return templates.get_template("status.html").render(services=services, now=now)
+def status_strip(
+    services: list[SystemStatus], now: datetime, unreachable: str | None = None
+) -> str:
+    return templates.get_template("status.html").render(
+        services=services, now=now, unreachable=unreachable
+    )
 
 
 def build_app(board: StatusBoard, journal: Journal) -> Starlette:
@@ -193,7 +197,15 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         )
 
     async def index(request: Request) -> Response:
-        return page(request, "index.html", {"services": board.snapshot(), "now": datetime.now(UTC)})
+        return page(
+            request,
+            "index.html",
+            {
+                "services": board.snapshot(),
+                "now": datetime.now(UTC),
+                "unreachable": board.unreachable,
+            },
+        )
 
     async def logs(request: Request) -> Response:
         chosen = log_filter(request)
@@ -219,7 +231,7 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         async def events() -> AsyncIterator[str]:
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for services in board.changes(REFRESH_SECONDS):
-                yield event("status", status_strip(services, datetime.now(UTC)))
+                yield event("status", status_strip(services, datetime.now(UTC), board.unreachable))
 
         return StreamingResponse(
             events(),

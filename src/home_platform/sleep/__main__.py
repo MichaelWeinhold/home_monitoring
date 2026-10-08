@@ -1,0 +1,80 @@
+import argparse
+import sys
+from pathlib import Path
+
+from home_platform.capabilities import describe
+from home_platform.logging import configure_logging
+from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.sleep.enactor import Decision, Enactor, Systemd, local
+from home_platform.sleep.schedule import (
+    MARGIN,
+    Schedule,
+    ScheduleError,
+    load,
+    path,
+    send_at,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="pi-sleep")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
+    parser.add_argument("--log-level", type=str, default=None)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run")
+    commands.add_parser("check-config")
+    return parser
+
+
+def enactor(profile: Profile, config: Path) -> Enactor:
+    return Enactor(profile, path(profile), config, Systemd(profile))
+
+
+def window_of(schedule: Schedule) -> str:
+    window = schedule.sleep
+    if window is None:
+        return "none — the host never sleeps"
+    days = " ".join(day.value[:3] for day in window.days)
+    start = window.start.isoformat(timespec="minutes")
+    end = window.end.isoformat(timespec="minutes")
+    return f"{days} {start}-{end}"
+
+
+def check_config(profile: Profile, config: Path) -> int:
+    schedule = load(profile)
+    print(f"profile     {profile}")
+    print(f"schedule    {path(profile)}")
+    print(f"window      {window_of(schedule)}")
+    print(f"margin      {int(MARGIN.total_seconds()) // 60} min")
+    try:
+        briefing = send_at(config)
+    except ScheduleError as error:
+        print(f"briefing    {error}", file=sys.stderr)
+        return 2
+    print(f"briefing    {briefing.isoformat(timespec='minutes')} from {config}")
+    if schedule.covers(briefing):
+        print("refused     the window covers the briefing", file=sys.stderr)
+        return 2
+    wake = schedule.wake_at(local())
+    standing = f"in a window until {wake.isoformat()}" if wake else "outside every window"
+    print(f"now         {standing}")
+    print(f"host        {describe(profile)}")
+    return 0
+
+
+def main() -> int:
+    arguments = build_parser().parse_args()
+    try:
+        profile = resolve()
+    except ProfileError as error:
+        print(error, file=sys.stderr)
+        return 2
+    configure_logging(profile, arguments.log_level)
+    config = Path(arguments.config)
+    if arguments.command == "check-config":
+        return check_config(profile, config)
+    return 0 if enactor(profile, config).tick() is not Decision.UNAVAILABLE else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

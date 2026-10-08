@@ -3,6 +3,8 @@ set -euo pipefail
 
 UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
+SLEEP_UNIT="pi-sleep.service"
+SLEEP_TIMER="pi-sleep.timer"
 TARGET="home-monitoring.target"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -10,9 +12,12 @@ SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
+SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
 STAGED_UNIT="$STAGE_DIR/$UNIT"
 STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
+STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
+STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
@@ -135,21 +140,44 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$SLEEP_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
-    grep -qx "WantedBy=$TARGET" "$HERE/$name" \
-        || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
-platform unit"
+done
+
+for name in "$UNIT" "$UI_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
+
+for name in "$UNIT" "$UI_UNIT" "$SLEEP_TIMER"; do
+    grep -qx "WantedBy=$TARGET" "$HERE/$name" \
+        || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
+platform unit"
+done
+
+if grep -q "^\[Install\]" "$HERE/$SLEEP_UNIT"; then
+    fail "$SLEEP_UNIT carries an [Install] section, but $SLEEP_TIMER is the only thing that
+may trigger it. Enabled, it would run a tick every time $TARGET starts — and a tick inside a
+sleep window arms the alarm and halts the board, which is what a deploy must not do."
+fi
+
+if grep -q "^User=" "$HERE/$SLEEP_UNIT"; then
+    fail "$SLEEP_UNIT names a User=, but writing the RTC alarm and calling halt is root.
+ADR 0008 D2 keeps that privilege in a root unit and out of the web process."
+fi
+
+grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
+    || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
     || fail "$UNIT does not start the entry point this script builds at $ENTRY_POINT"
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/platform-ui " "$HERE/$UI_UNIT" \
     || fail "$UI_UNIT does not start the entry point this script builds at $UI_ENTRY_POINT"
+
+grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
+    || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
@@ -169,6 +197,10 @@ let the profile layout choose the path, or point it inside $STATE_DIR." ;;
 esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
     --env-file "$ROOT/.env" check-config || fail "the platform UI rejected its configuration"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
+    --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
+halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
+per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
 the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
@@ -199,6 +231,8 @@ chmod 700 "$STAGE_DIR"
 stage "$TARGET" "$STAGED_TARGET"
 stage "$UNIT" "$STAGED_UNIT"
 stage "$UI_UNIT" "$STAGED_UI_UNIT"
+stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
+stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -208,7 +242,11 @@ allowlist pins that exact source path, and it is a directory only the operator c
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UI_UNIT" "/etc/systemd/system/$UI_UNIT" \
     || fail "sudo refused the install of $STAGED_UI_UNIT into /etc/systemd/system. See $ALLOWLIST"
-rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT"
+sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system/$SLEEP_UNIT" \
+    || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
+    || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
+rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -219,19 +257,25 @@ sudo -n systemctl reenable "$UNIT" \
 unit that moved from multi-user.target into $TARGET keeps its old symlink otherwise. See $ALLOWLIST"
 sudo -n systemctl reenable "$UI_UNIT" \
     || fail "sudo refused systemctl reenable $UI_UNIT. See $ALLOWLIST"
+sudo -n systemctl reenable "$SLEEP_TIMER" \
+    || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
+$SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
+because starting it by hand is a halt. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 sudo -n systemctl restart "$UNIT" \
     || fail "sudo refused systemctl restart $UNIT. See $ALLOWLIST"
 sudo -n systemctl restart "$UI_UNIT" \
     || fail "sudo refused systemctl restart $UI_UNIT. See $ALLOWLIST"
+sudo -n systemctl start "$SLEEP_TIMER" \
+    || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
 
 sleep 3
-for name in "$TARGET" "$UNIT" "$UI_UNIT"; do
+for name in "$TARGET" "$UNIT" "$UI_UNIT" "$SLEEP_TIMER"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT and $UI_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT and $SLEEP_TIMER installed from $ROOT and running"

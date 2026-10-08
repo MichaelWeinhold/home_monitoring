@@ -79,7 +79,8 @@ class Window(BaseModel):
             if not self.begins_on(day):
                 continue
             begins = datetime.combine(day, self.start, tzinfo=now.tzinfo)
-            wakes = begins + self.length
+            closes = day if self.end > self.start else day + DAY
+            wakes = datetime.combine(closes, self.end, tzinfo=now.tzinfo)
             if begins <= now < wakes:
                 return wakes
         return None
@@ -119,12 +120,16 @@ def read(file: Path) -> Schedule:
         raise ScheduleError(f"{file} was refused: {complaints(error)}") from error
 
 
-def load(profile: Profile) -> Schedule:
+def loaded(file: Path) -> Schedule:
     try:
-        return read(path(profile))
+        return read(file)
     except ScheduleError as error:
         log.info("no sleep schedule is in effect", reason=str(error))
         return Schedule()
+
+
+def load(profile: Profile) -> Schedule:
+    return loaded(path(profile))
 
 
 def write(file: Path, schedule: Schedule) -> None:

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.profile import Profile
 
-UNITS: Final = ("briefing-agent.service", "platform-ui.service")
+UNITS: Final = ("briefing-agent.service", "pi-sleep.service", "platform-ui.service")
 FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 PAGE: Final = 200
 BATCH: Final = 500

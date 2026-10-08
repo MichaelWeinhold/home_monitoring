@@ -1,0 +1,227 @@
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from home_platform.capabilities import CapabilityError
+from home_platform.profile import Profile
+from home_platform.sleep.enactor import CLEARED, Decision, Enactor, Systemd, epoch
+from home_platform.sleep.schedule import FILENAME, Schedule, Window, write
+
+NIGHTS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+BRIEFING = '[briefing]\nsend_at = "06:45"\n'
+
+
+class Fake:
+    def __init__(self, synchronised: bool = True) -> None:
+        self._synchronised = synchronised
+        self.halts = 0
+
+    def synchronised(self) -> bool:
+        return self._synchronised
+
+    def halt(self) -> None:
+        self.halts += 1
+
+
+def window(**values: object) -> Window:
+    return Window.model_validate({"days": NIGHTS, "start": "23:00", "end": "06:30", **values})
+
+
+def at(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 10, day, hour, minute)
+
+
+def build(
+    tmp_path: Path,
+    schedule: Schedule,
+    now: datetime,
+    host: Fake,
+    config: str = BRIEFING,
+    armed: str = "",
+    clock: Callable[[], datetime] | None = None,
+) -> Enactor:
+    state = tmp_path / FILENAME
+    write(state, schedule)
+    alarm = tmp_path / "wakealarm"
+    alarm.write_text(armed, encoding="ascii")
+    settings = tmp_path / "config.toml"
+    settings.write_text(config, encoding="utf-8")
+    return Enactor(
+        Profile.PRODUCTION, state, settings, host, alarm, clock if clock else lambda: now
+    )
+
+
+def tonight(tmp_path: Path, **values: object) -> tuple[Enactor, Fake, Path]:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window(**values)), at(7, 23, 30), host)
+    return enactor, host, enactor.alarm
+
+
+def test_an_unsynchronised_clock_stops_everything(tmp_path: Path) -> None:
+    host = Fake(synchronised=False)
+    enactor = build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host, armed="123\n")
+
+    assert enactor.tick() is Decision.UNSYNCHRONISED
+    assert host.halts == 0
+    assert enactor.alarm.read_text(encoding="ascii") == "123\n"
+
+
+def test_no_schedule_means_no_halt(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(), at(7, 23, 30), host)
+
+    assert enactor.tick() is Decision.AWAKE
+    assert host.halts == 0
+
+
+def test_a_minute_outside_every_window_means_no_halt(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window()), at(8, 12), host)
+
+    assert enactor.tick() is Decision.AWAKE
+    assert host.halts == 0
+
+
+def test_a_minute_inside_a_window_arms_the_alarm_and_halts(tmp_path: Path) -> None:
+    enactor, host, alarm = tonight(tmp_path)
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert host.halts == 1
+    assert alarm.read_text(encoding="ascii").strip() == str(epoch(at(8, 6, 30)))
+
+
+def test_the_alarm_is_written_as_an_epoch_in_the_hosts_own_timezone(tmp_path: Path) -> None:
+    enactor, _, alarm = tonight(tmp_path)
+    enactor.tick()
+    armed = int(alarm.read_text(encoding="ascii").strip())
+
+    assert datetime.fromtimestamp(armed) == at(8, 6, 30)
+
+
+def test_a_window_covering_the_briefing_is_refused_by_the_enactor_too(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window(end="06:40")), at(7, 23, 30), host)
+
+    assert enactor.tick() is Decision.PROTECTED
+    assert host.halts == 0
+    assert enactor.alarm.read_text(encoding="ascii") == ""
+
+
+def test_the_send_time_is_read_from_the_configuration_and_not_assumed(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(
+        tmp_path,
+        Schedule(sleep=window()),
+        at(7, 23, 30),
+        host,
+        config='[briefing]\nsend_at = "06:35"\n',
+    )
+
+    assert enactor.tick() is Decision.PROTECTED
+    assert host.halts == 0
+
+
+def test_a_configuration_without_a_send_time_halts_nothing(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host, config="[general]\n")
+
+    assert enactor.tick() is Decision.UNAVAILABLE
+    assert host.halts == 0
+
+
+def test_a_stale_alarm_is_cleared_on_a_tick_that_stays_up(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(), at(7, 23, 30), host, armed="2000000000\n")
+
+    assert enactor.tick() is Decision.AWAKE
+    assert enactor.alarm.read_text(encoding="ascii").strip() == CLEARED
+
+
+def test_an_alarm_already_set_is_cleared_before_the_new_one_is_written(tmp_path: Path) -> None:
+    enactor, _, alarm = tonight(tmp_path)
+    alarm.write_text("2000000000\n", encoding="ascii")
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert alarm.read_text(encoding="ascii").strip() == str(epoch(at(8, 6, 30)))
+
+
+def test_a_window_that_closes_while_the_tick_runs_is_not_slept_into(tmp_path: Path) -> None:
+    host = Fake()
+    moments = iter([at(7, 23, 30), at(8, 6, 30)])
+    enactor = build(
+        tmp_path, Schedule(sleep=window()), at(7, 23, 30), host, clock=lambda: next(moments)
+    )
+
+    assert enactor.tick() is Decision.UNARMED
+    assert host.halts == 0
+    assert enactor.alarm.read_text(encoding="ascii") == ""
+
+
+def test_an_alarm_that_does_not_take_is_never_halted_into(tmp_path: Path) -> None:
+    enactor, host, alarm = tonight(tmp_path)
+    alarm.unlink()
+    alarm.mkdir()
+
+    assert enactor.tick() is Decision.UNAVAILABLE
+    assert host.halts == 0
+
+
+def test_an_alarm_whose_write_did_not_take_is_never_halted_into(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enactor, host, alarm = tonight(tmp_path)
+    monkeypatch.setattr(Path, "write_text", lambda *_, **__: 0)
+
+    assert enactor.tick() is Decision.UNARMED
+    assert host.halts == 0
+    assert alarm.read_text(encoding="ascii") == ""
+
+
+def test_the_wake_is_the_wall_clock_minute_on_the_right_day(tmp_path: Path) -> None:
+    host = Fake()
+    daytime = Schedule(sleep=window(start="13:00", end="14:00"))
+    enactor = build(tmp_path, daytime, at(8, 13, 5), host)
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert datetime.fromtimestamp(int(enactor.alarm.read_text(encoding="ascii").strip())) == at(
+        8, 14
+    )
+
+
+def test_a_window_only_opens_on_a_day_it_names(tmp_path: Path) -> None:
+    host = Fake()
+    weekdays = window(days=("monday", "tuesday", "wednesday", "thursday", "friday"))
+    enactor = build(tmp_path, Schedule(sleep=weekdays), at(10, 23, 30), host)
+
+    assert enactor.tick() is Decision.AWAKE
+    assert host.halts == 0
+
+
+def test_the_hardware_is_a_capability_and_an_absent_one_raises(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host)
+    away = Enactor(
+        Profile.DEVELOPMENT, enactor.state, enactor.config, host, enactor.alarm, lambda: at(7, 23)
+    )
+
+    assert away.tick() is Decision.UNAVAILABLE
+    assert host.halts == 0
+
+
+def test_systemd_is_a_capability_and_an_absent_one_raises() -> None:
+    with pytest.raises(CapabilityError, match="needs the Raspberry Pi"):
+        Systemd(Profile.DEVELOPMENT).synchronised()
+    with pytest.raises(CapabilityError, match="needs the Raspberry Pi"):
+        Systemd(Profile.DEVELOPMENT).halt()
+
+
+def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(
+    tmp_path: Path,
+) -> None:
+    allowed = build(tmp_path / "a", Schedule(sleep=window(end="06:35")), at(7, 23, 30), Fake())
+    refused = build(tmp_path / "b", Schedule(sleep=window(end="06:36")), at(7, 23, 30), Fake())
+
+    assert allowed.tick() is Decision.SLEEPING
+    assert refused.tick() is Decision.PROTECTED

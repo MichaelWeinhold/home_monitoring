@@ -19,7 +19,14 @@ UNGUARDED = re.compile(r"^[ \t]*sudo (?!-n\b)", re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 UNIT = "briefing-agent.service"
-INSTALLED = ("briefing-agent.service", "platform-ui.service", "home-monitoring.target")
+TRIGGERED = "pi-sleep.service"
+INSTALLED = (
+    "briefing-agent.service",
+    "platform-ui.service",
+    "pi-sleep.service",
+    "pi-sleep.timer",
+    "home-monitoring.target",
+)
 UNRESOLVED = "$"
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
 POWER = frozenset(
@@ -175,6 +182,19 @@ def test_the_wake_alarm_write_is_pinned_to_the_one_sysfs_path() -> None:
     for command in allowed:
         assert command[0] != "tee" or command == ["tee", WAKEALARM], command
     assert "tee" not in {command[0] for command in granted(allowlist(), "briefing")}
+
+
+def test_the_timer_is_controllable_and_the_unit_it_triggers_is_not() -> None:
+    text = allowlist()
+    allowed = granted(text, "root")
+
+    assert ["systemctl", "reenable", "pi-sleep.timer"] in allowed
+    assert ["systemctl", "start", "pi-sleep.timer"] in allowed
+    for runas in ("root", "briefing"):
+        for command in granted(text, runas):
+            assert command[0] != "systemctl" or TRIGGERED not in command, (
+                f"granted to {runas}: {shlex.join(command)} — starting it is a halt"
+            )
 
 
 def test_no_power_off_verb_is_in_the_allowlist() -> None:

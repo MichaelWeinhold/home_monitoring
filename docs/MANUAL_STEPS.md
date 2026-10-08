@@ -1402,7 +1402,7 @@ again.
       The two required checks today are `checks / check` and `checks / secrets`,
       named in the table above. This one is a third, and the name is
       `closing-references` — the job id in `pr-closes.yml`, with no reusable
-      workflow in front of it, confirmed from the run on PR #244.
+      workflow in front of it, confirmed from the run on PR #243.
 
       ```bash
       gh api repos/:owner/:repo/rulesets                      # read both back first

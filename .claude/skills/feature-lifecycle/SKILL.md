@@ -39,13 +39,11 @@ git checkout -b <type>/<shortname>
 asked for, and renaming it is yours to do**: the client cuts
 `worktree-chore+adr-x` where this requires `chore/adr-x`, so run
 `git branch -m <type>/<shortname>` inside the worktree before the first commit.
-Nothing breaks loudly if it is skipped — the ruleset and the commit guard both
-accept the client's name — which is why it is written here.
 
 Verify the branch before the first edit — `.claude/hooks/git_commit_guard.py`
-refuses a commit on `main` or `production`, and a commit on a branch this
-session did not switch to, but it cannot undo work already made in the wrong
-place.
+refuses a commit on `main` or `production`, on a branch whose name is none of
+those three, and on a branch this session did not switch to, but it cannot undo
+work already made in the wrong place.
 
 **Staying in a shared checkout costs a reading discipline instead.** A content
 read names a revision — `git show <ref>:<path>`, `git diff <refA>..<refB>`,

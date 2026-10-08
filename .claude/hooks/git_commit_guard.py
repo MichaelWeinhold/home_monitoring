@@ -14,6 +14,7 @@ VALUED_GLOBALS = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
 )
 PROTECTED = frozenset({"main", "production"})
+CONFORMING = re.compile(r"(feat|fix|chore)/[A-Za-z0-9][A-Za-z0-9._-]*")
 GIT = frozenset({"git", "git.exe"})
 SWITCHES = frozenset({"checkout", "switch"})
 NEW_BRANCH = frozenset({"-b", "-B", "-c", "-C"})
@@ -210,6 +211,18 @@ def record_intent(command: str, cwd: str, session: str | None) -> None:
             write_intent(path, branch)
 
 
+def naming_problem(branch: str | None) -> str | None:
+    if branch is None:
+        return None
+    if CONFORMING.fullmatch(branch) is not None:
+        return None
+    return (
+        f"Refusing this commit: {branch} is not a feature branch. Rename it with "
+        "git branch -m <type>/<shortname> — feat/ for a capability, fix/ for a bug, "
+        "chore/ for the rest — and commit again."
+    )
+
+
 def intent_problem(cwd: str, session: str | None, branch: str | None) -> str | None:
     path = intent_file(cwd, session)
     if path is None:
@@ -235,6 +248,9 @@ def violation(command: str, cwd: str, session: str | None) -> str | None:
                 f"Refusing to commit on {branch}. Every change goes on a feature branch "
                 "cut from main — feat/<shortname>, fix/<shortname> or chore/<shortname>."
             )
+        unnamed = naming_problem(branch)
+        if unnamed is not None:
+            return unnamed
         stray = intent_problem(cwd, session, branch)
         if stray is not None:
             return stray

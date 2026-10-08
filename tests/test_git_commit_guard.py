@@ -162,6 +162,35 @@ def test_the_branch_check_survives_a_compound_command(tmp_path: Path) -> None:
     assert result.returncode == 2
 
 
+@pytest.mark.parametrize("branch", ["feat/nav-drawer", "fix/poll-error-173", "chore/branch-guard"])
+def test_a_conforming_branch_passes(tmp_path: Path, branch: str) -> None:
+    assert guard(WELL_FORMED, repository(tmp_path, branch)).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "branch",
+    ["worktree-chore+branch-guard", "experiment", "feature/nav-drawer", "chore/a/b"],
+)
+def test_an_unconventional_branch_is_blocked(tmp_path: Path, branch: str) -> None:
+    result = guard(WELL_FORMED, repository(tmp_path, branch))
+    assert result.returncode == 2
+    assert "git branch -m <type>/<shortname>" in result.stderr
+
+
+def test_a_detached_head_is_not_blocked_for_its_name(committed: Path) -> None:
+    git(["checkout", "--quiet", "--detach"], committed)
+    assert guard(WELL_FORMED, committed).returncode == 0
+
+
+def test_an_unconventional_branch_outranks_the_record(tmp_path: Path, committed: Path) -> None:
+    switched(committed, "chore/intent-guard")
+    worktree = tmp_path / "tree"
+    git(["worktree", "add", "--quiet", "-b", "worktree-chore+intent", str(worktree)], committed)
+    result = guard(WELL_FORMED, worktree, session=SESSION)
+    assert result.returncode == 2
+    assert "git branch -m <type>/<shortname>" in result.stderr
+
+
 def test_a_combined_short_flag_is_read(feature_branch: Path) -> None:
     result = guard("git commit -am 'Feat: no issue number'", feature_branch)
     assert result.returncode == 2

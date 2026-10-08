@@ -3,6 +3,8 @@
   --state-degraded: #a35a00;
   --state-offline: #b3261e;
   --touch: 2.75rem;
+  --control: 36px;
+  --control-text: 14px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -387,17 +389,27 @@ body.fill > main {
 .filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: var(--control-text);
 }
 
 .filters select,
-.filters summary {
+.filters summary,
+.pick input[type="datetime-local"] {
   box-sizing: border-box;
-  height: var(--touch);
+  height: var(--control);
+  min-height: 0;
   margin: 0;
   padding-block: 0;
-  font-size: 0.9em;
+  font-size: var(--control-text);
+  line-height: 1.2;
+}
+
+.filters select {
+  padding-inline: 10px 32px;
+  background-position: right 10px center;
+  background-size: 14px auto;
 }
 
 .filters select:disabled {
@@ -414,7 +426,7 @@ body.fill > main {
 .pick > summary {
   display: flex;
   align-items: center;
-  padding: 0 2.25rem 0 var(--pico-form-element-spacing-horizontal);
+  padding: 0 32px 0 10px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -422,8 +434,7 @@ body.fill > main {
   border: var(--pico-border-width) solid var(--pico-form-element-border-color);
   border-radius: var(--pico-border-radius);
   color: var(--pico-form-element-color);
-  background: var(--pico-form-element-background-color) var(--pico-icon-chevron) no-repeat right 0.75rem center / 1rem auto;
-  line-height: 1.2;
+  background: var(--pico-form-element-background-color) var(--pico-icon-chevron) no-repeat right 10px center / 14px auto;
 }
 
 .pick > summary::-webkit-details-marker {
@@ -441,16 +452,16 @@ body.fill > main {
 
 .pick > fieldset {
   position: absolute;
-  top: calc(100% + 0.25rem);
+  top: calc(100% + 4px);
   left: 0;
   z-index: 4;
   display: grid;
-  gap: 0.5rem;
+  gap: 2px;
   min-width: 100%;
   width: max-content;
-  max-width: calc(100vw - 2rem);
+  max-width: calc(100vw - 32px);
   margin: 0;
-  padding: 0.75rem;
+  padding: 8px;
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: var(--pico-card-background-color);
@@ -465,9 +476,9 @@ body.fill > main {
 .pick legend {
   float: left;
   width: 100%;
-  padding: 0;
-  margin-bottom: 0.25rem;
-  font-size: 0.75em;
+  padding: 0 4px;
+  margin-bottom: 4px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -477,34 +488,47 @@ body.fill > main {
 .pick label {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  min-height: var(--touch);
+  gap: 8px;
+  min-height: var(--control);
   margin: 0;
+  padding: 0 4px;
+  border-radius: var(--pico-border-radius);
+}
+
+.pick label:hover {
+  background: color-mix(in srgb, var(--pico-color) 6%, transparent);
 }
 
 .pick label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
   margin: 0;
 }
 
 .pick input[type="datetime-local"] {
-  min-height: var(--touch);
-  margin: 0;
+  padding-inline: 10px;
 }
 
 .pick label:has(input[type="datetime-local"]) {
   flex-direction: column;
   align-items: stretch;
-  gap: 0.25rem;
-  font-size: 0.85em;
+  gap: 4px;
+  padding-block: 4px;
+  font-size: 13px;
   color: var(--pico-muted-color);
+}
+
+.pick label:has(input[type="datetime-local"]):hover {
+  background: none;
 }
 
 .filters .reset {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--touch);
-  font-size: 0.9em;
+  height: var(--control);
+  padding: 0 8px;
+  font-size: var(--control-text);
 }
 
 @media (min-width: 40rem) {

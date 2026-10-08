@@ -586,6 +586,19 @@ def test_the_stylesheet_is_mobile_first() -> None:
     assert "@media (min-width" in css
 
 
+def test_the_filter_bar_is_sized_as_a_control_not_as_a_touch_target() -> None:
+    css = (STATIC / "platform.css").read_text(encoding="utf-8")
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    filter_rules = [
+        body for selector, body in rules if ".filters" in selector or ".pick" in selector
+    ]
+
+    assert "--control: 36px;" in css
+    assert filter_rules
+    assert not [body for body in filter_rules if "--touch" in body]
+    assert any("height: var(--control)" in body for body in filter_rules)
+
+
 HOSTILE_FILTERS = [
     {"unit": "sshd.service"},
     {"level": "loud"},

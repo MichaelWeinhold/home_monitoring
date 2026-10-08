@@ -151,13 +151,15 @@ Payloads are pydantic models serialised as JSON — validated on receive, and re
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
 
-**The broker needs ACLs before it needs a LAN listener.** Today it has neither: it is
-bound to loopback and accepts anonymous clients, which is mosquitto's default and was
-never noticed because the only client it ever had ran on the same host. The sensor nodes
-are meant to reach it, and the moment a listener is opened, anything on the LAN can
-publish to `home/notify/telegram` and make the Pi send messages — so the per-user
-credentials and the ACL go on first, in the same sitting. ADR 0002 D8 and its amendment
-say why; `docs/MANUAL_STEPS.md` has the steps in order.
+**The broker needs an ACL before it needs a LAN listener.** It has credentials: since
+2026-10-07 it refuses anonymous clients and every platform service connects as `platform`.
+What it still has is no ACL, and no listener — it is bound to loopback, as it has been
+throughout. The sensor nodes are meant to reach it, and the moment a listener is opened,
+anything on the LAN can publish to `home/notify/telegram` and make the Pi send messages —
+so the ACL goes on in the same sitting as the `listener` line, never after it. It cannot
+go on alone either: with no rule for `platform` it would deny this platform's own services
+everything, and the sensor accounts it exists to confine do not exist yet. ADR 0002 D8,
+its amendment and its split note say why; `docs/MANUAL_STEPS.md` has the steps in order.
 
 ## Alerting
 
@@ -285,8 +287,8 @@ paths — reaching the Pi is `docs/adr/0004-pi-access.md`, and installing on it 
 `.claude/skills/promoting-to-production/SKILL.md`.
 The profile stays `development` inside the containers, so `pi_hardware` is unavailable
 there too; a container is not a Raspberry Pi. And the local broker allows anonymous
-connections while the Pi's has per-user ACLs — committing a password file to make them
-match would buy less than saying so here.
+connections while the Pi's requires the `platform` credential — committing a password file
+to make them match would buy less than saying so here.
 
 One thing to watch: the agent long-polls Telegram, and two pollers on one bot token
 steal each other's updates. Stop the Pi's agent, or use a different bot, before running
@@ -296,7 +298,7 @@ this against the same token.
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
-- An MQTT broker on the Pi (mosquitto), with per-user ACLs
+- An MQTT broker on the Pi (mosquitto), with a credential for the `platform` account
 - **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
 - Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
 
@@ -346,10 +348,12 @@ broker with `allow_anonymous true` accepts a credential and ignores it, so a con
 that works is not evidence that the account exists. It publishes nothing and subscribes to
 nothing, exits `1` when the account is refused and `2` when the broker cannot be reached,
 and the reason it exists is that the install-time check cannot tell a credential that is
-*present* from one that is *right*. Putting it in `.env` is safe long before mosquitto knows the account, since an
-anonymous broker ignores credentials it is offered, so the platform never has to gain a
-credential and lose its broker in the same minute. → `docs/MANUAL_STEPS.md`, *The
-credential every platform service carries*; #103.
+*present* from one that is *right*. Putting it in `.env` was safe long before mosquitto knew
+the account, while the broker was anonymous and ignored every credential offered to it. That
+stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
+that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`
+reaches `conf.d` — `platform-ui` restarted six times in the gap where it did not.
+→ `docs/MANUAL_STEPS.md`, *The credential every platform service carries*; #103 and #205.
 
 ## Development
 

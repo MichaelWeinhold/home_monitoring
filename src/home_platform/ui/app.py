@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import parse_qs, quote
 
+from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -18,7 +19,17 @@ from starlette.types import Scope
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.ui.identity import viewer
-from home_platform.ui.journal import PAGE, Entry, Journal, JournalError, cursor
+from home_platform.ui.journal import (
+    PAGE,
+    UNITS,
+    Entry,
+    Filter,
+    Include,
+    Journal,
+    JournalError,
+    Priority,
+    cursor,
+)
 from home_platform.ui.status import StatusBoard
 
 PACKAGE: Final = Path(__file__).resolve().parent
@@ -73,6 +84,15 @@ def unit(name: str) -> str:
     return name.removesuffix(".service")
 
 
+def minute(at: datetime) -> str:
+    start = at.astimezone()
+    return f"{start.day} {start:%b} {start:%H:%M}"
+
+
+def field(at: datetime | None) -> str:
+    return "" if at is None else at.astimezone().strftime("%Y-%m-%dT%H:%M")
+
+
 @cache
 def version(name: str) -> str:
     return sha256((STATIC / name).read_bytes()).hexdigest()[:12]
@@ -97,8 +117,13 @@ templates.env.filters["local"] = local
 templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
 templates.env.filters["unit"] = unit
+templates.env.filters["minute"] = minute
+templates.env.filters["field"] = field
 templates.env.globals["pages"] = PAGES
 templates.env.globals["asset"] = asset
+templates.env.globals["units"] = UNITS
+templates.env.globals["priorities"] = tuple(Priority)
+templates.env.globals["Include"] = Include
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -107,18 +132,41 @@ def event(name: str, data: str, identifier: str | None = None) -> str:
     return f"{prefix}event: {name}\n{lines}\n"
 
 
-def stream_url(entries: list[Entry]) -> str:
-    if not entries:
-        return "/logs/stream"
-    return f"/logs/stream?after={quote(entries[-1].cursor, safe='')}"
+def stream_url(entries: list[Entry], chosen: Filter) -> str:
+    pairs = [chosen.query()] if chosen.query() else []
+    if entries:
+        pairs.append(f"after={quote(entries[-1].cursor, safe='')}")
+    return "/logs/stream" + ("?" + "&".join(pairs) if pairs else "")
 
 
-def log_rows(entries: list[Entry]) -> str:
-    return templates.get_template("log_rows.html").render(entries=entries)
+def shown(entries: list[Entry], chosen: Filter) -> list[Entry]:
+    return list(reversed(entries)) if chosen.newest_first else entries
 
 
-def log_more(entries: list[Entry], oob: bool) -> str:
-    return templates.get_template("log_more.html").render(at_start=len(entries) < PAGE, oob=oob)
+def log_rows(entries: list[Entry], chosen: Filter) -> str:
+    return templates.get_template("log_rows.html").render(entries=shown(entries, chosen))
+
+
+def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
+    return templates.get_template("log_more.html").render(
+        at_start=len(entries) < PAGE, chosen=chosen, oob=oob
+    )
+
+
+def log_filter(request: Request, *own: str) -> Filter:
+    params = request.query_params
+    data: dict[str, object] = {}
+    for key in dict.fromkeys(params.keys()):
+        if key in own:
+            continue
+        values = params.getlist(key)
+        if key != "unit" and len(values) > 1:
+            raise HTTPException(status_code=400)
+        data[key] = tuple(values) if key == "unit" else values[0]
+    try:
+        return Filter.model_validate(data)
+    except ValidationError:
+        raise HTTPException(status_code=400) from None
 
 
 def resume_from(request: Request) -> str | None:
@@ -131,8 +179,12 @@ def resume_from(request: Request) -> str | None:
         raise HTTPException(status_code=400) from None
 
 
-def status_strip(services: list[SystemStatus], now: datetime) -> str:
-    return templates.get_template("status.html").render(services=services, now=now)
+def status_strip(
+    services: list[SystemStatus], now: datetime, unreachable: str | None = None
+) -> str:
+    return templates.get_template("status.html").render(
+        services=services, now=now, unreachable=unreachable
+    )
 
 
 def build_app(board: StatusBoard, journal: Journal) -> Starlette:
@@ -145,22 +197,32 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         )
 
     async def index(request: Request) -> Response:
-        return page(request, "index.html", {"services": board.snapshot(), "now": datetime.now(UTC)})
+        return page(
+            request,
+            "index.html",
+            {
+                "services": board.snapshot(),
+                "now": datetime.now(UTC),
+                "unreachable": board.unreachable,
+            },
+        )
 
     async def logs(request: Request) -> Response:
+        chosen = log_filter(request)
         entries: list[Entry] = []
         unavailable = None
         try:
-            entries = await journal.newest()
+            entries = await journal.newest(chosen)
         except (CapabilityError, JournalError) as error:
             unavailable = str(error)
         return page(
             request,
             "logs.html",
             {
-                "entries": entries,
+                "entries": shown(entries, chosen),
                 "at_start": len(entries) < PAGE,
-                "stream": stream_url(entries),
+                "stream": stream_url(entries, chosen),
+                "chosen": chosen,
                 "unavailable": unavailable,
             },
         )
@@ -169,7 +231,7 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         async def events() -> AsyncIterator[str]:
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for services in board.changes(REFRESH_SECONDS):
-                yield event("status", status_strip(services, datetime.now(UTC)))
+                yield event("status", status_strip(services, datetime.now(UTC), board.unreachable))
 
         return StreamingResponse(
             events(),
@@ -178,15 +240,16 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         )
 
     async def log_stream(request: Request) -> Response:
+        chosen = log_filter(request, "after")
         try:
-            batches = journal.follow(resume_from(request))
+            batches = journal.follow(resume_from(request), chosen)
         except CapabilityError:
             raise HTTPException(status_code=404) from None
 
         async def events() -> AsyncIterator[str]:
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for batch in batches:
-                yield event("log", log_rows(batch), batch[-1].cursor)
+                yield event("log", log_rows(batch, chosen), batch[-1].cursor)
 
         return StreamingResponse(
             events(),
@@ -195,15 +258,16 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         )
 
     async def log_older(request: Request) -> Response:
+        chosen = log_filter(request, "before")
         before = request.query_params.get("before", "")
         try:
-            entries = await journal.older(cursor(before))
+            entries = await journal.older(cursor(before), chosen)
         except JournalError:
             raise HTTPException(status_code=400) from None
         except CapabilityError:
             raise HTTPException(status_code=404) from None
         return Response(
-            log_rows(entries) + log_more(entries, oob=True),
+            log_rows(entries, chosen) + log_more(entries, chosen, oob=True),
             media_type="text/html",
             headers={**HEADERS, "Cache-Control": "no-store"},
         )

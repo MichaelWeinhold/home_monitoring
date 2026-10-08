@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Logs{% endblock %}
 {% block layout %}page fill{% endblock %}
-{% block scripts %}<script src="{{ asset('logview.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('logview.js') }}" defer></script>
+<script src="{{ asset('filters.js') }}" defer></script>{% endblock %}
 {% block main %}
 <hgroup>
   <h1>Logs</h1>
   <p>Every platform unit's journal, merged and live.</p>
 </hgroup>
+{% include "log_filters.html" %}
 {% if unavailable %}
 <p class="log-unavailable">The journal is not available: {{ unavailable }}</p>
 {% else %}
@@ -17,10 +19,11 @@
     <span role="columnheader">Unit</span>
     <span role="columnheader">Message</span>
   </div>
-  {% with oob = false %}{% include "log_more.html" %}{% endwith %}
-  <div id="log" class="log" role="rowgroup" hx-ext="sse" sse-connect="{{ stream }}" sse-swap="log" hx-swap="beforeend">
+  {% if not chosen.newest_first %}{% with oob = false %}{% include "log_more.html" %}{% endwith %}{% endif %}
+  <div id="log" class="log" role="rowgroup" data-order="{{ chosen.order.value }}" data-query="{{ chosen.query() }}" hx-ext="sse" sse-connect="{{ stream }}" sse-swap="log" hx-swap="{% if chosen.newest_first %}afterbegin{% else %}beforeend{% endif %}">
     {% include "log_rows.html" %}
   </div>
+  {% if chosen.newest_first %}{% with oob = false %}{% include "log_more.html" %}{% endwith %}{% endif %}
 </div>
 {% endif %}
 {% endblock %}

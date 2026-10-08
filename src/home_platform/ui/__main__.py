@@ -40,18 +40,21 @@ def check_config(profile: Profile, broker: BrokerSettings) -> int:
 
 async def run(profile: Profile, broker: BrokerSettings) -> int:
     log = get_logger("home_platform.ui")
-    bus = MqttBus(broker, offline_will(SERVICE))
     board = StatusBoard()
     stop = asyncio.Event()
+
+    async def link(unreachable: str | None) -> None:
+        await board.link(unreachable)
+        if unreachable is None:
+            await announce(bus, SERVICE, ServiceState.ONLINE)
+
+    bus = MqttBus(broker, offline_will(SERVICE), link)
     install_signal_handlers(stop)
     try:
-        await bus.start()
-    except BusError as error:
-        log.error("the bus could not be reached", error=str(error))
-        return 1
-    try:
         await board.start(bus)
-        await announce(bus, SERVICE, ServiceState.ONLINE)
+        unreachable = await bus.connect()
+        if unreachable is not None:
+            log.warning("the bus could not be reached", error=unreachable)
         log.info("platform ui ready", host=HOST, port=PORT)
         await serve(Server(server_config(build_app(board, Journalctl(profile)))), stop, board.close)
     finally:

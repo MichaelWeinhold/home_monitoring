@@ -19,7 +19,7 @@ from home_platform.capabilities import CapabilityError
 from home_platform.presence import offline_will
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Entry, JournalError, Priority, cursor
+from home_platform.ui.journal import PAGE, Entry, Filter, JournalError, Priority, cursor
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
 
@@ -64,23 +64,27 @@ class FakeJournal:
         self._missing = missing
         self.befores: list[str] = []
         self.afters: list[str | None] = []
+        self.filters: list[Filter] = []
 
     def _require(self) -> None:
         if self._missing:
             raise CapabilityError("systemd needs the Raspberry Pi")
 
-    async def newest(self) -> list[Entry]:
+    async def newest(self, chosen: Filter) -> list[Entry]:
         self._require()
+        self.filters.append(chosen)
         return self._newest
 
-    async def older(self, before: str) -> list[Entry]:
+    async def older(self, before: str, chosen: Filter) -> list[Entry]:
         self._require()
         self.befores.append(cursor(before))
+        self.filters.append(chosen)
         return self._older
 
-    def follow(self, after: str | None) -> AsyncGenerator[list[Entry], None]:
+    def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]:
         self._require()
         self.afters.append(after)
+        self.filters.append(chosen)
         return self._follow()
 
     async def _follow(self) -> AsyncGenerator[list[Entry], None]:
@@ -175,6 +179,51 @@ def test_the_status_strip_says_when_nothing_has_reported() -> None:
     assert "No service has reported" in status_strip([], AT)
 
 
+REFUSAL = "broker at localhost:1883 refused this account: MqttCodeError: [code:135] Not authorized"
+
+
+async def test_the_dashboard_says_the_states_are_stale_when_the_bus_is_unreachable() -> None:
+    board = StatusBoard()
+    await board.record("notifier", status("notifier"))
+    await board.link(REFUSAL)
+
+    text = client(board).get("/").text
+
+    assert "bus-unavailable" in text
+    assert "these states may be stale" in text
+    assert "[code:135] Not authorized" in text
+    assert "notifier" in text
+
+
+async def test_the_dashboard_drops_the_notice_once_the_bus_is_reached() -> None:
+    board = StatusBoard()
+    await board.link(REFUSAL)
+    await board.link(None)
+
+    assert "bus-unavailable" not in client(board).get("/").text
+
+
+def test_the_status_strip_escapes_what_the_broker_said() -> None:
+    rendered = status_strip([], AT, "<script>alert(1)</script>")
+
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;" in rendered
+
+
+async def test_losing_the_bus_pushes_the_notice_down_every_change_stream() -> None:
+    board = StatusBoard()
+    changes = board.changes(60)
+
+    await anext(changes)
+    pending = asyncio.ensure_future(anext(changes))
+    await asyncio.sleep(0)
+    assert not pending.done()
+    await board.link(REFUSAL)
+    await asyncio.wait_for(pending, timeout=1)
+
+    assert board.unreachable == REFUSAL
+
+
 async def test_the_board_follows_the_retained_status_topics() -> None:
     bus = MemoryBus()
     board = StatusBoard()
@@ -222,7 +271,15 @@ def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> 
 
 @pytest.mark.parametrize(
     "name",
-    ["htmx.min.js", "sse.js", "pico.classless.min.css", "platform.css", "logview.js", "drawer.js"],
+    [
+        "htmx.min.js",
+        "sse.js",
+        "pico.classless.min.css",
+        "platform.css",
+        "logview.js",
+        "drawer.js",
+        "filters.js",
+    ],
 )
 def test_the_app_serves_its_own_assets(name: str) -> None:
     response = client().get(f"/static/{name}")
@@ -446,7 +503,7 @@ def test_an_older_page_needs_a_real_cursor(before: str) -> None:
 
 def test_a_journal_failure_on_an_older_page_is_a_bad_request() -> None:
     class Failing(FakeJournal):
-        async def older(self, before: str) -> list[Entry]:
+        async def older(self, before: str, chosen: Filter) -> list[Entry]:
             raise JournalError("journalctl exited with 1")
 
     response = client(journal=Failing()).get("/logs/older", params={"before": make_cursor(1)})
@@ -527,3 +584,107 @@ def test_the_stylesheet_is_mobile_first() -> None:
 
     assert re.findall(r"@media[^{]*max-width", css) == []
     assert "@media (min-width" in css
+
+
+HOSTILE_FILTERS = [
+    {"unit": "sshd.service"},
+    {"level": "loud"},
+    {"include": "both"},
+    {"order": "random"},
+    {"since": "yesterday"},
+    {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
+    {"grep": "token"},
+    {"level": ["info", "error"]},
+]
+
+
+@pytest.mark.parametrize("params", HOSTILE_FILTERS)
+def test_a_filter_outside_the_allowlist_is_a_bad_request_on_every_route(
+    params: dict[str, str | list[str]],
+) -> None:
+    journal = FakeJournal(newest=[log_entry(1)])
+
+    page = client(journal=journal).get("/logs", params=params)
+    stream = client(journal=journal).get("/logs/stream", params=params)
+    older = client(journal=journal).get("/logs/older", params={**params, "before": make_cursor(1)})
+
+    assert (page.status_code, stream.status_code, older.status_code) == (400, 400, 400)
+    assert journal.filters == []
+
+
+FILTER = {"unit": "briefing-agent.service", "level": "warning", "include": "severe"}
+
+
+def test_the_filter_reaches_the_journal_on_every_route() -> None:
+    journal = FakeJournal(newest=[log_entry(1)], older=[log_entry(0)], batches=[[log_entry(2)]])
+    expected = Filter.model_validate({**FILTER, "unit": (FILTER["unit"],)})
+
+    client(journal=journal).get("/logs", params=FILTER)
+    client(journal=journal).get("/logs/stream", params={**FILTER, "after": make_cursor(1)})
+    client(journal=journal).get("/logs/older", params={**FILTER, "before": make_cursor(1)})
+
+    assert journal.filters == [expected, expected, expected]
+    assert journal.afters == [make_cursor(1)]
+    assert journal.befores == [make_cursor(1)]
+
+
+def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:
+    journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
+
+    text = client(journal=journal).get("/logs", params=FILTER).text
+    query = "unit=briefing-agent.service&amp;level=warning&amp;include=severe"
+
+    assert f'sse-connect="/logs/stream?{query}&amp;after=' in text
+    assert f'hx-get="/logs/older?{query}"' in text
+    assert f'data-query="{query}"' in text
+
+
+def test_the_filter_bar_shows_the_active_filter() -> None:
+    text = client().get("/logs", params=FILTER).text
+
+    assert '<option value="warning" selected>warning</option>' in text
+    assert 'value="briefing-agent.service" checked' in text
+    assert "<summary>briefing-agent</summary>" in text
+    assert '<a class="reset" href="/logs">Reset</a>' in text
+    assert "filters.js" in text
+
+
+def test_without_a_level_the_direction_is_disabled_and_nothing_is_reset() -> None:
+    text = client().get("/logs").text
+
+    assert 'aria-label="Include" data-apply="change" disabled' in text
+    assert "<summary>All units</summary>" in text
+    assert "<summary>Any time</summary>" in text
+    assert 'class="reset"' not in text
+
+
+def test_newest_first_puts_the_newest_row_on_top_and_older_pages_below() -> None:
+    journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
+
+    text = client(journal=journal).get("/logs", params={"order": "newest"}).text
+
+    assert text.index(f'data-cursor="{make_cursor(PAGE - 1)}"') < text.index(
+        f'data-cursor="{make_cursor(0)}"'
+    )
+    assert 'data-order="newest"' in text
+    assert 'sse-swap="log" hx-swap="afterbegin"' in text
+    assert text.index('id="log"') < text.index('id="log-more"')
+    assert 'hx-swap="beforeend">Load older</button>' in text
+    assert f'after={quote(make_cursor(PAGE - 1), safe="")}"' in text
+
+
+def test_newest_first_streams_and_pages_rows_newest_first() -> None:
+    journal = FakeJournal(
+        older=[log_entry(1), log_entry(2)], batches=[[log_entry(3), log_entry(4)]]
+    )
+
+    stream = client(journal=journal).get("/logs/stream", params={"order": "newest"}).text
+    older = (
+        client(journal=journal)
+        .get("/logs/older", params={"order": "newest", "before": make_cursor(5)})
+        .text
+    )
+
+    assert stream.index("message 4") < stream.index("message 3")
+    assert older.index("message 2") < older.index("message 1")
+    assert 'hx-swap="beforeend"' in older

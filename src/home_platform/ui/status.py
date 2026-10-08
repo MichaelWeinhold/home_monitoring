@@ -9,12 +9,23 @@ from home_platform.bus.port import Bus
 class StatusBoard:
     def __init__(self) -> None:
         self._services: dict[str, SystemStatus] = {}
+        self._unreachable: str | None = None
         self._version = 0
         self._closed = False
         self._changed = asyncio.Condition()
 
     async def start(self, bus: Bus) -> None:
         await bus.subscribe(ALL_SERVICE_STATUS, self.record)
+
+    @property
+    def unreachable(self) -> str | None:
+        return self._unreachable
+
+    async def link(self, unreachable: str | None) -> None:
+        async with self._changed:
+            self._unreachable = unreachable
+            self._version += 1
+            self._changed.notify_all()
 
     async def record(self, service: str, status: SystemStatus) -> None:
         async with self._changed:

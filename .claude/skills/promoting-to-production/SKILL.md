@@ -61,7 +61,7 @@ up-to-date branch. `docs/MANUAL_STEPS.md` holds the full table.
 
 ## Deploying
 
-Deployment is mandatory on `production` alone, and is run by hand today:
+Deployment is mandatory on `production` alone, and is run by hand:
 
 ```bash
 git checkout production && git pull && ./deploy/systemd/install.sh

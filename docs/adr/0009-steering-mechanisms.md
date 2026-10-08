@@ -1,7 +1,7 @@
 # 9. Three more rules become mechanisms, each duplicated fact gets one statement, and the length check becomes a gauge
 
-- **Status:** Proposed
-- **Date:** 2026-10-07
+- **Status:** Accepted
+- **Date:** 2026-10-07, accepted 2026-10-08
 - **Issue:** #193
 - **Supersedes:** nothing. **Amends ADR 0003 D5**, whose table of mechanisms gains three
   rows, and **ADR 0003 D9**, whose length signal becomes a gauge over a combined budget.

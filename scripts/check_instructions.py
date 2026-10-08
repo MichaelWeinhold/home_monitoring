@@ -11,6 +11,8 @@ RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
 SETTINGS = Path(".claude/settings.json")
 WORKFLOW = Path(".github/workflows/checks.yml")
+GATE = Path(".github/workflows/pr-closes.yml")
+GATE_PERMISSIONS = ("contents: read", "pull-requests: read", "issues: read")
 
 LOCAL_SYNC = "uv sync"
 WORKFLOW_SYNC = "uv sync --locked"
@@ -216,6 +218,20 @@ def parity_problems(root: Path) -> list[str]:
     return []
 
 
+def gate_problems(root: Path) -> list[str]:
+    path = root / GATE
+    if not path.is_file():
+        return [f"{GATE} is missing, and it is the gate on a PR's closing references"]
+    declared = path.read_text(encoding="utf-8")
+    return [
+        f"{GATE} does not grant {permission}. Without it the GraphQL call for "
+        "closingIssuesReferences succeeds and returns an empty list, so the gate passes "
+        "every pull request in silence. → ADR 0009, D3."
+        for permission in GATE_PERMISSIONS
+        if permission not in declared
+    ]
+
+
 def glob_problems(root: Path) -> list[str]:
     directory = root / RULES
     if not directory.is_dir():
@@ -272,6 +288,7 @@ def problems(root: Path) -> list[str]:
         + numbering_problems(root)
         + settings_problems(root)
         + parity_problems(root)
+        + gate_problems(root)
         + glob_problems(root)
         + skill_problems(root)
     )

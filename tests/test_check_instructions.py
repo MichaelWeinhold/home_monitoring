@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from check_instructions import LIMIT, always_on_files, main, problems
+from check_instructions import GATE_PERMISSIONS, LIMIT, always_on_files, main, problems
 
 RULES = """1. **One.**
 2. **Two.**
@@ -44,6 +44,17 @@ def write_workflow(root: Path, commands: tuple[str, ...], sync: str = "uv sync -
     )
 
 
+def write_gate(root: Path, permissions: tuple[str, ...] = GATE_PERMISSIONS) -> None:
+    path = root / ".github" / "workflows" / "pr-closes.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "name: PR closing references\n\npermissions:\n"
+        + "".join(f"  {permission}\n" for permission in permissions)
+        + "\njobs:\n  closing-references:\n    runs-on: ubuntu-24.04\n    steps: []\n",
+        encoding="utf-8",
+    )
+
+
 def write_skill(root: Path, directory: str, name: str, description: str) -> None:
     path = root / ".claude" / "skills" / directory / "SKILL.md"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +85,7 @@ def instruction_tree(
     (root / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
     write_settings(root, SETTINGS)
     write_workflow(root, CHECKS)
+    write_gate(root)
     write_skill(root, "feature-lifecycle", "feature-lifecycle", "the Definition of Done")
     return root
 
@@ -258,6 +270,27 @@ def test_a_missing_workflow_fails(tmp_path: Path) -> None:
     root = instruction_tree(tmp_path)
     (root / ".github" / "workflows" / "checks.yml").unlink()
     assert "checks.yml is missing" in problems(root)[0]
+
+
+def test_the_gate_without_issues_read_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_gate(root, ("contents: read", "pull-requests: read"))
+    found = problems(root)
+    assert len(found) == 1
+    assert "issues: read" in found[0]
+    assert "passes every pull request in silence" in found[0]
+
+
+def test_the_gate_without_pull_requests_read_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_gate(root, ("contents: read", "issues: read"))
+    assert "pull-requests: read" in problems(root)[0]
+
+
+def test_a_missing_gate_workflow_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    (root / ".github" / "workflows" / "pr-closes.yml").unlink()
+    assert "pr-closes.yml is missing" in problems(root)[0]
 
 
 def test_a_glob_matching_nothing_fails(tmp_path: Path) -> None:

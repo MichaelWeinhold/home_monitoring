@@ -254,9 +254,18 @@ one hop from the thing itself** (ADR 0006 D10, PR 279) and were not taken here. 
 boot had `briefing-agent.service` **stopped**, so the agent's readiness wait is not in the
 15.692 s — it is `Type=notify` and reports ready only once Telegram answers, which on a bad
 link is seconds. **So the after-number must be taken with the agent in the same state as the
-before-number**, or the comparison flatters whichever run had it down. Measuring that pair
-is the follow-up issue's job, and it is the evidence that would turn this recommendation
-into a decision.
+before-number**, or the comparison flatters whichever run had it down.
+
+**And the boot cause has to be held constant too, which is what makes the measurement cost
+something.** The ~14 s of firmware above sits ahead of `/proc/uptime` and is specific to the
+alarm path, so `systemd-analyze` cannot see it: a before taken on an RTC wake and an after
+taken on a `reboot` would differ by a chunk of firmware time that neither figure reports.
+Since ADR 0008's metric is the platform's absence after a *scheduled wake*, the honest
+comparison is wake boot against wake boot, with the firmware interval measured as the alarm
+epoch against `date` minus `/proc/uptime`. **So the after-number costs a sleep cycle, not a
+reboot** — named here rather than discovered by the issue that has to take it. Measuring
+that pair is the follow-up issue's job, and it is the evidence that would turn this
+recommendation into a decision.
 
 **And one cost of group two, stated rather than bounded away.** The physical console is the
 recovery path for a failed wake — ADR 0008's third outcome ends at somebody walking to the

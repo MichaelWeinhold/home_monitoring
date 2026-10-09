@@ -486,12 +486,24 @@ yes.
 `AGENTS.md` requires. Its *Network posture* section already describes the loopback bindings
 and the tailnet; what it did not have is the rest of the listener set.
 
-**Seven follow-up issues**, in the order D1 ranks them and filed under #195: the
-`unattended-upgrades` configuration (D2); `nfs-common` and `rpcbind` (D3); group one of the
-peripheral stack (D4); the `graphical.target` question (D4, group two); the 2026-09-30
-credential directory (D5); the broker password length as a listener precondition (D6); and
-the `nftables` default-deny ruleset (D9). The first is the one worth doing this week; the
-last is the one that must not be done first.
+**Six follow-up issues**, in the order D1 ranks them and filed under #195:
+
+| Issue | Decision | Note |
+|---|---|---|
+| #281 | D2 | `unattended-upgrades`. The one worth doing this week |
+| #282 | D3 | `nfs-common`, which takes `rpcbind` and port 111 |
+| #283 | D4 group one | `ModemManager`, `cups-browsed`, `bluetooth` |
+| #285 | D4 group two | the `graphical.target` question, which is the operator's |
+| #286 | D5 | the 2026-09-30 credential directory |
+| #287 | D9 | the `nftables` default-deny ruleset, **blocked by #282 and #283** |
+
+**Six and not seven, and the seventh is the interesting one.** D6's broker password length
+has no issue, because there is no open issue for the LAN listener it is a precondition of —
+#57 and #205 are closed and #187 is the sensor topic. An issue whose whole content is "do
+this when something that is not scheduled happens" is a blocked issue with nothing to block
+on, so it went where ADR 0002 D8 already put the rest of that sitting: a box in
+`docs/MANUAL_STEPS.md`, *Opening the listener to the LAN*, beside the ACL and the `listener`
+line. That checklist is the mechanism; an issue would have been a reminder.
 
 ## Alternatives considered
 

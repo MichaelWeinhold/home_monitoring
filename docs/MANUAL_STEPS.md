@@ -774,10 +774,35 @@ Two things follow, and only two:
       wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
       `journalctl --list-boots` showed one boot, as #196 describes.
 
+- [x] **The unit is deployed and ticking, confirmed 2026-10-09 at 10:59 CEST.** `production` at
+      `b9a5932`, installed by `install.sh`. `pi-sleep.timer` is `active (waiting)` with
+      `NEXT 10:59:00 / LAST 10:58:00`, and `pi-sleep.service` reports `Result=success` with
+      `ExecMainStatus=0` — so the `Group=briefing` fix from #258 holds and a capability-less
+      root does reach its own checkout. The tick's own lines:
+
+      ```
+      {"reason": "/var/lib/briefing-agent/sleep-schedule.json does not exist",
+       "event": "no sleep schedule is in effect", "level": "info"}
+      {"decision": "outside every sleep window", "event": "staying up", "level": "info"}
+      ```
+
+      So four things are now observed in production rather than reasoned: the enactor reads the
+      schedule path, an absent file means **never sleep** (ADR 0008 D6), the window evaluation
+      runs, and the minutely timer fires. `wakealarm` read back empty and nothing was armed.
+
 - [ ] **`pi-sleep.timer` sleeps and wakes the board on its own, once, end to end.** What the
-      item above proved by hand, the unit from #209 has to do unattended, and that is the last
-      thing #209 is waiting on. Needs the allowlist re-installed and `production` promoted
-      first, so that `install.sh` puts `pi-sleep.service` and `pi-sleep.timer` in place.
+      2026-10-07 item above proved by hand, and what the deployed unit has **not** yet done:
+      write an absolute epoch computed by the enactor rather than a relative `+120` typed by
+      hand, and call `halt` from inside the unit's own sandbox. That is the last thing #209 is
+      waiting on, and it is the only part that needs the board to go down.
+
+      ⚠️ **Fit an Ethernet cable before attempting it.** Measured 2026-10-09: `eth0` is `DOWN`
+      with `carrier=0` and the Pi's only path is `wlan0`, whose signal read **-71 dBm** at 10:42
+      and **-81 dBm** at 10:58 — weak enough that it had already dropped the board off the
+      network entirely that morning (see *When the Pi went silent*, below). A wake that works
+      is indistinguishable from a wake that failed if `wlan0` does not reassociate, and the
+      recovery is then the power button in that room. ADR 0008's "29 s to a reachable host"
+      assumed waking means reachable, and on this link it does not.
 
       With the PSU connected and switched on for the whole window, and nobody touching the
       board:
@@ -804,6 +829,72 @@ Two things follow, and only two:
       ⚠️ **If the board goes down and does not come back**, the recovery is the power button, in
       the room. That is the whole reason `halt` is in no allowlist.
 
+
+### When the Pi went silent, 2026-10-09
+
+Kept because ADR 0004 D2 wants the Pi's state derivable from `production` plus this file, and
+because it changed two things: the precondition on the sleep test above, and what a failed
+`install.sh` can mean here.
+
+**What happened, in CEST.** The board was down overnight from about 01:14, booted at about
+09:47:37, was healthy at 10:07 with `restarts=0`, and **stopped answering at about 10:21**. It
+was powered and its LED was green throughout. It came back at about 10:40:08.
+
+**It was not a halt and not an address change.** `arp -an` had `192.168.178.25 at (incomplete)`
+and `ndp -an` had its global IPv6 `(incomplete)`, so nothing on the segment held either
+address — a DHCP lease change would have left the IPv6 SLAAC address answering, and it did not.
+`tailscale status` from the laptop read `rasperypi5 … offline, last seen 10m ago`, which
+Tailscale learns from the Pi's **own outbound** connection to its coordination server and which
+never touches the local network. So the board had lost *all* networking, not merely LAN
+reachability. Nothing had been deployed at that point: `pi-sleep.service` and `pi-sleep.timer`
+both read `not-found`, no schedule file existed, and `install.sh` had never run — so no code in
+this repository could have powered it off or closed a port.
+
+**Probable cause, and why it stays probable.** `eth0` is `DOWN` with `carrier=0`; the only path
+is `wlan0`, whose signal read **-71 dBm** at 10:42 and **-81 dBm** at 10:58, with retry
+discards already accumulating. The current boot's kernel log carries **no** undervoltage, no
+throttling, no I/O error, no hung task, no OOM and no hardware error — the four warnings
+present are ordinary Pi 5 boot noise — so a failing PSU or SD card is not supported. A
+`brcmfmac` dropout on a marginal link fits every symptom. It cannot be proven, because the
+previous boot's journal is gone: `journalctl --list-boots` lists **one** boot under
+`Storage=volatile`.
+
+⚠️ **`journal-archive.service` would not have caught this either.** It archives on an
+*orderly* shutdown through `ExecStop=`, and a wedge followed by a power cut has no orderly
+shutdown. The incident that most needed a record is in the class that fix misses.
+→ `docs/adr/0011-journal-archive-at-shutdown.md`.
+
+**The pre-NTP clock skew was observed again, and it is exactly what ADR 0008 D8 guards.** On the
+10:40:08 boot, `briefing-agent` and `platform-ui` both recorded
+`ExecMainStartTimestamp=10:31:40` at `ExecMainStartTimestampMonotonic=14.5 s` — a wall clock
+**8.5 minutes earlier than the boot itself**, because systemd advances the clock to the previous
+anchor before NTP corrects it. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`,
+never the wall-clock value, exactly as ADR 0010 D2 says. A minutely enactor tick inside that
+window would have evaluated the schedule against 10:31 instead of 10:40, which is why the clock
+gate exists and why it must never gain a plausible-clock fallback.
+
+**The first `install.sh` failed on it, and the second succeeded.** Both units are `Type=notify`
+since #248, so the agent sends `READY=1` only once Telegram answers. On the first run it did
+not:
+
+```
+{"error": "ConnectError: [Errno -3] Temporary failure in name resolution", "event": "poll failed"}
+{"error": "ConnectError", "event": "telegram did not answer, so the agent is not ready"}
+```
+
+`install.sh` stopped at `restart briefing-agent.service`, after every unit file was installed
+and the target started but **before** `platform-ui.service` was restarted — so the Pi sat with
+new unit files and one old running process. `Restart=on-failure` recovered the agent by itself
+on the next attempt (`restart counter is at 1`), and a re-run of `install.sh` with DNS working
+completed and reported all five units installed and running, with `NRestarts=0` and
+`Result=success` on every one.
+
+⚠️ **So on this host a deploy now depends on name resolution and on Telegram answering.** That
+is `Type=notify` working as designed — a unit that cannot reach its conversation adapter is not
+ready — but on a `-81 dBm` link it makes `install.sh` fail for reasons that have nothing to do
+with the release. Re-running it is the first thing to try, and it is safe: the script is
+idempotent. Rolling `production` back, which is what a failed install normally calls for, would
+have been the wrong response here.
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
@@ -1189,9 +1280,9 @@ before any install whose point is to prove an entry matches. → #162.
       `install.sh` run that restarted it. **The order was wrong and the outcome is right,
       which is not the same as the order not having mattered**: between 19:20 and 22:20 any
       restart of the old unit would have failed, and nothing was holding one back.
-- [ ] Re-install it with the two `pi-sleep` unit installs and the six `pi-sleep.timer` verbs
-      added under #209, by the same validate-before-install route, and **before** the
-      promotion that carries them. `install.sh` installs two unit files and reenables and starts
+- [x] **Done 2026-10-09 at 10:56.** Re-installed with the two `pi-sleep` unit installs and the
+      six `pi-sleep.timer` verbs added under #209, by the validate-before-install route below,
+      and **before** the deploy that carries them. `install.sh` installs two unit files and reenables and starts
       the timer, so a deploy against the current file stops at the first `install` of
       `pi-sleep.service` — after the units have been staged and before any of them is in place.
       Produce the draft from the block above rather than by hand:
@@ -1208,8 +1299,22 @@ before any install whose point is to prove an entry matches. → #162.
       warm timestamp satisfies `sudo -n` whatever the file says. The resolved list must carry the
       two `install` targets and the six `pi-sleep.timer` verbs, and **no** line naming
       `pi-sleep.service` after a `systemctl` verb.
-- [ ] Re-install it with what #196 added, by the same route and **before** the promotion that
-      carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
+
+      **What was measured.** The draft was produced from the block above rather than by hand,
+      and it is byte-identical to that block at both `87b3421` and `b9a5932`: **3780 bytes**,
+      `sha256` beginning `c6a2e89429292c6a`. `visudo -c -f` parsed the draft, `visudo -c` then
+      read every file in the set as `parsed OK`, and the live file is
+      `-r--r----- root root 3780`. After `sudo -k` — so the allowlist and not a warm timestamp
+      is what answers — `sudo -n -l` resolved all six unit installs, the
+      `install -d -o root -g systemd-journal -m 2750 /var/lib/home-platform-journal`, six verbs
+      each for `pi-sleep.timer` and `journal-archive.service`,
+      `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm`, and **no** `systemctl` verb naming
+      `pi-sleep.service` and **no** `halt`, `poweroff`, `reboot` or `shutdown` anywhere.
+      ⚠️ `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
+      `sudo -n` remains gated by this file — section 2 below is still owed.
+- [x] **Settled by the same 2026-10-09 10:56 reinstall as the item above**, which is what that
+      item's last paragraph says should happen. Re-installed with what #196 added, by the same
+      route and **before** the deploy that carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
       `BRIEFING_DIRS`, the `journal-archive.service` install in `BRIEFING_UNIT`, and its six
       verbs in `BRIEFING_CTL`. A deploy against the older file stops at that `install -d`,
       before any unit is staged. If both this item and the one above are still open, one
@@ -1217,6 +1322,12 @@ before any install whose point is to prove an entry matches. → #162.
       the directory, the unit install and the six verbs. Unlike `pi-sleep.service`, this unit
       may be started and stopped by hand. A stop runs one archive and nothing worse, which
       `docs/adr/0011-journal-archive-at-shutdown.md` D2 relies on.
+
+      Confirmed in the same `sudo -n -l` read: the directory, the unit install and the six
+      verbs are all resolved. After the deploy, `journal-archive check-config` reports
+      `archive /var/lib/home-platform-journal`, `retention 14 boots, 256 MB` and
+      `archived 0 boots, 0 bytes`, and the unit is `active (exited)` with `Result=success` —
+      which is `RemainAfterExit=yes` doing its job, because the work is in `ExecStop=`.
 - [ ] Re-install it with `BRIEFING_POLKIT`, added under #249, by the same route and **before**
       the promotion that carries it. A deploy against the older file stops at that `install`,
       after every unit is in place and before `daemon-reload`. `sudo -n -l | grep polkit` must

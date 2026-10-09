@@ -211,7 +211,10 @@ enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=producti
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
 the running unit will. Two long-running services, `briefing-agent.service` and
-`platform-ui.service`, both `After=network-online.target`, and one root oneshot,
+`platform-ui.service`, both `After=network-online.target` and both `Type=notify`: the agent
+sends `READY=1` once Telegram answers and the UI once it listens, through
+`home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
+sampling `is-active` (ADR 0001 D6). And one root oneshot,
 `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A fifth unit,
 `journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
 volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown

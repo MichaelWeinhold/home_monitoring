@@ -282,3 +282,10 @@ def test_the_archive_writes_only_the_directory_the_install_creates(script: str) 
     assert 'install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
     assert named(script, "JOURNAL_DIR") == "/var/lib/home-platform-journal"
     assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script
+
+
+@pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
+def test_every_unit_runs_in_the_group_that_may_enter_the_checkout(unit: Path) -> None:
+    lines = unit.read_text(encoding="utf-8").splitlines()
+
+    assert "Group=briefing" in lines, unit.name

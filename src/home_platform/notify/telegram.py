@@ -38,7 +38,7 @@ class TelegramSender:
                 raise NotifyError(
                     f"Telegram unreachable after {self._attempts} attempts, {failure}"
                 )
-            self._log.warning("retrying the Telegram send", attempt=attempt, error=failure)
+            self._log.info("retrying the Telegram send", attempt=attempt, error=failure)
             await asyncio.sleep(self._backoff * attempt)
 
     async def answered(self) -> str | None:

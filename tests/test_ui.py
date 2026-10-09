@@ -1,5 +1,6 @@
 import asyncio
 import re
+import tempfile
 from collections.abc import AsyncGenerator, Sequence
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -13,13 +14,15 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
+from home_platform.audit import FILENAME, Audit
+from home_platform.bus.contracts import Notification, ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
 from home_platform.registry import UNITS
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
+from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Filter
 from home_platform.ui.power import Power
@@ -113,6 +116,18 @@ class FakeUnits:
             raise CapabilityError("systemd needs the Raspberry Pi")
         return self._observed
 
+    async def act(self, unit: str, verb: str) -> int:
+        raise CapabilityError("systemd needs the Raspberry Pi")
+
+
+class Unheard:
+    async def notify(self, notification: Notification) -> None:
+        return None
+
+
+def controller(units: FakeUnits) -> Controller:
+    return Controller(units, Audit(Path(tempfile.mkdtemp()) / FILENAME), Unheard())
+
 
 def unwritten() -> Power:
     return Power(NO_SCHEDULE, EXAMPLE_CONFIG)
@@ -124,12 +139,14 @@ def client(
     power: Power | None = None,
     units: FakeUnits | None = None,
 ) -> TestClient:
+    chosen = units or FakeUnits()
     return TestClient(
         build_app(
             board or StatusBoard(),
             journal or FakeJournal(),
             power or unwritten(),
-            units or FakeUnits(),
+            chosen,
+            controller(chosen),
         )
     )
 
@@ -143,7 +160,10 @@ def guarded() -> TestClient:
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
-    config = server_config(build_app(StatusBoard(), FakeJournal(), unwritten(), FakeUnits()))
+    units = FakeUnits()
+    config = server_config(
+        build_app(StatusBoard(), FakeJournal(), unwritten(), units, controller(units))
+    )
 
     assert (HOST, PORT) == ("127.0.0.1", 8080)
     assert (config.host, config.port) == (HOST, PORT)
@@ -191,6 +211,13 @@ def test_a_privileged_route_receives_the_viewer() -> None:
 
     assert response.status_code == 200
     assert response.text == "michi@example.com"
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "none"])
+def test_a_privileged_route_refuses_a_request_another_page_sent(site: str) -> None:
+    headers = {HEADER: "michi@example.com", "sec-fetch-site": site}
+
+    assert guarded().post("/act", headers=headers).status_code == 403
 
 
 async def test_the_status_strip_lists_services_in_order() -> None:

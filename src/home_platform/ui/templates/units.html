@@ -6,7 +6,7 @@
   <div class="units-scroll">
     <table>
       <thead>
-        <tr><th scope="col">Unit</th><th scope="col">systemd</th><th scope="col">Bus</th><th scope="col">Up</th><th scope="col">Reads as</th></tr>
+        <tr><th scope="col">Unit</th><th scope="col">systemd</th><th scope="col">Bus</th><th scope="col">Up</th><th scope="col">Reads as</th>{% if controls %}<th scope="col">Control</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for row in units %}
@@ -17,6 +17,9 @@
           <td>{% if row.unit.bus is none %}—{% elif row.status %}{{ row.status.state.value }}{% else %}absent{% endif %}</td>
           <td>{% if seen is not none and seen.uptime is not none %}{{ seen.uptime | duration }}{% else %}—{% endif %}</td>
           <td>{{ row.reading.value }}</td>
+          {% if controls %}
+          <td class="control">{% if seen is not none %}{% for verb in row.unit.verbs %}<form method="post" action="/units"><input type="hidden" name="unit" value="{{ row.unit.name }}"><button type="submit" name="verb" value="{{ verb }}" class="outline secondary">{{ verb }}</button></form>{% endfor %}{% endif %}</td>
+          {% endif %}
         </tr>
         {% endfor %}
       </tbody>

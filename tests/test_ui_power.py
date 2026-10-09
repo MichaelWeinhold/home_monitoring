@@ -6,11 +6,15 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
+from home_platform.audit import FILENAME as AUDIT
+from home_platform.audit import Audit
+from home_platform.bus.contracts import Notification
 from home_platform.journal.records import Entry, JournalError
 from home_platform.profile import Profile
 from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Schedule, Weekday, Window, loaded
 from home_platform.ui.app import build_app
+from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.power import Power
@@ -43,6 +47,14 @@ class NoUnits:
     async def observe(self) -> dict[str, Observed]:
         return {}
 
+    async def act(self, unit: str, verb: str) -> int:
+        return 1
+
+
+class Unheard:
+    async def notify(self, notification: Notification) -> None:
+        return None
+
 
 class Halts:
     def synchronised(self) -> bool:
@@ -59,9 +71,14 @@ def power(tmp_path: Path, send_at: str = "06:45") -> Power:
     return Power(tmp_path / FILENAME, config)
 
 
+def control(place: Power) -> Controller:
+    return Controller(NoUnits(), Audit(place.state.parent / AUDIT), Unheard())
+
+
 def client(place: Power) -> TestClient:
     return TestClient(
-        build_app(StatusBoard(), NoJournal(), place, NoUnits()), follow_redirects=False
+        build_app(StatusBoard(), NoJournal(), place, NoUnits(), control(place)),
+        follow_redirects=False,
     )
 
 

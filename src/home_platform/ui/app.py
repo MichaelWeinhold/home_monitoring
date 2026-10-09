@@ -16,11 +16,13 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import Scope
 
+from home_platform.audit import Result
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
-from home_platform.ui.identity import privileged, viewer
+from home_platform.ui.control import ControlError, Controller, requested
+from home_platform.ui.identity import privileged, same_origin, viewer
 from home_platform.ui.journal import PAGE, Filter, Include, Journal
 from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
 from home_platform.ui.status import StatusBoard
@@ -209,9 +211,15 @@ def status_strip(
     unreachable: str | None = None,
     units: Sequence[Row] = (),
     unread: str | None = None,
+    controls: bool = False,
 ) -> str:
     return templates.get_template("status.html").render(
-        services=services, now=now, unreachable=unreachable, units=units, unread=unread
+        services=services,
+        now=now,
+        unreachable=unreachable,
+        units=units,
+        unread=unread,
+        controls=controls,
     )
 
 
@@ -222,7 +230,9 @@ async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[R
         return rows(None, services), str(error)
 
 
-def build_app(board: StatusBoard, journal: Journal, power: Power, units: Units) -> Starlette:
+def build_app(
+    board: StatusBoard, journal: Journal, power: Power, units: Units, control: Controller
+) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
     ) -> Response:
@@ -246,6 +256,8 @@ def build_app(board: StatusBoard, journal: Journal, power: Power, units: Units) 
                 "unreachable": board.unreachable,
                 "units": table,
                 "unread": unread,
+                "controls": viewer(request) is not None,
+                "actions": control.audit.recent(),
             },
         )
 
@@ -315,12 +327,35 @@ def build_app(board: StatusBoard, journal: Journal, power: Power, units: Units) 
         power.store(schedule)
         return RedirectResponse("/power", status_code=303, headers=HEADERS)
 
+    async def unit_control(request: Request) -> Response:
+        length = request.headers.get("content-length", "")
+        if length.isdigit() and int(length) > LIMIT:
+            raise HTTPException(status_code=413)
+        try:
+            unit, verb = requested(request.headers.get("content-type", ""), await request.body())
+        except ControlError:
+            raise HTTPException(status_code=400) from None
+        try:
+            result = await control.perform(viewer(request), unit, verb, same_origin(request))
+        except CapabilityError as error:
+            return Response(str(error), status_code=409, media_type="text/plain", headers=HEADERS)
+        if result is Result.REFUSED:
+            raise HTTPException(status_code=403)
+        return RedirectResponse("/", status_code=303, headers=HEADERS)
+
     async def status_stream(request: Request) -> Response:
         async def events() -> AsyncIterator[str]:
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for services in board.changes(REFRESH_SECONDS):
                 table, unread = await unit_table(units, services)
-                strip = status_strip(services, datetime.now(UTC), board.unreachable, table, unread)
+                strip = status_strip(
+                    services,
+                    datetime.now(UTC),
+                    board.unreachable,
+                    table,
+                    unread,
+                    viewer(request) is not None,
+                )
                 yield event("status", strip)
 
         return StreamingResponse(
@@ -368,6 +403,7 @@ def build_app(board: StatusBoard, journal: Journal, power: Power, units: Units) 
             Route("/logs", logs),
             Route("/power", power_view),
             Route("/power", privileged(power_set), methods=["POST"]),
+            Route("/units", unit_control, methods=["POST"]),
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),

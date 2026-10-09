@@ -30,7 +30,7 @@
 - **Amended:** 2026-10-09 under #287, while D9 was being prepared. **The decision holds,
   and Debian's defaults would have broken its condition 2.** The stock `nftables.conf` and
   the unit's stop command both flush the whole ruleset, Tailscale's chains included, so the
-  ruleset is a table of its own and is never flushed.
+  ruleset is a table of its own and is never flushed. Applied on 2026-10-10.
 
 ## Context
 
@@ -506,9 +506,12 @@ So it goes on, with three conditions:
 > tailscaled's direct path, and DHCP replies. "Refused" in the issue's done criteria
 > becomes a **timeout**. Port 111 answers `Connection refused` when nothing listens and
 > nothing filters, and it times out once a drop policy filters it. That difference is what
-> shows the policy at work. Step 5 adds a ten-minute `systemd-run` timer that undoes the
-> load unless it is cancelled, so a lockout that also loses the open terminal ends on its
-> own. → `docs/MANUAL_STEPS.md`, *The host firewall*.
+> shows the policy at work. The procedure adds a ten-minute `systemd-run` timer that undoes
+> the load unless it is cancelled, so a lockout that also loses the open terminal ends on
+> its own. Applied on 2026-10-10 with no lockout, and proved across an attended reboot.
+> The same session took two of D10's three missing readings. The two unnamed UDP ports
+> are `avahi-daemon`'s, and the kernel held only `iptables-nft`'s tables before the load.
+> → `docs/MANUAL_STEPS.md`, *The host firewall*.
 
 **What would reopen it as a rejection:** a ruleset that has locked the operator out once.
 A firewall that costs an evening of recovery on a home Pi has spent more than it saved, and

@@ -3008,7 +3008,7 @@ operator's decision. Nothing starts them on `multi-user.target`, and removing th
 
 ## The host firewall
 
-**Decided in ADR 0012 D9 and prepared on 2026-10-09 under #287.** Nothing is applied yet.
+**Decided in ADR 0012 D9 and applied on 2026-10-10 under #287.**
 The Pi drops every inbound connection it was not told to accept, so the next package that
 opens a port on every interface is blocked rather than invisible. It accepts:
 
@@ -3022,15 +3022,15 @@ opens a port on every interface is blocked rather than invisible. It accepts:
 - `41641/udp`, which is tailscaled's direct path;
 - DHCP replies.
 
-`sudo systemctl disable --now nftables.service` undoes it, and with step 4's drop-in that
+`sudo systemctl disable --now nftables.service` undoes it, and with the drop-in below that
 removes only this table.
 
 ⚠️ **This section is the operator's.** `sudo nft` is not in the allowlist, so an agent can
 prepare it but not apply it. **Apply it only after the *Security updates* section is
 finished**, which is D9 condition 1. Be near the board: the fallback is the physical
 console, where `tty1` logs `michi` in by itself (*The boot target*). ADR 0012 D9's reopen
-condition is a ruleset that has locked the operator out once, so step 5 below protects
-against that.
+condition is a ruleset that has locked the operator out once, so the undo timer below
+protects against that.
 
 - [x] Read first, at 23:52 on 2026-10-09, as `michi` without `sudo`. The preflight was
       **7/7** beforehand.
@@ -3051,7 +3051,7 @@ against that.
       `iptables-nft`, so they live in the same kernel ruleset. `flush ruleset` deletes all of
       them. It would happen once when the file is loaded, and again every time the service
       stops. So the ruleset below is a table of its own, `inet home_filter`, replaced by
-      itself on reload and never flushed. Step 4's drop-in changes the stop command to delete
+      itself on reload and never flushed. The drop-in below changes the stop command to delete
       only that table.
 
       The two ephemeral UDP ports were `avahi-daemon`'s on the last reading (ADR 0012, the
@@ -3097,97 +3097,124 @@ against that.
       not exist yet. There is no `forward` or `output` chain, because D9 is about inbound
       only. Indentation is tabs.
 
-- [ ] **Read again on the day, after *Security updates* is finished.** Two of these are the
-      readings ADR 0012 D10 could not take:
+- [x] **Read again on the day, after *Security updates* was finished and the reboot onto
+      6.18.50, at about 00:28 on 2026-10-10.** Two of these are readings ADR 0012 D10 could
+      not take, and both gaps close here.
+
+      - `ss -tulnH` showed the same LAN-facing set: `22`, `5353/udp`, `41641/udp` and
+        `546/udp`. The two ephemeral ports were now `51255` and `60535`.
+      - `sudo ss -tulnp` named every owner:
+
+        | Port | Owner |
+        |---|---|
+        | `5353/udp` and both ephemeral ports | `avahi-daemon` |
+        | `41641/udp` | `tailscaled` |
+        | `546/udp` on `fe80::…` | `NetworkManager` (DHCPv6) |
+        | `22/tcp` | `sshd` |
+
+      - `sudo nft list ruleset` held only `iptables-nft`'s tables: `ip`/`ip6` `filter`,
+        `nat` and `mangle`, with tailscaled's `ts-input`, `ts-forward` and
+        `ts-postrouting` chains in them. Nothing else was loaded.
+      - `nc -vz 192.168.178.25 111` from the laptop said `Connection refused`.
+
+- [x] Write both files. ⚠️ **The first paste failed, harmlessly.** The terminal indented
+      every pasted line by two spaces, so the shell never saw either `EOF` and both
+      heredocs ran on. The operator ended them by typing `EOF` at the `>` prompt.
+      `/etc/nftables.conf` was left with a trailing `  EOF` line. The drop-in was left with
+      the `EOF` line and the two commands that should have followed it, so `daemon-reload`
+      and `nft -c` never ran. The service was still `disabled` and nothing was loaded. Each
+      file was read back with `cat -A`, then repaired with short lines that cannot wrap:
 
       ```bash
-      ss -tulnH
-      sudo ss -tulnp
-      sudo nft list ruleset
-      nc -vz -w3 192.168.178.25 111
+      sudo sed -i '/^ *EOF$/d' /etc/nftables.conf
+      sudo sed -i -e '/^ *EOF$/,$d' -e 's/^ *//' /etc/systemd/system/nftables.service.d/10-home-monitoring.conf
+      sudo systemctl daemon-reload
+      sudo nft -c -f /etc/nftables.conf && echo CHECK-OK
       ```
 
-      - Run `ss -tulnH` first and confirm the LAN-facing set is still the one above. A new
-        port means the ruleset is reread before it goes on.
-      - `sudo ss -tulnp` names the owners of the two ephemeral UDP ports.
-      - `sudo nft list ruleset` should show tailscaled's tables and nothing else.
-      - Run `nc` from the laptop, on the LAN. It should say `Connection refused`, because
-        nothing listens on 111 and nothing filters it. That is the contrast for step 6.
+      `CHECK-OK`.
 
-- [ ] Write both files. Paste them in the operator's own terminal on the Pi:
+      - The drop-in is byte-identical to the block below,
+        `md5 7a8d0a872b588c651009ca23a1a3b726`, and `systemctl cat nftables.service`
+        shows it after the stock `ExecStop=`.
+      - `/etc/nftables.conf` holds the rules above, word for word, indented with two
+        spaces instead of tabs, which `nft` does not care about:
+        `md5 78e7684cab9a476dd4ccc21712c87de2`.
 
-      ```bash
-      sudo tee /etc/nftables.conf > /dev/null <<'EOF'
-      … the ruleset above, verbatim, with its tabs …
-      EOF
-      sudo mkdir -p /etc/systemd/system/nftables.service.d
-      sudo tee /etc/systemd/system/nftables.service.d/10-home-monitoring.conf > /dev/null <<'EOF'
+      ```
       [Service]
       ExecStop=
       ExecStop=/usr/sbin/nft delete table inet home_filter
-      EOF
-      sudo systemctl daemon-reload
-      md5sum /etc/nftables.conf /etc/systemd/system/nftables.service.d/10-home-monitoring.conf
-      sudo nft -c -f /etc/nftables.conf
       ```
 
-      - The digests should be `ccbcfa4556c158c03c8056ddeaf48fb7` and
-        `7a8d0a872b588c651009ca23a1a3b726` (73 bytes). A different digest means the paste
-        changed something, most likely the tabs, so do not continue.
-      - `nft -c` checks the file and loads nothing.
-      - The empty `ExecStop=` clears Debian's `flush ruleset` before the new command is set.
-      - If a later `nftables` upgrade asks about `/etc/nftables.conf`, answer **N**.
+      The empty `ExecStop=` clears Debian's `flush ruleset` before the new command is set.
+      If a later `nftables` upgrade asks about `/etc/nftables.conf`, answer **N**.
 
-- [ ] **Arm the undo, then load.** Keep this terminal open until the last box below:
+- [x] **Arm the undo, then load.** Run with the first terminal held open, at about 00:34:
 
       ```bash
       sudo systemd-run --unit=nft-revert --on-active=10min /usr/sbin/nft delete table inet home_filter
-      sudo nft -f /etc/nftables.conf
+      sudo nft -f /etc/nftables.conf && echo LOADED
+      ```
+
+      ```
+      Running timer as unit: nft-revert.timer
+      Will run service as unit: nft-revert.service
+      LOADED
       ```
 
       Unless it is cancelled, the timer deletes the table ten minutes later. That covers a
-      lockout that also loses this terminal. `nft -f` loads the table without enabling
-      anything, so a reboot also takes it away.
+      lockout that also loses this terminal.
 
-- [ ] Within the ten minutes, from the laptop in a **second** terminal:
+- [x] From the laptop, as the **second** session, at 00:34 to 00:37:
 
-      ```bash
-      ssh rp5 true
-      HOME_MONITORING_PI_HOST=rp5 HOME_MONITORING_PI_ROOT=/srv/home_monitoring uv run python scripts/pi_preflight.py
-      nc -vz -w3 192.168.178.25 22
-      nc -vz -w3 192.168.178.25 111
-      ```
+      | Check | Result |
+      |---|---|
+      | `ssh rp5 true` | ok |
+      | `scripts/pi_preflight.py`, whose check 1 resolves `rasperypi5.local` over mDNS | **7/7** |
+      | `nc -vz 192.168.178.25 22` | `succeeded` |
+      | `nc -vz 192.168.178.25 111` | **`Operation timed out`**, where it said `Connection refused` before the load |
+      | the UI over the tailnet | HTTP 200 |
+      | `tailscale ping rasperypi5` | `via 192.168.178.25:41641 in 9ms`, a direct path and not a DERP relay |
+      | outbound from the Pi | `ping 1.1.1.1` answered; `tailscale netcheck` `UDP: true` |
+      | `check-broker` | `it enforces credentials, and this account is accepted` |
 
-      Then open `https://rasperypi5.taila0f772.ts.net` with the laptop's tunnel up.
+      The timeout on 111 is the evidence #287 asked for, where its done criteria said
+      "refused". A port nothing listens on answers with a refusal. Under a drop policy it
+      answers nothing at all.
 
-      - **22** should be `succeeded`.
-      - **5353** is proved by preflight check 1 resolving `rasperypi5.local`.
-      - **111** should now **time out** instead of saying `Connection refused`. The drop
-        policy is what makes that difference, so the timeout is the evidence #287 asks for.
-      - The UI should load over the tailnet.
+      On macOS, `nc -w` does not bound the connect. Use `nc -G3` instead, or a closed port
+      hangs for about 75 s.
 
-      If anything fails, run `sudo nft delete table inet home_filter` in the first terminal,
-      or wait for the timer.
-
-- [ ] Keep it. In the first terminal:
+- [x] Keep it. In the first terminal, at 00:37:
 
       ```bash
       sudo systemctl stop nft-revert.timer
       sudo systemctl enable --now nftables.service
       systemctl is-enabled nftables.service; systemctl is-active nftables.service
-      sudo nft list ruleset
+      sudo nft list ruleset | grep -E "^table"
       ```
 
-      - Expect `enabled` and `active`.
-      - The ruleset should show `home_filter` **and** tailscaled's tables, because the
-        start ran the same file again and flushed nothing.
-      - Run the preflight once more.
-      - Then close the first terminal.
+      `Created symlink '/etc/systemd/system/sysinit.target.wants/nftables.service'`,
+      `enabled`, `active`. The tables listed were `ip filter`, `ip nat`, `ip6 filter`,
+      `ip6 nat`, `ip mangle`, `ip6 mangle` **and** `inet home_filter`, so starting the
+      service flushed nothing of tailscaled's. At 00:37:47 the revert timer was gone,
+      `tailscaled` had `NRestarts=0`, the UI answered 200 and the preflight was **7/7**.
 
-- [ ] At the next boot, for whatever reason it happens, run `sudo nft list ruleset`. It
-      should show both tables. Then confirm the UI loads over the tailnet. `nftables.service`
-      runs before `network-pre.target`, so `home_filter` is in place before Wi-Fi comes up,
-      and tailscaled adds its chains after it.
+- [x] Reboot, attended, at about 00:39, so that the boot order is proved while the
+      operator is near the board rather than at the next wake from sleep. SSH answered at
+      **00:39:54**.
+
+      - `nftables.service` was `enabled` and `active`, and the system was `running` with no
+        failed units: `1.710s (kernel) + 17.005s (userspace)`. Every platform unit,
+        `mosquitto`, `tailscaled` and `ssh` was at `NRestarts=0`.
+      - Active at, monotonic: `nftables.service` 4.37 s → `network-pre.target` 6.19 s →
+        `NetworkManager.service` 8.02 s → `tailscaled.service` 9.03 s. So the table is in
+        place before Wi-Fi comes up, and tailscaled adds its chains after it.
+      - `sudo nft list ruleset | grep -E "^table"` showed `inet home_filter` and all six of
+        `iptables-nft`'s tables.
+      - Port 22 was `succeeded` and port 111 `Operation timed out`. The UI answered 200,
+        `tailscale ping` went direct via `:41641` in 9 ms, and the preflight was **7/7**.
 
 ## Automatic deployment to the Pi
 

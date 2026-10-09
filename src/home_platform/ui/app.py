@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, time
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -24,6 +24,7 @@ from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleErr
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.identity import privileged, same_origin, viewer
 from home_platform.ui.journal import PAGE, Filter, Include, Journal
+from home_platform.ui.monitor import Gauge, Monitor, duration
 from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import Row, UnitError, Units, rows
@@ -36,8 +37,10 @@ UNKNOWN: Final = "time unknown"
 PAGES: Final = (
     ("/", "Dashboard", "dashboard"),
     ("/logs", "Logs", "logs"),
+    ("/monitor", "Monitor", "monitor"),
     ("/power", "Power", "power"),
 )
+MONITOR_SECONDS: Final = 5.0
 REFUSED: Final = 422
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
@@ -56,18 +59,6 @@ def ago(at: datetime, now: datetime) -> str:
     if minutes < 24 * 60:
         return f"{minutes // 60} h ago"
     return f"{minutes // (24 * 60)} d ago"
-
-
-def duration(elapsed: timedelta) -> str:
-    minutes = int(elapsed.total_seconds()) // 60
-    hours, days = minutes // 60, minutes // (24 * 60)
-    if minutes < 1:
-        return "under a minute"
-    if minutes < 60:
-        return f"{minutes} min"
-    if hours < 24:
-        return f"{hours} h {minutes % 60} min"
-    return f"{days} d {hours % 24} h"
 
 
 def since(at: datetime, now: datetime) -> str:
@@ -223,6 +214,10 @@ def status_strip(
     )
 
 
+def gauge_grid(gauges: list[Gauge]) -> str:
+    return templates.get_template("gauges.html").render(gauges=gauges)
+
+
 async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[Row], str | None]:
     try:
         return rows(await units.observe(), services), None
@@ -231,7 +226,12 @@ async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[R
 
 
 def build_app(
-    board: StatusBoard, journal: Journal, power: Power, units: Units, control: Controller
+    board: StatusBoard,
+    journal: Journal,
+    power: Power,
+    units: Units,
+    control: Controller,
+    monitor: Monitor,
 ) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
@@ -282,6 +282,21 @@ def build_app(
                 "archived": archived,
                 "unavailable": unavailable,
             },
+        )
+
+    async def monitor_view(request: Request) -> Response:
+        return page(request, "monitor.html", {"gauges": monitor.gauges()})
+
+    async def monitor_stream(request: Request) -> Response:
+        async def events() -> AsyncIterator[str]:
+            yield f"retry: {RETRY_MILLISECONDS}\n\n"
+            async for gauges in monitor.changes(MONITOR_SECONDS):
+                yield event("gauges", gauge_grid(gauges))
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={**HEADERS, "Cache-Control": "no-store"},
         )
 
     def power_page(
@@ -401,6 +416,8 @@ def build_app(
         routes=[
             Route("/", index),
             Route("/logs", logs),
+            Route("/monitor", monitor_view),
+            Route("/monitor/stream", monitor_stream),
             Route("/power", power_view),
             Route("/power", privileged(power_set), methods=["POST"]),
             Route("/units", unit_control, methods=["POST"]),

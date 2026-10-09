@@ -20,11 +20,13 @@ from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
+from home_platform.profile import Profile
 from home_platform.registry import UNITS
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Filter
+from home_platform.ui.monitor import Monitor
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -147,6 +149,7 @@ def client(
             power or unwritten(),
             chosen,
             controller(chosen),
+            Monitor(Profile.DEVELOPMENT),
         )
     )
 
@@ -162,7 +165,14 @@ def guarded() -> TestClient:
 def test_the_server_binds_loopback_and_nothing_else() -> None:
     units = FakeUnits()
     config = server_config(
-        build_app(StatusBoard(), FakeJournal(), unwritten(), units, controller(units))
+        build_app(
+            StatusBoard(),
+            FakeJournal(),
+            unwritten(),
+            units,
+            controller(units),
+            Monitor(Profile.DEVELOPMENT),
+        )
     )
 
     assert (HOST, PORT) == ("127.0.0.1", 8080)
@@ -353,7 +363,7 @@ def test_the_app_serves_its_own_assets(name: str) -> None:
     assert response.content == (STATIC / name).read_bytes()
 
 
-@pytest.mark.parametrize("path", ["/", "/logs", "/power"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/power"])
 def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
     html = client().get(path).text
     urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
@@ -603,15 +613,16 @@ async def test_the_dashboard_tallies_the_services_by_state() -> None:
     assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
 
 
-@pytest.mark.parametrize("path", ["/", "/logs", "/power"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/power"])
 def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str) -> None:
     text = client().get(path).text
     drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
-    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/power"]
+    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/power"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
     assert "<span>Dashboard</span>" in drawer
     assert "<span>Logs</span>" in drawer
+    assert "<span>Monitor</span>" in drawer
     assert "<span>Power</span>" in drawer
 
 
@@ -834,3 +845,12 @@ def test_off_the_pi_the_dashboard_lists_the_registry_and_says_why_it_shows_no_st
     assert "systemd needs the Raspberry Pi" in text
     assert all(unit.name in text for unit in UNITS)
     assert "active (" not in text
+
+
+def test_the_page_renders_the_gauges_and_streams_them() -> None:
+    text = client().get("/monitor").text
+
+    assert "<h1>Monitor</h1>" in text
+    assert 'sse-connect="/monitor/stream"' in text
+    assert 'data-level="unknown"' in text
+    assert "CPU temperature" in text

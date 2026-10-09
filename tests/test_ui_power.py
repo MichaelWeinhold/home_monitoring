@@ -17,6 +17,7 @@ from home_platform.ui.app import build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
+from home_platform.ui.monitor import Monitor
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import Observed
@@ -77,7 +78,14 @@ def control(place: Power) -> Controller:
 
 def client(place: Power) -> TestClient:
     return TestClient(
-        build_app(StatusBoard(), NoJournal(), place, NoUnits(), control(place)),
+        build_app(
+            StatusBoard(),
+            NoJournal(),
+            place,
+            NoUnits(),
+            control(place),
+            Monitor(Profile.DEVELOPMENT),
+        ),
         follow_redirects=False,
     )
 

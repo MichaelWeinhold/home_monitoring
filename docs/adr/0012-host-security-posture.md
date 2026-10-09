@@ -19,6 +19,10 @@
   only item here that is a live secret" was one secret short.** The backup also held a Buf
   Schema Registry token of the retired stack. The bot token was confirmed dead with `getMe`
   answering `401` after the operator deleted the bot, rather than by reissuing it.
+- **Amended:** 2026-10-09 under #285, when D4 group two was applied. **The decision holds,
+  and its boot-time argument did not.** The desktop is not on the wake boot's critical
+  path, which waits on Wi-Fi, and the baseline boot had the agent running, not stopped.
+  The host now boots `multi-user.target`, with the desktop left installed.
 
 ## Context
 
@@ -297,6 +301,21 @@ epoch against `date` minus `/proc/uptime`. **So the after-number costs a sleep c
 reboot** — named here rather than discovered by the issue that has to take it. Measuring
 that pair is the follow-up issue's job, and it is the evidence that would turn this
 recommendation into a decision.
+
+> **Amended 2026-10-09 under #285.** The second argument above does not survive the boot
+> it was read from, and neither does the qualification about the agent. On that same
+> 20:47:14 boot, `systemd-analyze critical-chain` puts `multi-user.target` and
+> `graphical.target` in the **same instant**, both behind `home-monitoring.target` →
+> `network-online.target` → `NetworkManager-wait-online.service` at +7.033 s, while
+> `lightdm` was active nine seconds earlier. Userspace is spent waiting for Wi-Fi, not for
+> the desktop, so `multi-user.target` predicts no saving on a wake, and the paid
+> wake-boot pair was not taken. And `briefing-agent.service` was not stopped on that boot:
+> it is `enabled`, so the 20:20 stop on the previous boot lasted only until the halt, and
+> the agent started at 20:47:29. The decision stands on the security argument alone. The
+> operator answered that nobody uses a screen, the host boots `multi-user.target`, and the
+> desktop packages stay installed. What would reopen the timing question is the next
+> boot's `systemd-analyze` reaching `multi-user.target` materially earlier than this one.
+> → `docs/MANUAL_STEPS.md`, *The boot target*.
 
 **And one cost of group two, stated rather than bounded away.** The physical console is the
 recovery path for a failed wake — ADR 0008's third outcome ends at somebody walking to the

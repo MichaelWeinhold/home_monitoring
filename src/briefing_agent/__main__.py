@@ -3,8 +3,10 @@ import asyncio
 import sys
 from pathlib import Path
 
+import httpx
+
 from briefing_agent import __version__
-from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation
+from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation, TelegramError
 from briefing_agent.app import Application
 from briefing_agent.config import Config, ConfigError, Secrets, load_config, load_secrets
 from briefing_agent.storage import SCHEMA_VERSION
@@ -12,6 +14,7 @@ from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.readiness import ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
@@ -27,6 +30,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def answered(client: TelegramClient) -> str | None:
+    try:
+        await client.call("getMe", {})
+    except TelegramError as error:
+        return str(error)
+    except httpx.HTTPError as error:
+        return type(error).__name__
+    return None
+
+
 async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
     log = get_logger("main")
     state = config.state_path(profile)
@@ -38,6 +51,11 @@ async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
     stop = asyncio.Event()
     install_signal_handlers(stop)
     try:
+        unanswered = await answered(client)
+        if unanswered is not None:
+            log.error("telegram did not answer, so the agent is not ready", error=unanswered)
+            return 1
+        ready()
         await application.run(stop)
     finally:
         await client.close()

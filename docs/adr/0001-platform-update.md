@@ -4,6 +4,14 @@
 - **Date:** 2026-09-01
 - **Issue:** #12
 - **Supersedes:** nothing. First ADR in this repo.
+- **Amended:** 2026-10-09 under #248, when D6 was built. **D6's "outbound dependencies
+  answering" is read per unit.** `briefing-agent` sends `READY=1` once its state is open and
+  Telegram answers `getMe`. `platform-ui` sends it once it is listening, and the broker is
+  **not** a readiness dependency of the UI: the UI is where a dead broker is diagnosed — it
+  serves the log view and says the bus is unreachable — so withholding readiness would turn a
+  broker outage into a UI outage. The deploy's wait is `systemctl restart` itself, which for a
+  `Type=notify` unit blocks until `READY=1` and fails if the unit exits or exceeds
+  `TimeoutStartSec=90`, longer than one `RestartSec=10` cycle.
 
 ## Context
 

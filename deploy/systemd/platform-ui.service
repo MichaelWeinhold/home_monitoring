@@ -6,7 +6,7 @@ Wants=network-online.target
 PartOf=home-monitoring.target
 
 [Service]
-Type=simple
+Type=notify
 User=briefing
 Group=briefing
 WorkingDirectory=__ROOT__
@@ -15,6 +15,7 @@ EnvironmentFile=__ROOT__/.env
 ExecStart=__ROOT__/.venv/bin/platform-ui --config __ROOT__/config.toml --env-file __ROOT__/.env run
 Restart=on-failure
 RestartSec=10
+TimeoutStartSec=90
 TimeoutStopSec=30
 LogRateLimitIntervalSec=0
 NoNewPrivileges=yes

@@ -289,3 +289,19 @@ def test_every_unit_runs_in_the_group_that_may_enter_the_checkout(unit: Path) ->
     lines = unit.read_text(encoding="utf-8").splitlines()
 
     assert "Group=briefing" in lines, unit.name
+
+
+@pytest.mark.parametrize("unit", [UNIT, UI_UNIT], ids=unit_name)
+def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
+    lines = unit.read_text(encoding="utf-8").splitlines()
+    settings = dict(line.split("=", 1) for line in lines if "=" in line)
+
+    assert settings["Type"] == "notify"
+    assert "NotifyAccess" not in settings
+    assert int(settings["TimeoutStartSec"]) > int(settings["RestartSec"])
+
+
+def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: str) -> None:
+    assert 'sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"' in script
+    assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
+    assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)

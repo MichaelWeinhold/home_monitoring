@@ -386,7 +386,7 @@ boot is kept by `journal-archive.service` instead. That unit arrives with a depl
 rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown.
 → `docs/adr/0011-journal-archive-at-shutdown.md`.
 
-- [ ] **One reboot shows that the archive works, after the first deploy that carries it.** Two
+- [x] **One reboot shows that the archive works, after the first deploy that carries it.** Two
       things in ADR 0011 are reasoned and not measured: that `journalctl --sync` and `--rotate`
       work under the unit's confinement, and that `ExecStop=` runs before journald stops. One
       reboot settles both:
@@ -400,13 +400,22 @@ rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderl
       ```
 
       The first line must say `active`, from before the reboot. After it, the directory holds
-      exactly one 32-hex boot ID, owned `root:systemd-journal` with files at `0640`.
-      `--list-boots` names that boot, and the Logs page in the platform UI says "With 1 earlier
-      boot archived at shutdown". `/var/log/journal` must still be empty. If the directory is
+      one 32-hex boot ID for every orderly shutdown since the deploy, owned
+      `root:systemd-journal` with files at `0640`. `--list-boots` names each of those boots, and
+      the Logs page in the platform UI says "With N earlier boot(s) archived at shutdown" with
+      the same N. `/var/log/journal` must still be empty. If the directory is
       empty instead, the archive failed, and its error went down with the boot. In that case run
       `sudo systemctl stop journal-archive.service` and then read
       `journalctl -u journal-archive.service`, which shows the same run while the journal is
       still live.
+
+      **Done 2026-10-09, on three boots rather than one.** Four of the readings are under
+      *Two operator power cycles later the same day* below. The fifth was the Logs page, and the
+      owner read it in the UI: "With 3 earlier boots archived at shutdown." `check-config` under
+      the production profile agreed, with `archived 3 boots, 25165824 bytes`, which is 3 × 8 MiB,
+      and retention `14 boots, 256 MB`. The third directory, `ff9113e0…29e6`, is the boot that
+      halted at 20:40:00 in #209's end-to-end run. So `ExecStop=` runs on a scheduled halt as
+      well as on a reboot, which settles the second assumption in #196.
 - [ ] **Size a real day's journal.** ADR 0011 D5 keeps 14 boots and 256 MB, and both numbers
       are placeholders. Read the `bytes` that `journal-archive check-config` reports after a
       few nights, and change the constants in `home_platform.journal.archive` if they are far

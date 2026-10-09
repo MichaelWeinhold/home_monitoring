@@ -49,15 +49,10 @@ branch comes off `origin/main` and not off whatever the shared checkout is on.
   `AGENTS.md` inside it. Twice means something else is loading `AGENTS.md` as
   well, and the rules are in context in duplicate.
 - **`uv run python scripts/prompt_audit.py`** — the prompt audit, before
-  promoting to `production`, as `.claude/skills/promoting-to-production/SKILL.md`
-  says. Never ask for it to be typed: the script runs
-  `claude -p "/doctor prompt-audit"` itself and prints the report. `prompt-audit`
-  is an argument to the `/doctor` slash command, not a subcommand of the
-  `claude doctor` CLI — `claude doctor --help` takes `-h` and nothing else, at
-  every version. Exit `0` means a report was produced and is yours to read; exit
-  `3` means it could not run — `claude` absent, below v2.1.283, the bundled
-  `claude-api` skill disabled, or an answer too short to be a report — and that
-  goes in the promotion PR as skipped. Exit `1` is `claude -p` itself failing.
+  promoting to `production`. It needs no session to type a command into, so
+  never ask for one.
+  → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
+  step 4.
 
 ## Attribution
 

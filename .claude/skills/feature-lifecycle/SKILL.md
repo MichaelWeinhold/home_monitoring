@@ -215,10 +215,10 @@ git rebase main && git push --force-with-lease
 gh pr merge <n> --squash --delete-branch
 ```
 
-Once step 6 is green and only then. `main` takes **squash or rebase** merges
-only. There is no human review gate on this repo: green means merge, not green
-means fix it. Never merge a PR whose pipeline has not finished, and never bypass
-the ruleset.
+Once step 6 is green and only then. The merge types each branch enables are in
+`AGENTS.md`, *How work happens here*. There is no human review gate on this
+repo: green means merge, not green means fix it. Never merge a PR whose pipeline
+has not finished, and never bypass the ruleset.
 
 The merge is not always the last close. If the issue has a parent, read the
 parent's count — `gh issue view <parent>` at `n/n` means this was the last open

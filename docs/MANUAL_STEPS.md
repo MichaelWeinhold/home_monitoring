@@ -1499,51 +1499,17 @@ pipeline can do.
       file **before** the promotion, rather than discovered afterwards at 07:00.
 
 - [ ] Run `uv run python scripts/prompt_audit.py` at the repository root and
-      read the report. It reports instructions that contradict each other, that
-      reference files or commands which no longer exist, or that were written for
-      older models, and it proposes edits without applying any.
+      read the report it prints. A tick on this box means a report was read,
+      never that a command exited `0`.
 
-      **Nobody types this command into a session.** The script runs
-      `claude -p "/doctor prompt-audit"` itself — measured on 2026-10-07 with
-      v2.1.285: the run completed without pausing once. What keeps it out of
-      `checks.yml` is not that it needs a terminal but that a runner has no
-      `claude` binary, no credential for one and no `~/.claude`, and that its
-      findings carry `High`/`Medium`/`Low` confidence rather than a pass or a
-      fail. → `docs/adr/0003-agent-steering.md`, D9.3.
+      Nobody types the command into a session: measured on 2026-10-07 with
+      v2.1.285, the headless run completed without pausing once.
+      → `docs/adr/0003-agent-steering.md`, D9.3 and its amendment.
 
-      `prompt-audit` is an **argument to the `/doctor` slash command**, not a
-      subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
-      else, so `claude doctor --help` is not where to check for this and never
-      will be. `/doctor` recognises the argument and hands off to the bundled
-      `claude-api` skill, which carries the audit itself.
-
-      Needs Claude Code **v2.1.283 or later** — the release the argument was
-      added in. Below it, and equally when the bundled `claude-api` skill is
-      disabled — `skillOverrides`, `disableBundledSkills`, or
-      `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the command audits nothing and says
-      so in one sentence. The script checks the version and the two it can read
-      deterministically, treats an answer too short to be a report as the same
-      thing, and exits `3` naming which; the honest thing is then to put that
-      sentence in the promotion PR rather than leaving the step silently
-      unticked. A tick on this box means a report was read, never that a command
-      exited `0`.
-
-      Run locally the audit also reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`
-      and the user-level skills, because they load into the same session. Those
-      findings affect every project on the laptop and are not this repository's
-      to fix — the 2026-10-07 run raised three of them.
-
-      Its scope is the instruction files that load into a session: `CLAUDE.md`,
-      `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,
-      and any commands, agent definitions and output styles. It does not read
-      `docs/` or `.claude/settings.json` — the latter because it can hold
-      secrets — so this file, `docs/SECURITY.md` and `docs/adr/` are nobody's
-      audit but the reader's.
-
-      The two mechanical signals are already in `checks.yml`: no always-on
-      instruction file over 200 lines, and consecutive architecture rule
-      numbers. `prompt-audit` is the one that needs judgement, which is exactly
-      why it is a person's step.
+      → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
+      step 4, for what it runs, what each exit code means, the version it needs
+      and which files it reads; `.claude/rules/pipeline.md`, *What is
+      deliberately not checked*, for why it is not a CI job.
 
 ## Reaching the platform UI
 

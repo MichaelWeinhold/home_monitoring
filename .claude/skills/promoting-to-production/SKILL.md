@@ -28,11 +28,22 @@ directly; it only ever moves forward from `main`.
    `.claude/skills/using-the-raspberry-pi/SKILL.md` is how the Pi is reached at
    all.
 4. **Run `uv run python scripts/prompt_audit.py`** over the instruction files,
-   and read the report it prints. It runs `claude -p "/doctor prompt-audit"`
-   for you — `prompt-audit` is an argument to the `/doctor` slash command, not a
-   subcommand of the `claude doctor` CLI, which has none — so this step never
-   waits for a human to type a command. It stays out of CI because a runner has
-   no `claude` and the findings carry a confidence rather than a verdict.
+   and read the report it prints. It reports instructions that contradict each
+   other, that reference files or commands which no longer exist, or that were
+   written for older models, and it proposes edits without applying any.
+
+   **Nobody types this command into a session.** The script runs
+   `claude -p "/doctor prompt-audit"` itself. `prompt-audit` is an **argument to
+   the `/doctor` slash command**, not a subcommand of the `claude doctor` CLI —
+   that CLI takes `-h` and nothing else, so `claude doctor --help` is not where
+   to check for this and never will be. `/doctor` recognises the argument and
+   hands off to the bundled `claude-api` skill, which carries the audit itself.
+
+   It needs Claude Code **v2.1.283 or later**, the release the argument was
+   added in. Below it, and equally when the bundled `claude-api` skill is
+   disabled — `skillOverrides`, `disableBundledSkills`, or
+   `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the command audits nothing and says so
+   in one sentence.
 
    Exit `0` means the audit ran: the report proposes edits and applies none, and
    the tools it was given can only read, so nothing it suggested has already
@@ -43,21 +54,26 @@ directly; it only ever moves forward from `main`.
    and the script names which; put that sentence in the promotion PR rather than
    leaving the step silently unticked. Exit `1` is none of those: `claude -p`
    itself failed, and that is a broken tool to fix, not a step to tick.
-   A report the run produced locally also covers
-   `~/.claude`, whose findings are the laptop's and nobody's PR here.
 
-   It reads the instruction files only — `docs/` is outside its scope, so
-   `docs/MANUAL_STEPS.md` is still step 2's job.
+   Its scope is the instruction files that load into a session: `CLAUDE.md`,
+   `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,
+   and any commands, agent definitions and output styles. It does not read
+   `docs/` or `.claude/settings.json` — the latter because it can hold secrets —
+   so `docs/MANUAL_STEPS.md` is still step 2's job, and `docs/SECURITY.md` and
+   `docs/adr/` are nobody's audit but the reader's. A run on this laptop also
+   reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md` and the user-level skills,
+   because they load into the same session; those findings are the laptop's and
+   nobody's PR here.
+   → `.claude/rules/pipeline.md`, *What is deliberately not checked*, for why
+   this is not a CI job.
 
 ## The promotion
 
-Open a PR from `main` into `production` and merge it with a **merge commit**.
-
-`production` takes a merge commit **only** — promotion must not rewrite what
-`main` already contains, which is why squash and rebase are off there and on for
-`main`. The ruleset enforces this with no bypass: no direct pushes, no force
-pushes, no deletion, and `checks / check` plus `checks / secrets` green on an
-up-to-date branch. `docs/MANUAL_STEPS.md` holds the full table.
+Open a PR from `main` into `production` and merge it with a **merge commit** —
+promotion must not rewrite what `main` already contains. Which merge types each
+branch enables, and what the ruleset refuses with no bypass, are in `AGENTS.md`,
+*How work happens here*; `docs/MANUAL_STEPS.md` holds the console table behind
+it.
 
 ## Deploying
 

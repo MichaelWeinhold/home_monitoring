@@ -113,9 +113,9 @@ number of rule violations, so nothing here claims to measure it. A rule that is
 violated and matters becomes a hook or a setting, never a better sentence.
 
 `/doctor prompt-audit` finds contradictions between instruction files, and
-`scripts/prompt_audit.py` runs it without a session to type it into. It still
-stays out of this pipeline: a runner has no `claude` binary and no credential to
-give one, and the report is prose carrying `High`, `Medium` and `Low`
-confidence, so a job that reddened `main` over a `Low` flag would be the
-adherence grade this section refuses. It runs before a promotion instead — see
-`docs/MANUAL_STEPS.md`.
+`scripts/prompt_audit.py` runs it. It stays out of this pipeline: a runner has
+no `claude` binary and no credential to give one, and the report is prose
+carrying `High`, `Medium` and `Low` confidence, so a job that reddened `main`
+over a `Low` flag would be the adherence grade this section refuses. It runs
+before a promotion instead. → `.claude/skills/promoting-to-production/SKILL.md`,
+*Before promoting*, step 4.

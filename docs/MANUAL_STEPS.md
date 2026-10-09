@@ -790,11 +790,53 @@ Two things follow, and only two:
       schedule path, an absent file means **never sleep** (ADR 0008 D6), the window evaluation
       runs, and the minutely timer fires. `wakealarm` read back empty and nothing was armed.
 
-- [ ] **`pi-sleep.timer` sleeps and wakes the board on its own, once, end to end.** What the
-      2026-10-07 item above proved by hand, and what the deployed unit has **not** yet done:
-      write an absolute epoch computed by the enactor rather than a relative `+120` typed by
-      hand, and call `halt` from inside the unit's own sandbox. That is the last thing #209 is
-      waiting on, and it is the only part that needs the board to go down.
+- [x] **`pi-sleep.timer` slept and woke the board on its own, end to end. Done 2026-10-09,
+      halted 20:40:00 and back at 20:47:14 CEST**, on `production` `df5adef`. What the
+      2026-10-07 item above proved by hand, the deployed unit has now done for itself: an
+      absolute epoch it computed from a window a person set in the panel, and `halt` from
+      inside its own sandbox as root with an empty `CapabilityBoundingSet`. That was the last
+      thing #209 was waiting on.
+
+      Every reading below came off the board, and the one that matters came out of the
+      **archived journal of the boot that went to sleep** — which is what #196 bought and the
+      reason the 2026-10-07 item could not do this.
+
+      | What | Measured |
+      |---|---|
+      | Window | Friday **20:40 → 20:47**, written through `/power` and read back from the form |
+      | Ticks before it | ten, each `{"decision": "outside every sleep window", "event": "staying up"}`, `wakealarm` empty throughout |
+      | The halt | the 20:40:00 tick: `{"wakes": "2026-10-09T20:47", "event": "halting until the window ends", "level": "warning"}`, then `systemd-logind[725]: The system will halt now!` |
+      | The witness | `journal-archive.service` stopped **inside** that halt sequence, so the pre-sleep boot `ff9113e0…29e6` became the third directory under `/var/lib/home-platform-journal` |
+      | The alarm | `/proc/driver/rtc` on return: `alrm_time: 18:47:00`, `alrm_date: 2026-10-09` — the UTC epoch the enactor wrote — with `alarm_IRQ: no`, `alrm_pending: no` and `wakealarm` empty, so it fired and cleared itself |
+      | Kernel start | **20:47:14** — `/proc/uptime` read `20.90` at `20:47:35`, so 14 s of firmware and bootloader after the alarm, before uptime begins |
+      | `ssh` answering | 20:47:34, **34 s** after the alarm epoch. ADR 0008 measured 29 s on 2026-10-07; this host reaches `graphical.target`, which the earlier figure did not have to wait for |
+      | Boot | `1.904s` kernel + `15.692s` userspace = `17.596s`, `graphical.target` at 15.506 s |
+      | The clock across the halt | the wall clock was **correct at uptime 21 s** while `NTPSynchronized` still read `no`, so the RTC held time across a unit-driven halt with the PSU live — ADR 0008 D1's case, now on the deployed path and not only by hand |
+      | First tick back | 20:48:01, `outside every sleep window`; `pi-sleep.service` `Result=success`, `ExecMainStatus=0`, `NRestarts=0` |
+
+      ⚠️ **The window was cleared immediately afterwards** — an empty POST to `/power`, after
+      which the form reads back unchecked at the 23:00/06:30 defaults. A window left in place
+      halts the board again on its next matching night, and **no deploy clears it**:
+      `install.sh` never touches `/var/lib/briefing-agent/sleep-schedule.json`. Clearing it is
+      part of running this test, not tidying up after it.
+
+      Both writes were `curl` against `127.0.0.1:8080` on the Pi with a hand-written
+      `Tailscale-User-Login: claude-session@home-monitoring` header — the route ADR 0005 D7
+      sanctions and the *Load the page over the SSH local forward* item already recorded, with a
+      login that names the session rather than borrowing the operator's own
+      `MichaelWeinhold@github`:
+
+      ```bash
+      curl -X POST -H "Tailscale-User-Login: <login>" \
+          --data "enabled=on&day=friday&start=20:40&end=20:47" http://127.0.0.1:8080/power
+      curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/power
+      ```
+
+      Both answered `303` to `/power`. The panel is the only writer of that file in normal use;
+      these two lines are what a person clicking Save and then clearing the switch would send.
+
+      **To repeat it**, the procedure below stands unchanged — and it is worth repeating after
+      any change to the enactor, the timer, or the host's boot path.
 
       ⚠️ **Every acceptance reading comes off the disk, and none of them off the network.** This
       host is Wi-Fi only — Ethernet is not permitted here, so `eth0` stays `DOWN` with
@@ -856,6 +898,11 @@ Two things follow, and only two:
       distinguished by one reading — the real boot time against the `wakes` value in the archived
       journal — and that reading is available on the board itself whether or not the network ever
       came back.
+
+      The 2026-10-09 run landed in the first row, and it was read in that order: the third
+      archive directory and the 20:47:14 boot time were the verdict, and `ssh` answering was
+      only how they were reached. Had `wlan0` not come back, the same two readings would have
+      been waiting on the board.
 
       ⚠️ A deploy on this host can fail for the link's reasons rather than the release's, and the
       response is not the usual rollback. → *When the Pi went silent, 2026-10-09* below.

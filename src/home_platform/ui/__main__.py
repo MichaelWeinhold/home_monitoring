@@ -20,6 +20,7 @@ from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.journal import Journalctl
+from home_platform.ui.monitor import Monitor
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
@@ -60,6 +61,13 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
     bus = MqttBus(broker, offline_will(SERVICE), link)
     units = Systemctl(profile)
     control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus))
+    monitor = Monitor(profile)
+    app = build_app(board, Journalctl(profile), power, units, control, monitor)
+
+    async def closing() -> None:
+        monitor.close()
+        await board.close()
+
     install_signal_handlers(stop)
     try:
         await board.start(bus)
@@ -67,11 +75,7 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
         if unreachable is not None:
             log.warning("the bus could not be reached", error=unreachable)
         log.info("platform ui ready", host=HOST, port=PORT)
-        await serve(
-            Server(server_config(build_app(board, Journalctl(profile), power, units, control))),
-            stop,
-            board.close,
-        )
+        await serve(Server(server_config(app)), stop, closing)
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

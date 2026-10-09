@@ -9,11 +9,13 @@ from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import Entry, JournalError
+from home_platform.profile import Profile
 from home_platform.registry import UNITS, Unit
 from home_platform.ui.app import build_app
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
+from home_platform.ui.monitor import Monitor
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import SELF, Observed, command
@@ -192,7 +194,14 @@ async def test_an_unreachable_bus_does_not_undo_the_record(tmp_path: Path) -> No
 
 def page(tmp_path: Path, units: Units) -> TestClient:
     power = Power(tmp_path / "sleep-schedule.json", EXAMPLE_CONFIG)
-    app = build_app(StatusBoard(), NoJournal(), power, units, controller(tmp_path, units))
+    app = build_app(
+        StatusBoard(),
+        NoJournal(),
+        power,
+        units,
+        controller(tmp_path, units),
+        Monitor(Profile.DEVELOPMENT),
+    )
     return TestClient(app, follow_redirects=False)
 
 

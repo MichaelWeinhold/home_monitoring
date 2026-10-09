@@ -224,6 +224,54 @@ main h1 {
   color: var(--state);
 }
 
+[data-level="ok"] { --state: var(--state-online); }
+[data-level="warn"] { --state: var(--state-degraded); }
+[data-level="alert"] { --state: var(--state-offline); }
+[data-level="unknown"] { --state: var(--pico-muted-color); }
+
+.gauges {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+
+.gauge {
+  list-style: none;
+  margin: 0;
+  padding: 0.875rem 1rem;
+  display: grid;
+  row-gap: 0.25rem;
+  align-content: start;
+  border: 1px solid var(--pico-muted-border-color);
+  border-left: 0.35rem solid var(--state);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+.gauge .label {
+  font-size: 0.7em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pico-muted-color);
+}
+
+.gauge strong {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  color: var(--state);
+}
+
+.gauge p {
+  margin: 0;
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+  overflow-wrap: anywhere;
+}
+
 .services {
   margin: 0;
   padding: 0;

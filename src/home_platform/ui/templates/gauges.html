@@ -1,0 +1,9 @@
+<ul class="gauges">
+  {% for gauge in gauges %}
+  <li class="gauge" data-level="{{ gauge.level.value }}">
+    <span class="label">{{ gauge.label }}</span>
+    <strong>{{ gauge.value }}</strong>
+    <p>{{ gauge.detail }}</p>
+  </li>
+  {% endfor %}
+</ul>

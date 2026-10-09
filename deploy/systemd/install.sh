@@ -196,7 +196,8 @@ then fail to open its own state. Either drop [general] state_db from $ROOT/confi
 let the profile layout choose the path, or point it inside $STATE_DIR." ;;
 esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
-    --env-file "$ROOT/.env" check-config || fail "the platform UI rejected its configuration"
+    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config \
+    || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,

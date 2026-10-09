@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response, StreamingResponse
+from starlette.responses import RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
@@ -18,7 +18,8 @@ from starlette.types import Scope
 
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
-from home_platform.ui.identity import viewer
+from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
+from home_platform.ui.identity import privileged, viewer
 from home_platform.ui.journal import (
     PAGE,
     UNITS,
@@ -30,6 +31,7 @@ from home_platform.ui.journal import (
     Priority,
     cursor,
 )
+from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
 from home_platform.ui.status import StatusBoard
 
 PACKAGE: Final = Path(__file__).resolve().parent
@@ -37,7 +39,12 @@ STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
-PAGES: Final = (("/", "Dashboard", "dashboard"), ("/logs", "Logs", "logs"))
+PAGES: Final = (
+    ("/", "Dashboard", "dashboard"),
+    ("/logs", "Logs", "logs"),
+    ("/power", "Power", "power"),
+)
+REFUSED: Final = 422
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
@@ -89,6 +96,14 @@ def minute(at: datetime) -> str:
     return f"{start.day} {start:%b} {start:%H:%M}"
 
 
+def stamp(at: datetime) -> str:
+    return f"{at:%a} {at.day} {at:%b}, {at:%H:%M}"
+
+
+def hhmm(at: time) -> str:
+    return at.isoformat(timespec="minutes")
+
+
 def field(at: datetime | None) -> str:
     return "" if at is None else at.astimezone().strftime("%Y-%m-%dT%H:%M")
 
@@ -119,11 +134,15 @@ templates.env.filters["clock"] = clock
 templates.env.filters["unit"] = unit
 templates.env.filters["minute"] = minute
 templates.env.filters["field"] = field
+templates.env.filters["stamp"] = stamp
+templates.env.filters["hhmm"] = hhmm
 templates.env.globals["pages"] = PAGES
 templates.env.globals["asset"] = asset
 templates.env.globals["units"] = UNITS
 templates.env.globals["priorities"] = tuple(Priority)
 templates.env.globals["Include"] = Include
+templates.env.globals["weekdays"] = WEEKDAYS
+templates.env.globals["Change"] = Change
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -187,12 +206,15 @@ def status_strip(
     )
 
 
-def build_app(board: StatusBoard, journal: Journal) -> Starlette:
-    def page(request: Request, name: str, context: dict[str, object]) -> Response:
+def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
+    def page(
+        request: Request, name: str, context: dict[str, object], status: int = 200
+    ) -> Response:
         return templates.TemplateResponse(
             request,
             name,
             {"viewer": viewer(request), "current": request.url.path, **context},
+            status_code=status,
             headers=HEADERS,
         )
 
@@ -226,6 +248,49 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
                 "unavailable": unavailable,
             },
         )
+
+    def power_page(
+        request: Request, schedule: Schedule, problem: str | None, status: int = 200
+    ) -> Response:
+        briefing: time | None = None
+        unreadable: str | None = None
+        try:
+            briefing = power.briefing()
+        except ScheduleError as error:
+            unreadable = str(error)
+        return page(
+            request,
+            "power.html",
+            {
+                "schedule": schedule,
+                "next": schedule.next_transition(now()),
+                "briefing": briefing,
+                "unreadable": unreadable,
+                "problem": problem,
+            },
+            status,
+        )
+
+    async def power_view(request: Request) -> Response:
+        return power_page(request, power.current(), None)
+
+    async def power_set(request: Request, login: str) -> Response:
+        length = request.headers.get("content-length", "")
+        if length.isdigit() and int(length) > LIMIT:
+            return power_page(request, power.current(), "that is more than a form", REFUSED)
+        try:
+            content = request.headers.get("content-type", "")
+            schedule = submitted(content, await request.body())
+        except PowerError as error:
+            return power_page(request, power.current(), str(error), REFUSED)
+        try:
+            complaint = refusal(schedule, power.briefing())
+        except ScheduleError as error:
+            return power_page(request, schedule, str(error), REFUSED)
+        if complaint is not None:
+            return power_page(request, schedule, complaint, REFUSED)
+        power.store(schedule)
+        return RedirectResponse("/power", status_code=303, headers=HEADERS)
 
     async def status_stream(request: Request) -> Response:
         async def events() -> AsyncIterator[str]:
@@ -276,6 +341,8 @@ def build_app(board: StatusBoard, journal: Journal) -> Starlette:
         routes=[
             Route("/", index),
             Route("/logs", logs),
+            Route("/power", power_view),
+            Route("/power", privileged(power_set), methods=["POST"]),
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),

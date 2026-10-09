@@ -227,8 +227,8 @@ hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` 
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
-and an empty `ReadWritePaths=`, because the UI writes nothing: it logs to the journal and
-keeps no state. `briefing-agent.service` carries the same five settings under #158, and it
+and, since #210, a `ReadWritePaths=` naming the state directory — the one file the UI writes
+is the sleep schedule, and it keeps nothing else. `briefing-agent.service` carries the same five settings under #158, and it
 is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
 rather than being empty. Both log to the journal and neither opens a file.
 `pi-sleep.service` carries the same five, with `ReadWritePaths=/run/systemd` so that the
@@ -255,11 +255,28 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 
-**The UI is two pages behind one menu.** `/` is the dashboard — the service status, tallied
-and carded, live over `/status/stream` — and `/logs` is the log view above, alone on its
-page, in a box that fills the window and scrolls inside itself while the page does not.
-`PAGES` in `home_platform.ui.app` lists them, and a page for #7 or #18 is added there with
-its content, never ahead of it. `platform.css` is mobile first: it is written for the
+**The UI is three pages behind one menu.** `/` is the dashboard — the service status, tallied
+and carded, live over `/status/stream` — `/logs` is the log view above, alone on its
+page, in a box that fills the window and scrolls inside itself while the page does not, and
+`/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
+#7 is added there with its content, never ahead of it.
+
+**`/power` is the only page that writes, and what it writes is a file.** A `GET` renders the
+window and the next transition; a `POST` goes through `identity.privileged`, so without a
+valid `Tailscale-User-Login` the route does not exist at all. The body is parsed as
+`application/x-www-form-urlencoded` by hand — `urllib.parse.parse_qs` against an allowlist of
+four field names and a 4 KiB bound — rather than through `request.form()`, which would add
+`python-multipart` to a device whose state has to stay derivable from `production`. A field
+outside the four is a refusal, not a field that gets ignored. On success the file is written
+and the response is a `303` back to `/power`; on refusal the form comes back at `422` with the
+reason, and `home_platform.validation.complaints` is what formats it, so no `ValidationError`
+ever carries the submitted values into the page. The overlap with `[briefing] send_at` is
+refused here **and again** in the enactor, which is the copy that counts — ADR 0008 D4.
+No bus topic is added: the broker dies with the host, so a retained "sleeping until" message
+could not outlive the thing it explains, and the page computes the next transition from the
+schedule file instead. → ADR 0008 D5 and D7.
+
+`platform.css` is mobile first: it is written for the
 narrowest screen and widened with `min-width` queries only, and a test refuses a
 `max-width` in it. → #190.
 

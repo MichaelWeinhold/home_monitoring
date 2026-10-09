@@ -1,5 +1,6 @@
 import json
 import tomllib
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -33,6 +34,17 @@ class Weekday(StrEnum):
 
 
 WEEKDAYS: Final = tuple(Weekday)
+
+
+class Change(StrEnum):
+    SLEEP = "sleep"
+    WAKE = "wake"
+
+
+@dataclass(frozen=True, slots=True)
+class Transition:
+    change: Change
+    at: datetime
 
 
 def minutes(moment: time) -> timedelta:
@@ -88,6 +100,16 @@ class Window(BaseModel):
     def covers(self, send_at: time) -> bool:
         return (minutes(send_at) - minutes(self.start)) % DAY < self.length + MARGIN
 
+    def next_start(self, now: datetime) -> datetime | None:
+        for offset in range(len(WEEKDAYS) + 1):
+            day = now.date() + offset * DAY
+            if not self.begins_on(day):
+                continue
+            begins = datetime.combine(day, self.start, tzinfo=now.tzinfo)
+            if begins > now:
+                return begins
+        return None
+
 
 class Schedule(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -99,6 +121,15 @@ class Schedule(BaseModel):
 
     def covers(self, send_at: time) -> bool:
         return self.sleep is not None and self.sleep.covers(send_at)
+
+    def next_transition(self, now: datetime) -> Transition | None:
+        if self.sleep is None:
+            return None
+        wakes = self.sleep.wake_at(now)
+        if wakes is not None:
+            return Transition(Change.WAKE, wakes)
+        begins = self.sleep.next_start(now)
+        return None if begins is None else Transition(Change.SLEEP, begins)
 
 
 def path(profile: Profile) -> Path:

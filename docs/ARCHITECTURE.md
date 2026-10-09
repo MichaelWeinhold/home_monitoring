@@ -242,6 +242,13 @@ root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
 `ProtectSystem=strict` leaves the API filesystems writable and the RTC alarm is one file
 under `/sys` that root owns.
 
+**Every unit runs in group `briefing`, the two root oneshots included.** An empty
+`CapabilityBoundingSet=` takes root's permission override away, so a root unit is just uid 0
+in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agent` are all
+`750` and group `briefing`, so without `Group=briefing` such a unit cannot enter its own
+`WorkingDirectory=`, exec its interpreter, or read the sleep schedule. → #258.
+`tests/test_install_script.py` asserts the line on every `.service` file.
+
 **The UI reads the journal, and it is the only unit that may.** Its log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the

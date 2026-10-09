@@ -13,14 +13,16 @@ ADRS: Final = Path("docs/adr")
 ADR_FILE: Final = re.compile(r"^(\d{4})-.+\.md$")
 HEADER_ISSUE: Final = re.compile(r"^-\s+\*\*Issue:\*\*\s+#(\d+)\s*$", re.MULTILINE)
 MENTION: Final = re.compile(r"\bADR[ /_-]?(\d{4})\b|docs/adr/(\d{4})\b", re.IGNORECASE)
-OPENING: Final = 5
+ORIGINAL: Final = re.compile(r"^##\s+Original request\s*$", re.MULTILINE)
+SECTION: Final = re.compile(r"^##\s+", re.MULTILINE)
+DECLARATION: Final = 5
 ICON: Final = "☂"
 GH: Final = "gh"
 FIELDS: Final = "number,state,title,parent,body,subIssuesSummary"
 LIMIT: Final = "200"
 OPEN: Final = "OPEN"
 CLOSED: Final = "CLOSED"
-INFORMATION: Final = "no parent and no ADR in the opening — a list to read, not a list to empty:"
+INFORMATION: Final = "no parent and no ADR declared — a list to read, not a list to empty:"
 
 
 class AuditError(RuntimeError):
@@ -64,11 +66,24 @@ class Issue:
         return self.title.startswith(ICON)
 
     @property
-    def opening(self) -> str:
-        return "\n".join(self.body.splitlines()[:OPENING])
+    def investigated(self) -> str:
+        start = ORIGINAL.search(self.body)
+        if start is None:
+            return self.body
+        rest = self.body[start.end() :]
+        following = SECTION.search(rest)
+        return rest[following.start() :] if following is not None else ""
 
-    def adrs(self) -> set[str]:
-        return {number or path for number, path in MENTION.findall(self.opening)}
+    @property
+    def declaration(self) -> str:
+        return "\n".join([self.title, *self.investigated.splitlines()[:DECLARATION]])
+
+    def declared(self) -> set[str]:
+        return {number or path for number, path in MENTION.findall(self.declaration)}
+
+    def mentioned(self) -> set[str]:
+        whole = f"{self.title}\n{self.body}"
+        return {number or path for number, path in MENTION.findall(whole)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +136,11 @@ def research_issues(root: Path) -> dict[str, int]:
 
 
 def umbrellas_of(issue: Issue, adrs: dict[str, int]) -> list[int]:
-    return sorted({adrs[number] for number in issue.adrs() if number in adrs} - {issue.number})
+    return sorted({adrs[number] for number in issue.declared() if number in adrs} - {issue.number})
+
+
+def mentioned_in(issue: Issue, adrs: dict[str, int]) -> set[int]:
+    return {adrs[number] for number in issue.mentioned() if number in adrs} - {issue.number}
 
 
 def lineage_problems(issues: list[Issue], adrs: dict[str, int]) -> list[str]:
@@ -136,13 +155,12 @@ def lineage_problems(issues: list[Issue], adrs: dict[str, int]) -> list[str]:
         names = " or ".join(f"#{number}" for number in wanted)
         if issue.parent is None:
             found.append(
-                f"#{issue.number} names an ADR in its opening and has no parent; "
-                f"it belongs under {names}"
+                f"#{issue.number} declares an ADR and has no parent; it belongs under {names}"
             )
-        elif issue.parent not in wanted:
+        elif issue.parent not in mentioned_in(issue, adrs):
             found.append(
-                f"#{issue.number} has parent #{issue.parent}, but the ADR it opens by naming "
-                f"was researched in {names}"
+                f"#{issue.number} has parent #{issue.parent}, which researched no ADR its body "
+                f"names; it declares {names}"
             )
     return found
 

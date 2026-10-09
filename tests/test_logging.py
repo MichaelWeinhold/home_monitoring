@@ -1,9 +1,27 @@
+import io
+import json
+from collections.abc import Iterator
+
 import pytest
+import structlog
 
 from home_platform.bus.settings import ENV_KEYS, broker_settings
 from home_platform.bus.topics import BusError
-from home_platform.logging import CAUSES, describe
+from home_platform.logging import CAUSES, configure_logging, describe, get_logger
 from home_platform.profile import Profile
+
+
+@pytest.fixture(autouse=True)
+def restore_structlog() -> Iterator[None]:
+    yield
+    structlog.reset_defaults()
+
+
+def emitted(profile: Profile, level: str, name: str = "warning") -> str:
+    stream = io.StringIO()
+    configure_logging(profile, level, stream)
+    getattr(get_logger("unit"), name)("poll failed")
+    return stream.getvalue().strip()
 
 
 def test_an_exception_is_named_beside_its_message() -> None:
@@ -44,3 +62,33 @@ def test_a_validation_error_in_the_chain_never_carries_the_value_it_was_given(
     assert "MQTT_USERNAME" in described
     assert "hunter2" not in described
     assert "input_value" not in described
+
+
+def test_a_production_warning_reaches_the_journal_as_a_warning() -> None:
+    assert emitted(Profile.PRODUCTION, "INFO").startswith("<4>")
+
+
+def test_a_production_error_outranks_a_warning_in_the_journal() -> None:
+    assert emitted(Profile.PRODUCTION, "INFO", "error").startswith("<3>")
+
+
+def test_a_production_info_stays_an_info() -> None:
+    assert emitted(Profile.PRODUCTION, "INFO", "info").startswith("<6>")
+
+
+def test_a_production_debug_is_the_least_severe() -> None:
+    assert emitted(Profile.PRODUCTION, "DEBUG", "debug").startswith("<7>")
+
+
+def test_the_prefix_leaves_the_message_itself_parseable() -> None:
+    line = emitted(Profile.PRODUCTION, "INFO")
+
+    record: object = json.loads(line[len("<4>") :])
+
+    assert isinstance(record, dict)
+    assert record["event"] == "poll failed"
+    assert record["level"] == "warning"
+
+
+def test_a_development_line_is_not_prefixed_for_a_journal_it_never_reaches() -> None:
+    assert not emitted(Profile.DEVELOPMENT, "DEBUG").startswith("<")

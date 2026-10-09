@@ -195,8 +195,12 @@ machines are Windows and macOS where `/var` is either wrong or unwritable. An ex
 State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
 therefore volatile. In production nothing is written there either: every unit renders
 structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
-production logs are read (ADR 0001, D9). Development logs render to the console and are
-not written to a file at all.
+production logs are read (ADR 0001, D9). Each production line is prefixed `<N>` with the
+syslog priority of its structlog level, because systemd takes a captured stream's priority
+from `SyslogLevel=` — `info` by default, whatever the level was — and strips that prefix in
+favour of it. Without it `journalctl -p` and the UI's level filter see nothing but `info`
+(#254). Development logs render to the console, unprefixed, and are not written to a file
+at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.

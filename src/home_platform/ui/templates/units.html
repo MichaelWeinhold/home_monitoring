@@ -1,0 +1,25 @@
+<section class="units" aria-labelledby="units-heading">
+  <h2 id="units-heading">Units</h2>
+  {% if unread %}
+  <p class="units-unread">systemd was not read, so no unit shows a state: {{ unread }}</p>
+  {% endif %}
+  <div class="units-scroll">
+    <table>
+      <thead>
+        <tr><th scope="col">Unit</th><th scope="col">systemd</th><th scope="col">Bus</th><th scope="col">Up</th><th scope="col">Reads as</th></tr>
+      </thead>
+      <tbody>
+        {% for row in units %}
+        {% set seen = row.observed %}
+        <tr data-reading="{{ row.reading.name | lower }}"{% if row.attention %} data-attention{% endif %}>
+          <th scope="row">{{ row.unit.name }}</th>
+          <td>{% if seen is none %}—{% elif seen.load != "loaded" %}{{ seen.load }}{% else %}{{ seen.active }} ({{ seen.sub }}){% if seen.restarts %} · {{ seen.restarts }} restart{{ "s" if seen.restarts != 1 }}{% endif %}{% endif %}</td>
+          <td>{% if row.unit.bus is none %}—{% elif row.status %}{{ row.status.state.value }}{% else %}absent{% endif %}</td>
+          <td>{% if seen is not none and seen.uptime is not none %}{{ seen.uptime | duration }}{% else %}—{% endif %}</td>
+          <td>{{ row.reading.value }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

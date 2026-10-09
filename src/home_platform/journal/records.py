@@ -5,11 +5,10 @@ from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from typing import Final
 
-UNITS: Final = (
-    "briefing-agent.service",
-    "journal-archive.service",
-    "pi-sleep.service",
-    "platform-ui.service",
+from home_platform import registry
+
+UNITS: Final = tuple(
+    unit.name for unit in registry.UNITS if unit.shipped and unit.name.endswith(".service")
 )
 FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 MESSAGE_LIMIT: Final = 4096

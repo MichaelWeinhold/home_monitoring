@@ -1,5 +1,5 @@
-from collections.abc import AsyncIterator
-from datetime import UTC, datetime, time
+from collections.abc import AsyncIterator, Sequence
+from datetime import UTC, datetime, time, timedelta
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -24,6 +24,7 @@ from home_platform.ui.identity import privileged, viewer
 from home_platform.ui.journal import PAGE, Filter, Include, Journal
 from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
 from home_platform.ui.status import StatusBoard
+from home_platform.ui.units import Row, UnitError, Units, rows
 
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
@@ -53,6 +54,18 @@ def ago(at: datetime, now: datetime) -> str:
     if minutes < 24 * 60:
         return f"{minutes // 60} h ago"
     return f"{minutes // (24 * 60)} d ago"
+
+
+def duration(elapsed: timedelta) -> str:
+    minutes = int(elapsed.total_seconds()) // 60
+    hours, days = minutes // 60, minutes // (24 * 60)
+    if minutes < 1:
+        return "under a minute"
+    if minutes < 60:
+        return f"{minutes} min"
+    if hours < 24:
+        return f"{hours} h {minutes % 60} min"
+    return f"{days} d {hours % 24} h"
 
 
 def since(at: datetime, now: datetime) -> str:
@@ -119,6 +132,7 @@ class Assets(StaticFiles):
 templates: Final = Jinja2Templates(directory=PACKAGE / "templates")
 templates.env.filters["ago"] = ago
 templates.env.filters["since"] = since
+templates.env.filters["duration"] = duration
 templates.env.filters["local"] = local
 templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
@@ -190,14 +204,25 @@ def resume_from(request: Request) -> str | None:
 
 
 def status_strip(
-    services: list[SystemStatus], now: datetime, unreachable: str | None = None
+    services: list[SystemStatus],
+    now: datetime,
+    unreachable: str | None = None,
+    units: Sequence[Row] = (),
+    unread: str | None = None,
 ) -> str:
     return templates.get_template("status.html").render(
-        services=services, now=now, unreachable=unreachable
+        services=services, now=now, unreachable=unreachable, units=units, unread=unread
     )
 
 
-def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
+async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[Row], str | None]:
+    try:
+        return rows(await units.observe(), services), None
+    except (CapabilityError, UnitError) as error:
+        return rows(None, services), str(error)
+
+
+def build_app(board: StatusBoard, journal: Journal, power: Power, units: Units) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
     ) -> Response:
@@ -210,13 +235,17 @@ def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
         )
 
     async def index(request: Request) -> Response:
+        services = board.snapshot()
+        table, unread = await unit_table(units, services)
         return page(
             request,
             "index.html",
             {
-                "services": board.snapshot(),
+                "services": services,
                 "now": datetime.now(UTC),
                 "unreachable": board.unreachable,
+                "units": table,
+                "unread": unread,
             },
         )
 
@@ -290,7 +319,9 @@ def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
         async def events() -> AsyncIterator[str]:
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for services in board.changes(REFRESH_SECONDS):
-                yield event("status", status_strip(services, datetime.now(UTC), board.unreachable))
+                table, unread = await unit_table(units, services)
+                strip = status_strip(services, datetime.now(UTC), board.unreachable, table, unread)
+                yield event("status", strip)
 
         return StreamingResponse(
             events(),

@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import NotifierSettings
@@ -89,6 +90,22 @@ async def test_a_transport_failure_is_retried() -> None:
     await sender(handler).send("boom")
 
     assert len(attempts) == 3
+
+
+async def test_a_retry_is_logged_as_progress_not_as_a_warning() -> None:
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        if len(attempts) < 2:
+            raise httpx.ConnectError("no route to host")
+        return httpx.Response(200, json={"ok": True})
+
+    with capture_logs() as logs:
+        await sender(handler).send("boom")
+
+    retries = [entry for entry in logs if entry["event"] == "retrying the Telegram send"]
+    assert [entry["log_level"] for entry in retries] == ["info"]
 
 
 async def test_the_bot_token_never_appears_in_an_error() -> None:

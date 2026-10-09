@@ -1328,7 +1328,7 @@ before any install whose point is to prove an entry matches. → #162.
       `archive /var/lib/home-platform-journal`, `retention 14 boots, 256 MB` and
       `archived 0 boots, 0 bytes`, and the unit is `active (exited)` with `Result=success` —
       which is `RemainAfterExit=yes` doing its job, because the work is in `ExecStop=`.
-- [ ] Re-install it with `BRIEFING_POLKIT`, added under #249, by the same route and **before**
+- [x] Re-install it with `BRIEFING_POLKIT`, added under #249, by the same route and **before**
       the promotion that carries it. A deploy against the older file stops at that `install`,
       after every unit is in place and before `daemon-reload`. `sudo -n -l | grep polkit` must
       then show exactly one entry: the staged `50-home-monitoring.rules` into
@@ -1351,11 +1351,28 @@ before any install whose point is to prove an entry matches. → #162.
       Exit `0` for the first four and `2` (a challenge) for the last two is the pass — #249's
       *Done when*. polkit answers a question about another account's process only to root, so
       the `sudo` is the operator's own password and not an allowlist entry.
-- [ ] Re-install it with the `platform-notifier.service` install and its six verbs, added under
+
+      **Done on 2026-10-09**, by one reinstall from the block at the tip of `main`, which also
+      settles the item below. `visudo -c -f` on the draft and `visudo -c` on the set both read
+      `parsed OK`, and the resolved list showed the polkit `install` and the notifier's seven
+      entries. A diff of the live file against the block afterwards matched all 56 entries, with
+      none missing and none extra. Then promotion `df5adef` was deployed, and the matrix was run
+      as written above against `platform-ui.service`'s own `MainPID`:
+
+      ```
+      briefing-agent.service start 0
+      briefing-agent.service stop 0
+      briefing-agent.service restart 0
+      platform-ui.service restart 0
+      platform-ui.service stop 2
+      mosquitto.service stop 2
+      ```
+- [x] Re-install it with the `platform-notifier.service` install and its six verbs, added under
       #251, by the same route and **before** the promotion that carries them. If the item above
       is still open, one reinstall from the current block settles both. `sudo -n -l | grep
-      notifier` must then show the unit install and the six verbs.
-- [ ] **Before that promotion, `PLATFORM_BOT_TOKEN` and `PLATFORM_CHAT_ID` are in the Pi's
+      notifier` must then show the unit install and the six verbs. Settled by the reinstall in
+      the item above.
+- [x] **Before that promotion, `PLATFORM_BOT_TOKEN` and `PLATFORM_CHAT_ID` are in the Pi's
       `.env`**, beside `MQTT_USERNAME` and `MQTT_PASSWORD`. `install.sh` runs `platform-notifier
       check-config` under the production profile and stops there if either is missing, so a
       missing one is found before any unit is staged rather than as a unit that cannot start.
@@ -1365,6 +1382,14 @@ before any install whose point is to prove an entry matches. → #162.
       #251's *Done when*: `systemctl show -p ActiveState,SubState,NRestarts
       platform-notifier.service` reads `active`, `running`, `0`, and a notification published on
       `home/notify/telegram` arrives in the platform chat.
+
+      **Done on 2026-10-09.** Both keys were added by hand. The deploy of `df5adef` went past
+      `install.sh`'s `check-config` and ended with `home-monitoring.target, briefing-agent.service,
+      platform-ui.service, platform-notifier.service, pi-sleep.timer and journal-archive.service
+      installed … and running`. Read back afterwards: `briefing-agent`, `platform-ui` and
+      `platform-notifier` were all `Type=notify`, `active`, `running`, `NRestarts=0`;
+      `pi-sleep.timer` was `active (waiting)` and `journal-archive` `active (exited)`. The two
+      dashboard messages in the item below reached the platform chat through the notifier.
 - [ ] After the promotion that carries #250, and with both boxes above done: **stop** and then
       **start** `briefing-agent.service` from the dashboard, over the tunnel. Each appears under
       *Recent actions* as `done` with the state read back, each arrives in the platform chat —
@@ -1374,6 +1399,16 @@ before any install whose point is to prove an entry matches. → #162.
       audits it as `refused` before `systemctl` sees it, which `tests/test_ui_control.py` holds;
       that polkit refuses it as well is the `mosquitto.service stop` line of the `pkcheck`
       matrix above, so it is read from there rather than provoked through the page.
+
+      **Half done on 2026-10-09.** Two actions from the dashboard reached the platform chat,
+      each one `Asked by MichaelWeinhold@github from the platform UI`: `🔵 start
+      briefing-agent.service: done … systemd now reads active` at 09:45, then `🟠 stop
+      briefing-agent.service: done … systemd now reads inactive` at 09:46. The times are the
+      ones the messages carry. The last action was the stop, so the box stays open until a
+      **start** from the dashboard and a read of `systemctl show -p ActiveState,NRestarts
+      briefing-agent.service` showing `active`. When this was written, that read could not be
+      made: the Pi was down on both the LAN and the tailnet, and last seen about 8 hours before
+      20:00.
 
 ### 2. Removing blanket passwordless root
 

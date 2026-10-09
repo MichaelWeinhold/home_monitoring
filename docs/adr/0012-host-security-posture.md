@@ -15,6 +15,10 @@
   operator. The operator answered that nobody uses a screen; port 111 is gone. The two UDP
   ports *Not measured at all* names were `avahi-daemon`'s, read from `/proc/net/udp` without
   `sudo`.
+- **Amended:** 2026-10-09 under #286, when D5 was applied. **D5's verdict holds, and "the
+  only item here that is a live secret" was one secret short.** The backup also held a Buf
+  Schema Registry token of the retired stack. The bot token was confirmed dead with `getMe`
+  answering `401` after the operator deleted the bot, rather than by reissuing it.
 
 ## Context
 
@@ -321,6 +325,15 @@ files and `rmdir` the directory — `rmdir` because it fails loudly if there is 
 than this decision accounts for, which is #64's precedent again.
 
 **What would reopen it:** nothing. A credential with no owner is not a thing to keep.
+
+> **Amended 2026-10-09 under #286.** Applied, with two corrections to the reasoning above.
+> "Reissue it rather than reading it" turned out to be one way to settle the question, not
+> the only one. A script compared bot ids and printed only `same`/`different`, so the
+> operator knew which bot to delete without anybody seeing a secret, and `getMe` answering
+> `401` measured that the token was dead instead of assuming it. And the directory held a
+> second credential, a `BSR_TOKEN` in `deploy.env`, which only reading key names could have
+> found. It is not revoked, and that is the operator's call. → `docs/MANUAL_STEPS.md`,
+> *Retired from the Pi*.
 
 ### D6 — The owed MQTT ACL is accepted, not fixed, and the password length is a listener precondition
 

@@ -968,10 +968,11 @@ and the **11:58:50** power-off was the power key, logged `Power key pressed shor
 orderly, so `journal-archive.service` captured both boots: `/var/lib/home-platform-journal`
 holds `0a80…bec0` (10:31:30 → 11:28:16) and `30be…d033` (11:28:45 → 11:58:50), 8 MB each,
 owned `root:systemd-journal` at `2750`, and `journalctl --directory=… --list-boots` reads
-either as the operator. `/var/log/journal` is still empty. That is three of the readings the
-archive item under *journald settings for the log views* asks for, on two boots rather than
-one; its box stays open for the two it does not cover — `journal-archive check-config` and the
-Logs page's own count.
+either as the operator. `/var/log/journal` is still empty. `journal-archive check-config` in
+the production profile reported `archived 2 boots, 16777216 bytes` with retention
+`14 boots, 256 MB`. That is four of the readings the archive item under *journald settings for
+the log views* asks for, on two boots rather than one; its box stays open for the one left —
+the Logs page's own count, which needs somebody to look at the UI.
 
 ⚠️ **The 20:02 boot showed the skew again, and by eight hours this time.** On the live boot
 `journalctl --list-boots` reports a first entry of **11:58:54** — the anchor in

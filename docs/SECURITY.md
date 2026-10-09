@@ -206,9 +206,9 @@ anything else is a 400. → #61.
 describe the platform's own sockets and they still hold. What they never covered is the rest
 of the host, and a stock Raspberry Pi OS image had put two services on the LAN that nothing
 here asked for: `rpcbind` on `0.0.0.0:111` over TCP **and** UDP, and `avahi-daemon` on
-`0.0.0.0:5353`. The first is listening only because an NFS *client* package is installed on a
-host that mounts no NFS; the second is load-bearing, because `rasperypi5.local` is mDNS and
-the preflight reaches the Pi through it. The same audit found **494 upgradable packages, 143
+`0.0.0.0:5353`. The first was listening only because an NFS *client* package was installed on a
+host that mounts no NFS, and it was removed on 2026-10-09 under #282. The second is
+load-bearing, because `rasperypi5.local` is mDNS and the preflight reaches the Pi through it. The same audit found **494 upgradable packages, 143
 from a security suite**, with `unattended-upgrades` not installed — which is a larger
 exposure than anything in this document, and is not about the agent at all. The full listener
 table, the verdict on each finding and the condition that would reopen it are in

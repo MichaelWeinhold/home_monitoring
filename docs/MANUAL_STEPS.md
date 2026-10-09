@@ -1917,30 +1917,35 @@ the agent running.
       | Socket | What it is | Reachable from |
       |---|---|---|
       | `0.0.0.0:22`, `[::]:22` | `sshd` | the LAN and the tailnet |
-      | `0.0.0.0:111`, `[::]:111`, `:111/udp` ×2 | `rpcbind` | **the LAN** |
+      | `0.0.0.0:111`, `[::]:111`, `:111/udp` ×2 | `rpcbind` — **removed**, #282 | **the LAN** |
       | `0.0.0.0:5353/udp`, `*:5353/udp` | `avahi-daemon` | **the LAN** |
       | `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
       | `127.0.0.1:8080` | `platform-ui` | loopback only |
       | `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
       | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
       | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
-      | `0.0.0.0:43599/udp`, `*:38369/udp` | **not identified** | the LAN |
+      | `0.0.0.0:43599/udp`, `*:38369/udp` | `avahi-daemon` — identified under #282 | the LAN |
       | `[fe80::…]:546/udp` | DHCPv6 client | link-local |
 
       ⚠️ Compare this table at every promotion. A row nobody can account for is the
       finding — `rpcbind` and Cockpit were both exactly that. → ADR 0012 D10.
 
-- [ ] **Name the two unidentified UDP ports.** This one is **the operator's**, not an Ask:
-      it needs a password, and a non-interactive `ssh` has no terminal to type one into.
-      Worth doing *after* ADR 0012 D3 and D4 land, because both likely owners are removed
-      there and the ports should simply be gone. ⚠️ **D4's group one was not the owner**:
-      at 21:35 on 2026-10-09, after `cups-browsed`, `bluetooth` and `ModemManager` were
-      purged, two unidentified UDP sockets were still bound, renumbered by then to
-      `0.0.0.0:56783` and `*:37276`. → #283.
+- [x] **Name the two unidentified UDP ports.** They are **`avahi-daemon`'s**, read on
+      2026-10-09 at 22:20 without `sudo`. ⚠️ **D4's group one was not the owner**: at 21:35,
+      after `cups-browsed`, `bluetooth` and `ModemManager` were purged, the two sockets were
+      still bound, renumbered by then to `0.0.0.0:56783` and `*:37276` (#283). **Nor was
+      `rpcbind`**: both survived its removal under #282. `/proc/net/udp` carries each
+      socket's owning uid, which `ss` without `-p` does not need root to report:
 
       ```bash
-      sudo ss -tulnp | grep -E ':(56783|37276) '     # the numbers move; take them from ss -tulnH first
+      ssh rp5 'grep -E ":(DDCF|919C|14E9) " /proc/net/udp /proc/net/udp6'   # 56783, 37276, 5353 in hex
       ```
+
+      All four rows are uid **`101`**, which `getent passwd avahi` names, and their inodes
+      run `8836`–`8839` consecutively — the two `5353` sockets and these two were opened
+      together by the same process. So they are avahi's, they are expected, and
+      `avahi-daemon` stays (ADR 0012 D4). The port numbers move on every boot; the uid is
+      the reading to repeat.
 
 - [x] **`sshd` offers `publickey` and nothing else**, asked of the server rather than read
       out of a file. All three refused with `Permission denied (publickey).`, exit 255:
@@ -1983,7 +1988,10 @@ the agent running.
 - [x] **`rpcbind` is on the LAN because an NFS *client* package is installed.**
       `apt-cache rdepends --installed rpcbind` names exactly one reverse dependency,
       `nfs-common`; `findmnt -t nfs,nfs4` prints **nothing**; `nfs-kernel-server` is not
-      installed; `nfs-blkmap.service` is running. → ADR 0012 D3.
+      installed; `nfs-blkmap.service` is running. → ADR 0012 D3. ⚠️ True and incomplete:
+      `nfs-common` is itself a hard dependency of the desktop metapackage `rpd-common`,
+      which this reading did not look at. *nfs-common and rpcbind* below has what removing
+      it actually took.
 
 - [x] **The inherited desktop and peripheral stack.** `systemctl get-default` is
       `graphical.target`. Running: `lightdm`, `cups`, `cups-browsed`, `bluetooth`,
@@ -2036,9 +2044,9 @@ again.
       directory. `AGENTS.md` requires the platform notifier to use its own bot, so
       nothing here should be reused as-is.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
-- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. ⚠️ It
-      is a second LAN-listening service on a host that serves no NFS, and it has no issue
-      of its own yet. Recorded here so it is not mistaken for something that was examined.
+- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. It was
+      examined under #195 and **removed on 2026-10-09 under #282** — *nfs-common and
+      rpcbind* below.
 - [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision was
       reversed on 2026-10-06 — Cockpit is **removed**, packages and all, under the
       **Cockpit** section below. → #64.
@@ -2532,6 +2540,7 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
       Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
       should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
       (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
+      `111` went too on 2026-10-09 — *nfs-common and rpcbind* below.
 
 ## ModemManager, cups-browsed and bluetooth
 
@@ -2611,6 +2620,86 @@ Run on the Pi as `michi`, in the operator's own terminal — `sudo` needs a pass
       `[::1]:631`, and `avahi-daemon` is still on `5353/udp`. `/etc/bluetooth`,
       `/var/lib/bluetooth`, `/etc/ModemManager` and `/etc/cups/cups-browsed.conf` are gone.
       The preflight is **7/7** again, so mDNS and `ssh rp5` were untouched.
+
+## nfs-common and rpcbind
+
+**Decided in ADR 0012 D3, amended, and applied on 2026-10-09 under #282.** `rpcbind` was
+on `0.0.0.0:111` over TCP and UDP because the NFS client `nfs-common` was installed, on a
+host that mounts no NFS and serves none.
+
+⚠️ **It was not the clean removal D3 described.** `rpd-common`, the Raspberry Pi desktop's
+core metapackage, lists `nfs-common` in its `Depends:`, so purging `nfs-common` also purges
+`rpd-common`, `rpd-x-core`, `rpd-wayland-core` and `pcmanfm` — and removes **nothing** from
+`rpcbind`, which is only left orphaned beside the whole desktop. Asked of the operator on
+2026-10-09: nobody uses a screen on this Pi, so the host goes headless, and that answer is
+#285's as well. The desktop programs themselves (`labwc`, `lightdm`, `lxpanel-pi`, …) were
+**left installed**; `sudo apt install nfs-common rpd-wayland-core rpd-x-core` puts all of it
+back.
+
+Run on the Pi as `michi`, in the operator's own terminal. `scripts/pi_preflight.py` was
+**7/7** at 21:40 beforehand.
+
+- [x] Read first. All three units `enabled active`; `rpcinfo -p` listed only the portmapper
+      itself; `rpc-statd` inactive. The dry run is where the coupling showed:
+
+      ```bash
+      apt-get -s remove --purge nfs-common
+      ```
+
+      `REMOVED: nfs-common pcmanfm rpd-common rpd-wayland-core rpd-x-core`, with `rpcbind`
+      only in the *no longer required* list. `network-manager` and `wpasupplicant` — the
+      Pi's only link is Wi-Fi — are `apt-mark` **manual**, and neither they nor
+      `openssh-server` nor `avahi-daemon` were in that list.
+
+- [x] Stop the listeners first:
+
+      ```bash
+      sudo systemctl disable --now rpcbind.socket rpcbind.service nfs-blkmap.service
+      ```
+
+      It removed the `sockets.target.wants`, `nfs-client.target.wants` and
+      `multi-user.target.wants` links. The "triggering units are still active" warning is
+      the order the three were named in: at 22:15 all three were `inactive` and nothing was
+      on `111`.
+
+- [x] Purge the five the dry run named, **by name**:
+
+      ```bash
+      sudo apt purge nfs-common rpd-common rpd-x-core rpd-wayland-core pcmanfm
+      ```
+
+      `Removing: 5`, 5,163 kB freed. `update-alternatives` moved `x-session-manager` to
+      `lxsession`, and `dpkg` left `/usr/share/raspi-ui-overrides/applications` behind as
+      not empty.
+
+- [x] ⚠️ Read `autoremove` with `-s` first, then purge **by name** — the *Cockpit*
+      precedent:
+
+      ```bash
+      apt-get -s autoremove | grep -E '^Remv' | wc -l
+      apt-get -s purge rpcbind libnfsidmap1
+      sudo apt purge rpcbind libnfsidmap1
+      ```
+
+      `-s autoremove` offered **69**: `rpcbind`, `libnfsidmap1` and the 67 desktop
+      packages the four metapackages had held. Only the two were purged (`Removing: 2`,
+      569 kB). The 67 are **still queued**, so a blanket `autoremove` now takes the desktop —
+      which on a headless host is not a loss, and is still a decision for #285 rather than a
+      side effect of anything else. `libnfsidmap1` had no installed reverse dependency.
+
+- [x] Confirm it, which is #282's *Done when*. Read at 22:17, from the laptop:
+
+      ```bash
+      ssh rp5 'ss -tulnH'
+      HOME_MONITORING_PI_HOST=rp5 HOME_MONITORING_PI_ROOT=/srv/home_monitoring \
+          uv run python scripts/pi_preflight.py
+      ```
+
+      Against the 21:40 reading `ss -tulnH` lost **exactly the four `111` rows** and gained
+      none; `dpkg -l` no longer knows `rpcbind` or `libnfsidmap1`. The preflight is **7/7**,
+      `avahi-daemon`, `NetworkManager` and `ssh` are `active`, and `systemctl get-default`
+      is still `graphical.target` — the boot target is #285's change, not this one. The two
+      UDP sockets that survived were named under *The 2026-10-09 audit readings*: avahi's.
 
 ## Automatic deployment to the Pi
 

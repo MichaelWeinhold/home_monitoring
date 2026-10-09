@@ -368,17 +368,40 @@ no `StandardOutput=append:…` on either unit, and `LogRateLimitIntervalSec=0` o
 `tests/test_install_script.py` asserts them over every unit file, so a third unit cannot
 land without them. The third setting is `journald.conf`, which no deploy touches.
 
-- [ ] ⚠️ **The premise of this item was wrong, measured 2026-10-07 under #18.** There is no
-      Log2Ram on this Pi — `systemctl is-enabled log2ram` answers `not-found` and
-      `findmnt /var/log` puts it on `/dev/mmcblk0p2`, the SD card. What makes the journal
-      volatile is the vendor drop-in
-      `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, which sets
-      `Storage=volatile`: `journalctl --header` reports the active file as
-      `/run/log/journal/<machine-id>/system.journal`, `/var/log/journal` is empty, and
-      `journalctl --list-boots` lists exactly **one** boot however many there have been. So
-      the knob is `RuntimeMaxUse=` and not `SystemMaxUse=`, and the question underneath it is
-      whether the log views of ADR 0005 may lose their whole history at every boot — which is
-      **#196**, where it is decided. → ADR 0008, *Consequences*.
+**Decided under #196: `journald.conf` is left alone, so there is no step here.** The journal
+stays `Storage=volatile`. The vendor drop-in
+`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf` sets it. There is no Log2Ram on
+this Pi (`systemctl is-enabled log2ram` answers `not-found`, measured 2026-10-07 under #18), so
+the earlier premise of this item was wrong. The history that a volatile journal loses at every
+boot is kept by `journal-archive.service` instead. That unit arrives with a deploy and copies the
+rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown.
+→ `docs/adr/0011-journal-archive-at-shutdown.md`.
+
+- [ ] **One reboot shows that the archive works, after the first deploy that carries it.** Two
+      things in ADR 0011 are reasoned and not measured: that `journalctl --sync` and `--rotate`
+      work under the unit's confinement, and that `ExecStop=` runs before journald stops. One
+      reboot settles both:
+
+      ```bash
+      systemctl is-active journal-archive.service
+      sudo reboot
+      ls -l /var/lib/home-platform-journal
+      journalctl --directory=/var/lib/home-platform-journal/<boot-id> --list-boots
+      HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
+      ```
+
+      The first line must say `active`, from before the reboot. After it, the directory holds
+      exactly one 32-hex boot ID, owned `root:systemd-journal` with files at `0640`.
+      `--list-boots` names that boot, and the Logs page in the platform UI says "With 1 earlier
+      boot archived at shutdown". `/var/log/journal` must still be empty. If the directory is
+      empty instead, the archive failed, and its error went down with the boot. In that case run
+      `sudo systemctl stop journal-archive.service` and then read
+      `journalctl -u journal-archive.service`, which shows the same run while the journal is
+      still live.
+- [ ] **Size a real day's journal.** ADR 0011 D5 keeps 14 boots and 256 MB, and both numbers
+      are placeholders. Read the `bytes` that `journal-archive check-config` reports after a
+      few nights, and change the constants in `home_platform.journal.archive` if they are far
+      off.
 
 ## LLM providers
 
@@ -751,6 +774,36 @@ Two things follow, and only two:
       wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
       `journalctl --list-boots` showed one boot, as #196 describes.
 
+- [ ] **`pi-sleep.timer` sleeps and wakes the board on its own, once, end to end.** What the
+      item above proved by hand, the unit from #209 has to do unattended, and that is the last
+      thing #209 is waiting on. Needs the allowlist re-installed and `production` promoted
+      first, so that `install.sh` puts `pi-sleep.service` and `pi-sleep.timer` in place.
+
+      With the PSU connected and switched on for the whole window, and nobody touching the
+      board:
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      systemctl list-timers pi-sleep.timer
+      ```
+
+      `check-config` must print the window it read, the briefing time it read out of
+      `config.toml`, and whether the current minute is inside a window. Then write a window that
+      opens two minutes from now and closes five minutes after that — through the panel once
+      #210 is in, or by hand into `/var/lib/briefing-agent/sleep-schedule.json` as the
+      `briefing` user — and leave the board alone for ten minutes.
+
+      What to read on return, the same five sources as above: `date`, `/proc/uptime`,
+      `/proc/driver/rtc`, `systemd-analyze` and `timedatectl`. The board must have gone down at
+      the window's start and come back at its end, `wakealarm` must be empty, and
+      `systemctl show pi-sleep.service -p NRestarts -p Result` must report a clean oneshot.
+      ⚠️ Nothing will happen in the first minute after a boot — the clock gate holds the enactor
+      off until `System clock synchronized` reads `yes`, which was uptime 51 s above, and that is
+      ADR 0008 D8 working rather than a fault.
+
+      ⚠️ **If the board goes down and does not come back**, the recovery is the power button, in
+      the room. That is the whole reason `halt` is in no allowlist.
+
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
@@ -817,7 +870,9 @@ Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent
+    /var/lib/briefing-agent, \
+    /usr/bin/install -d -o root -g systemd-journal -m 2750 \
+    /var/lib/home-platform-journal
 Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
@@ -826,6 +881,15 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
     /etc/systemd/system/platform-ui.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
+    /etc/systemd/system/pi-sleep.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
+    /etc/systemd/system/pi-sleep.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
+    /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
@@ -842,6 +906,18 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-ui.service, \
     /usr/bin/systemctl stop platform-ui.service, \
     /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable pi-sleep.timer, \
+    /usr/bin/systemctl reenable pi-sleep.timer, \
+    /usr/bin/systemctl disable pi-sleep.timer, \
+    /usr/bin/systemctl start pi-sleep.timer, \
+    /usr/bin/systemctl stop pi-sleep.timer, \
+    /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable journal-archive.service, \
+    /usr/bin/systemctl reenable journal-archive.service, \
+    /usr/bin/systemctl disable journal-archive.service, \
+    /usr/bin/systemctl start journal-archive.service, \
+    /usr/bin/systemctl stop journal-archive.service, \
+    /usr/bin/systemctl restart journal-archive.service, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \
@@ -861,7 +937,7 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Eight things about that file are deliberate:
+Nine things about that file are deliberate:
 
 - **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
   the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
@@ -901,6 +977,15 @@ Eight things about that file are deliberate:
   somebody presses the button. ADR 0008 D9 holds the reasoning, and
   `tests/test_install_allowlist.py` asserts that no power-off verb ever appears in this block,
   so the decision does not depend on the next agent having read the ADR.
+- **`pi-sleep.timer` has the six verbs and `pi-sleep.service` has none.** The timer is what
+  `install.sh` reenables and starts; the unit it triggers is never enabled and never named in this
+  file, because `systemctl start pi-sleep.service` arms the alarm and halts the board whenever the
+  window is open — a passwordless `halt` by another route, which is exactly what ADR 0008 D9
+  refuses. `tests/test_install_allowlist.py` asserts that no `systemctl` verb in this block names
+  `pi-sleep.service`, for the same reason the power-off assertion exists: the next agent to edit
+  the allowlist is not guaranteed to have read the ADR. To run a tick by hand, stop the timer and
+  run the entry point: `sudo .venv/bin/pi-sleep --config config.toml check-config` reports what it
+  would do and halts nothing.
 - **`BRIEFING_REPAIR` pins the deployment checkout by name**, because sudoers matches a literal
   argument vector and `chmod` with a free argument is root. The cost is a coupling worth
   knowing: **moving the deployment checkout means editing this file too**, or the next deploy
@@ -1092,6 +1177,34 @@ before any install whose point is to prove an entry matches. → #162.
       `install.sh` run that restarted it. **The order was wrong and the outcome is right,
       which is not the same as the order not having mattered**: between 19:20 and 22:20 any
       restart of the old unit would have failed, and nothing was holding one back.
+- [ ] Re-install it with the two `pi-sleep` unit installs and the six `pi-sleep.timer` verbs
+      added under #209, by the same validate-before-install route, and **before** the
+      promotion that carries them. `install.sh` installs two unit files and reenables and starts
+      the timer, so a deploy against the current file stops at the first `install` of
+      `pi-sleep.service` — after the units have been staged and before any of them is in place.
+      Produce the draft from the block above rather than by hand:
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      sudo -k
+      sudo -n -l | grep pi-sleep
+      ```
+
+      The last two lines are the proof and not decoration, for the reason two paragraphs up: a
+      warm timestamp satisfies `sudo -n` whatever the file says. The resolved list must carry the
+      two `install` targets and the six `pi-sleep.timer` verbs, and **no** line naming
+      `pi-sleep.service` after a `systemctl` verb.
+- [ ] Re-install it with what #196 added, by the same route and **before** the promotion that
+      carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
+      `BRIEFING_DIRS`, the `journal-archive.service` install in `BRIEFING_UNIT`, and its six
+      verbs in `BRIEFING_CTL`. A deploy against the older file stops at that `install -d`,
+      before any unit is staged. If both this item and the one above are still open, one
+      reinstall from the current block settles both. `sudo -n -l | grep journal` must then show
+      the directory, the unit install and the six verbs. Unlike `pi-sleep.service`, this unit
+      may be started and stopped by hand. A stop runs one archive and nothing worse, which
+      `docs/adr/0011-journal-archive-at-shutdown.md` D2 relies on.
 
 ### 2. Removing blanket passwordless root
 
@@ -1263,6 +1376,124 @@ which is the intended effect of the order these three sections are in and not a 
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
   the deploy path. #60's UI unit is the first one this will apply to.
 
+### polkit, measured under #7 on 2026-10-09
+
+ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.
+This is the measurement it was accepted on. **Nothing was left installed**: the rule file was in
+place for the length of one script run and removed by the same script. Installing it for real is
+its own issue under #7.
+
+**Read-only, run over the non-interactive `ssh`:**
+
+```bash
+dpkg-query -W polkitd pkexec libpolkit-gobject-1-0
+pkaction --version
+systemctl is-active polkit.service
+pkaction --action-id org.freedesktop.systemd1.manage-units --verbose | grep implicit
+grep -h -A1 addAdminRule /usr/share/polkit-1/rules.d/50-default.rules
+getent group sudo
+id briefing
+```
+
+```
+libpolkit-gobject-1-0:arm64	126-2
+pkexec	126-2
+polkitd	126-2
+pkaction version 126
+active
+  implicit any:      auth_admin
+  implicit inactive: auth_admin
+  implicit active:   auth_admin_keep
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-group:sudo"];
+sudo:x:27:michi
+uid=997(briefing) gid=984(briefing) groups=984(briefing)
+```
+
+**As root, on an explicit yes, typed by the operator in an interactive session** — the script
+and the rule were copied to `/tmp/hm-polkit/` with `scp`, and the script deleted that directory
+when it finished:
+
+```bash
+sudo bash /tmp/hm-polkit/measure.sh
+```
+
+What the script did, in order:
+
+1. Refused to run if `/etc/polkit-1/rules.d/50-home-monitoring.rules` already existed.
+2. Started a transient probe, `systemd-run --unit=hm-polkit-probe -p User=briefing -p
+   Group=briefing -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p
+   PrivateTmp=yes -p CapabilityBoundingSet= /bin/sleep 300` — `platform-ui.service`'s sandbox.
+3. Asked `pkcheck --action-id org.freedesktop.systemd1.manage-units --process <probe pid>
+   --detail unit <unit> --detail verb <verb>` for each pair below, without the rule.
+4. `install -o root -g root -m 0644` the rule from ADR 0010 D4 into `/etc/polkit-1/rules.d/`,
+   and asked again.
+5. From a second transient unit with the same properties, ran `systemctl --no-ask-password
+   restart briefing-agent.service` for real, then `stop mosquitto.service` for real — the
+   second only because `pkcheck` had already refused it.
+6. `rm -f` the rule, asked once more, stopped the probe and removed `/tmp/hm-polkit`.
+
+```
+probe pid=2208 user=briefing
+== 1. without the rule
+  briefing-agent.service       start    challenge
+  briefing-agent.service       stop     challenge
+  briefing-agent.service       restart  challenge
+  briefing-agent.service       reload   challenge
+  briefing-agent.service       kill     challenge
+  platform-ui.service          start    challenge
+  platform-ui.service          stop     challenge
+  platform-ui.service          restart  challenge
+  mosquitto.service            stop     challenge
+  mosquitto.service            restart  challenge
+  pi-sleep.timer               stop     challenge
+  ssh.service                  stop     challenge
+  systemd-timesyncd.service    stop     YES
+== 2. with /etc/polkit-1/rules.d/50-home-monitoring.rules
+  briefing-agent.service       start    YES
+  briefing-agent.service       stop     YES
+  briefing-agent.service       restart  YES
+  briefing-agent.service       reload   challenge
+  briefing-agent.service       kill     challenge
+  platform-ui.service          start    challenge
+  platform-ui.service          stop     challenge
+  platform-ui.service          restart  YES
+  mosquitto.service            stop     challenge
+  mosquitto.service            restart  challenge
+  pi-sleep.timer               stop     challenge
+  ssh.service                  stop     challenge
+  systemd-timesyncd.service    stop     YES
+== 3. real call from inside platform-ui's sandbox: restart briefing-agent.service
+NRestarts=0
+ExecMainStartTimestamp=Fri 2026-10-09 01:14:42 CEST
+exit=0
+ExecMainStartTimestamp=Fri 2026-10-09 09:50:58 CEST
+ActiveState=active
+SubState=running
+== 4. real call refused: stop mosquitto.service
+Failed to stop mosquitto.service: Interactive authentication required.
+See system logs and 'systemctl status mosquitto.service' for details.
+exit=1
+ActiveState=active
+SubState=running
+== 5. rule removed
+  briefing-agent.service       restart  challenge
+```
+
+Read back afterwards over the non-interactive `ssh`: the rule file absent, `hm-polkit-probe`
+`inactive`, `briefing-agent`, `platform-ui` and `mosquitto` all `active (running)` with
+`NRestarts=0`. The one side effect is that `briefing-agent.service` was restarted once, at
+09:50:58.
+
+⚠️ **`systemd-timesyncd.service stop` is `YES` for any local account, without our rule.** Three
+vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subject — from the
+`gui-pkinst`, `gui-updater` and `rp-prefapps` packages; `piwiz`'s fourth is scoped to
+`rpi-first-boot-wizard`. It is recorded, not overridden; ADR 0010, *Consequences*, has why.
+
+**The `01:14:42` above is not a start time.** The Pi had booted at about 09:48, after the night's
+halt; the units started before NTP corrected the clock, so their wall-clock start time is the
+previous halt's. → ADR 0008 D8, ADR 0010 D2.
+
 ## Retired from the Pi
 
 Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state
@@ -1320,6 +1551,24 @@ again.
       lock with no key. There is no human review gate: a PR is merged as soon as
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
+
+- [ ] Add `closing-references` to the required checks on `main` and `production`.
+      `.github/workflows/pr-closes.yml` landed on 2026-10-08 (ADR 0009 D3) and
+      runs on every PR into either branch, but **a ruleset edit is the only thing
+      that makes a check block a merge**, and that edit is manual. Until this box
+      is ticked the gate is a **visible red and not a block**: a PR that closes a
+      second issue, or that closes its own research issue, shows a failed check
+      and can still be merged. Not ambiguous, just soft — and recorded as soft.
+
+      The two required checks today are `checks / check` and `checks / secrets`,
+      named in the table above. This one is a third, and the name is
+      `closing-references` — the job id in `pr-closes.yml`, with no reusable
+      workflow in front of it, confirmed from the run on PR #243.
+
+      ```bash
+      gh api repos/:owner/:repo/rulesets                      # read both back first
+      gh api repos/:owner/:repo/rulesets/<id> --method PUT ...  # add the context
+      ```
 
 - [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added
       2026-05-04 from a work machine that has since been wiped, and it matched
@@ -1411,51 +1660,17 @@ pipeline can do.
       file **before** the promotion, rather than discovered afterwards at 07:00.
 
 - [ ] Run `uv run python scripts/prompt_audit.py` at the repository root and
-      read the report. It reports instructions that contradict each other, that
-      reference files or commands which no longer exist, or that were written for
-      older models, and it proposes edits without applying any.
+      read the report it prints. A tick on this box means a report was read,
+      never that a command exited `0`.
 
-      **Nobody types this command into a session.** The script runs
-      `claude -p "/doctor prompt-audit"` itself — measured on 2026-10-07 with
-      v2.1.285: the run completed without pausing once. What keeps it out of
-      `checks.yml` is not that it needs a terminal but that a runner has no
-      `claude` binary, no credential for one and no `~/.claude`, and that its
-      findings carry `High`/`Medium`/`Low` confidence rather than a pass or a
-      fail. → `docs/adr/0003-agent-steering.md`, D9.3.
+      Nobody types the command into a session: measured on 2026-10-07 with
+      v2.1.285, the headless run completed without pausing once.
+      → `docs/adr/0003-agent-steering.md`, D9.3 and its amendment.
 
-      `prompt-audit` is an **argument to the `/doctor` slash command**, not a
-      subcommand of the `claude doctor` CLI — that CLI takes `-h` and nothing
-      else, so `claude doctor --help` is not where to check for this and never
-      will be. `/doctor` recognises the argument and hands off to the bundled
-      `claude-api` skill, which carries the audit itself.
-
-      Needs Claude Code **v2.1.283 or later** — the release the argument was
-      added in. Below it, and equally when the bundled `claude-api` skill is
-      disabled — `skillOverrides`, `disableBundledSkills`, or
-      `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` — the command audits nothing and says
-      so in one sentence. The script checks the version and the two it can read
-      deterministically, treats an answer too short to be a report as the same
-      thing, and exits `3` naming which; the honest thing is then to put that
-      sentence in the promotion PR rather than leaving the step silently
-      unticked. A tick on this box means a report was read, never that a command
-      exited `0`.
-
-      Run locally the audit also reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`
-      and the user-level skills, because they load into the same session. Those
-      findings affect every project on the laptop and are not this repository's
-      to fix — the 2026-10-07 run raised three of them.
-
-      Its scope is the instruction files that load into a session: `CLAUDE.md`,
-      `AGENTS.md` and their imports, `.claude/rules/`, `.claude/skills/*/SKILL.md`,
-      and any commands, agent definitions and output styles. It does not read
-      `docs/` or `.claude/settings.json` — the latter because it can hold
-      secrets — so this file, `docs/SECURITY.md` and `docs/adr/` are nobody's
-      audit but the reader's.
-
-      The two mechanical signals are already in `checks.yml`: no always-on
-      instruction file over 200 lines, and consecutive architecture rule
-      numbers. `prompt-audit` is the one that needs judgement, which is exactly
-      why it is a person's step.
+      → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
+      step 4, for what it runs, what each exit code means, the version it needs
+      and which files it reads; `.claude/rules/pipeline.md`, *What is
+      deliberately not checked*, for why it is not a CI job.
 
 ## Reaching the platform UI
 

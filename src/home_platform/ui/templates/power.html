@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Power{% endblock %}
+{% block main %}
+<hgroup>
+  <h1>Power</h1>
+  <p>When the Pi is allowed to switch itself off, and when it comes back.</p>
+</hgroup>
+<section class="power">
+  <dl class="next">
+    <div>
+      <dt>Next</dt>
+      <dd>
+        {%- if next is none %}Nothing scheduled
+        {%- elif next.change == Change.WAKE %}Awake again {{ next.at | stamp }}
+        {%- else %}Asleep from {{ next.at | stamp }}{% endif %}
+      </dd>
+    </div>
+    <div>
+      <dt>Briefing</dt>
+      <dd>{% if briefing %}{{ briefing | hhmm }} — never slept through{% else %}unknown{% endif %}</dd>
+    </div>
+  </dl>
+  {% if unreadable %}
+  <p class="power-note">The briefing time could not be read, so nothing will be slept: {{ unreadable }}</p>
+  {% endif %}
+  {% if problem %}
+  <p class="power-problem" role="alert">{{ problem }}</p>
+  {% endif %}
+  {% include "power_form.html" %}
+  <p class="power-note">
+    While the window is in effect the Pi is off, so this page is unreachable and the briefing
+    does not run. The window may not cover the briefing, and the form refuses one that would.
+  </p>
+</section>
+{% endblock %}

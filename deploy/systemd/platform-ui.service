@@ -12,7 +12,7 @@ Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 EnvironmentFile=__ROOT__/.env
-ExecStart=__ROOT__/.venv/bin/platform-ui --env-file __ROOT__/.env run
+ExecStart=__ROOT__/.venv/bin/platform-ui --config __ROOT__/config.toml --env-file __ROOT__/.env run
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
@@ -23,7 +23,7 @@ ProtectHome=yes
 PrivateTmp=yes
 SupplementaryGroups=systemd-journal
 CapabilityBoundingSet=
-ReadWritePaths=
+ReadWritePaths=__STATE_DIR__
 
 [Install]
 WantedBy=home-monitoring.target

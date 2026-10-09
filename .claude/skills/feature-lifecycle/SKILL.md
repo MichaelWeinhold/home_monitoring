@@ -39,13 +39,11 @@ git checkout -b <type>/<shortname>
 asked for, and renaming it is yours to do**: the client cuts
 `worktree-chore+adr-x` where this requires `chore/adr-x`, so run
 `git branch -m <type>/<shortname>` inside the worktree before the first commit.
-Nothing breaks loudly if it is skipped — the ruleset and the commit guard both
-accept the client's name — which is why it is written here.
 
 Verify the branch before the first edit — `.claude/hooks/git_commit_guard.py`
-refuses a commit on `main` or `production`, and a commit on a branch this
-session did not switch to, but it cannot undo work already made in the wrong
-place.
+refuses a commit on `main` or `production`, on a branch whose name is none of
+those three, and on a branch this session did not switch to, but it cannot undo
+work already made in the wrong place.
 
 **Staying in a shared checkout costs a reading discipline instead.** A content
 read names a revision — `git show <ref>:<path>`, `git diff <refA>..<refB>`,
@@ -59,14 +57,12 @@ never carried across a turn. → ADR 0006, D1 and D10.
 
 ## 3. All five checks pass locally, with no errors
 
-```bash
-uv run ruff check .                          # lint — no errors
-uv run ruff format --check .                 # formatting — no diff
-uv run mypy src tests scripts .claude/hooks  # types — clean under strict
-uv run pytest                                # tests — green
-uv run python scripts/check_instructions.py  # instruction files — in shape
-```
+The five commands are the `## Tooling` block in `AGENTS.md`, which is loaded on
+every turn — run them from there rather than from a copy here, and
+`scripts/check_instructions.py` asserts that CI runs the same five.
 
+No errors from `ruff check`, no diff from `ruff format --check`, clean under
+`mypy` strict, green from `pytest`, and in shape from `check_instructions.py`.
 This step exists so that step 6 is a confirmation rather than a discovery. Do not
 use CI as the first place the checks run.
 
@@ -187,6 +183,12 @@ not close its research issue.** A research issue is an umbrella — it holds the
 follow-ups its ADR recommends, and it closes when the last of them closes, not
 on merge day. So `answers issue 77`, never `Closes #77`.
 
+`pr-closes.yml` asserts both of those on every PR, and re-runs when the body is
+edited. Still read the references back yourself: the gate reports after a runner
+has started, and until the ruleset names `closing-references` a failure is a
+visible red rather than a block — `docs/MANUAL_STEPS.md` carries that step.
+→ ADR 0009, D3.
+
 ## 6. The pipeline has finished and is green
 
 ```bash
@@ -213,10 +215,10 @@ git rebase main && git push --force-with-lease
 gh pr merge <n> --squash --delete-branch
 ```
 
-Once step 6 is green and only then. `main` takes **squash or rebase** merges
-only. There is no human review gate on this repo: green means merge, not green
-means fix it. Never merge a PR whose pipeline has not finished, and never bypass
-the ruleset.
+Once step 6 is green and only then. The merge types each branch enables are in
+`AGENTS.md`, *How work happens here*. There is no human review gate on this
+repo: green means merge, not green means fix it. Never merge a PR whose pipeline
+has not finished, and never bypass the ruleset.
 
 The merge is not always the last close. If the issue has a parent, read the
 parent's count — `gh issue view <parent>` at `n/n` means this was the last open

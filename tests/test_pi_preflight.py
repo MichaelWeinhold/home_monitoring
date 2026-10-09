@@ -452,7 +452,13 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
     run(ssh)
 
     units = platform_units()
-    assert units == ["briefing-agent.service", "platform-ui.service"]
+    assert units == [
+        "briefing-agent.service",
+        "journal-archive.service",
+        "pi-sleep.service",
+        "pi-sleep.timer",
+        "platform-ui.service",
+    ]
     assert all(unit in ssh.scripts[UNITS] for unit in units)
 
 

@@ -148,13 +148,18 @@ def marked(result: Result, marker: str) -> list[str]:
 
 
 def platform_units() -> list[str]:
-    return sorted(unit.name for unit in UNIT_DIRECTORY.glob("*.service"))
+    return sorted(
+        unit.name for unit in (*UNIT_DIRECTORY.glob("*.service"), *UNIT_DIRECTORY.glob("*.timer"))
+    )
 
 
 def entry_points(root: PurePosixPath) -> list[str]:
     found: list[str] = []
     for unit in sorted(UNIT_DIRECTORY.glob("*.service")):
-        started = EXEC_START.search(unit.read_text(encoding="utf-8"))
+        body = unit.read_text(encoding="utf-8")
+        if f"User={SERVICE_USER}" not in body.splitlines():
+            continue
+        started = EXEC_START.search(body)
         if started is None:
             raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
         found.append(started.group(1).replace(ROOT_PLACEHOLDER, str(root)))

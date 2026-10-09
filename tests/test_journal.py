@@ -9,22 +9,24 @@ import pytest
 from pydantic import ValidationError
 
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import (
+    MESSAGE_LIMIT,
+    UNITS,
+    Entry,
+    JournalError,
+    Priority,
+    cursor,
+    entry,
+)
 from home_platform.profile import Profile
 from home_platform.ui import journal
 from home_platform.ui.journal import (
     BACKLOG,
     BATCH,
-    MESSAGE_LIMIT,
-    UNITS,
-    Entry,
     Filter,
     Journalctl,
-    JournalError,
-    Priority,
     arguments,
-    cursor,
     drain,
-    entry,
 )
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
@@ -237,7 +239,7 @@ def fake_journalctl(
         f"time.sleep(60 if {hang} else 0)\n"
     )
 
-    def fake(chosen: Filter, *extra: str) -> list[str]:
+    def fake(chosen: Filter, *extra: str, files: tuple[str, ...] = ()) -> list[str]:
         return [sys.executable, "-c", script]
 
     monkeypatch.setattr(journal, "arguments", fake)

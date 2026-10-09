@@ -16,13 +16,17 @@ from starlette.testclient import TestClient
 from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Entry, Filter, JournalError, Priority, cursor
+from home_platform.ui.journal import PAGE, Filter
+from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
 
+EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
+NO_SCHEDULE = Path(__file__).resolve().parent / "no-such-directory" / "sleep-schedule.json"
 AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
 LOCAL_AT = AT.astimezone()
 LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
@@ -57,8 +61,10 @@ class FakeJournal:
         older: Sequence[Entry] = (),
         batches: Sequence[list[Entry]] = (),
         missing: bool = False,
+        archived: int = 0,
     ) -> None:
         self._newest = list(newest)
+        self._archived = archived
         self._older = list(older)
         self._batches = list(batches)
         self._missing = missing
@@ -91,9 +97,23 @@ class FakeJournal:
         for batch in self._batches:
             yield batch
 
+    def archived(self) -> int:
+        self._require()
+        return self._archived
 
-def client(board: StatusBoard | None = None, journal: FakeJournal | None = None) -> TestClient:
-    return TestClient(build_app(board or StatusBoard(), journal or FakeJournal()))
+
+def unwritten() -> Power:
+    return Power(NO_SCHEDULE, EXAMPLE_CONFIG)
+
+
+def client(
+    board: StatusBoard | None = None,
+    journal: FakeJournal | None = None,
+    power: Power | None = None,
+) -> TestClient:
+    return TestClient(
+        build_app(board or StatusBoard(), journal or FakeJournal(), power or unwritten())
+    )
 
 
 async def act(request: Request, login: str) -> Response:
@@ -105,7 +125,7 @@ def guarded() -> TestClient:
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
-    config = server_config(build_app(StatusBoard(), FakeJournal()))
+    config = server_config(build_app(StatusBoard(), FakeJournal(), unwritten()))
 
     assert (HOST, PORT) == ("127.0.0.1", 8080)
     assert (config.host, config.port) == (HOST, PORT)
@@ -288,7 +308,7 @@ def test_the_app_serves_its_own_assets(name: str) -> None:
     assert response.content == (STATIC / name).read_bytes()
 
 
-@pytest.mark.parametrize("path", ["/", "/logs"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/power"])
 def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
     html = client().get(path).text
     urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
@@ -538,15 +558,16 @@ async def test_the_dashboard_tallies_the_services_by_state() -> None:
     assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
 
 
-@pytest.mark.parametrize("path", ["/", "/logs"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/power"])
 def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str) -> None:
     text = client().get(path).text
     drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
-    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs"]
+    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/power"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
     assert "<span>Dashboard</span>" in drawer
     assert "<span>Logs</span>" in drawer
+    assert "<span>Power</span>" in drawer
 
 
 def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:
@@ -701,3 +722,12 @@ def test_newest_first_streams_and_pages_rows_newest_first() -> None:
     assert stream.index("message 4") < stream.index("message 3")
     assert older.index("message 2") < older.index("message 1")
     assert 'hx-swap="beforeend"' in older
+
+
+def test_the_log_page_says_how_much_history_it_holds() -> None:
+    current = client(journal=FakeJournal()).get("/logs").text
+    archived = client(journal=FakeJournal(archived=3)).get("/logs").text
+
+    assert "This boot only" in current
+    assert "With 3 earlier boots archived at shutdown." in archived
+    assert "A crash or a power cut leaves no archive." in archived

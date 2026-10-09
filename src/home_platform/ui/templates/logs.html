@@ -6,7 +6,9 @@
 {% block main %}
 <hgroup>
   <h1>Logs</h1>
-  <p>Every platform unit's journal, merged and live.</p>
+  <p>Every platform unit's journal, merged and live.
+  {% if archived %}With {{ archived }} earlier boot{{ 's' if archived != 1 }} archived at shutdown.{% else %}This boot only — no earlier boot has been archived.{% endif %}
+  A crash or a power cut leaves no archive.</p>
 </hgroup>
 {% include "log_filters.html" %}
 {% if unavailable %}

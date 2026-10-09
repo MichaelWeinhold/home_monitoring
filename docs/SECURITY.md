@@ -102,6 +102,15 @@ Restart=on-failure
 RestartSec=30
 ```
 
+**One unit on the box runs as root, and it is the smallest one.** `pi-sleep.service` is a
+oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
+code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
+five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
+and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer can
+make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
+the network: the one thing that can influence it is the schedule file, whose every bound is
+re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+
 ## Network posture
 
 **Outbound only, with one listener, and it is on loopback.** Telegram is long-polling, so
@@ -135,10 +144,21 @@ that can open a loopback socket on the Pi can send `Tailscale-User-Login` itself
 that is `michi`, who holds an allowlist that installs unit files as root and is therefore
 already root-equivalent by composition. Without SSH it is a local account — `briefing` is
 the realistic one, since it runs the agent across mail, Telegram and LLM output — and what
-a forgery gets it is exactly the set the UI is permitted to do, which is currently nothing:
-the platform holds no privileged path of its own, and the deploy is a human over SSH. **The
-first privileged action the UI gains reopens this**, which is why ADR 0005 D7 names it as
-the reopen condition rather than assuming it away.
+a forgery gets it is exactly the set the UI is permitted to do.
+
+**That set stopped being empty with #210, and ADR 0008 D5 is where it was re-argued.** It
+holds exactly one action: writing a **future, bounded, validated** power schedule to a file.
+Not halting the host now, not setting an arbitrary alarm, not reaching any privileged verb —
+the UI runs as `briefing` and still has no sudo, and `pi-sleep.service` enforces every bound
+again as root from a file in `production`. What carries the acceptance is that the realistic
+principal is `briefing`, which **is** the agent: a compromised `briefing` can already stop the
+briefing from happening by not doing its job, and what the schedule adds is that the outage
+becomes the host rather than the agent — recoverable with a button press, and bounded so that
+it cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
+away. **Reopen it if the panel gains a "sleep now" action, or any action that takes effect
+without a schedule**, because that turns a future validated write into an immediate privileged
+one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named this as its own
+reopen condition rather than assuming it away.
 
 **The UI process can read the whole system journal.** The log view needs
 `systemd-journal`, which grants every unit's journal and not only the platform's — `sshd`

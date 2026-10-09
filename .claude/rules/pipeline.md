@@ -5,31 +5,32 @@ paths:
 
 # The pipeline
 
-Five steps are **mandatory** in CI. They run on every PR and on every push to
-`main` and `production`:
+Five steps are **mandatory** in CI — lint, format, type check, test and
+instruction files. They run on every PR into `main` or `production` and on every
+push to either.
 
-| Step | Command |
-|---|---|
-| Lint | `uv run ruff check .` |
-| Format | `uv run ruff format --check .` |
-| Type check | `uv run mypy src tests scripts .claude/hooks` |
-| Test | `uv run pytest` |
-| Instruction files | `uv run python scripts/check_instructions.py` |
+The commands are the `## Tooling` block in `AGENTS.md`, and the `check` job in
+`checks.yml` must run exactly those five in that order after its
+`uv sync --locked`. That is not a convention to remember:
+`scripts/check_instructions.py` compares the two lists for **equality** and
+fails on any difference, so a flag added on one side has to be added to the other
+or dropped. A prefix comparison would have accepted
+`uv run pytest --ignore=tests/test_x.py` as agreeing with `uv run pytest`.
+→ ADR 0009, D2 and D4.
 
-None of them may be skipped, marked `continue-on-error`, or made conditional on
-the changed paths. A red pipeline blocks the feature.
+None of the five may be skipped, marked `continue-on-error`, or made conditional
+on the changed paths. A red pipeline blocks the feature.
 
 ## What the job stands on is pinned
 
 Three things in `checks.yml` are deliberately exact, and a change that loosens
 one of them undoes the reason it is there:
 
-- **`runs-on: ubuntu-24.04`, never `ubuntu-latest`.** That label migrates to
-  Ubuntu 26 from 2026-10-19 and will keep moving after it. Take a new image in a
-  pull request, where it is confirmed, rather than on the morning it ships.
+- **`runs-on: ubuntu-24.04`, never `ubuntu-latest`.** That label moves to each
+  new Ubuntu release. Take a new image in a pull request, where it is confirmed,
+  rather than on the morning it ships.
 - **Every action is a commit SHA with the version in a trailing comment.** A tag
-  moves: the 2026-10-06 run resolved `setup-uv@v7` to one commit and the tag
-  pointed at another the same week. Dependabot's `github-actions` ecosystem
+  can be moved to another commit; a SHA cannot. Dependabot's `github-actions` ecosystem
   bumps a SHA pin and rewrites the comment, so this costs nothing to keep.
 - **`uv sync --locked`, never a bare `uv sync`.** `deploy/systemd/install.sh`
   installs the Pi with `uv sync --frozen`, so a `pyproject.toml` edit pushed
@@ -53,8 +54,31 @@ drift apart:
 | `main.yml` | push to `main` | The five checks. **Never installs anything.** |
 | `production.yml` | push to `production`, or manual dispatch | The five checks. **No install job**, by ADR 0001 D1. |
 
-**Adding a check means editing `checks.yml`.** Adding it to one entry point and
-not the others is the mistake this split exists to prevent.
+A fourth workflow file exists and is **not** an entry point:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `pr-closes.yml` | PR into `main` or `production`, including on `edited` | One gate on the PR's closing references. Calls nothing. |
+
+**Adding one of the five means editing `checks.yml` and the `## Tooling` block in
+`AGENTS.md`, in the same commit.** Adding it to one entry point and not the
+others is the mistake the split above exists to prevent; the equality assertion
+is what now makes the second half of it unskippable.
+
+That sentence is about **the five mandatory offline checks**, and two other kinds
+of check are deliberately not among them:
+
+- **A check that needs the network or a credential.**
+  `scripts/check_issue_umbrellas.py` and `scripts/prompt_audit.py` run on demand,
+  because a check that fails on a plane is a check that gets commented out.
+  → ADR 0007, D9.
+- **A gate that reads the pull request itself.** `pr-closes.yml` gets its own
+  file because `checks.yml` is also called by `main.yml` and `production.yml`,
+  where no PR body exists, and because it needs `edited` in its trigger — on
+  `pr.yml` that would re-run all five offline checks every time a description is
+  corrected. It keeps its own `concurrency` group for the same reason: `pr.yml`
+  cancels in progress, and a shared group would have the two cancel each other.
+  → ADR 0009, D3.
 
 `pr.yml` triggers on PRs into `main` or `production` only, so a PR based on
 another feature branch runs nothing. Stacked work targets `main`.
@@ -89,9 +113,9 @@ number of rule violations, so nothing here claims to measure it. A rule that is
 violated and matters becomes a hook or a setting, never a better sentence.
 
 `/doctor prompt-audit` finds contradictions between instruction files, and
-`scripts/prompt_audit.py` runs it without a session to type it into. It still
-stays out of this pipeline: a runner has no `claude` binary and no credential to
-give one, and the report is prose carrying `High`, `Medium` and `Low`
-confidence, so a job that reddened `main` over a `Low` flag would be the
-adherence grade this section refuses. It runs before a promotion instead — see
-`docs/MANUAL_STEPS.md`.
+`scripts/prompt_audit.py` runs it. It stays out of this pipeline: a runner has
+no `claude` binary and no credential to give one, and the report is prose
+carrying `High`, `Medium` and `Low` confidence, so a job that reddened `main`
+over a `Low` flag would be the adherence grade this section refuses. It runs
+before a promotion instead. → `.claude/skills/promoting-to-production/SKILL.md`,
+*Before promoting*, step 4.

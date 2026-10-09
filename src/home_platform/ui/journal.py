@@ -1,47 +1,31 @@
 import asyncio
-import json
-import re
 from collections.abc import AsyncGenerator
 from contextlib import suppress
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from enum import IntEnum, StrEnum
+from datetime import datetime
+from enum import StrEnum
 from typing import Final, Protocol, Self
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from home_platform.capabilities import Capability, CapabilityError, require
-from home_platform.profile import Profile
+from home_platform.journal.archive import boots, sources
+from home_platform.journal.records import (
+    FIELDS,
+    UNITS,
+    Entry,
+    JournalError,
+    Priority,
+    cursor,
+    entry,
+)
+from home_platform.profile import Profile, layout
 
-UNITS: Final = ("briefing-agent.service", "platform-ui.service")
-FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 PAGE: Final = 200
 BATCH: Final = 500
 WINDOW: Final = 0.25
 BACKLOG: Final = 2000
 LINE_LIMIT: Final = 1 << 20
-MESSAGE_LIMIT: Final = 4096
-EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
-CURSOR: Final = re.compile(
-    r"s=[0-9a-f]{32};i=[0-9a-f]{1,16};b=[0-9a-f]{32};"
-    r"m=[0-9a-f]{1,16};t=[0-9a-f]{1,16};x=[0-9a-f]{1,16}"
-)
-
-
-class JournalError(RuntimeError):
-    pass
-
-
-class Priority(IntEnum):
-    EMERGENCY = 0
-    ALERT = 1
-    CRITICAL = 2
-    ERROR = 3
-    WARNING = 4
-    NOTICE = 5
-    INFO = 6
-    DEBUG = 7
 
 
 class Include(StrEnum):
@@ -137,15 +121,6 @@ class Filter(BaseModel):
         return urlencode(pairs)
 
 
-@dataclass(frozen=True, slots=True)
-class Entry:
-    cursor: str
-    at: datetime
-    unit: str
-    priority: Priority
-    message: str
-
-
 class Journal(Protocol):
     async def newest(self, chosen: Filter) -> list[Entry]: ...
 
@@ -153,59 +128,13 @@ class Journal(Protocol):
 
     def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]: ...
 
-
-def cursor(value: str) -> str:
-    if CURSOR.fullmatch(value) is None:
-        raise JournalError("not a journal cursor")
-    return value
+    def archived(self) -> int: ...
 
 
-def text(value: object) -> str:
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list) and all(isinstance(item, int) for item in value):
-        return bytes(item for item in value if isinstance(item, int)).decode(
-            "utf-8", errors="replace"
-        )
-    if isinstance(value, list) and value:
-        return text(value[0])
-    return ""
-
-
-def priority(value: object) -> Priority:
-    raw = text(value)
-    if raw.isdigit() and int(raw) in Priority._value2member_map_:
-        return Priority(int(raw))
-    return Priority.INFO
-
-
-def timestamp(value: object) -> datetime:
-    raw = text(value)
-    if not raw.isdigit():
-        raise JournalError("a record has no realtime timestamp")
-    return EPOCH + timedelta(microseconds=int(raw))
-
-
-def entry(line: bytes) -> Entry:
-    try:
-        record: object = json.loads(line)
-    except ValueError:
-        raise JournalError("journalctl wrote a line that is not JSON") from None
-    if not isinstance(record, dict):
-        raise JournalError("journalctl wrote a record that is not an object")
-    return Entry(
-        cursor=cursor(text(record.get("__CURSOR"))),
-        at=timestamp(record.get("__REALTIME_TIMESTAMP")),
-        unit=text(record.get("UNIT")) or text(record.get("_SYSTEMD_UNIT")),
-        priority=priority(record.get("PRIORITY")),
-        message=text(record.get("MESSAGE"))[:MESSAGE_LIMIT],
-    )
-
-
-def arguments(chosen: Filter, *extra: str) -> list[str]:
+def arguments(chosen: Filter, *extra: str, files: tuple[str, ...] = ("--boot",)) -> list[str]:
     return [
         "journalctl",
-        "--boot",
+        *files,
         "--output=json",
         "--all",
         "--no-pager",
@@ -218,6 +147,14 @@ def arguments(chosen: Filter, *extra: str) -> list[str]:
 class Journalctl:
     def __init__(self, profile: Profile) -> None:
         self._profile = profile
+        self._archive = layout(profile).journal
+
+    def archived(self) -> int:
+        require(Capability.SYSTEMD, self._profile)
+        try:
+            return len(boots(self._archive))
+        except OSError as error:
+            raise JournalError(f"the journal archive could not be listed: {error}") from error
 
     async def newest(self, chosen: Filter) -> list[Entry]:
         return list(reversed(await self._read(chosen, "--reverse", f"--lines={PAGE}")))
@@ -251,17 +188,20 @@ class Journalctl:
             await stop(process)
 
     async def _read(self, chosen: Filter, *extra: str) -> list[Entry]:
-        process = await self._spawn(chosen, *extra)
+        require(Capability.SYSTEMD, self._profile)
+        process = await self._spawn(chosen, *extra, files=sources(self._archive))
         output, _ = await process.communicate()
         if process.returncode != 0:
             raise JournalError(f"journalctl exited with {process.returncode}")
         return [entry(line) for line in output.splitlines() if line]
 
-    async def _spawn(self, chosen: Filter, *extra: str) -> asyncio.subprocess.Process:
+    async def _spawn(
+        self, chosen: Filter, *extra: str, files: tuple[str, ...] = ("--boot",)
+    ) -> asyncio.subprocess.Process:
         require(Capability.SYSTEMD, self._profile)
         try:
             return await asyncio.create_subprocess_exec(
-                *arguments(chosen, *extra),
+                *arguments(chosen, *extra, files=files),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

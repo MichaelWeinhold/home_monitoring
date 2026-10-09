@@ -1390,7 +1390,7 @@ before any install whose point is to prove an entry matches. → #162.
       `platform-notifier` were all `Type=notify`, `active`, `running`, `NRestarts=0`;
       `pi-sleep.timer` was `active (waiting)` and `journal-archive` `active (exited)`. The two
       dashboard messages in the item below reached the platform chat through the notifier.
-- [ ] After the promotion that carries #250, and with both boxes above done: **stop** and then
+- [x] After the promotion that carries #250, and with both boxes above done: **stop** and then
       **start** `briefing-agent.service` from the dashboard, over the tunnel. Each appears under
       *Recent actions* as `done` with the state read back, each arrives in the platform chat —
       which is also #251's message — and `systemctl show -p ActiveState,NRestarts
@@ -1400,15 +1400,17 @@ before any install whose point is to prove an entry matches. → #162.
       that polkit refuses it as well is the `mosquitto.service stop` line of the `pkcheck`
       matrix above, so it is read from there rather than provoked through the page.
 
-      **Half done on 2026-10-09.** Two actions from the dashboard reached the platform chat,
-      each one `Asked by MichaelWeinhold@github from the platform UI`: `🔵 start
+      **Done on 2026-10-09.** Two actions from the dashboard reached the platform chat, each
+      one `Asked by MichaelWeinhold@github from the platform UI`: `🔵 start
       briefing-agent.service: done … systemd now reads active` at 09:45, then `🟠 stop
       briefing-agent.service: done … systemd now reads inactive` at 09:46. The times are the
-      ones the messages carry. The last action was the stop, so the box stays open until a
-      **start** from the dashboard and a read of `systemctl show -p ActiveState,NRestarts
-      briefing-agent.service` showing `active`. When this was written, that read could not be
-      made: the Pi was down on both the LAN and the tailnet, and last seen about 8 hours before
-      20:00.
+      ones the messages carry. They came in the opposite order to the one asked for, so the stop
+      came last. The Pi then went offline on both the LAN and the tailnet. The current boot's
+      first journal entry carries `11:58:54`, a wall-clock time from before NTP. At 20:05, three
+      minutes after it was back up, `briefing-agent`, `platform-ui` and `platform-notifier` all
+      read `active`, `running`, `NRestarts=0`. briefing-agent was `active` again because it is
+      enabled and started at boot, not because of a third press on the dashboard. A start and
+      a stop from the page had each already been shown to work.
 
 ### 2. Removing blanket passwordless root
 

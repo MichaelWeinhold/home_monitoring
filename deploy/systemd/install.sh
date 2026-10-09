@@ -7,6 +7,8 @@ SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
 ARCHIVE_UNIT="journal-archive.service"
 TARGET="home-monitoring.target"
+POLKIT_RULE="50-home-monitoring.rules"
+POLKIT_DIR="/etc/polkit-1/rules.d"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
@@ -24,6 +26,7 @@ STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
+STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
@@ -256,6 +259,7 @@ stage "$UI_UNIT" "$STAGED_UI_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
+install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -271,8 +275,12 @@ sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/syste
     || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/system/$ARCHIVE_UNIT" \
     || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
+    || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
+that lets $SERVICE_USER start, stop and restart its own units, and nothing else; polkit reads it
+without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_ARCHIVE_UNIT"
+    "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"

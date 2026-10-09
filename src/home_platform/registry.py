@@ -9,12 +9,23 @@ class Control(StrEnum):
     FULL = "full"
 
 
+VERBS: Final[dict[Control, tuple[str, ...]]] = {
+    Control.WATCH: (),
+    Control.RESTART: ("restart",),
+    Control.FULL: ("start", "stop", "restart"),
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Unit:
     name: str
     control: Control
     shipped: bool = True
     bus: str | None = None
+
+    @property
+    def verbs(self) -> tuple[str, ...]:
+        return VERBS[self.control]
 
 
 UNITS: Final = (

@@ -8,7 +8,8 @@
   the only one with code today. Everything below describes it.
 - **Services** — the units running on the Pi. `home_platform.registry` declares
   every one and what may be done to it, the dashboard shows each one's systemd and
-  bus state side by side, and start/stop is a polkit grant still being built.
+  bus state side by side, and `deploy/polkit/` holds the grant start/stop will use
+  (`docs/SECURITY.md`, *The polkit grant*); the controls themselves are #250.
   → ADR 0010, #7.
 
 They are peers. Neither imports the other, and anything they come to share moves

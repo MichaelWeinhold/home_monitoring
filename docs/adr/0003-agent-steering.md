@@ -12,6 +12,8 @@
   findings at a confidence rather than returning a verdict, so a job built on it would
   redden `main` over a `Low` flag. `scripts/prompt_audit.py` now runs it, which costs
   nobody a typed command. D9 below is the corrected text.
+- **Amended:** 2026-10-09 under #227. **D5's settings row named the wrong values**, and
+  that row is where #76 came from. The postscript is with the row.
 
 ## Context
 
@@ -161,7 +163,7 @@ is what gets scoped.
 
 | Rule, today a sentence | Mechanism | Result |
 |---|---|---|
-| No AI as author or co-author | `includeGitInstructions: false`, `attribution: {commit: false, pr: false, sessionUrl: false}` | the trailer is never offered, so there is nothing to resist |
+| No AI as author or co-author | `includeGitInstructions: false`, `attribution: {commit: "", pr: "", sessionUrl: false}` | the trailer is never offered, so there is nothing to resist |
 | `Feat(#n):` prefix, single line | `PreToolUse` hook, `if: "Bash(git commit *)"`, exit 2 | a malformed message never reaches git |
 | Never commit on `main` or `production` | the same hook, branch check | blocked locally, not only server-side at push |
 | Four checks before merge | the branch ruleset | unchanged, already deterministic |
@@ -169,6 +171,21 @@ is what gets scoped.
 
 The settings live in `.claude/settings.json`, committed, so they hold for any checkout
 rather than for one machine.
+
+> **Amended 2026-10-09 under #227.** The row above originally read
+> `attribution: {commit: false, pr: false, sessionUrl: false}`, and it was copied into
+> `.claude/settings.json` as written. Two of those three keys take a **string**: the
+> attribution text itself, where `""` is what "off" means. A `false` in a string key is
+> invalid, and the client does not say so — it discards the value, falls back to its
+> default, and offers the attribution line again on the next commit. The rule read as
+> satisfied in a committed file for as long as nobody compared the types, which is #76.
+>
+> `claude doctor` had been reporting it the whole time, and nothing in this repository
+> said to run it. That is the half worth keeping: the defect was not undetectable, it was
+> unasserted. ADR 0009 D2 turns the four values into one of the five offline checks, and
+> the reason it compares **values and not types** is this row — a type assertion is
+> exactly what #76 would have passed. `CLAUDE.md`, *Attribution*, keeps the key table and
+> the instruction to run `claude doctor` for the key nobody has asserted yet.
 
 Two things this table deliberately does not do. It does not add a commit-message check to
 `checks.yml`: the history on `main` predates the convention, so the check would turn

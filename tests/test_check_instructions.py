@@ -3,7 +3,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from check_instructions import GATE_PERMISSIONS, LIMIT, always_on_files, main, problems
+import pytest
+
+from check_instructions import (
+    COMBINED_LIMIT,
+    GATE_PERMISSIONS,
+    LIMIT,
+    always_on_files,
+    line_count,
+    main,
+    problems,
+)
 
 RULES = """1. **One.**
 2. **Two.**
@@ -366,3 +376,122 @@ def test_a_missing_skills_directory_fails(tmp_path: Path) -> None:
     (root / ".claude" / "skills" / "feature-lifecycle").rmdir()
     (root / ".claude" / "skills").rmdir()
     assert "skills is missing" in problems(root)[0]
+
+
+def pad_to(path: Path, count: int) -> None:
+    body = path.read_text(encoding="utf-8").splitlines()
+    assert len(body) <= count
+    path.write_text("\n".join(body + ["x"] * (count - len(body))) + "\n", encoding="utf-8")
+
+
+def test_the_gauge_reports_every_always_on_file_and_the_combined_total(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", 120)
+    pad_to(root / "CLAUDE.md", 30)
+    assert main(["check_instructions.py", str(root)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        f"AGENTS.md 120/{LIMIT} (80 lines of headroom)",
+        f"CLAUDE.md 30/{LIMIT} (170 lines of headroom)",
+        f"always-on total 150/{COMBINED_LIMIT} ({COMBINED_LIMIT - 150} lines of headroom)",
+    ]
+    assert captured.err == ""
+
+
+def test_the_gauge_counts_an_unscoped_rule_into_the_total(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", 100)
+    pad_to(root / "CLAUDE.md", 20)
+    rules = root / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "unscoped.md").write_text("x\n" * 40, encoding="utf-8")
+    assert main(["check_instructions.py", str(root)]) == 0
+    reported = capsys.readouterr().out.splitlines()
+    assert f".claude/rules/unscoped.md 40/{LIMIT} (160 lines of headroom)" in reported
+    assert reported[-1] == f"always-on total 160/{COMBINED_LIMIT} (110 lines of headroom)"
+
+
+def test_a_file_with_no_headroom_reports_zero_rather_than_passing_silently(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", LIMIT)
+    assert main(["check_instructions.py", str(root)]) == 0
+    assert f"AGENTS.md {LIMIT}/{LIMIT} (0 lines of headroom)" in capsys.readouterr().out
+
+
+def test_one_line_of_headroom_is_singular(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", LIMIT - 1)
+    assert main(["check_instructions.py", str(root)]) == 0
+    assert f"AGENTS.md {LIMIT - 1}/{LIMIT} (1 line of headroom)" in capsys.readouterr().out
+
+
+def test_an_over_long_file_reports_how_far_over_it_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path, filler=LIMIT + 1)
+    assert main(["check_instructions.py", str(root)]) == 1
+    captured = capsys.readouterr()
+    assert "AGENTS.md" in captured.out
+    assert "over by" in captured.out
+    assert "loads on every turn" in captured.err
+
+
+def test_the_combined_ceiling_fails_while_every_file_is_under_the_per_file_limit(
+    tmp_path: Path,
+) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", LIMIT - 10)
+    pad_to(root / "CLAUDE.md", COMBINED_LIMIT - (LIMIT - 10) + 1)
+    assert line_count(root / "AGENTS.md") <= LIMIT
+    assert line_count(root / "CLAUDE.md") <= LIMIT
+    found = problems(root)
+    assert len(found) == 1
+    assert f"the always-on set is {COMBINED_LIMIT + 1} lines" in found[0]
+    assert "splitting one file in two" in found[0]
+    assert "AGENTS.md, CLAUDE.md" in found[0]
+
+
+def test_the_combined_total_exactly_at_the_ceiling_passes(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", LIMIT - 10)
+    pad_to(root / "CLAUDE.md", COMBINED_LIMIT - (LIMIT - 10))
+    assert sum(line_count(root / name) for name in ("AGENTS.md", "CLAUDE.md")) == COMBINED_LIMIT
+    assert problems(root) == []
+
+
+def test_a_split_file_still_trips_the_combined_ceiling(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    pad_to(root / "AGENTS.md", LIMIT)
+    rules = root / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "half.md").write_text("x\n" * LIMIT, encoding="utf-8")
+    assert all(line_count(path) <= LIMIT for path in always_on_files(root))
+    assert "the always-on set is" in problems(root)[0]
+
+
+def test_a_missing_claude_md_is_a_failure_not_a_lower_total(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    (root / "CLAUDE.md").unlink()
+    found = problems(root)
+    assert len(found) == 1
+    assert "CLAUDE.md is missing" in found[0]
+    assert "combined ceiling is measured over" in found[0]
+
+
+def test_the_real_repository_is_inside_the_combined_ceiling(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    assert main(["check_instructions.py", str(root)]) == 0
+    reported = capsys.readouterr().out.splitlines()
+    assert reported[0].startswith("AGENTS.md ")
+    assert reported[-1].startswith("always-on total ")
+    assert "over by" not in reported[-1]

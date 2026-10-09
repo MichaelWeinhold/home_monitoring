@@ -7,6 +7,8 @@
   rows, and **ADR 0003 D9**, whose length signal becomes a gauge over a combined budget.
   It also amends `.claude/rules/pipeline.md`'s "Adding a check means editing `checks.yml`",
   which was true while every check was offline.
+- **Amended:** 2026-10-09 under #227. **D6's combined ceiling is `270`**, measured after the
+  trim rather than predicted here. The note below D6 is the arithmetic.
 
 ## Context
 
@@ -256,6 +258,19 @@ minus what D5 and the rationale move take out, rounded up to the next ten.
 `rules/pipeline.md` already states the ordering this follows — "fix first, then check, never
 the reverse" — and a ceiling set before the trim would either be slack enough to permit the
 regrowth it exists to catch, or red on arrival.
+
+> **Set on 2026-10-09 under #227: `COMBINED_LIMIT = 270`.** 283 at the time this ADR was
+> written; D5 took `CLAUDE.md` from 81 to 76 under #226; the rationale move took `AGENTS.md`
+> from 200 to 194 and `CLAUDE.md` from 76 to 71. Measured total **265**, so the next ten is
+> 270 and the set keeps 5 lines of slack.
+>
+> The four passages D6's follow-up named account for only 2 of `AGENTS.md`'s 6 lines. The
+> other 4 came from applying ADR 0003 D7 to passages nobody had enumerated — the *What this
+> is* paragraph that README's intro already carries, the `disallow_any_explicit` reason, the
+> rationale clause on architecture rule numbering, and the "not path-scoped, on purpose"
+> sentence that *Where a new rule goes* states one section earlier. Stopping at the four
+> would have left the combined total at 269 against a ceiling of 270, which is the "red on
+> arrival" this paragraph warns about, reached by arithmetic rather than by choice.
 
 ### D7 — What stays prose, and is labelled as prose
 

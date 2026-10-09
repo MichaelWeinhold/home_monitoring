@@ -25,25 +25,22 @@ second place gets a pointer.
 A security invariant stays in this file **unscoped**, even when a directory
 would fit — it must not depend on a glob matching.
 
-`.claude/settings.json` is the **only** settings file. Claude Code writes
-`.claude/settings.local.json` on an "always allow" answer; that path is not
-gitignored, so the file shows up in `git status` and is folded in or deleted — never
-left as a second truth nobody can see.
+`.claude/settings.json` is the **only** settings file. A second one a client
+writes for itself is folded in or deleted, never left as a truth nobody sees.
+→ `CLAUDE.md`, *What Claude Code loads on its own*.
 
 ## What this is
 
-A self-hosted platform on a Raspberry Pi carrying two kinds of thing — **agents**
-(the daily briefing agent is the first and the only one with code) and
-**services** (the units running on the Pi, under research in #7, with the UI in
-#8). Adding a third kind must be easy. README explains what each is for.
+A self-hosted platform on a Raspberry Pi carrying **agents** (the daily briefing
+agent is the first and only one with code) and **services** (the units on the
+Pi, under research in #7, with the UI in #8). → README, the opening section.
 
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
 - **Write Python, in this repository.** One repo, one language.
-- **Depend on nothing outside this repository.** The Pi runs this platform and
-  nothing else, because everything on it has to be derivable from the tip of
-  `production` plus `docs/MANUAL_STEPS.md`. If the platform needs a capability,
-  build it here.
+- **Depend on nothing outside this repository.** Everything on the Pi is
+  derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`. If the
+  platform needs a capability, build it here.
 - **`RasperyPi` and `home-utils` are deprecated — do not read them.** What was
   worth taking was taken and is recorded here; never import, call, subscribe to,
   run, or re-clone one.
@@ -66,8 +63,7 @@ was rejected and the condition that would reopen it.
 
 ## Architecture rules
 
-Violating one of these usually means the change is in the wrong place. The
-numbers are stable: cite them, and keep them consecutive when one is added.
+The numbers are stable: cite them, and keep them consecutive when one is added.
 
 1. **Import ports, never adapters, from the pipeline.** A stage that names a
    provider is wrong.
@@ -132,24 +128,23 @@ depends on one being read. These hold either way, because they are mechanisms:
   push, force push or deletion on `main` or `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.
-- `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`
-  or a branch this session did not switch to, a message with a body, a
-  malformed prefix, and any AI author, co-author or session trailer.
+- `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`,
+  a branch named none of `feat/`, `fix/` and `chore/`, or a branch this session
+  did not switch to; a message with a body; a malformed prefix; and any AI
+  author, co-author or session trailer.
 
-**Commit only on a branch you cut yourself, in a working tree no other session
-is holding.** Another session already in this checkout means working in a
-`git worktree` instead. → ADR 0006, D1.
+**Work in a tree no other session is holding.** Another session already in this
+checkout means a `git worktree` instead. → ADR 0006, D1.
 
 **Run the five checks above locally before every push.** CI is where a green
 result is confirmed, never where it is discovered. **Never merge a PR whose
 pipeline has not finished, and never bypass the ruleset.** There is no human
 review gate here: green means merge, not green means fix it.
 
-So the ruleset and the five checks guard `main`, and the **runtime** send gate
-guards the mailbox — `require_confirm_tap`, recipients computed from the thread,
-no send without a tap in Telegram. A merge gate delays code; it never stopped a
-send. **Weakening the send gate is the one change worth stopping to think
-about.** → `docs/SECURITY.md`.
+The **runtime** send gate guards the mailbox — `require_confirm_tap`,
+recipients computed from the thread, no send without a tap in Telegram.
+**Weakening it is the one change worth stopping to think about.**
+→ `docs/SECURITY.md`, *The send gate*.
 
 ## Code style
 
@@ -159,9 +154,8 @@ about.** → `docs/SECURITY.md`.
 - **Write minimal boilerplate.**
 - **Type strictly, with no half measures.** `mypy` runs `strict` and
   `warn_unreachable`.
-- **Never write `Any` in our own code** — ruff's `ANN401` makes it an error.
-  `disallow_any_explicit` stays off because pydantic's base class contains
-  `Any`, so it flags every `class X(BaseModel)` and says nothing about our code.
+- **Never write `Any` in our own code** — ruff's `ANN401` makes it an error, and
+  `disallow_any_explicit` is off. → README, *Development*.
 - **Take external payloads in as `object`** — mail APIs, Telegram, LLM responses
   — and narrow with `isinstance`, or parse into a pydantic model at the adapter
   boundary. Nothing untyped reaches the pipeline.
@@ -179,8 +173,8 @@ unexpected field**. **Check the Telegram chat ID before parsing an update.**
 attach the model's whole input to the error, so `f"...: {error}"` on anything parsed
 from `.env` prints the secrets. → README, *Design commitments*; #116.
 
-This rule is not path-scoped, on purpose: a security rule must not depend on a
-glob matching. → `.claude/rules/security-boundary.md`, `docs/SECURITY.md`.
+Unscoped on purpose, as *Where a new rule goes* requires.
+→ `.claude/rules/security-boundary.md`, `docs/SECURITY.md`.
 
 ## Testing
 
@@ -193,8 +187,8 @@ is read. → `.claude/rules/testing.md`.
 ## Secrets
 
 `.env`, `config.toml` and the credential files are in `.gitignore`, and the
-`checks / secrets` job fails the build if one is ever tracked. That rule is a
-mechanism, so it is not repeated here as a sentence to remember.
+`checks / secrets` job fails the build if one is ever tracked — a mechanism, so
+not restated here as a sentence to remember.
 
 **Add a new config key to `config.example.toml` (behaviour) or `.env.example`
-(secrets) in the same commit.** That one is not mechanical.
+(secrets) in the same commit.** → `docs/SECURITY.md`, *Secrets*.

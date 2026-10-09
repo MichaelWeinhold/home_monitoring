@@ -118,6 +118,29 @@ make it run, and `halt` stays a verb no account on this Pi can reach. It takes n
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
 
+## The polkit grant
+
+`deploy/polkit/50-home-monitoring.rules`, installed by `install.sh` into
+`/etc/polkit-1/rules.d/`, is the one privilege `briefing` holds beyond its own files. It answers
+`YES` for `org.freedesktop.systemd1.manage-units` when the subject is `briefing` and the unit and
+verb are in its table — start, stop and restart on `briefing-agent.service`, restart on
+`platform-ui.service` — and `NOT_HANDLED` for everything else, which leaves polkit's default:
+`auth_admin_keep`, a password nobody in a sandbox can type. The unit name is looked up with
+`hasOwnProperty`, because it is caller-supplied and a plain lookup would also answer for
+`constructor`.
+
+**What it adds, precisely, is a stop that systemd honours, on two units `briefing` already
+runs.** `briefing` owns both processes and could already signal them; `Restart=on-failure` undoes
+a kill, and a start runs fixed code from the checkout under the same uid and sandbox. No unit the
+account does not run is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
+held equal to `home_platform.registry` by `tests/test_polkit_rule.py`, so a unit becomes
+controllable in one place and the test refuses the other two drifting from it. Measured on the Pi
+before it was accepted: `docs/MANUAL_STEPS.md`, *polkit, measured under #7 on 2026-10-09*.
+
+**One grant was already there.** Three Raspberry Pi OS packages ship rules that let any local
+subject stop `systemd-timesyncd.service`. It fails safe — the sleep gate stays shut on an
+unsynchronised clock — and is recorded rather than overridden. → ADR 0010 D4 and *Consequences*.
+
 ## Network posture
 
 **Outbound only, with one listener, and it is on loopback.** Telegram is long-polling, so
@@ -201,3 +224,16 @@ traceable. `/audit` in Telegram shows the last N entries.
 
 Not in scope: cost dashboards or reporting UI. The log and the usage counters are
 the minimum needed to trust a bot that can send mail, and they land in P5.
+
+**The platform's own audit is built, and it is where the agent's will move.**
+`home_platform.audit` keeps `platform-audit.db` in the profile's state directory —
+`/var/lib/briefing-agent` on the Pi, not the journal, which is volatile. Two tables, `requests`
+and `outcomes`, and triggers that refuse every `UPDATE` and `DELETE` on both, so "append-only"
+is the database's rule and not a habit. Every start, stop or restart asked of the UI is a
+`requests` row — login, or `none` when there was none, the unit and the verb — written
+**before** `systemctl` runs, and an `outcomes` row afterwards with the exit status and the
+`ActiveState` read back. A request with no outcome never returned, and the dashboard shows it
+as such. A refusal is recorded too, whether for a missing login, a request another page sent
+(`Sec-Fetch-Site` other than `same-origin`), or a verb the unit's `Control` does not offer.
+Each row is also announced on `home/notify/telegram`, so a stop nobody meant reaches the
+phone. → ADR 0010 D7.

@@ -9,6 +9,13 @@ class Control(StrEnum):
     FULL = "full"
 
 
+VERBS: Final[dict[Control, tuple[str, ...]]] = {
+    Control.WATCH: (),
+    Control.RESTART: ("restart",),
+    Control.FULL: ("start", "stop", "restart"),
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Unit:
     name: str
@@ -16,10 +23,15 @@ class Unit:
     shipped: bool = True
     bus: str | None = None
 
+    @property
+    def verbs(self) -> tuple[str, ...]:
+        return VERBS[self.control]
+
 
 UNITS: Final = (
     Unit("briefing-agent.service", Control.FULL),
     Unit("platform-ui.service", Control.RESTART, bus="platform-ui"),
+    Unit("platform-notifier.service", Control.WATCH, bus="notifier"),
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH),

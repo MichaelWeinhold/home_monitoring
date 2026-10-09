@@ -1,0 +1,29 @@
+[Unit]
+Description=Platform notifier
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+After=network-online.target mosquitto.service
+Wants=network-online.target
+PartOf=home-monitoring.target
+
+[Service]
+Type=notify
+User=briefing
+Group=briefing
+WorkingDirectory=__ROOT__
+Environment=HOME_PLATFORM_PROFILE=production
+EnvironmentFile=__ROOT__/.env
+ExecStart=__ROOT__/.venv/bin/platform-notifier --env-file __ROOT__/.env run
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=90
+TimeoutStopSec=30
+LogRateLimitIntervalSec=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+ReadWritePaths=
+
+[Install]
+WantedBy=home-monitoring.target

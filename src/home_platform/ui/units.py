@@ -10,6 +10,7 @@ from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.profile import Profile
 from home_platform.registry import UNITS, Unit
+from home_platform.ui.server import SERVICE
 
 PROPERTIES: Final = (
     "Id",
@@ -21,6 +22,7 @@ PROPERTIES: Final = (
 )
 CONNECTED: Final = frozenset({ServiceState.ONLINE, ServiceState.DEGRADED})
 RUNNING: Final = frozenset({"active", "reloading"})
+SELF: Final = f"{SERVICE}.service"
 
 
 class UnitError(RuntimeError):
@@ -65,6 +67,8 @@ class Row:
 class Units(Protocol):
     async def observe(self) -> dict[str, Observed]: ...
 
+    async def act(self, unit: str, verb: str) -> int: ...
+
 
 def arguments() -> list[str]:
     return [
@@ -74,6 +78,11 @@ def arguments() -> list[str]:
         f"--property={','.join(PROPERTIES)}",
         *(unit.name for unit in UNITS),
     ]
+
+
+def command(unit: str, verb: str) -> list[str]:
+    queued = ["--no-block"] if unit == SELF else []
+    return ["systemctl", "--no-ask-password", *queued, verb, unit]
 
 
 def counted(value: str) -> int | None:
@@ -143,10 +152,20 @@ class Systemctl:
         self._clock = clock
 
     async def observe(self) -> dict[str, Observed]:
+        status, output = await self._run(arguments())
+        if status != 0:
+            raise UnitError(f"systemctl exited with {status}")
+        return parse(output.decode("utf-8", errors="replace"), self._clock())
+
+    async def act(self, unit: str, verb: str) -> int:
+        status, _ = await self._run(command(unit, verb))
+        return status
+
+    async def _run(self, argv: list[str]) -> tuple[int, bytes]:
         require(Capability.SYSTEMD, self._profile)
         try:
             process = await asyncio.create_subprocess_exec(
-                *arguments(),
+                *argv,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -154,6 +173,4 @@ class Systemctl:
         except OSError as error:
             raise CapabilityError(f"systemctl could not be started: {error}") from error
         output, _ = await process.communicate()
-        if process.returncode != 0:
-            raise UnitError(f"systemctl exited with {process.returncode}")
-        return parse(output.decode("utf-8", errors="replace"), self._clock())
+        return process.returncode or 0, output

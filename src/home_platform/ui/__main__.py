@@ -4,17 +4,21 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
+from home_platform.audit import Audit
+from home_platform.audit import path as audit_path
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
+from home_platform.notify.publisher import BusNotifier
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
+from home_platform.ui.control import Controller
 from home_platform.ui.journal import Journalctl
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
@@ -54,6 +58,8 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
             await announce(bus, SERVICE, ServiceState.ONLINE)
 
     bus = MqttBus(broker, offline_will(SERVICE), link)
+    units = Systemctl(profile)
+    control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus))
     install_signal_handlers(stop)
     try:
         await board.start(bus)
@@ -62,7 +68,7 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
             log.warning("the bus could not be reached", error=unreachable)
         log.info("platform ui ready", host=HOST, port=PORT)
         await serve(
-            Server(server_config(build_app(board, Journalctl(profile), power, Systemctl(profile)))),
+            Server(server_config(build_app(board, Journalctl(profile), power, units, control))),
             stop,
             board.close,
         )

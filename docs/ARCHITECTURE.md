@@ -8,7 +8,8 @@
   the only one with code today. Everything below describes it.
 - **Services** — the units running on the Pi. `home_platform.registry` declares
   every one and what may be done to it, the dashboard shows each one's systemd and
-  bus state side by side, and start/stop is a polkit grant still being built.
+  bus state side by side, and its start, stop and restart buttons are audited and run
+  under the grant in `deploy/polkit/` (`docs/SECURITY.md`, *The polkit grant*).
   → ADR 0010, #7.
 
 They are peers. Neither imports the other, and anything they come to share moves
@@ -194,8 +195,12 @@ machines are Windows and macOS where `/var` is either wrong or unwritable. An ex
 State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
 therefore volatile. In production nothing is written there either: every unit renders
 structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
-production logs are read (ADR 0001, D9). Development logs render to the console and are
-not written to a file at all.
+production logs are read (ADR 0001, D9). Each production line is prefixed `<N>` with the
+syslog priority of its structlog level, because systemd takes a captured stream's priority
+from `SyslogLevel=` — `info` by default, whatever the level was — and strips that prefix in
+favour of it. Without it `journalctl -p` and the UI's level filter see nothing but `info`
+(#254). Development logs render to the console, unprefixed, and are not written to a file
+at all.
 
 Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
 `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
@@ -210,12 +215,14 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Two long-running services, `briefing-agent.service` and
-`platform-ui.service`, both `After=network-online.target` and both `Type=notify`: the agent
-sends `READY=1` once Telegram answers and the UI once it listens, through
+the running unit will. Three long-running services, `briefing-agent.service`,
+`platform-ui.service` and `platform-notifier.service`, all `After=network-online.target` and
+all `Type=notify`: the agent sends `READY=1` once Telegram answers, the UI once it listens, and
+the notifier once the broker has accepted it and Telegram answers, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
-sampling `is-active` (ADR 0001 D6). And one root oneshot,
-`pi-sleep.service`, fired every minute by `pi-sleep.timer`. A fifth unit,
+sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
+`home/notify/telegram`, so until it ran nothing published there reached anyone. And one root
+oneshot, `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A sixth unit,
 `journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
 volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All five are grouped by `home-monitoring.target`, which is the unit `install.sh`
@@ -280,7 +287,19 @@ page, in a box that fills the window and scrolls inside itself while the page do
 `/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
 #7 is added there with its content, never ahead of it.
 
-**`/power` is the only page that writes, and what it writes is a file.** A `GET` renders the
+**Two routes act, and `/power` is the one that writes a file.** `POST /units` starts, stops or
+restarts a unit — `home_platform.ui.control` parses the form against the registry, writes the
+request into `home_platform.audit` **before** `systemctl --no-ask-password` runs, refuses
+anything the unit's `Control` does not offer before `systemctl` sees it, and completes the row
+with the exit status and the `ActiveState` read back; polkit is the second refusal behind it.
+Each action is also one structlog line and one `Notification`. The dashboard offers the buttons
+only to a viewer with a login, lists the last ten audit rows under *Recent actions*, and a
+restart of `platform-ui` is `--no-block`, because a blocking one would kill the request that
+asked for it. → ADR 0010 D6, D7. **Every acting route refuses a request another page sent**:
+`identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
+login header to a cross-site form post exactly as to one from this page.
+
+For `/power`, a `GET` renders the
 window and the next transition; a `POST` goes through `identity.privileged`, so without a
 valid `Tailscale-User-Login` the route does not exist at all. The body is parsed as
 `application/x-www-form-urlencoded` by hand — `urllib.parse.parse_qs` against an allowlist of

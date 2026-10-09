@@ -12,7 +12,9 @@ RETRYABLE = frozenset({429})
 class TelegramSender:
     def __init__(self, settings: NotifierSettings, client: httpx.AsyncClient | None = None) -> None:
         self._chat_id = settings.chat_id
-        self._url = f"{settings.api_base.rstrip('/')}/bot{settings.bot_token}/sendMessage"
+        base = f"{settings.api_base.rstrip('/')}/bot{settings.bot_token}"
+        self._url = f"{base}/sendMessage"
+        self._probe = f"{base}/getMe"
         self._attempts = settings.attempts
         self._backoff = settings.retry_backoff_seconds
         self._owned = client is None
@@ -38,6 +40,13 @@ class TelegramSender:
                 )
             self._log.warning("retrying the Telegram send", attempt=attempt, error=failure)
             await asyncio.sleep(self._backoff * attempt)
+
+    async def answered(self) -> str | None:
+        try:
+            response = await self._client.post(self._probe)
+        except httpx.HTTPError as error:
+            return type(error).__name__
+        return f"HTTP {response.status_code}" if response.is_error else None
 
     async def close(self) -> None:
         if self._owned:

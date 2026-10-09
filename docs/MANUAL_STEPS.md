@@ -323,6 +323,15 @@ one component whose entire job is to be trusted.
       ```
       Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
       through the same check. → *The password file's ownership, settled under #213*.
+- [ ] **Lengthen the `platform` password, in this same sitting.** Measured on 2026-10-09
+      under #195: it is **8 characters**. On loopback that is unreachable by anything not
+      already on the host; the `listener` line is what turns it into a LAN-guessable
+      secret, which is why it belongs here and not in its own issue.
+      `sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "<new password>"` — without
+      `-c`, which would truncate the file — then update `MQTT_USERNAME` / `MQTT_PASSWORD`
+      in `.env` and confirm with `check-broker` **before** `lan.conf` goes on. ⚠️ Changing
+      it without updating `.env` locks every platform service out, loopback included.
+      → ADR 0012 D6.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`. Only this step takes the broker off
       loopback, and it is deliberately the last one. `allow_anonymous false` and
       `password_file` are already in `auth.conf`, so this file adds the two that are not:
@@ -1834,6 +1843,132 @@ vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subje
 **The `01:14:42` above is not a start time.** The Pi had booted at about 09:48, after the night's
 halt; the units started before NTP corrected the clock, so their wall-clock start time is the
 previous halt's. → ADR 0008 D8, ADR 0010 D2.
+
+## The 2026-10-09 audit readings
+
+Taken under #195 between 20:25 and 20:40 CEST, from one laptop on the home network, with
+`scripts/pi_preflight.py` **7/7** immediately beforehand. **Nothing was changed.** The
+decisions these readings carry are `docs/adr/0012-host-security-posture.md`; what is here
+is the record, so a later session can re-run a command rather than believe this file.
+
+⚠️ **The baseline was a stopped one.** Check 7 reported `restarts=0` on all six units,
+which reads as six healthy units: `briefing-agent.service` was `enabled inactive/dead`,
+stopped from the UI's unit control at 20:20:13 by the operator. No reading below depends on
+the agent running.
+
+- [x] **One Ask, run on an explicit yes.** `apt` is in ADR 0004 D2's Ask set by name; this
+      form is read-only, installs nothing and prints no secret. Asked and answered on
+      2026-10-09, and recorded here because D2's second condition is the record and not
+      the permission:
+
+      ```bash
+      ssh rp5 'apt list --upgradable'
+      ```
+
+      **494 upgradable packages, 143 of them from a `*-security` suite** — `xz-utils`,
+      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip` among them. This is the
+      single largest finding in the audit. → ADR 0012 D2.
+
+- [x] **The listening set**, read with plain `/usr/bin/ss -tulnH` (no `sudo`, so no process
+      names). The identifications are from the unit list beside it, not from `ss`:
+
+      | Socket | What it is | Reachable from |
+      |---|---|---|
+      | `0.0.0.0:22`, `[::]:22` | `sshd` | the LAN and the tailnet |
+      | `0.0.0.0:111`, `[::]:111`, `:111/udp` ×2 | `rpcbind` | **the LAN** |
+      | `0.0.0.0:5353/udp`, `*:5353/udp` | `avahi-daemon` | **the LAN** |
+      | `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
+      | `127.0.0.1:8080` | `platform-ui` | loopback only |
+      | `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
+      | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
+      | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
+      | `0.0.0.0:43599/udp`, `*:38369/udp` | **not identified** | the LAN |
+      | `[fe80::…]:546/udp` | DHCPv6 client | link-local |
+
+      ⚠️ Compare this table at every promotion. A row nobody can account for is the
+      finding — `rpcbind` and Cockpit were both exactly that. → ADR 0012 D10.
+
+- [ ] **Name the two unidentified UDP ports.** This one is **the operator's**, not an Ask:
+      it needs a password, and a non-interactive `ssh` has no terminal to type one into.
+      Worth doing *after* ADR 0012 D3 and D4 land, because both likely owners are removed
+      there and the ports should simply be gone:
+
+      ```bash
+      sudo ss -tulnp | grep -E '43599|38369'
+      ```
+
+- [x] **`sshd` offers `publickey` and nothing else**, asked of the server rather than read
+      out of a file. All three refused with `Permission denied (publickey).`, exit 255:
+
+      ```bash
+      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
+      ssh -o BatchMode=yes -o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no rp5 true
+      ssh -o BatchMode=yes root@rasperypi5.local true
+      ```
+
+      `/etc/ssh/sshd_config.d/10-hardening.conf` is present, 77 bytes. ⚠️ `PermitRootLogin
+      no` as `sshd` parsed it was **not** re-measured — `sudo sshd -T` is outside the
+      allowlist — so it still rests on the 2026-10-06 reading in *3. `PasswordAuthentication
+      no`, and `PermitRootLogin no`*.
+
+- [x] **The broker enforces credentials.** `check-broker` in the production profile:
+
+      ```
+      profile     production
+      broker      localhost:1883
+      credential  platform, with a password of 8 characters
+      as platform accepted
+      anonymous   refused — MqttConnectError: [code:135] Not authorized
+      verdict     it enforces credentials, and this account is accepted
+      ```
+
+      `/etc/mosquitto/conf.d/` holds only `auth.conf` (`allow_anonymous false`,
+      `password_file /etc/mosquitto/passwd`) and the packaged `README`; `passwd` is
+      `root:mosquitto 0640`; **`/etc/mosquitto/acl` is absent** and no `listener` line
+      exists, so 1883 is loopback only. ⚠️ **The password is 8 characters**, which is a
+      precondition to fix before the LAN listener opens — see the box added to *Opening the
+      listener to the LAN*. → ADR 0012 D6.
+
+- [x] **No firewall, and nothing had ever decided against one.** `ufw` **not installed**;
+      `nftables` installed with `nftables.service` `disabled`/`inactive` and
+      `/etc/nftables.conf` present but unused; `fail2ban` not installed. ⚠️ The kernel
+      ruleset itself was **not** read — `sudo nft list ruleset` needs a password — so this
+      is a statement about the unit, not about the packet path. → ADR 0012 D9.
+
+- [x] **`rpcbind` is on the LAN because an NFS *client* package is installed.**
+      `apt-cache rdepends --installed rpcbind` names exactly one reverse dependency,
+      `nfs-common`; `findmnt -t nfs,nfs4` prints **nothing**; `nfs-kernel-server` is not
+      installed; `nfs-blkmap.service` is running. → ADR 0012 D3.
+
+- [x] **The inherited desktop and peripheral stack.** `systemctl get-default` is
+      `graphical.target`. Running: `lightdm`, `cups`, `cups-browsed`, `bluetooth`,
+      `ModemManager`, `avahi-daemon`, `rpcbind`, `nfs-blkmap`, `udisks2`,
+      `accounts-daemon`, `wpa_supplicant`. Bluetooth adapter `hci0` is present; there is
+      **no** `ttyUSB*` device at all, so `ModemManager` manages nothing. ⚠️ `avahi-daemon`
+      is **load-bearing** — `rasperypi5.local` is mDNS, so the preflight's check 1 and
+      every `ssh rp5` at home go through it. → ADR 0012 D4.
+
+- [x] **The tailnet is single-owner**, which is the reading ADR 0004 D9 was owed. Three
+      nodes — `rasperypi5`, `macbook-pro-von-michi`, `iphone-13-mini` — **all**
+      `MichaelWeinhold@` with the same `UserID`, **no** `Tags` and **no** `ShareeNode` on
+      any of them. Peer keys expire 2027-04-04; **the Pi's `Self.KeyExpiry` is `None`**, so
+      key expiry is disabled for it. `tailscale serve status` publishes
+      `https://rasperypi5.taila0f772.ts.net` → `127.0.0.1:8080` and nothing else.
+      → ADR 0012 D8.
+
+- [x] **The 2026-09-30 credential backup is still there.**
+      `~/rasperypi-backup-20260930/`, mode `700`, four files at mode `600`: `env` (632
+      bytes), `deploy.env`, `radio-listener.env`, `radio-listener-q`. **Contents were not
+      read.** The matching box in *Retired from the Pi* below is still open nine days on.
+      → ADR 0012 D5.
+
+- [x] **Host**: Debian 13 (trixie), `mosquitto` 2.0.21-1, `openssh-server` 1:10.0p1-7+deb13u1,
+      `tailscale` 1.102.5, `uv` 0.10.8. `/` at 22% of 58 GB. `/var/log/apt/history.log` is
+      **0 bytes**; `history.log.1.gz` is 2026-10-06 (the Cockpit purge) and
+      `history.log.2.gz` 2026-03-15. `/etc/apt/apt.conf.d/` holds `01autoremove`,
+      `20listchanges`, `20packagekit`, `70debconf` — **no** `20auto-upgrades`, and
+      `unattended-upgrades` is **not installed**, while `apt-daily.timer` and
+      `apt-daily-upgrade.timer` are both `enabled`. → ADR 0012 D2.
 
 ## Retired from the Pi
 

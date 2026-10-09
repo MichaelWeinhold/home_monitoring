@@ -202,6 +202,19 @@ arguments it builds itself. A cursor from the browser — `Last-Event-ID`, `?aft
 `?before=` — is matched against journald's cursor format before it reaches `argv`, and
 anything else is a 400. → #61.
 
+**What else was listening, measured under #195 on 2026-10-09.** The paragraphs above
+describe the platform's own sockets and they still hold. What they never covered is the rest
+of the host, and a stock Raspberry Pi OS image had put two services on the LAN that nothing
+here asked for: `rpcbind` on `0.0.0.0:111` over TCP **and** UDP, and `avahi-daemon` on
+`0.0.0.0:5353`. The first is listening only because an NFS *client* package is installed on a
+host that mounts no NFS; the second is load-bearing, because `rasperypi5.local` is mDNS and
+the preflight reaches the Pi through it. The same audit found **494 upgradable packages, 143
+from a security suite**, with `unattended-upgrades` not installed — which is a larger
+exposure than anything in this document, and is not about the agent at all. The full listener
+table, the verdict on each finding and the condition that would reopen it are in
+`docs/adr/0012-host-security-posture.md`; the readings themselves are `docs/MANUAL_STEPS.md`,
+*The 2026-10-09 audit readings*. Nothing in this section is restated there.
+
 ## Data leaving the Pi
 
 Be explicit with yourself about this: with a cloud provider in the route, email

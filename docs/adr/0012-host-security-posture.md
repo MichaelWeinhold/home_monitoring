@@ -7,6 +7,14 @@
   not characterise the Pi's exposure … the inbound surface of the host is a different
   question with a bigger answer" — and leaves every decision in ADR 0002, 0004, 0005 and
   0008 standing.
+- **Amended:** 2026-10-09 under #282, when D3 was applied. **D3's verdict holds and its
+  premise did not.** `rpcbind`'s one reverse dependency is `nfs-common`, as measured — but
+  `nfs-common` is itself in the `Depends:` of the desktop metapackage `rpd-common`, which
+  nobody read. So removing it purged four desktop packages and left `rpcbind` orphaned
+  rather than removed, and D3 became a question about the desktop, which D4 had left to the
+  operator. The operator answered that nobody uses a screen; port 111 is gone. The two UDP
+  ports *Not measured at all* names were `avahi-daemon`'s, read from `/proc/net/udp` without
+  `sudo`.
 
 ## Context
 
@@ -122,6 +130,11 @@ is in this paragraph and not in the table. D3 and D4 remove both candidates, so 
 question answers itself if they are gone afterwards — and that is the check, not the
 assumption.
 
+> **Amended 2026-10-09 under #282.** The guess was half wrong. Both sockets survived D3 and
+> D4 group one, and `/proc/net/udp`, which needs no root, shows them owned by uid `101`,
+> `avahi`, with inodes consecutive with avahi's own `5353` sockets. They are expected, and
+> they stay with `avahi-daemon`. → `docs/MANUAL_STEPS.md`, *The 2026-10-09 audit readings*.
+
 ## Decision
 
 ### D1 — The audit reports on the host, because that is where the risk is
@@ -204,6 +217,20 @@ removal is the precedent in this repository for both halves of that sentence, in
 **What would reopen it:** wanting an NFS mount on the Pi. `apt install nfs-common` puts it
 back, and at that point port 111 is a thing with a reason, which is all this decision asks
 for.
+
+> **Amended 2026-10-09 under #282.** "Remove `nfs-common`, which takes `rpcbind` with it" was
+> wrong on both halves. `apt-get -s remove --purge nfs-common` named five packages —
+> `nfs-common`, `rpd-common`, `rpd-x-core`, `rpd-wayland-core`, `pcmanfm` — because
+> `rpd-common` hard-depends on `nfs-common`, and it listed `rpcbind` only as no longer
+> required. The reading above asked who depends on `rpcbind` and never asked who depends on
+> `nfs-common`. That made the removal D4's group-two question in disguise: on a host that
+> keeps its desktop, the only options are the mask this decision rejects or accepting 111
+> behind D9's ruleset. The operator answered that nobody uses a screen on this Pi, so the
+> metapackages came off with `nfs-common`, and `rpcbind` and `libnfsidmap1` were purged by
+> name after reading `autoremove -s`. The desktop programs stay installed, and how the host
+> boots is still #285's. The lesson for the next removal is to dry-run the package, not to
+> reason from `rdepends` alone: one level of reverse dependencies is not the transaction.
+> → `docs/MANUAL_STEPS.md`, *nfs-common and rpcbind*.
 
 ### D4 — The inherited desktop and peripheral stack is narrowed, in two groups
 

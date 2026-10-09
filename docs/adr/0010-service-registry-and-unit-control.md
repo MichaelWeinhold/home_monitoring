@@ -1,7 +1,7 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant scoped by unit and verb
 
-- **Status:** Proposed
-- **Date:** 2026-10-08
+- **Status:** Accepted
+- **Date:** 2026-10-08, measured and accepted 2026-10-09
 - **Issue:** #7
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
   and stop" as the first privileged action that reopens it by itself.
@@ -104,7 +104,7 @@ diff shows them, and no grant in D4 names them.
 ### D2 — Discovered state is read from systemd with `systemctl show`, on demand, unprivileged
 
 The UI reads `LoadState`, `ActiveState`, `SubState`, `NRestarts` and
-`ExecMainStartTimestamp` for every registered unit in **one** `systemctl show` subprocess,
+`ExecMainStartTimestampMonotonic` for every registered unit in **one** `systemctl show` subprocess,
 argument vector and never a shell, the way `journal.py` already runs `journalctl`. It runs
 only while a browser is connected, at the status strip's existing interval, so an unwatched
 Pi spends nothing on it. Reading unit state needs no privilege and no polkit rule.
@@ -124,6 +124,12 @@ both, and the interesting row is the one where they disagree, which is the diff 
 | yes | `active` | `offline` or absent | running, not on the bus |
 | yes | `failed` / `activating (auto-restart)` | — | crash-looping, with `NRestarts` |
 | yes | `inactive` | — | stopped |
+
+**`ExecMainStartTimestamp` is wall-clock time at the moment of start**, and a unit started at
+boot starts before NTP has corrected the clock (ADR 0008 D8). Measured on 2026-10-09: four
+minutes after a 09:48 boot, `platform-ui` and `mosquitto` read `ExecMainStartTimestamp=01:14:42`
+— the previous halt. The page shows uptime from `ExecMainStartTimestampMonotonic` against the
+host's monotonic clock, never the wall-clock value.
 
 ### D3 — `DEGRADED` is self-reported, and the platform never infers it
 
@@ -148,13 +154,19 @@ polkit.addRule(function (action, subject) {
         "briefing-agent.service": ["start", "stop", "restart"],
         "platform-ui.service": ["restart"]
     };
-    var verbs = allowed[action.lookup("unit")];
-    if (verbs && verbs.indexOf(action.lookup("verb")) >= 0) {
+    var unit = action.lookup("unit");
+    if (!Object.prototype.hasOwnProperty.call(allowed, unit)) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (allowed[unit].indexOf(action.lookup("verb")) >= 0) {
         return polkit.Result.YES;
     }
     return polkit.Result.NOT_HANDLED;
 });
 ```
+
+The lookup goes through `hasOwnProperty` because `allowed[unit]` on a plain object also answers
+for inherited names — `constructor`, `toString` — and a unit name is caller-supplied.
 
 The UI then runs `systemctl --no-ask-password <verb> <unit>` as itself, behind
 `require(Capability.SYSTEMD, profile)`. A test holds the rule's table equal to D1's `Control`
@@ -262,24 +274,39 @@ host journal, so the log view has the same answer there, which is ADR 0005's to 
 *Audit log* section says where the platform's audit lives. `docs/ARCHITECTURE.md` describes the
 registry. Those land with the implementation issues, not with this ADR.
 
-**This ADR is `Proposed` until one measurement is taken on the Pi**, the way ADR 0008 was until the
-wake was observed. Nothing in D4 has been run there:
+**D4 was measured on the Pi on 2026-10-09 and the ADR accepted on it.** The commands and the
+full output are in `MANUAL_STEPS.md`, *polkit, measured under #7 on 2026-10-09*:
 
-1. `polkitd` is installed and reads JavaScript rules — `dpkg -s polkitd`, `pkaction --version`. If it
-   is absent, installing it is a package addition and goes into `MANUAL_STEPS.md` on an explicit yes
-   (ADR 0004 D2).
-2. With the rule in place, `briefing-agent.service` restarts when asked by `briefing` from inside
-   `platform-ui.service`'s sandbox, and `mosquitto.service` is refused. That needs the operator's yes,
-   because `sudo -u briefing` is allowlisted for `true` and `test` only.
+1. `polkitd` 126 is installed, `polkit.service` is active, and it reads JavaScript rules from
+   `/etc/polkit-1/rules.d`. `manage-units` defaults to `auth_admin_keep`, and the admin rule is
+   `unix-group:sudo`, which holds `michi` alone.
+2. Asked by `pkcheck` for a process running as `briefing` in `platform-ui.service`'s sandbox, the
+   rule answers `YES` for exactly start, stop and restart on `briefing-agent.service` and restart
+   on `platform-ui.service`. Every other pair asked — `reload` and `kill` on the agent, start and
+   stop on the UI, `mosquitto`, `pi-sleep.timer`, `ssh` — stays a challenge, which
+   `--no-ask-password` turns into a refusal.
+3. A real `systemctl --no-ask-password restart briefing-agent.service` from that sandbox exited 0
+   and the unit came back `active (running)`; a real `stop mosquitto.service` exited 1 with
+   `Interactive authentication required.` and the broker stayed up. `NoNewPrivileges=yes` does not
+   stand in the way, as expected: polkit judges the caller over D-Bus, and no setuid is involved.
+4. Removing the file put the restart back to a challenge, with no polkit restart needed.
 
-**The implementation issues** are filed under #7 once this is accepted, each its own branch:
+**A grant the vendor already ships, found by the same measurement.** Without this rule,
+`systemd-timesyncd.service stop` answers `YES` for `briefing` — for any local subject. Raspberry Pi
+OS ships three rules in `/usr/share/polkit-1/rules.d`, from the `gui-pkinst`, `gui-updater` and
+`rp-prefapps` packages, that grant `manage-units` on that unit with no test on the subject. So any account on the Pi can stop time sync; once the kernel drops its
+synchronised flag, ADR 0008 D8's gate stays shut and the Pi stays awake until the next boot. That fails safe, nothing in this ADR widens it, and it is recorded
+rather than overridden: an override is a second rule file whose only job is to fight a vendor
+package, and it reopens if the sleep schedule ever enacts on a clock that is not synchronised.
 
-- `home_platform.registry`, the target test, `journal.UNITS` derived from it, and the `systemctl
+**The implementation issues** are filed under #7, each its own branch:
+
+- #247 — `home_platform.registry`, the target test, `journal.UNITS` derived from it, and the `systemctl
   show` read path with D2's table on the dashboard.
-- `Type=notify` and `READY=1` for both units, and `install.sh` waiting on readiness — ADR 0001 D6.
-- The polkit rule, its install, the allowlist entry and its `MANUAL_STEPS.md` box.
-- `home_platform.audit`, and the start/stop actions in the UI behind the header and the capability.
-- A unit for `platform-notifier`, so D7's announcement reaches someone.
+- #248 — `Type=notify` and `READY=1` for both units, and `install.sh` waiting on readiness — ADR 0001 D6.
+- #249 — the polkit rule, its install, the allowlist entry and its `MANUAL_STEPS.md` box.
+- #250 — `home_platform.audit`, and the start/stop actions in the UI behind the header and the capability.
+- #251 — a unit for `platform-notifier`, so D7's announcement reaches someone.
 
 ## Alternatives considered
 

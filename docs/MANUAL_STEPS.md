@@ -2015,7 +2015,7 @@ the agent running.
       `~/rasperypi-backup-20260930/`, mode `700`, four files at mode `600`: `env` (632
       bytes), `deploy.env`, `radio-listener.env`, `radio-listener-q`. **Contents were not
       read.** The matching box in *Retired from the Pi* below is still open nine days on.
-      → ADR 0012 D5.
+      → ADR 0012 D5. Deleted on 2026-10-09 under #286 — that box, ticked.
 
 - [x] **Host**: Debian 13 (trixie), `mosquitto` 2.0.21-1, `openssh-server` 1:10.0p1-7+deb13u1,
       `tailscale` 1.102.5, `uv` 0.10.8. `/` at 22% of 58 GB. `/var/log/apt/history.log` is
@@ -2040,9 +2040,36 @@ again.
 - [x] The three files those services needed that exist in **no** git history — `.env`,
       `.deploy.env` and `radio-listener/.env`, all gitignored or untracked — copied to
       `~/rasperypi-backup-20260930/` (mode 700) before the delete.
-- [ ] Reissue or confirm unused the Telegram token in that backup, then delete the
+- [x] Reissue or confirm unused the Telegram token in that backup, then delete the
       directory. `AGENTS.md` requires the platform notifier to use its own bot, so
-      nothing here should be reused as-is.
+      nothing here should be reused as-is. **Done on 2026-10-09 under #286**, three Asks
+      run from the laptop on an explicit yes each. No command printed a token, a bot id or
+      a value:
+
+      1. **Which bot it was.** A script read the live `/srv/home_monitoring/.env` and the
+         backup and printed key names and `same`/`different` only. `env` and
+         `radio-listener.env` each held one Telegram token, the **same** bot, and it was
+         `different` from both `TELEGRAM_BOT_TOKEN` and `PLATFORM_BOT_TOKEN`, so revoking
+         it could not touch either live bot. The operator named it as the retired lottery
+         bot and **deleted it in BotFather**.
+      2. **That it is dead.** `getMe` with the backup token, printing the HTTP status only:
+         **`401`** for both files at 22:37. ⚠️ It took retries: about one TLS connection in
+         three from the Pi to `api.telegram.org` was reset, and IPv6 to it did not answer at
+         all, while `curl -4` answered in 0.09 s.
+      3. **The deletion**, by name, with `rmdir` to fail loudly on anything unaccounted for:
+
+         ```bash
+         ssh rp5 'cd ~/rasperypi-backup-20260930 && rm deploy.env env radio-listener.env radio-listener-q && cd ~ && rmdir rasperypi-backup-20260930'
+         ```
+
+         Exit `0`, and `ls` answers `No such file or directory`. At 22:58
+         `platform-notifier.service` and `briefing-agent.service` were both `active` with
+         `NRestarts=0` — the check that the wrong bot was not revoked.
+
+      ⚠️ **`deploy.env` held a second credential the audit did not know about:
+      `BSR_USERNAME` and `BSR_TOKEN`**, a Buf Schema Registry token. The operator confirms
+      only the retired `RasperyPi` stack used it. It is **not revoked** at buf.build, which
+      is the operator's call; deleting the file ended the copy on the Pi, not the token.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
 - [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. It was
       examined under #195 and **removed on 2026-10-09 under #282** — *nfs-common and

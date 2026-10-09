@@ -23,6 +23,10 @@ class ScheduleError(RuntimeError):
     pass
 
 
+class ScheduleMissingError(ScheduleError):
+    pass
+
+
 class Weekday(StrEnum):
     MONDAY = "monday"
     TUESDAY = "tuesday"
@@ -140,7 +144,7 @@ def read(file: Path) -> Schedule:
     try:
         document = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
-        raise ScheduleError(f"{file} does not exist") from error
+        raise ScheduleMissingError(f"{file} does not exist") from error
     except (OSError, UnicodeDecodeError) as error:
         raise ScheduleError(f"{file} could not be read: {error}") from error
     except json.JSONDecodeError as error:
@@ -161,6 +165,15 @@ def loaded(file: Path) -> Schedule:
 
 def load(profile: Profile) -> Schedule:
     return loaded(path(profile))
+
+
+def stored(profile: Profile) -> Schedule | ScheduleError:
+    try:
+        return read(path(profile))
+    except ScheduleMissingError:
+        return Schedule()
+    except ScheduleError as error:
+        return error
 
 
 def write(file: Path, schedule: Schedule) -> None:

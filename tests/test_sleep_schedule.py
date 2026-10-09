@@ -9,6 +9,7 @@ from home_platform.sleep.schedule import (
     FILENAME,
     Schedule,
     ScheduleError,
+    ScheduleMissingError,
     Weekday,
     Window,
     load,
@@ -16,6 +17,7 @@ from home_platform.sleep.schedule import (
     read,
     save,
     send_at,
+    stored,
     write,
 )
 from home_platform.validation import complaints
@@ -208,6 +210,47 @@ def test_a_schedule_saved_for_a_profile_is_the_one_loaded_back(
     save(Profile.DEVELOPMENT, schedule)
 
     assert load(Profile.DEVELOPMENT) == schedule
+
+
+def test_an_absent_file_is_missing_and_not_merely_unreadable(tmp_path: Path) -> None:
+    with pytest.raises(ScheduleMissingError):
+        read(tmp_path / FILENAME)
+
+
+def test_nothing_is_stored_when_the_file_is_absent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
+
+    assert stored(Profile.DEVELOPMENT) == Schedule()
+
+
+def test_what_is_stored_is_the_reason_when_the_file_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
+    (tmp_path / FILENAME).write_text("sleep from 23:00", encoding="utf-8")
+
+    answer = stored(Profile.DEVELOPMENT)
+
+    assert isinstance(answer, ScheduleError)
+    assert "is not JSON" in str(answer)
+
+
+def test_what_is_stored_is_the_window_that_was_saved(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
+    schedule = Schedule(sleep=window(days=("saturday", "sunday")))
+    save(Profile.DEVELOPMENT, schedule)
+
+    assert stored(Profile.DEVELOPMENT) == schedule
 
 
 def test_a_refused_file_is_reported_without_the_values_it_held(tmp_path: Path) -> None:

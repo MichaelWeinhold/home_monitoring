@@ -1,0 +1,17 @@
+<section class="actions" aria-labelledby="actions-heading">
+  <h2 id="actions-heading">Recent actions</h2>
+  {% if actions %}
+  <ol>
+    {% for record in actions %}
+    <li data-result="{{ record.result.value if record.result else 'pending' }}">
+      <time datetime="{{ record.at.isoformat() }}">{{ record.at | minute }}</time>
+      <strong>{{ record.verb }} {{ record.unit }}</strong>
+      <span>{% if record.result is none %}never returned{% else %}{{ record.result.value }}{% if record.status is not none %}, exit {{ record.status }}{% endif %}{% if record.state %}, now {{ record.state }}{% endif %}{% endif %}</span>
+      <span class="who">by {{ record.login }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">Nothing has been started, stopped or restarted from this page.</p>
+  {% endif %}
+</section>

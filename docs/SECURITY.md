@@ -224,3 +224,16 @@ traceable. `/audit` in Telegram shows the last N entries.
 
 Not in scope: cost dashboards or reporting UI. The log and the usage counters are
 the minimum needed to trust a bot that can send mail, and they land in P5.
+
+**The platform's own audit is built, and it is where the agent's will move.**
+`home_platform.audit` keeps `platform-audit.db` in the profile's state directory —
+`/var/lib/briefing-agent` on the Pi, not the journal, which is volatile. Two tables, `requests`
+and `outcomes`, and triggers that refuse every `UPDATE` and `DELETE` on both, so "append-only"
+is the database's rule and not a habit. Every start, stop or restart asked of the UI is a
+`requests` row — login, or `none` when there was none, the unit and the verb — written
+**before** `systemctl` runs, and an `outcomes` row afterwards with the exit status and the
+`ActiveState` read back. A request with no outcome never returned, and the dashboard shows it
+as such. A refusal is recorded too, whether for a missing login, a request another page sent
+(`Sec-Fetch-Site` other than `same-origin`), or a verb the unit's `Control` does not offer.
+Each row is also announced on `home/notify/telegram`, so a stop nobody meant reaches the
+phone. → ADR 0010 D7.

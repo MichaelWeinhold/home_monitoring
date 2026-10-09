@@ -8,8 +8,8 @@
   the only one with code today. Everything below describes it.
 - **Services** — the units running on the Pi. `home_platform.registry` declares
   every one and what may be done to it, the dashboard shows each one's systemd and
-  bus state side by side, and `deploy/polkit/` holds the grant start/stop will use
-  (`docs/SECURITY.md`, *The polkit grant*); the controls themselves are #250.
+  bus state side by side, and its start, stop and restart buttons are audited and run
+  under the grant in `deploy/polkit/` (`docs/SECURITY.md`, *The polkit grant*).
   → ADR 0010, #7.
 
 They are peers. Neither imports the other, and anything they come to share moves
@@ -283,7 +283,19 @@ page, in a box that fills the window and scrolls inside itself while the page do
 `/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
 #7 is added there with its content, never ahead of it.
 
-**`/power` is the only page that writes, and what it writes is a file.** A `GET` renders the
+**Two routes act, and `/power` is the one that writes a file.** `POST /units` starts, stops or
+restarts a unit — `home_platform.ui.control` parses the form against the registry, writes the
+request into `home_platform.audit` **before** `systemctl --no-ask-password` runs, refuses
+anything the unit's `Control` does not offer before `systemctl` sees it, and completes the row
+with the exit status and the `ActiveState` read back; polkit is the second refusal behind it.
+Each action is also one structlog line and one `Notification`. The dashboard offers the buttons
+only to a viewer with a login, lists the last ten audit rows under *Recent actions*, and a
+restart of `platform-ui` is `--no-block`, because a blocking one would kill the request that
+asked for it. → ADR 0010 D6, D7. **Every acting route refuses a request another page sent**:
+`identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
+login header to a cross-site form post exactly as to one from this page.
+
+For `/power`, a `GET` renders the
 window and the next transition; a `POST` goes through `identity.privileged`, so without a
 valid `Tailscale-User-Login` the route does not exist at all. The body is parsed as
 `application/x-www-form-urlencoded` by hand — `urllib.parse.parse_qs` against an allowlist of

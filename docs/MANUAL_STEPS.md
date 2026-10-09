@@ -1254,6 +1254,15 @@ before any install whose point is to prove an entry matches. → #162.
       #251's *Done when*: `systemctl show -p ActiveState,SubState,NRestarts
       platform-notifier.service` reads `active`, `running`, `0`, and a notification published on
       `home/notify/telegram` arrives in the platform chat.
+- [ ] After the promotion that carries #250, and with both boxes above done: **stop** and then
+      **start** `briefing-agent.service` from the dashboard, over the tunnel. Each appears under
+      *Recent actions* as `done` with the state read back, each arrives in the platform chat —
+      which is also #251's message — and `systemctl show -p ActiveState,NRestarts
+      briefing-agent.service` reads `active` again afterwards. That is #250's *Done when* for
+      the stop. For the forged request: the UI refuses a `mosquitto.service` stop itself and
+      audits it as `refused` before `systemctl` sees it, which `tests/test_ui_control.py` holds;
+      that polkit refuses it as well is the `mosquitto.service stop` line of the `pkcheck`
+      matrix above, so it is read from there rather than provoked through the page.
 
 ### 2. Removing blanket passwordless root
 

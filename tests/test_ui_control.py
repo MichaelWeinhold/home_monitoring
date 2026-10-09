@@ -1,0 +1,267 @@
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from home_platform.audit import FILENAME, NOBODY, Audit, Result
+from home_platform.bus.contracts import Notification, Severity
+from home_platform.bus.topics import BusError
+from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import Entry, JournalError
+from home_platform.registry import UNITS, Unit
+from home_platform.ui.app import build_app
+from home_platform.ui.control import ControlError, Controller, requested
+from home_platform.ui.identity import HEADER
+from home_platform.ui.journal import Filter
+from home_platform.ui.power import Power
+from home_platform.ui.status import StatusBoard
+from home_platform.ui.units import SELF, Observed, command
+
+ME = "michi@example.com"
+FORM = "application/x-www-form-urlencoded"
+EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
+AGENT = next(unit for unit in UNITS if unit.name == "briefing-agent.service")
+UI = next(unit for unit in UNITS if unit.name == "platform-ui.service")
+BROKER = next(unit for unit in UNITS if unit.name == "mosquitto.service")
+
+
+class NoJournal:
+    async def newest(self, chosen: Filter) -> list[Entry]:
+        return []
+
+    async def older(self, before: str, chosen: Filter) -> list[Entry]:
+        return []
+
+    def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]:
+        raise JournalError("no journal in this test")
+
+    def archived(self) -> int:
+        return 0
+
+
+class Units:
+    def __init__(self, status: int = 0, present: bool = True) -> None:
+        self.status = status
+        self.present = present
+        self.acted: list[tuple[str, str]] = []
+
+    async def observe(self) -> dict[str, Observed]:
+        return {AGENT.name: Observed("loaded", "inactive", "dead", 0, None)}
+
+    async def act(self, unit: str, verb: str) -> int:
+        if not self.present:
+            raise CapabilityError("systemd needs the Raspberry Pi")
+        self.acted.append((unit, verb))
+        return self.status
+
+
+class Announcer:
+    def __init__(self, failing: bool = False) -> None:
+        self.failing = failing
+        self.sent: list[Notification] = []
+
+    async def notify(self, notification: Notification) -> None:
+        if self.failing:
+            raise BusError("the broker is not reachable")
+        self.sent.append(notification)
+
+
+def controller(tmp_path: Path, units: Units, announcer: Announcer | None = None) -> Controller:
+    return Controller(units, Audit(tmp_path / FILENAME), announcer or Announcer())
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"unit=briefing-agent.service&verb=stop", (AGENT, "stop")),
+        (b"verb=restart&unit=platform-ui.service", (UI, "restart")),
+        (b"unit=mosquitto.service&verb=stop", (BROKER, "stop")),
+    ],
+)
+def test_a_form_names_a_registered_unit_and_one_of_three_verbs(
+    body: bytes, expected: tuple[Unit, str]
+) -> None:
+    assert requested(FORM, body) == expected
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("text/plain", b"unit=briefing-agent.service&verb=stop"),
+        (FORM, b"unit=ssh.service&verb=stop"),
+        (FORM, b"unit=briefing-agent.service&verb=kill"),
+        (FORM, b"unit=briefing-agent.service&verb=stop&verb=start"),
+        (FORM, b"unit=briefing-agent.service&verb=stop&extra=1"),
+        (FORM, b"unit=briefing-agent.service"),
+        (FORM, b"\xff"),
+        (FORM, b"unit=briefing-agent.service&verb=stop&" + b"x" * 5000),
+    ],
+)
+def test_anything_else_is_not_a_control_form(content_type: str, body: bytes) -> None:
+    with pytest.raises(ControlError):
+        requested(content_type, body)
+
+
+def test_systemctl_is_never_allowed_to_ask_for_a_password() -> None:
+    assert command(AGENT.name, "stop") == [
+        "systemctl",
+        "--no-ask-password",
+        "stop",
+        AGENT.name,
+    ]
+
+
+def test_the_ui_restarting_itself_is_queued_so_its_own_request_can_return() -> None:
+    assert UI.name == SELF
+    assert command(UI.name, "restart") == [
+        "systemctl",
+        "--no-ask-password",
+        "--no-block",
+        "restart",
+        UI.name,
+    ]
+
+
+async def test_a_stop_is_recorded_run_read_back_and_announced(tmp_path: Path) -> None:
+    units, announcer = Units(), Announcer()
+    control = controller(tmp_path, units, announcer)
+
+    result = await control.perform(ME, AGENT, "stop", same_site=True)
+
+    assert result is Result.DONE
+    assert units.acted == [(AGENT.name, "stop")]
+    [record] = control.audit.recent()
+    assert (record.login, record.result, record.status, record.state) == (
+        ME,
+        Result.DONE,
+        0,
+        "inactive",
+    )
+    assert announcer.sent[0].severity is Severity.WARNING
+    assert announcer.sent[0].title == "stop briefing-agent.service: done"
+    assert ME in announcer.sent[0].body
+
+
+async def test_a_failed_verb_is_recorded_with_its_exit_status(tmp_path: Path) -> None:
+    control = controller(tmp_path, Units(status=1))
+
+    assert await control.perform(ME, AGENT, "start", same_site=True) is Result.FAILED
+    assert control.audit.recent()[0].status == 1
+
+
+@pytest.mark.parametrize(
+    ("login", "unit", "verb", "same_site"),
+    [
+        (None, AGENT, "stop", True),
+        (ME, AGENT, "stop", False),
+        (ME, UI, "stop", True),
+        (ME, BROKER, "stop", True),
+    ],
+)
+async def test_a_request_outside_the_grant_is_refused_before_systemctl_and_audited(
+    tmp_path: Path, login: str | None, unit: Unit, verb: str, same_site: bool
+) -> None:
+    units, announcer = Units(), Announcer()
+    control = controller(tmp_path, units, announcer)
+
+    result = await control.perform(login, unit, verb, same_site)
+
+    assert result is Result.REFUSED
+    assert units.acted == []
+    [record] = control.audit.recent()
+    assert record.result is Result.REFUSED
+    assert record.login == (login or NOBODY)
+    assert announcer.sent[0].title.endswith(": refused")
+
+
+async def test_off_the_pi_the_request_is_audited_as_failed_and_raises(tmp_path: Path) -> None:
+    control = controller(tmp_path, Units(present=False))
+
+    with pytest.raises(CapabilityError):
+        await control.perform(ME, AGENT, "stop", same_site=True)
+    assert control.audit.recent()[0].result is Result.FAILED
+
+
+async def test_an_unreachable_bus_does_not_undo_the_record(tmp_path: Path) -> None:
+    control = controller(tmp_path, Units(), Announcer(failing=True))
+
+    assert await control.perform(ME, AGENT, "stop", same_site=True) is Result.DONE
+    assert control.audit.recent()[0].result is Result.DONE
+
+
+def page(tmp_path: Path, units: Units) -> TestClient:
+    power = Power(tmp_path / "sleep-schedule.json", EXAMPLE_CONFIG)
+    app = build_app(StatusBoard(), NoJournal(), power, units, controller(tmp_path, units))
+    return TestClient(app, follow_redirects=False)
+
+
+def test_a_stop_from_the_page_redirects_back_to_the_dashboard(tmp_path: Path) -> None:
+    units = Units()
+
+    response = page(tmp_path, units).post(
+        "/units",
+        content=b"unit=briefing-agent.service&verb=stop",
+        headers={HEADER: ME, "content-type": FORM, "sec-fetch-site": "same-origin"},
+    )
+
+    assert response.status_code == 303
+    assert units.acted == [(AGENT.name, "stop")]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"content-type": FORM},
+        {HEADER: ME, "content-type": FORM, "sec-fetch-site": "cross-site"},
+        {HEADER: ME, "content-type": FORM, "sec-fetch-site": "same-site"},
+    ],
+)
+def test_a_request_without_a_login_or_from_another_site_is_refused(
+    tmp_path: Path, headers: dict[str, str]
+) -> None:
+    units = Units()
+
+    response = page(tmp_path, units).post(
+        "/units", content=b"unit=briefing-agent.service&verb=stop", headers=headers
+    )
+
+    assert response.status_code == 403
+    assert units.acted == []
+
+
+def test_a_malformed_form_is_rejected_and_never_audited(tmp_path: Path) -> None:
+    client = page(tmp_path, Units())
+
+    response = client.post(
+        "/units", content=b"unit=ssh.service&verb=stop", headers={HEADER: ME, "content-type": FORM}
+    )
+
+    assert response.status_code == 400
+    assert "ssh.service" not in client.get("/").text
+
+
+def test_the_dashboard_offers_each_unit_only_its_own_verbs_and_only_to_a_viewer(
+    tmp_path: Path,
+) -> None:
+    client = page(tmp_path, Units())
+
+    anonymous = client.get("/").text
+    viewer = client.get("/", headers={HEADER: ME}).text
+
+    assert 'action="/units"' not in anonymous
+    assert viewer.count('name="verb"') == len(AGENT.verbs)
+    assert 'value="stop"' in viewer
+
+
+def test_the_dashboard_lists_recent_actions_and_a_request_that_never_returned(
+    tmp_path: Path,
+) -> None:
+    client = page(tmp_path, Units())
+    Audit(tmp_path / FILENAME).request(ME, AGENT.name, "restart")
+
+    text = client.get("/").text
+
+    assert "Recent actions" in text
+    assert "restart briefing-agent.service" in text
+    assert "never returned" in text

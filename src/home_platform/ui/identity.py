@@ -20,11 +20,17 @@ def viewer(request: Request) -> str | None:
     return values[0]
 
 
+def same_origin(request: Request) -> bool:
+    return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+
+
 def privileged(endpoint: PrivilegedEndpoint) -> Endpoint:
     async def guarded(request: Request) -> Response:
         login = viewer(request)
         if login is None:
             raise HTTPException(status_code=404)
+        if not same_origin(request):
+            raise HTTPException(status_code=403)
         return await endpoint(request, login)
 
     return guarded

@@ -92,7 +92,7 @@ async def test_a_transport_failure_is_retried() -> None:
     assert len(attempts) == 3
 
 
-async def test_a_retry_is_logged_as_progress_not_as_a_warning() -> None:
+async def test_a_retry_is_logged_as_a_warning() -> None:
     attempts: list[int] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -105,7 +105,7 @@ async def test_a_retry_is_logged_as_progress_not_as_a_warning() -> None:
         await sender(handler).send("boom")
 
     retries = [entry for entry in logs if entry["event"] == "retrying the Telegram send"]
-    assert [entry["log_level"] for entry in retries] == ["info"]
+    assert [entry["log_level"] for entry in retries] == ["warning"]
 
 
 async def test_the_bot_token_never_appears_in_an_error() -> None:

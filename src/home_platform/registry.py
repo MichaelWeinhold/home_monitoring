@@ -31,6 +31,7 @@ class Unit:
 UNITS: Final = (
     Unit("briefing-agent.service", Control.FULL),
     Unit("platform-ui.service", Control.RESTART, bus="platform-ui"),
+    Unit("platform-notifier.service", Control.WATCH, bus="notifier"),
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH),

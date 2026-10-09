@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from home_platform.journal.records import UNITS as JOURNALED
+from home_platform.notify.settings import SERVICE as NOTIFIER
 from home_platform.registry import UNITS, Control
 from home_platform.ui.server import SERVICE
 
@@ -40,8 +41,9 @@ def test_a_unit_the_repository_does_not_ship_is_only_ever_watched() -> None:
     assert all(unit.control is Control.WATCH for unit in UNITS if not unit.shipped)
 
 
-def test_the_ui_is_registered_under_the_name_it_announces_on_the_bus() -> None:
+def test_each_service_on_the_bus_is_registered_under_the_name_it_announces() -> None:
     assert [unit.bus for unit in UNITS if unit.name == "platform-ui.service"] == [SERVICE]
+    assert [unit.bus for unit in UNITS if unit.name == "platform-notifier.service"] == [NOTIFIER]
 
 
 def test_the_log_view_shows_the_shipped_services_in_registry_order() -> None:

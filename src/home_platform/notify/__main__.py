@@ -16,6 +16,7 @@ from home_platform.notify.settings import SERVICE, NotifierSettings, notifier_se
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.readiness import ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
@@ -52,7 +53,12 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         await sender.close()
         return 1
     try:
+        unanswered = await sender.answered()
+        if unanswered is not None:
+            log.error("telegram did not answer, so the notifier is not ready", error=unanswered)
+            return 1
         await NotifierService(bus, sender).start()
+        ready()
         await stop.wait()
     finally:
         with suppress(BusError):

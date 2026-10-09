@@ -211,12 +211,14 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Two long-running services, `briefing-agent.service` and
-`platform-ui.service`, both `After=network-online.target` and both `Type=notify`: the agent
-sends `READY=1` once Telegram answers and the UI once it listens, through
+the running unit will. Three long-running services, `briefing-agent.service`,
+`platform-ui.service` and `platform-notifier.service`, all `After=network-online.target` and
+all `Type=notify`: the agent sends `READY=1` once Telegram answers, the UI once it listens, and
+the notifier once the broker has accepted it and Telegram answers, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
-sampling `is-active` (ADR 0001 D6). And one root oneshot,
-`pi-sleep.service`, fired every minute by `pi-sleep.timer`. A fifth unit,
+sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
+`home/notify/telegram`, so until it ran nothing published there reached anyone. And one root
+oneshot, `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A sixth unit,
 `journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
 volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All five are grouped by `home-monitoring.target`, which is the unit `install.sh`

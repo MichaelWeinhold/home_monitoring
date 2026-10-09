@@ -205,6 +205,10 @@ Three conditions, each of which exists because of something already in this repo
 > point release or from that archive too. So the timer confined to `Debian-Security` covers
 > what D2 ranked, and nothing else. The rest stays an attended `apt upgrade`. Widening the
 > origins would reopen the `+rpt` argument above, and nobody has decided that.
+> Issue 298 is the research that decides it. It was applied on 2026-10-10 with one
+> surprise: `apt upgrade`, unlike the `apt-get` simulation, installs new packages, so the
+> catch-up brought in the 6.18.50 kernel. The operator then rebooted onto it while near
+> the board.
 > → docs/MANUAL_STEPS.md, *Security updates*.
 
 **What would reopen it:** nothing. An unattended host that is never patched is the one

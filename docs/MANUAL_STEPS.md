@@ -796,45 +796,109 @@ Two things follow, and only two:
       hand, and call `halt` from inside the unit's own sandbox. That is the last thing #209 is
       waiting on, and it is the only part that needs the board to go down.
 
-      ⚠️ **Fit an Ethernet cable before attempting it.** Measured 2026-10-09: `eth0` is `DOWN`
-      with `carrier=0` and the Pi's only path is `wlan0`, whose signal read **-71 dBm** at 10:42
-      and **-81 dBm** at 10:58 — weak enough that it had already dropped the board off the
-      network entirely that morning (see *When the Pi went silent*, below). A wake that works
-      is indistinguishable from a wake that failed if `wlan0` does not reassociate, and the
-      recovery is then the power button in that room. ADR 0008's "29 s to a reachable host"
-      assumed waking means reachable, and on this link it does not.
+      ⚠️ **Every acceptance reading comes off the disk, and none of them off the network.** This
+      host is Wi-Fi only — Ethernet is not permitted here, so `eth0` stays `DOWN` with
+      `carrier=0` and no cable changes it — and `wlan0` drops its own association, so a `ping`
+      cannot tell a board that woke from a board that never came back. ADR 0008's "29 s to a
+      reachable host" measured a reachable host; on this link that is not the same question.
+      → *The link this host is on* below. An earlier revision of this item said to fit an
+      Ethernet cable first, which was guidance nobody could follow.
 
-      With the PSU connected and switched on for the whole window, and nobody touching the
-      board:
+      Preconditions, all of which can be met here: the PSU connected and switched on for the
+      whole window; nobody touching the board; `journal-archive.service` `active (exited)`,
+      because the boot that goes to sleep is the witness and a volatile journal loses it
+      otherwise (#196); and `timedatectl` reading `System clock synchronized: yes` before the
+      window opens, since the clock gate holds the enactor off until it does.
 
       ```bash
       sudo .venv/bin/pi-sleep --config config.toml check-config
       systemctl list-timers pi-sleep.timer
+      systemctl is-active journal-archive.service
+      ls /var/lib/home-platform-journal
       ```
 
       `check-config` must print the window it read, the briefing time it read out of
-      `config.toml`, and whether the current minute is inside a window. Then write a window that
-      opens two minutes from now and closes five minutes after that — through the panel once
-      #210 is in, or by hand into `/var/lib/briefing-agent/sleep-schedule.json` as the
-      `briefing` user — and leave the board alone for ten minutes.
+      `config.toml`, and whether the current minute is inside a window. **Write down how many
+      boot directories that `ls` listed** — the count before the test is half of the oracle.
+      Then write a window that opens two minutes from now and closes five minutes after that —
+      through the `/power` panel, or by hand into
+      `/var/lib/briefing-agent/sleep-schedule.json` as the `briefing` user — note the clock time
+      it closes at, and leave the board alone for ten minutes.
 
-      What to read on return, the same five sources as above: `date`, `/proc/uptime`,
-      `/proc/driver/rtc`, `systemd-analyze` and `timedatectl`. The board must have gone down at
-      the window's start and come back at its end, `wakealarm` must be empty, and
-      `systemctl show pi-sleep.service -p NRestarts -p Result` must report a clean oneshot.
-      ⚠️ Nothing will happen in the first minute after a boot — the clock gate holds the enactor
-      off until `System clock synchronized` reads `yes`, which was uptime 51 s above, and that is
-      ADR 0008 D8 working rather than a fault.
+      ⚠️ Nothing will happen in the first minute after a boot: the clock gate holds the enactor
+      off until `System clock synchronized` reads `yes`, which was uptime 51 s on 2026-10-07,
+      and that is ADR 0008 D8 working rather than a fault.
 
-      ⚠️ **If the board goes down and does not come back**, the recovery is the power button, in
-      the room. That is the whole reason `halt` is in no allowlist.
+      On return, read these five and nothing else. Each one survives a power cycle, so none of
+      them needs the link to have come back:
 
+      | Read | What it establishes |
+      |---|---|
+      | `cat /proc/uptime` beside `date` | the real boot time, as `date` minus uptime. ⚠️ The only honest reading: journal timestamps and `ExecMainStartTimestamp` are the pre-NTP anchor for the first seconds of a boot, and were measured 8.5 minutes and then 8 hours out on 2026-10-09 (ADR 0010 D2) |
+      | `ls /var/lib/home-platform-journal` | one boot directory more than before. The archive is written at every *orderly* shutdown, and a scheduled halt is one |
+      | `journalctl --directory=/var/lib/home-platform-journal/<the new boot id> -u pi-sleep.service -n 30` | the enactor's own `{"event": "halting until the window ends", "wakes": …}`, which is the boot that went to sleep saying when it expected to be back |
+      | `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
+      | `systemctl show pi-sleep.service -p Result -p ExecMainStatus -p NRestarts` | a clean oneshot on the boot that came back |
+
+      Four outcomes. The first three are what a network oracle confuses, and the fourth is what
+      it hides:
+
+      | Outcome | What the disk says | What it is |
+      |---|---|---|
+      | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of the `wakes` value in it — the firmware and bootloader take about 12.6 s before uptime begins | **a pass** |
+      | **Woke on time, `wlan0` did not reassociate** | identical to the row above, once anybody can read it | **also a pass.** ⚠️ A `ping` calls this a failure and sends somebody to the room for nothing |
+      | **Did not wake** | nothing readable until the board is powered on by hand; after that, the new archive directory **is** there with the `wakes` value in it, and the real boot time is the moment the button was pressed, well past it | the one genuinely unrecoverable state. ⚠️ **The recovery is the power button, in that room** — which is why `halt` is in no allowlist |
+      | **Never halted** | **no** new archive directory, and the board never went down. Read the live `journalctl -u pi-sleep.service`: one of `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | not a hardware result at all. The test did not run; fix the schedule or the clock and run it again |
+
+      Rows two and three are the pair that matters, because guessing between them is wrong in
+      both directions: calling a dead board a pass hides the only failure this test exists to
+      catch, and calling a live board dead costs a trip to the power button. They are
+      distinguished by one reading — the real boot time against the `wakes` value in the archived
+      journal — and that reading is available on the board itself whether or not the network ever
+      came back.
+
+      ⚠️ A deploy on this host can fail for the link's reasons rather than the release's, and the
+      response is not the usual rollback. → *When the Pi went silent, 2026-10-09* below.
+
+
+### The link this host is on, measured 2026-10-09
+
+⚠️ **Ethernet is not permitted on this network, so the Pi is Wi-Fi only and stays that way.**
+`eth0` is `DOWN` with `carrier=0`, and no cable changes that. Anything here that needs to know
+whether the board is alive reads the disk rather than the network, which is what the end-to-end
+sleep item above is built on.
+
+`wlan0` associates on 5 GHz and the margin is thin. Four readings on 2026-10-09, CEST:
+
+| When | Signal | Quality | Retry discards |
+|---|---|---|---|
+| 10:42 | −71 dBm | 39/70 | 8 |
+| 10:58 | −81 dBm | 29/70 | 0 |
+| 11:41 | −76 dBm | 34/70 | 15 |
+| 20:05 | −83 dBm | 27/70 | 13, after three minutes of uptime |
+
+At 20:05 the link carried `rx 43.3 / tx 45.0 MBit/s` on channel 36, and
+`iw dev wlan0 get power_save` read `on`. On the 11:28 boot `wpa_supplicant` logged two
+`CTRL-EVENT-DISCONNECTED` in twelve minutes, both `locally_generated=1` — `reason=0`, then
+`reason=3` — so the board gave up the association itself rather than being deauthenticated by
+the access point.
+
+⚠️ **This has already cost two real failures.** It left the host unreachable for twenty minutes
+on the morning of 2026-10-09, and it failed an `install.sh` run outright on name resolution.
+Both are in *When the Pi went silent, 2026-10-09* below.
+
+**Improving the link is deliberately not this platform's business.** A watchdog that restarts
+networking, roaming between access points, and turning that `power_save` off are each a change
+to the host's network behaviour, each wants its own measurement, and none of them is needed to
+make the sleep test answerable. If the link is to be fixed rather than worked around, that is
+its own issue. Nothing above assumes the board or the access point can be moved, because
+nothing says they can.
 
 ### When the Pi went silent, 2026-10-09
 
 Kept because ADR 0004 D2 wants the Pi's state derivable from `production` plus this file, and
-because it changed two things: the precondition on the sleep test above, and what a failed
-`install.sh` can mean here.
+because it changed two things: how the sleep test above decides whether a wake worked, and what
+a failed `install.sh` can mean here.
 
 **What happened, in CEST.** The board was down overnight from about 01:14, booted at about
 09:47:37, was healthy at 10:07 with `restarts=0`, and **stopped answering at about 10:21**. It
@@ -850,10 +914,10 @@ reachability. Nothing had been deployed at that point: `pi-sleep.service` and `p
 both read `not-found`, no schedule file existed, and `install.sh` had never run — so no code in
 this repository could have powered it off or closed a port.
 
-**Probable cause, and why it stays probable.** `eth0` is `DOWN` with `carrier=0`; the only path
-is `wlan0`, whose signal read **-71 dBm** at 10:42 and **-81 dBm** at 10:58, with retry
-discards already accumulating. The current boot's kernel log carries **no** undervoltage, no
-throttling, no I/O error, no hung task, no OOM and no hardware error — the four warnings
+**Probable cause, and why it stays probable.** The only path is `wlan0`, which was reading
+**-71 dBm** and **-81 dBm** that morning with retry discards already accumulating.
+→ *The link this host is on*, above. The current boot's kernel log carries **no** undervoltage,
+no throttling, no I/O error, no hung task, no OOM and no hardware error — the four warnings
 present are ordinary Pi 5 boot noise — so a failing PSU or SD card is not supported. A
 `brcmfmac` dropout on a marginal link fits every symptom. It cannot be proven, because the
 previous boot's journal is gone: `journalctl --list-boots` lists **one** boot under
@@ -895,6 +959,29 @@ ready — but on a `-81 dBm` link it makes `install.sh` fail for reasons that ha
 with the release. Re-running it is the first thing to try, and it is safe: the script is
 idempotent. Rolling `production` back, which is what a failed install normally calls for, would
 have been the wrong response here.
+
+**Two operator power cycles later the same day, so the archive is accounted for.** Neither was
+a fault. The **11:28:15** reboot was `sudo` at the keyboard — `sudo[6019]: session opened for
+user root(uid=0) by michi(uid=1000)`, then `systemd-logind[728]: The system will reboot now!` —
+and the **11:58:50** power-off was the power key, logged `Power key pressed short` twice and
+`The system will power off now!`. The board stayed off until **20:02:26**. Both shutdowns were
+orderly, so `journal-archive.service` captured both boots: `/var/lib/home-platform-journal`
+holds `0a80…bec0` (10:31:30 → 11:28:16) and `30be…d033` (11:28:45 → 11:58:50), 8 MB each,
+owned `root:systemd-journal` at `2750`, and `journalctl --directory=… --list-boots` reads
+either as the operator. `/var/log/journal` is still empty. That is three of the readings the
+archive item under *journald settings for the log views* asks for, on two boots rather than
+one; its box stays open for the two it does not cover — `journal-archive check-config` and the
+Logs page's own count.
+
+⚠️ **The 20:02 boot showed the skew again, and by eight hours this time.** On the live boot
+`journalctl --list-boots` reports a first entry of **11:58:54** — the anchor in
+`/var/lib/systemd/timesync/clock`, which is where the previous boot stopped — while
+`/proc/uptime` read `156.92` at `20:05:03`, so the kernel started at **20:02:26**. `date` minus
+`/proc/uptime` was right, and every wall clock from the first seconds of that boot was wrong by
+8 h 3 min. By 20:05 `timedatectl` read `System clock synchronized: yes`, and `pi-sleep.service`
+recorded `ExecMainStartTimestamp=20:05:00` against
+`ExecMainStartTimestampMonotonic=153.7 s`, which agrees with the uptime arithmetic. Read the
+monotonic value, as ADR 0010 D2 says.
 
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 

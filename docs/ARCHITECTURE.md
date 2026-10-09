@@ -6,8 +6,10 @@
 
 - **Agents** — long-running assistants. The daily briefing agent is the first, and
   the only one with code today. Everything below describes it.
-- **Services** — the units running on the Pi: a registry of what should exist,
-  health, correlated logs, start/stop. Being researched in #7; the UI in #8.
+- **Services** — the units running on the Pi. `home_platform.registry` declares
+  every one and what may be done to it, the dashboard shows each one's systemd and
+  bus state side by side, and start/stop is a polkit grant still being built.
+  → ADR 0010, #7.
 
 They are peers. Neither imports the other, and anything they come to share moves
 into a common module rather than into one of them. The briefing agent's ports are
@@ -209,7 +211,10 @@ enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=producti
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
 the running unit will. Two long-running services, `briefing-agent.service` and
-`platform-ui.service`, both `After=network-online.target`, and one root oneshot,
+`platform-ui.service`, both `After=network-online.target` and both `Type=notify`: the agent
+sends `READY=1` once Telegram answers and the UI once it listens, through
+`home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
+sampling `is-active` (ADR 0001 D6). And one root oneshot,
 `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A fifth unit,
 `journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
 volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
@@ -240,9 +245,17 @@ root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
 `ProtectSystem=strict` leaves the API filesystems writable and the RTC alarm is one file
 under `/sys` that root owns.
 
+**Every unit runs in group `briefing`, the two root oneshots included.** An empty
+`CapabilityBoundingSet=` takes root's permission override away, so a root unit is just uid 0
+in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agent` are all
+`750` and group `briefing`, so without `Group=briefing` such a unit cannot enter its own
+`WorkingDirectory=`, exec its interpreter, or read the sleep schedule. → #258.
+`tests/test_install_script.py` asserts the line on every `.service` file.
+
 **The UI reads the journal, and it is the only unit that may.** Its log view runs
-`journalctl` as a subprocess — never a shell — for the platform units only, named once in
-`home_platform.journal.records.UNITS` and held equal to the `.service` files by a test. A page
+`journalctl` as a subprocess — never a shell — for the platform units only:
+`home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
+registry is held equal to the files in `deploy/systemd/` by a test. A page
 read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
 The live tail follows this boot alone, because nothing else is still being written. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
 `SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
@@ -261,7 +274,8 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 an empty log. → #61.
 
 **The UI is three pages behind one menu.** `/` is the dashboard — the service status, tallied
-and carded, live over `/status/stream` — `/logs` is the log view above, alone on its
+and carded, and below it one row per registered unit with systemd's state and the bus's side
+by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
 page, in a box that fills the window and scrolls inside itself while the page does not, and
 `/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
 #7 is added there with its content, never ahead of it.

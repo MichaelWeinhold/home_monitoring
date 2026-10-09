@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 LIMIT = 200
+COMBINED_LIMIT = 270
 ALWAYS_ON = ("AGENTS.md", "CLAUDE.md")
 RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
@@ -110,17 +111,67 @@ def always_on_files(root: Path) -> list[Path]:
     return [path for path in found if path.is_file()]
 
 
+def line_count(path: Path) -> int:
+    return len(path.read_text(encoding="utf-8").splitlines())
+
+
+def lines(count: int) -> str:
+    return f"{count} line" if count == 1 else f"{count} lines"
+
+
+def headroom(used: int, limit: int) -> str:
+    remaining = limit - used
+    if remaining < 0:
+        return f"over by {lines(-remaining)}"
+    return f"{lines(remaining)} of headroom"
+
+
+RELOCATE = (
+    "Move a procedure into .claude/skills/ or a directory-specific rule into "
+    ".claude/rules/ with paths: frontmatter."
+)
+
+
+def gauge(root: Path) -> list[str]:
+    measured = [(path, line_count(path)) for path in always_on_files(root)]
+    reported = [
+        f"{path.relative_to(root).as_posix()} {count}/{LIMIT} ({headroom(count, LIMIT)})"
+        for path, count in measured
+    ]
+    total = sum(count for _, count in measured)
+    reported.append(f"always-on total {total}/{COMBINED_LIMIT} ({headroom(total, COMBINED_LIMIT)})")
+    return reported
+
+
 def length_problems(root: Path) -> list[str]:
-    found = []
+    found = [
+        f"{name} is missing, and it is one of the always-on files the combined "
+        f"ceiling is measured over"
+        for name in ALWAYS_ON
+        if not (root / name).is_file()
+    ]
     for path in always_on_files(root):
-        lines = len(path.read_text(encoding="utf-8").splitlines())
-        if lines > LIMIT:
+        count = line_count(path)
+        if count > LIMIT:
             found.append(
-                f"{path.relative_to(root)} is {lines} lines and loads on every turn; "
-                f"the limit is {LIMIT}. Move a procedure into .claude/skills/ or a "
-                f"directory-specific rule into .claude/rules/ with paths: frontmatter."
+                f"{path.relative_to(root)} is {count} lines and loads on every turn; "
+                f"the limit is {LIMIT}. {RELOCATE}"
             )
     return found
+
+
+def combined_problems(root: Path) -> list[str]:
+    measured = always_on_files(root)
+    total = sum(line_count(path) for path in measured)
+    if total <= COMBINED_LIMIT:
+        return []
+    names = ", ".join(path.relative_to(root).as_posix() for path in measured)
+    return [
+        f"the always-on set is {total} lines and the combined ceiling is "
+        f"{COMBINED_LIMIT} — {names}. The per-file limit of {LIMIT} is satisfied by "
+        f"splitting one file in two, so this is the number that catches regrowth. "
+        f"{RELOCATE} → ADR 0009, D6."
+    ]
 
 
 def numbering_problems(root: Path) -> list[str]:
@@ -285,6 +336,7 @@ def skill_problems(root: Path) -> list[str]:
 def problems(root: Path) -> list[str]:
     return (
         length_problems(root)
+        + combined_problems(root)
         + numbering_problems(root)
         + settings_problems(root)
         + parity_problems(root)
@@ -296,6 +348,8 @@ def problems(root: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     root = Path(argv[1]).resolve() if len(argv) > 1 else Path.cwd()
+    for line in gauge(root):
+        print(line)
     found = problems(root)
     for problem in found:
         print(problem, file=sys.stderr)

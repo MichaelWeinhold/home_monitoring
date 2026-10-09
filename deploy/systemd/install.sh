@@ -291,17 +291,20 @@ sudo -n systemctl reenable "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
-sudo -n systemctl restart "$UNIT" \
-    || fail "sudo refused systemctl restart $UNIT. See $ALLOWLIST"
-sudo -n systemctl restart "$UI_UNIT" \
-    || fail "sudo refused systemctl restart $UI_UNIT. See $ALLOWLIST"
+not_ready() {
+    systemctl --no-pager --lines=30 status "$1" >&2 || true
+    fail "$1 did not report ready. It is Type=notify, so the restart waits for READY=1 and fails
+when the unit exits or times out first — read the status above. A restart sudo refused prints
+'a password is required' instead; see $ALLOWLIST"
+}
+sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
+sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
-sleep 3
 for name in "$TARGET" "$UNIT" "$UI_UNIT" "$SLEEP_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true

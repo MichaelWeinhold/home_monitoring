@@ -15,6 +15,7 @@ from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
+from home_platform.ui.units import Observed
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ME = {HEADER: "michi@example.com"}
@@ -38,6 +39,11 @@ class NoJournal:
         return 0
 
 
+class NoUnits:
+    async def observe(self) -> dict[str, Observed]:
+        return {}
+
+
 class Halts:
     def synchronised(self) -> bool:
         return True
@@ -54,7 +60,9 @@ def power(tmp_path: Path, send_at: str = "06:45") -> Power:
 
 
 def client(place: Power) -> TestClient:
-    return TestClient(build_app(StatusBoard(), NoJournal(), place), follow_redirects=False)
+    return TestClient(
+        build_app(StatusBoard(), NoJournal(), place, NoUnits()), follow_redirects=False
+    )
 
 
 def nights(**values: object) -> dict[str, object]:

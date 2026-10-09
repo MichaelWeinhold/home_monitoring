@@ -5,6 +5,16 @@
 - **Issue:** #7
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
   and stop" as the first privileged action that reopens it by itself.
+- **Amended:** 2026-10-09 under #247, when the registry was built. **D1's target test is
+  restated and `Unit` gains two fields.** Between this ADR and the registry, #196 put
+  `journal-archive.service` and #209 put `pi-sleep.timer` into `home-monitoring.target`, and
+  both are watched — so "the target's members are exactly the non-`WATCH` units" no longer
+  holds, and the test asserts *controllable ⊆ target ⊆ shipped* instead, with the shipped
+  units held equal to the files in `deploy/systemd/`. `Unit.shipped` says which units this
+  repository installs, which is the set the log view projects; `Unit.bus` is the name a unit
+  announces on `home/system/{service}/status`, and is `None` for one that never connects —
+  today `platform-ui` is the only registered unit that does. `pi-sleep.service` and
+  `journal-archive.service` are registered as `WATCH`. Nothing in D4's grant changes.
 
 ## Context
 

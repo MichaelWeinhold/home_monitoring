@@ -281,6 +281,47 @@ main h1 {
   color: var(--pico-muted-color);
 }
 
+.units {
+  margin-top: 1.5rem;
+}
+
+.units h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.units-scroll {
+  overflow-x: auto;
+}
+
+.units table {
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.units th,
+.units td {
+  white-space: nowrap;
+}
+
+.units tr[data-attention] > * {
+  background: color-mix(in srgb, var(--state-degraded) 12%, transparent);
+}
+
+.units tr[data-attention] > td:last-child {
+  font-weight: 600;
+}
+
+.units-unread {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--state-offline);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--state-offline) 10%, transparent);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
 .bus-unavailable {
   margin: 0 0 1rem;
   padding: 0.6rem 0.8rem;

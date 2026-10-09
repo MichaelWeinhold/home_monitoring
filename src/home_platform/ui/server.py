@@ -1,10 +1,13 @@
 import asyncio
+import socket
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import Final
 
 import uvicorn
 from starlette.types import ASGIApp
+
+from home_platform.readiness import ready
 
 SERVICE: Final = "platform-ui"
 HOST: Final = "127.0.0.1"
@@ -16,6 +19,11 @@ class Server(uvicorn.Server):
     @contextmanager
     def capture_signals(self) -> Iterator[None]:
         yield
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        if self.started:
+            ready()
 
 
 def server_config(app: ASGIApp) -> uvicorn.Config:

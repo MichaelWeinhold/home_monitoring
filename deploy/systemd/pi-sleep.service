@@ -6,6 +6,7 @@ PartOf=home-monitoring.target
 
 [Service]
 Type=oneshot
+Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 ExecStart=__ROOT__/.venv/bin/pi-sleep --config __ROOT__/config.toml run

@@ -243,3 +243,102 @@ def test_main_fails_hard_on_a_field_of_the_wrong_type(tmp_path: Path) -> None:
     broken = entry(70, body=CLAIM)
     broken["number"] = "70"
     assert main(["check_issue_umbrellas.py", str(root)], listing(broken)) == 2
+
+
+GROOMED = (
+    "## Original request\n"
+    "\n"
+    "Found while working issue 59, the sudoers allowlist from ADR 0007 D8. Not asked for by\n"
+    "anybody — it is a premise in an accepted ADR that issue 59 makes false.\n"
+    "\n"
+    "## What ADR 0005 D7 says\n"
+    "\n"
+    "`docs/adr/0005-platform-ui-frontend.md`, D7, on taking the viewer's identity from a\n"
+    "forgeable header, rests on a premise the sudo allowlist makes false.\n"
+)
+
+
+def test_a_groomed_issue_is_judged_on_its_subject_not_its_verbatim_note() -> None:
+    groomed = entry(
+        100,
+        title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
+        parent=8,
+        body=GROOMED,
+    )
+    assert problems(groomed) == []
+
+
+def test_a_parent_no_adr_in_the_body_was_researched_in_is_reported() -> None:
+    groomed = entry(
+        100,
+        title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
+        parent=66,
+        body=GROOMED,
+    )
+    found = problems(groomed)
+    assert len(found) == 1
+    assert "#100 has parent #66" in found[0]
+    assert "declares #8" in found[0]
+
+
+def test_a_parent_named_only_in_the_verbatim_note_is_tolerated() -> None:
+    groomed = entry(
+        100,
+        title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
+        parent=77,
+        body=GROOMED,
+    )
+    assert problems(groomed) == []
+
+
+FOLLOW_UP = (
+    "Implements **D5** of [ADR 0006](https://example.invalid/0006-a-decision.md).\n"
+    "\n"
+    "`AGENTS.md`, *Where a new rule goes*, states the standard. Four facts break it.\n"
+)
+
+
+def test_an_adr_follow_up_opening_with_its_reference_is_still_seen() -> None:
+    assert problems(entry(226, parent=66, body=FOLLOW_UP)) == []
+    found = problems(entry(226, parent=8, body=FOLLOW_UP))
+    assert len(found) == 1
+    assert "#226 has parent #8" in found[0]
+
+
+def test_a_declaration_below_the_old_five_line_window_is_now_seen() -> None:
+    body = (
+        "## Original request\n"
+        "\n"
+        "A note with no ADR in it at all, three lines long, as grooming requires it\n"
+        "to be kept verbatim.\n"
+        "\n"
+        "## Scope\n"
+        "\n"
+        "This carries out ADR 0006 D2.\n"
+    )
+    assert problems(entry(70, parent=66, body=body)) == []
+    found = problems(entry(70, body=body))
+    assert len(found) == 1
+    assert "declares an ADR and has no parent" in found[0]
+    assert "#66" in found[0]
+
+
+def test_a_title_naming_the_adr_is_a_declaration() -> None:
+    issue = entry(
+        70,
+        title="Fix: ADR 0006 D4 names a path that no longer exists",
+        parent=66,
+        body="## Original request\n\nSomebody said a path was wrong.\n",
+    )
+    assert problems(issue) == []
+    assert information(issue) == []
+
+
+def test_an_issue_with_nothing_after_the_verbatim_note_declares_nothing() -> None:
+    issue = entry(
+        70,
+        title="Chore: tidy the pipeline steps",
+        body="## Original request\n\nFound while reading ADR 0006. Worth a look.\n",
+    )
+    assert problems(issue) == []
+    assert information(issue) == ["#70 Chore: tidy the pipeline steps"]

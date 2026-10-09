@@ -23,3 +23,6 @@
 {% else %}
 <p class="empty">No service has reported its status yet.</p>
 {% endif %}
+{% if units %}
+{% include "units.html" %}
+{% endif %}

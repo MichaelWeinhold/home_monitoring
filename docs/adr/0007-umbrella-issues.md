@@ -11,6 +11,10 @@
   its last child closes. D6 states what was decided first and why it changed, and
   *Alternatives considered* keeps the rejected reading with the condition that would reopen
   it.
+- **Amended:** 2026-10-09 under #217. **D9's "exact rather than heuristic" is retracted**, and
+  the step that reads the body is rewritten. The window was five lines; measured over 120
+  issues it saw 39 of the 76 that name an ADR, and its one finding was a false positive. D9
+  below is the corrected text.
 
 ## Context
 
@@ -224,16 +228,22 @@ Prose is not enough for something that must hold — ADR 0003 D5 — and D5's fl
 convention, not a mechanism: an agent that skips it produces an orphan and nothing
 complains.
 
-`scripts/check_issue_umbrellas.py` closes that loop. It is exact rather than heuristic,
-because the string it needs is already in every follow-up:
+`scripts/check_issue_umbrellas.py` closes that loop. It is a **heuristic over two windows**,
+and the amendment below says what the first version got wrong by calling itself exact:
 
 1. Read `docs/adr/*.md`, take each ADR's number and its `**Issue:** #n` line. That is the
    ADR → research-issue map, offline, from the repository.
 2. List issues with `gh issue list --state all --json number,state,title,parent,body,subIssuesSummary`.
    **All** states, not just open: D6's first direction is a *closed* issue with an open child,
    which an open-only listing cannot see.
-3. For each, look for `ADR 000N` or `docs/adr/000N` in the body. A hit with no parent, or
-   with a parent that is not that ADR's research issue, is reported.
+3. For each, read two windows. The **declaration** is the title plus the first five lines
+   after the `## Original request` block, or the first five lines of the body when there is
+   no such block; an ADR named there is a lineage claim. **Anywhere** is the title plus the
+   whole body. An issue that declares nothing is not judged on its lineage at all. One that
+   declares an ADR and has no parent is reported; one whose parent researched no ADR named
+   anywhere is reported. The two windows are deliberately different widths — the narrow one
+   decides *whether* the issue claims a lineage, the wide one decides whether its parent is
+   defensible.
 4. **D6, both directions.** A closed issue with an open sub-issue is reported — it closed
    early. An open issue whose every sub-issue is closed is reported — it is owed a close.
    This is the only place either half of D6 is checked, because GitHub checks neither.
@@ -246,6 +256,34 @@ It stays **out of** the five local checks, and out of `checks / check`. Those fi
 offline and in seconds; this one needs the network and a token, and a check that fails on
 a plane is a check that gets commented out. It is run when a follow-up set is filed and
 before a research issue closes.
+
+> **Amended 2026-10-09 under #217.** D9 originally read "It is exact rather than heuristic,
+> because the string it needs is already in the first two lines of all nineteen existing
+> follow-ups", and step 3 read the first five lines of the body. That was true of the bodies it
+> was measured against — an ADR follow-up opens `Implements **D3** of ADR 0003`. It was never
+> true of a **groomed** issue, because `grooming-an-issue` reserves the opening for the
+> original note, kept verbatim, written before the investigation that establishes which ADR
+> the issue is about. Two conventions in this repository, and the window fitted one.
+>
+> Measured over all 120 issues: 76 name a known ADR somewhere, the five-line window ran the
+> lineage check on **39** of them, and the single finding it produced — #100's parent — was
+> **wrong**. #100's note names ADR 0004 as provenance and its subject is ADR 0005 D7, whose
+> research issue is the parent it already had.
+>
+> A wider window alone does not fix it. Reading the whole body makes the check run on all 76
+> and raises 28 findings, but it also reports #31, #16 and two dozen others whose ADR
+> reference is an incidental mention, and it reports **#170** and **#57**, whose parents are
+> correct and whose bodies simply never name the parent's ADR. Reading the body after the
+> note, with or without the title, adds #57 back as a false positive. Each was measured before
+> the two-window rule was chosen; the rule runs on 42 declared follow-ups and reports three,
+> none of them #100.
+>
+> So "exact" was the wrong word twice over: the string is not in every follow-up, and absence
+> of a mention is not evidence of a wrong parent. The check is a heuristic, it is named as one
+> now, and the error rate above is what it costs. What would reopen it: a convention that puts
+> the ADR reference in a field rather than in prose — a label, or a line `grooming-an-issue`
+> mandates and `check_instructions.py` asserts — which would make an exact check possible for
+> the first time.
 
 This is the weakest decision here, and it is weak for a reason worth naming rather than
 hiding: the filing happens through `gh`, which this repository does not wrap, and the only

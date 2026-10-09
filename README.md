@@ -24,7 +24,7 @@ the briefing normalises to one `Signal` type.
 | Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
-| Service management | **Research.** See [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7) — registry, health, log aggregation, start/stop. |
+| Service management | **Partly built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry and its dashboard rows exist, start/stop is the open part. |
 | Platform UI | **In progress.** `platform-ui`, HTMX on loopback with a live status strip — [#60](https://github.com/MichaelWeinhold/home_monitoring/issues/60) — and the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — on a mobile-first dashboard and log page — [#190](https://github.com/MichaelWeinhold/home_monitoring/issues/190). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:

@@ -6,8 +6,10 @@
 
 - **Agents** — long-running assistants. The daily briefing agent is the first, and
   the only one with code today. Everything below describes it.
-- **Services** — the units running on the Pi: a registry of what should exist,
-  health, correlated logs, start/stop. Being researched in #7; the UI in #8.
+- **Services** — the units running on the Pi. `home_platform.registry` declares
+  every one and what may be done to it, the dashboard shows each one's systemd and
+  bus state side by side, and start/stop is a polkit grant still being built.
+  → ADR 0010, #7.
 
 They are peers. Neither imports the other, and anything they come to share moves
 into a common module rather than into one of them. The briefing agent's ports are
@@ -241,8 +243,9 @@ root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
 under `/sys` that root owns.
 
 **The UI reads the journal, and it is the only unit that may.** Its log view runs
-`journalctl` as a subprocess — never a shell — for the platform units only, named once in
-`home_platform.journal.records.UNITS` and held equal to the `.service` files by a test. A page
+`journalctl` as a subprocess — never a shell — for the platform units only:
+`home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
+registry is held equal to the files in `deploy/systemd/` by a test. A page
 read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
 The live tail follows this boot alone, because nothing else is still being written. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
 `SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
@@ -261,7 +264,8 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 an empty log. → #61.
 
 **The UI is three pages behind one menu.** `/` is the dashboard — the service status, tallied
-and carded, live over `/status/stream` — `/logs` is the log view above, alone on its
+and carded, and below it one row per registered unit with systemd's state and the bus's side
+by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
 page, in a box that fills the window and scrolls inside itself while the page does not, and
 `/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
 #7 is added there with its content, never ahead of it.

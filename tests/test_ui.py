@@ -18,12 +18,14 @@ from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
+from home_platform.registry import UNITS
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Filter
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
+from home_platform.ui.units import Observed, parse
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
 NO_SCHEDULE = Path(__file__).resolve().parent / "no-such-directory" / "sleep-schedule.json"
@@ -102,6 +104,16 @@ class FakeJournal:
         return self._archived
 
 
+class FakeUnits:
+    def __init__(self, observed: dict[str, Observed] | None = None) -> None:
+        self._observed = observed
+
+    async def observe(self) -> dict[str, Observed]:
+        if self._observed is None:
+            raise CapabilityError("systemd needs the Raspberry Pi")
+        return self._observed
+
+
 def unwritten() -> Power:
     return Power(NO_SCHEDULE, EXAMPLE_CONFIG)
 
@@ -110,9 +122,15 @@ def client(
     board: StatusBoard | None = None,
     journal: FakeJournal | None = None,
     power: Power | None = None,
+    units: FakeUnits | None = None,
 ) -> TestClient:
     return TestClient(
-        build_app(board or StatusBoard(), journal or FakeJournal(), power or unwritten())
+        build_app(
+            board or StatusBoard(),
+            journal or FakeJournal(),
+            power or unwritten(),
+            units or FakeUnits(),
+        )
     )
 
 
@@ -125,7 +143,7 @@ def guarded() -> TestClient:
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
-    config = server_config(build_app(StatusBoard(), FakeJournal(), unwritten()))
+    config = server_config(build_app(StatusBoard(), FakeJournal(), unwritten(), FakeUnits()))
 
     assert (HOST, PORT) == ("127.0.0.1", 8080)
     assert (config.host, config.port) == (HOST, PORT)
@@ -731,3 +749,61 @@ def test_the_log_page_says_how_much_history_it_holds() -> None:
     assert "This boot only" in current
     assert "With 3 earlier boots archived at shutdown." in archived
     assert "A crash or a power cut leaves no archive." in archived
+
+
+UNIT_STATES = """Id=briefing-agent.service
+LoadState=loaded
+ActiveState=active
+SubState=running
+NRestarts=0
+ExecMainStartTimestampMonotonic=400000000
+
+Id=ollama.service
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+
+Id=platform-ui.service
+LoadState=loaded
+ActiveState=activating
+SubState=auto-restart
+NRestarts=4
+ExecMainStartTimestampMonotonic=990000000
+
+Id=journal-archive.service
+LoadState=loaded
+ActiveState=active
+SubState=running
+NRestarts=0
+ExecMainStartTimestampMonotonic=990000000
+"""
+
+
+def test_the_dashboard_shows_systemd_and_bus_side_by_side_and_marks_the_disagreement() -> None:
+    running = Observed("loaded", "active", "running", 0, timedelta(minutes=10))
+    observed = parse(UNIT_STATES, 1000.0) | {"platform-ui.service": running}
+
+    text = client(units=FakeUnits(observed)).get("/").text
+
+    assert all(unit.name in text for unit in UNITS)
+    assert "active (running)" in text
+    assert "10 min" in text
+    assert "declared, not installed" in text
+    assert 'data-reading="off_bus" data-attention' in text
+    assert "absent" in text
+
+
+def test_the_dashboard_reads_a_crash_loop_with_its_restart_count() -> None:
+    text = client(units=FakeUnits(parse(UNIT_STATES, 1000.0))).get("/").text
+
+    assert "activating (auto-restart) · 4 restarts" in text
+    assert "crash-looping" in text
+
+
+def test_off_the_pi_the_dashboard_lists_the_registry_and_says_why_it_shows_no_state() -> None:
+    text = client().get("/").text
+
+    assert "systemd was not read" in text
+    assert "systemd needs the Raspberry Pi" in text
+    assert all(unit.name in text for unit in UNITS)
+    assert "active (" not in text

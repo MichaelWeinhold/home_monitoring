@@ -19,6 +19,7 @@ from home_platform.ui.journal import Journalctl
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
+from home_platform.ui.units import Systemctl
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -61,7 +62,7 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
             log.warning("the bus could not be reached", error=unreachable)
         log.info("platform ui ready", host=HOST, port=PORT)
         await serve(
-            Server(server_config(build_app(board, Journalctl(profile), power))),
+            Server(server_config(build_app(board, Journalctl(profile), power, Systemctl(profile)))),
             stop,
             board.close,
         )

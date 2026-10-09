@@ -808,6 +808,39 @@ Two things follow, and only two:
       schedule path, an absent file means **never sleep** (ADR 0008 D6), the window evaluation
       runs, and the minutely timer fires. `wakealarm` read back empty and nothing was armed.
 
+- [x] **What `install.sh`'s validation can and cannot say about the schedule, settled under
+      #289 on 2026-10-09.** The installer runs `pi-sleep check-config` as the **operator**, and
+      `/var/lib/briefing-agent/sleep-schedule.json` belongs to `briefing` — so that read fails
+      with `[Errno 13] Permission denied` on every deploy, not now and then. Measured at 21:19
+      on `production` `dd78f66`, hours after the window in the next item halted and woke the
+      board.
+
+      Until #289 it printed `window      none — the host never sleeps`, because the CLI rendered
+      the schedule through the same swallow the enactor uses (ADR 0008 D6's inert default) and
+      the reason went into an `info` log line instead. With a window configured that was the
+      opposite of the truth, which is the failure that matters: somebody promotes, reads it, and
+      is surprised when the board halts that night. It now says what it does not know:
+
+      ```
+      window      unknown — /var/lib/briefing-agent/sleep-schedule.json could not be read: [Errno 13] Permission denied: '/var/lib/briefing-agent/sleep-schedule.json'
+      now         unknown — the enactor reads that file as root, this reader could not
+      ```
+
+      ⚠️ **That is not a reason to stop a deploy, and `install.sh` does not stop.**
+      `check-config` still exits `0`: the enactor reads the file correctly as root, and the
+      schedule is runtime state that no release contains. What still exits `2` is what a release
+      can be wrong about — `[briefing] send_at` unreadable in `config.toml`, or a window that
+      covers the briefing. → ADR 0008 D10.
+
+      **Do not widen the file's mode, and do not put the operator in group `briefing`, to make
+      the line go away.** That trades who may read platform state for a tidier message. To see
+      the window as a person, run the check as root, which needs the operator at the keyboard
+      because no `sudo` entry pins it:
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      ```
+
 - [x] **`pi-sleep.timer` slept and woke the board on its own, end to end. Done 2026-10-09,
       halted 20:40:00 and back at 20:47:14 CEST**, on `production` `df5adef`. What the
       2026-10-07 item above proved by hand, the deployed unit has now done for itself: an
@@ -2161,6 +2194,14 @@ pipeline can do.
       step 4, for what it runs, what each exit code means, the version it needs
       and which files it reads; `.claude/rules/pipeline.md`, *What is
       deliberately not checked*, for why it is not a CI job.
+
+⚠️ **One line in the install's own validation is expected, and is not a reason to
+stop.** `install.sh` runs `pi-sleep check-config` as the operator, who cannot read
+`briefing`'s `sleep-schedule.json`, so with a window configured it prints
+`window      unknown — … [Errno 13] Permission denied` and exits `0`.
+→ *What `install.sh`'s validation can and cannot say about the schedule*, above, for
+the readings, and `docs/adr/0008-scheduled-sleep-and-wake.md`, D10, for why it does not
+stop a deploy.
 
 ## Reaching the platform UI
 

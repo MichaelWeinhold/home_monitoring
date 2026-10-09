@@ -1,7 +1,7 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by root and only configured by the UI
 
 - **Status:** Accepted
-- **Date:** 2026-10-06, revised and accepted 2026-10-07
+- **Date:** 2026-10-06, revised and accepted 2026-10-07, D10 added 2026-10-09 under #289
 - **Issue:** #18
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
@@ -318,6 +318,44 @@ at a keyboard.
 principal. The decision is a mechanism and not a sentence, because the next agent to edit the
 allowlist is not guaranteed to have read this ADR first.
 
+### D10 — `check-config` reads the schedule itself, names what it cannot read, and still exits 0
+
+Added under #289, after the first deploy that followed a configured window.
+
+`pi-sleep check-config` rendered the stored schedule through the same `loaded()` the enactor
+uses, which swallows a failed read and returns an empty `Schedule()` — D6's inert default,
+correct where it lives. So **a file that could not be read and a file with no window in it
+printed the same line**, `window      none — the host never sleeps`, and the reason survived
+only as an `info` log line beside it.
+
+On this host that is not a cosmetic difference. `install.sh` runs this check as the
+**operator**, and `/var/lib/briefing-agent/sleep-schedule.json` belongs to `briefing`: the read
+fails with `[Errno 13] Permission denied` every single time, not intermittently. With a window
+configured, the installer's own validation therefore printed the opposite of the truth.
+Measured on 2026-10-09: the window written at 20:30 halted the board at 20:40:00 and woke it at
+20:47:14, and at 21:19 that same file was unreadable to the operator.
+
+**The operator-facing caller reads through `read()` and reports the `ScheduleError`.** An absent
+file is told apart from an unreadable one by `ScheduleMissingError`, raised on `FileNotFoundError`
+alone — because D6 makes absence a legitimate *never sleep*, while everything else is a thing
+nobody knows. `loaded()` keeps its swallow unchanged: an unreadable schedule must never halt the
+board, which is D3's arm-then-read-back reasoning one level up, and the enactor is the caller
+that reasoning is for.
+
+**It exits 0, and `install.sh` goes on installing.** The enactor reads the file correctly as
+root and the board does sleep and wake, so nothing about the release is wrong; the schedule is
+`briefing`'s runtime state and is in no release at all (D6). A validation step that refused to
+install because the *operator* lacks a read on the service user's state would be a new way to
+break a deploy on a healthy host, and the cheapest way out of it would be widening who may read
+platform state — the opposite of what `docs/SECURITY.md` asks for. What keeps the exit code is
+what the release can actually be wrong about: `[briefing] send_at` unreadable in `config.toml`,
+and a window that covers the briefing (D4). Both come out of the file the operator is
+installing and both are already `2`.
+
+**Revisit if** that validation ever runs as `briefing` rather than as the operator. Then an
+unreadable schedule is a broken release rather than a reader without a key, and it should stop
+a deploy.
+
 ## Consequences
 
 **`install.sh`, the sudoers allowlist and `docs/MANUAL_STEPS.md` change together**, as they
@@ -362,6 +400,16 @@ arming half. It blocked nothing in this decision either way: the enactor runs as
 consults the allowlist.
 
 ## Alternatives considered
+
+**Exiting 2 when `check-config` cannot read the schedule**, so a deploy stops on it. Rejected in
+D10: on this host the operator can never read that file, so every deploy after the first
+configured window would fail at a step that proves nothing, and the obvious way out would be
+loosening the file's mode. **Revisit if** the validation runs as `briefing`.
+
+**Letting the operator read the schedule** — `chmod` on the file, or the operator in group
+`briefing` — so that `check-config` has nothing to report. Rejected under #289: it widens who
+can read platform state in order to improve a message, and the message was the thing that was
+wrong. The schedule is not a secret, but the precedent is the whole argument against it.
 
 **A Telegram tap gate on every schedule change**, the way D4 of `docs/SECURITY.md` gates a
 send. It is the strongest answer to D5: a forged header would get the owner a prompt

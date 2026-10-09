@@ -6,7 +6,7 @@ from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
-from home_platform.ui.app import duration
+from home_platform.ui.monitor import duration
 from home_platform.ui.units import (
     PROPERTIES,
     Observed,

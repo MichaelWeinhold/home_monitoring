@@ -280,12 +280,23 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 
-**The UI is three pages behind one menu.** `/` is the dashboard — the service status, tallied
+**The UI is four pages behind one menu.** `/` is the dashboard — the service status, tallied
 and carded, and below it one row per registered unit with systemd's state and the bus's side
 by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
-page, in a box that fills the window and scrolls inside itself while the page does not, and
-`/power` is the sleep schedule. `PAGES` in `home_platform.ui.app` lists them, and a page for
-#7 is added there with its content, never ahead of it.
+page, in a box that fills the window and scrolls inside itself while the page does not,
+`/monitor` is the Pi's own health, and `/power` is the sleep schedule. `PAGES` in
+`home_platform.ui.app` lists them, and a page for #7 is added there with its content, never
+ahead of it.
+
+**`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
+`/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, the filesystem holding the state
+directory, and two hwmon sensors found by name — `rpi_volt` for under-voltage now and
+`pwmfan` for the fan — because the `hwmonN` numbering is not stable across boots. Every
+reading is `Capability.PI_HARDWARE`, so a development page says each one is unavailable
+rather than showing the laptop's numbers, and one reading that fails leaves the others
+standing. It refreshes over `/monitor/stream` every five seconds. Throttling since boot is
+not shown: `vcgencmd get_throttled` needs `/dev/vcio`, which is group `video`, and giving
+the UI that group grants it the firmware mailbox for one status flag. → #276.
 
 **Two routes act, and `/power` is the one that writes a file.** `POST /units` starts, stops or
 restarts a unit — `home_platform.ui.control` parses the form against the registry, writes the

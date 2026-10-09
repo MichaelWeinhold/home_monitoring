@@ -2569,6 +2569,196 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
       (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
       `111` went too on 2026-10-09 — *nfs-common and rpcbind* below.
 
+## Security updates
+
+**Decided in ADR 0012 D2 and applied on 2026-10-10 under #281.** The Pi installs
+Debian's security updates by itself, through the `apt-daily` timers that were already
+enabled and had nothing to run. Everything else stays an attended `apt upgrade`. Three
+conditions are D2's:
+
+1. The first catch-up is attended and run by the operator, never by the timer.
+2. `mosquitto` is blacklisted.
+3. Nothing reboots.
+
+`sudo apt purge unattended-upgrades` followed by `sudo rm
+/etc/apt/apt.conf.d/52home-monitoring` undoes it. The purge removes `20auto-upgrades` as
+well.
+
+Run on the Pi as `michi`, in the operator's own terminal. **Be near the board**, because
+`wpasupplicant` is among the packages and the console is the only fallback on a Wi-Fi-only
+host. No sleep window is set: `sleep-schedule.json` read `"sleep": null` at 23:40, so
+nothing halts the Pi part-way through `dpkg`.
+
+- [x] Read first, at 23:40 on 2026-10-09, from the lists as they stood, with no
+      `apt update` run. The preflight was **7/7**:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **489** lines, **143** with a `stable-security` candidate, 117 `+rpt` (Raspberry Pi's archive) |
+      | `apt-get -s upgrade` | 459 upgraded, 0 new, 0 removed, **30 kept back** |
+      | `apt-get -s full-upgrade` | 489 upgraded, 28 new, 1 removed (`libcamera0.6`) |
+      | `unattended-upgrades` | not installed; candidate `2.12` from `trixie/main` |
+      | `/etc/apt/apt.conf.d/` | `01autoremove 20listchanges 20packagekit 70debconf` |
+      | `mosquitto` | `2.0.21-1`, candidate the same, so it does not move |
+      | `check-broker` | `as platform accepted`, `it enforces credentials, and this account is accepted`, exit `0` |
+
+      The 30 kept back are:
+
+      - the 6.18.50 kernel and its headers (`linux-image-rpi-2712`, `linux-image-rpi-v8`);
+      - `rpi-eeprom`, the bootloader update;
+      - `libcamera`, `pipewire`, `labwc` and the desktop pieces that hang off them.
+
+      They are not this section's: `full-upgrade` takes them, and they want a reboot.
+
+      ⚠️ **Most of what ADR 0012 D2 named as security is not.** Of `xz-utils`,
+      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip`, only `xz-utils` has a
+      `stable-security` candidate.
+      - `wpasupplicant` moves `2:2.10-24` → `2:2.10-24+rpt3`, from
+        `o=Raspberry Pi Foundation`.
+      - `openssh-server`, `libc6`, `sudo` and `systemd` come from the point release or
+        from the Raspberry Pi archive.
+
+      The timer below matches neither, so **those packages only ever move through an
+      attended `apt upgrade`**.
+
+- [x] Refresh the lists, then take the catch-up. Run by the operator from 00:12:37 to
+      00:17:56 on 2026-10-10:
+
+      ```bash
+      sudo apt update
+      sudo apt upgrade
+      ```
+
+      `/var/log/apt/history.log` for that run: **471 upgraded, 24 newly installed,
+      0 removed**, and no purge. No conffile prompt came up. `term.log` shows dpkg
+      replacing only files nobody had edited:
+
+      - `/etc/debian_version`;
+      - ImageMagick's `policy.xml`;
+      - two Java security files;
+      - the two `z50-raspi-firmware` hooks.
+
+      Nothing under `/etc/mosquitto`, `/etc/ssh` or `/etc/NetworkManager` was touched.
+
+      ⚠️ **`apt upgrade` is not `apt-get upgrade`, and the simulation above was the
+      second.** `apt` installs new packages when an upgrade needs them, so the 24 new
+      packages include the **6.18.50 kernel** (`linux-image-6.18.50+rpt-rpi-2712` and
+      `-v8`), and `rpi-eeprom` moved to `28.33-1`. They became the next boot's kernel the
+      moment dpkg copied them to `/boot/firmware/kernel_2712.img`. Rebooting was then the
+      operator's to do while near the board, rather than something the next wake from
+      sleep would do unattended. The bootloader itself did not move: at 00:19,
+      `rpi-eeprom-update` reported CURRENT 2025-12-08 and LATEST 2026-09-25, with no
+      `pieeprom.upd` staged.
+
+- [x] Read straight after, at 00:19 to 00:21:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **18** left, **0** security; all of them `libcamera`, `rpicam-apps` and `pipewire`, which need `libcamera0.6` removed |
+      | `mosquitto` | `2.0.21-1`, unchanged |
+      | `xz-utils` / `wpasupplicant` / `openssh-server` | `5.8.1-1+deb13u2` / `2:2.10-24+rpt3` / `1:10.0p1-7+deb13u4` |
+      | `ssh.service` | restarted by the upgrade at 00:16:48, `NRestarts=0` |
+      | a password login from the laptop | `Permission denied (publickey)`, exit 255, so the sshd drop-in survived |
+      | `check-broker` | `it enforces credentials, and this account is accepted`, exit 0 |
+      | `scripts/pi_preflight.py` | **7/7** |
+
+- [x] Write the local policy. ⚠️ **Not as first written, and not before the package.**
+      The one-line `printf` this box first held was wrapped by the terminal the
+      operator copied it from. The line breaks split `sh -c`'s script, so the
+      `> /etc/apt/apt.conf.d/52home-monitoring` landed on a line of its own. That line
+      failed with `not found`, and it left the file **0 bytes**. `apt install` in the
+      same paste then ran against Debian's defaults. At 00:22, `apt-config dump` showed
+      three `Origins-Pattern` entries, the point release among them, and no blacklist.
+      **Nothing ran on those defaults:** the next `apt-daily-upgrade.timer` run was at
+      06:26. So D2 condition 1 held by six hours, not by the order of the steps.
+
+      What fixed it, at 00:25, is short lines that cannot wrap:
+
+      ```bash
+      sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+      };
+      Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+      EOF
+      ```
+
+      The paste indented every line by two spaces, which apt ignores. The file is 278
+      bytes, `md5 79a22c91161d3375cc5a17517c9e1302`.
+
+      - `#clear` empties the list from Debian's `50unattended-upgrades`, which would
+        otherwise add the point release as well.
+      - `52` sorts after `50`, so these values win.
+      - The blacklist is a regular expression, so it holds back `libmosquitto1` and
+        `mosquitto-clients` too, which is wanted.
+      - ⚠️ **For a command handed to the operator, the length of its lines is the hazard,
+        not the form.** A heredoc only works if its `EOF` line arrives without indentation.
+        *The host firewall* below has the case where it did not.
+
+- [x] Install. Run at about 00:21, inside the same paste:
+
+      ```bash
+      sudo apt install unattended-upgrades
+      ```
+
+      `Installing: 2` (`unattended-upgrades 2.12`, `python3-distro-info 1.13`),
+      `Removing: 0`, `Not Upgrading: 18`. **The package writes `20auto-upgrades` itself**:
+      `Creating config file /etc/apt/apt.conf.d/20auto-upgrades with new version`, holding
+      `Update-Package-Lists "1"` and `Unattended-Upgrade "1"`. Those are the values the
+      second command was meant to write, so that command is not needed. It also failed in
+      the same paste, with `Syntax error: newline unexpected`.
+
+- [x] Verify with the tool rather than by reading `/etc`. Run at 00:25:
+
+      ```bash
+      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot |Periodic::(Update|Unattended)"
+      ```
+
+      ```
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Origins-Pattern "";
+      Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+      Unattended-Upgrade::Package-Blacklist "";
+      Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+      Unattended-Upgrade::Automatic-Reboot "false";
+      ```
+
+      ```bash
+      sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blacklist|Packages that will|No packages found"
+      ```
+
+      ```
+      Allowed origins are: origin=Debian,codename=trixie-security,label=Debian-Security
+      Initial blacklist: mosquitto
+      Packages blacklist due to conffile prompts: []
+      No packages found that can be upgraded unattended and no pending auto-removals
+      ```
+
+- [x] Reboot onto the new kernel, run by the operator at about 00:26. Doing it attended
+      was a deliberate choice, so that 6.18.50's first start was not left to an unwatched
+      wake. SSH answered again at **00:27:18**:
+
+      | Reading | Value |
+      |---|---|
+      | `uname -r` | `6.18.50+rpt-rpi-2712` |
+      | `systemd-analyze` | `1.714s (kernel) + 14.426s (userspace) = 16.140s` |
+      | `systemctl is-system-running` / `--failed` | `running` / none |
+      | platform units, `mosquitto`, `tailscaled`, `ssh`, `unattended-upgrades` | all `active running`, `NRestarts=0` |
+      | `check-broker` | `it enforces credentials, and this account is accepted` |
+      | the UI over the tailnet | HTTP 200 |
+      | `scripts/pi_preflight.py` | **7/7** |
+
+      `journalctl -b -p err` held five lines, none from a platform unit: two from the
+      ALSA udev rule, one firmware request, and two from `wpa_supplicant`'s `bgscan`.
+      The figures for *The boot target*'s next-boot box come from this boot as well.
+
+The old kernels stay installed (`6.12.62` and `6.12.47`). `apt autoremove` offers the
+`6.12.47` ones among about 150 desktop packages, and that is left alone for the reason
+*The boot target* gives.
+
 ## ModemManager, cups-browsed and bluetooth
 
 **Decided in ADR 0012 D4, group one, and applied on 2026-10-09 under #283.** All three
@@ -2791,9 +2981,18 @@ Run on the Pi as `michi`, in the operator's own terminal. `scripts/pi_preflight.
       is still `active`: `set-default` changes the next boot and stops nothing, and nobody
       ran `systemctl stop lightdm.service`, so the desktop runs until the Pi next boots.
 
-- [ ] At the next boot, for whatever reason it happens, read `systemctl get-default`,
+- [x] At the next boot, for whatever reason it happens, read `systemctl get-default`,
       `systemctl is-active lightdm.service` (expect `inactive`) and `systemd-analyze`, and
       write the figures here beside the table above.
+
+      The next boot was the attended reboot onto the 6.18.50 kernel at 00:27 on 2026-10-10,
+      under *Security updates*. `get-default` read `multi-user.target` and `lightdm.service`
+      read `inactive`. `systemd-analyze` read
+      `Startup finished in 1.714s (kernel) + 14.426s (userspace) = 16.140s` and
+      `multi-user.target reached after 14.354s in userspace`; `ssh.service` was active at
+      8.176 s. That is 14.4 s of userspace against the 15.5 s that would reopen the
+      before/after pair. It was not a wake boot and it ran a different kernel, so it is
+      consistent with the prediction rather than a measurement of the desktop's cost.
 
 ⚠️ **Not changed, and found on the way: `michi` is logged in automatically on the console.**
 `/etc/systemd/system/getty@tty1.service.d/autologin.conf` runs

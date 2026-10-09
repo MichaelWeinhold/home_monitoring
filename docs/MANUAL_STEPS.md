@@ -924,11 +924,14 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start home-monitoring.target, \
     /usr/bin/systemctl stop home-monitoring.target, \
     /usr/bin/systemctl restart home-monitoring.target
+Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/50-home-monitoring.rules \
+    /etc/polkit-1/rules.d/50-home-monitoring.rules
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_CTL, BRIEFING_WAKE
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
 ```
 
@@ -1205,6 +1208,29 @@ before any install whose point is to prove an entry matches. → #162.
       the directory, the unit install and the six verbs. Unlike `pi-sleep.service`, this unit
       may be started and stopped by hand. A stop runs one archive and nothing worse, which
       `docs/adr/0011-journal-archive-at-shutdown.md` D2 relies on.
+- [ ] Re-install it with `BRIEFING_POLKIT`, added under #249, by the same route and **before**
+      the promotion that carries it. A deploy against the older file stops at that `install`,
+      after every unit is in place and before `daemon-reload`. `sudo -n -l | grep polkit` must
+      then show exactly one entry: the staged `50-home-monitoring.rules` into
+      `/etc/polkit-1/rules.d/`, mode `644`, owner root. Then, after the deploy, the proof that the
+      file installed is the one ADR 0010 D4 measured — the same `pkcheck` matrix, asked for a
+      process in `platform-ui.service` itself rather than a probe:
+
+      ```bash
+      PID=$(systemctl show -p MainPID --value platform-ui.service)
+      for pair in "briefing-agent.service start" "briefing-agent.service stop" \
+                  "briefing-agent.service restart" "platform-ui.service restart" \
+                  "platform-ui.service stop" "mosquitto.service stop"; do
+          set -- $pair
+          sudo pkcheck --action-id org.freedesktop.systemd1.manage-units --process "$PID" \
+              --detail unit "$1" --detail verb "$2" >/dev/null 2>&1
+          echo "$1 $2 $?"
+      done
+      ```
+
+      Exit `0` for the first four and `2` (a challenge) for the last two is the pass — #249's
+      *Done when*. polkit answers a question about another account's process only to root, so
+      the `sudo` is the operator's own password and not an allowlist entry.
 
 ### 2. Removing blanket passwordless root
 

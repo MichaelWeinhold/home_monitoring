@@ -26,8 +26,16 @@ Cut no branch before the issue exists and reads correctly.
 
 **Find out who else is in this checkout, before the branch.** The first session
 in a checkout keeps it; a session that finds another already there works in its
-own worktree instead — in Claude Code `ListAgents` asks the question and
-`EnterWorktree` makes the move, for any other agent it is `git worktree add`.
+own worktree instead. Another agent uses `git worktree add` and
+`git worktree remove`; in Claude Code the moves are these:
+
+| Mechanism | What it does |
+|---|---|
+| `ListAgents` | lists the peer sessions; it reports a moment, so re-read it |
+| `claude --worktree <name>` | launches into a worktree, branched from `origin/main` |
+| `EnterWorktree` / `ExitWorktree` | the same mid-session, and the way back out |
+| `.claude/worktrees/` | where both of them land, one directory per worktree |
+| `SendMessage` | reaches a peer session, for the repair in step 4 |
 
 ```bash
 git checkout main && git pull

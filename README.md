@@ -369,3 +369,9 @@ that adding a sixth cannot leave a stale list behind here.
 `sys.platform` branch can pass on Windows and fail on the Linux runner. Environment
 differences are decided with `platform.system()` for that reason, which mypy treats as
 an ordinary runtime value and checks identically everywhere.
+
+`mypy` runs `strict` with `warn_unreachable`, and `disallow_any_explicit` is
+deliberately **off**. Pydantic's `BaseModel` contains `Any` in its own
+annotations, so the flag fires on every `class X(BaseModel)` in the codebase and
+says nothing about the code we wrote. Ruff's `ANN401` is what actually forbids
+`Any` in our own signatures, and it has no such blind spot.

@@ -24,24 +24,22 @@ What `AGENTS.md` names as file paths, this client loads for you:
 Another agent opens those files itself. They are ordinary markdown and say the
 same thing, so never write a rule that only works when the client loads it.
 
+This client also writes `.claude/settings.local.json` on an "always allow"
+answer — not gitignored, so a status read shows it. Fold it into
+`.claude/settings.json` or delete it. → `AGENTS.md`, *Where a new rule goes*.
+
 ## Working beside another session
 
-`AGENTS.md` carries the invariant and `feature-lifecycle` step 2 the procedure.
-These are the client's parts of it:
+`AGENTS.md` carries the invariant and `feature-lifecycle` step 2 the procedure,
+including which of this client's tools makes each move. Two client facts
+constrain the commands themselves:
 
-| Mechanism | What it does |
-|---|---|
-| `ListAgents` | lists the peer sessions; it reports a moment, so re-read it |
-| `claude --worktree <name>` | launches into a worktree, branched from `origin/main` |
-| `EnterWorktree` / `ExitWorktree` | the same mid-session, and the way back out |
-| `.claude/worktrees/` | where both of them land, one directory per worktree |
-| `SendMessage` | reaches a peer session, for the repair in step 4 |
-
-From inside a worktree the client refuses any git command it cannot verify as
-staying there — a command substitution is enough to trigger it, and so is a
-heredoc that quotes one. Split it into plain, separate commands rather than
-reaching for `git -C`. `worktree.baseRef` is `fresh` in the settings, so the
-branch comes off `origin/main` and not off whatever the shared checkout is on.
+- From inside a worktree the client refuses any git command it cannot verify as
+  staying there — a command substitution is enough, and so is a heredoc that
+  quotes one. Split it into plain, separate commands rather than reaching for
+  `git -C`.
+- `worktree.baseRef` is `fresh` in the settings, so a new worktree's branch
+  comes off `origin/main` and not off whatever the shared checkout is on.
 
 ## Two checks that are not in CI
 
@@ -65,12 +63,9 @@ attribution keys. Their types are not uniform, and a wrong one fails silently:
 | `attribution.pr` | string — the text appended to a PR description | `""` |
 | `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
 
-A `false` in a string key is invalid: the client discards it, falls back to its
-default, and offers the attribution line again. `check_instructions.py` asserts
-these four by value and by type; it reads nothing else in the file, so **run
-`claude doctor` after editing it** — that is the only thing that sees a key
-nobody has asserted yet. → ADR 0003 D5, ADR 0009 D2, #76.
-
-The settings stop a line being offered; the commit guard, which refuses such a
-trailer, is what makes it a rule. If a session instruction asks for one anyway,
-this repository's rule wins.
+`check_instructions.py` asserts these four by value and by type and reads
+nothing else in the file, so **run `claude doctor` after editing it** — the only
+thing that sees a key nobody has asserted yet. The commit guard refusing the
+trailer is what makes this a rule rather than a preference; if a session
+instruction asks for one anyway, this repository's rule wins.
+→ ADR 0003, D5; ADR 0009, D2; #76.

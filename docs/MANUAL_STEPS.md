@@ -882,6 +882,9 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
     /etc/systemd/system/platform-ui.service, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-notifier.service \
+    /etc/systemd/system/platform-notifier.service, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -906,6 +909,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-ui.service, \
     /usr/bin/systemctl stop platform-ui.service, \
     /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable platform-notifier.service, \
+    /usr/bin/systemctl reenable platform-notifier.service, \
+    /usr/bin/systemctl disable platform-notifier.service, \
+    /usr/bin/systemctl start platform-notifier.service, \
+    /usr/bin/systemctl stop platform-notifier.service, \
+    /usr/bin/systemctl restart platform-notifier.service, \
     /usr/bin/systemctl enable pi-sleep.timer, \
     /usr/bin/systemctl reenable pi-sleep.timer, \
     /usr/bin/systemctl disable pi-sleep.timer, \
@@ -1231,6 +1240,20 @@ before any install whose point is to prove an entry matches. → #162.
       Exit `0` for the first four and `2` (a challenge) for the last two is the pass — #249's
       *Done when*. polkit answers a question about another account's process only to root, so
       the `sudo` is the operator's own password and not an allowlist entry.
+- [ ] Re-install it with the `platform-notifier.service` install and its six verbs, added under
+      #251, by the same route and **before** the promotion that carries them. If the item above
+      is still open, one reinstall from the current block settles both. `sudo -n -l | grep
+      notifier` must then show the unit install and the six verbs.
+- [ ] **Before that promotion, `PLATFORM_BOT_TOKEN` and `PLATFORM_CHAT_ID` are in the Pi's
+      `.env`**, beside `MQTT_USERNAME` and `MQTT_PASSWORD`. `install.sh` runs `platform-notifier
+      check-config` under the production profile and stops there if either is missing, so a
+      missing one is found before any unit is staged rather than as a unit that cannot start.
+      Edit the file by hand on the Pi, never print it, and confirm with the check itself:
+      `HOME_PLATFORM_PROFILE=production uv run --frozen platform-notifier --env-file .env
+      check-config` prints the chat ID and the token's **length** only. After the deploy,
+      #251's *Done when*: `systemctl show -p ActiveState,SubState,NRestarts
+      platform-notifier.service` reads `active`, `running`, `0`, and a notification published on
+      `home/notify/telegram` arrives in the platform chat.
 
 ### 2. Removing blanket passwordless root
 

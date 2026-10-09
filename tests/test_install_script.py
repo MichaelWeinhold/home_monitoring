@@ -11,6 +11,7 @@ DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
+NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
 ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
@@ -19,7 +20,7 @@ SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
 TRIGGERED = (SLEEP_UNIT.name,)
 STOPPED = (ARCHIVE_UNIT.name,)
-INSTALLED = (UNIT, UI_UNIT, SLEEP_UNIT, SLEEP_TIMER, ARCHIVE_UNIT, TARGET)
+INSTALLED = (UNIT, UI_UNIT, NOTIFIER_UNIT, SLEEP_UNIT, SLEEP_TIMER, ARCHIVE_UNIT, TARGET)
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
@@ -176,7 +177,14 @@ def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> No
 def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: str) -> None:
     reenabled = set(re.findall(r'sudo -n systemctl reenable "\$(\w+)"', script))
 
-    assert reenabled == {"UNIT", "UI_UNIT", "SLEEP_TIMER", "ARCHIVE_UNIT", "TARGET"}
+    assert reenabled == {
+        "UNIT",
+        "UI_UNIT",
+        "NOTIFIER_UNIT",
+        "SLEEP_TIMER",
+        "ARCHIVE_UNIT",
+        "TARGET",
+    }
     assert not re.search(r'sudo -n systemctl enable "', script)
 
 
@@ -291,7 +299,7 @@ def test_every_unit_runs_in_the_group_that_may_enter_the_checkout(unit: Path) ->
     assert "Group=briefing" in lines, unit.name
 
 
-@pytest.mark.parametrize("unit", [UNIT, UI_UNIT], ids=unit_name)
+@pytest.mark.parametrize("unit", [UNIT, UI_UNIT, NOTIFIER_UNIT], ids=unit_name)
 def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
     lines = unit.read_text(encoding="utf-8").splitlines()
     settings = dict(line.split("=", 1) for line in lines if "=" in line)
@@ -304,4 +312,5 @@ def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
 def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: str) -> None:
     assert 'sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"' in script
     assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
+    assert 'sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"' in script
     assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)

@@ -99,3 +99,25 @@ async def test_the_bot_token_never_appears_in_an_error() -> None:
         await sender(handler).send("boom")
 
     assert TOKEN not in str(raised.value)
+
+
+async def test_the_notifier_is_ready_only_once_telegram_answers_get_me() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True, "result": {"id": 1}})
+
+    assert await sender(handler).answered() is None
+    assert seen[0].url.path == f"/bot{TOKEN}/getMe"
+
+
+async def test_a_refused_or_unreachable_telegram_is_named_without_the_token() -> None:
+    def refused(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"ok": False})
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"no route to {request.url}")
+
+    assert await sender(refused).answered() == "HTTP 401"
+    assert await sender(unreachable).answered() == "ConnectError"

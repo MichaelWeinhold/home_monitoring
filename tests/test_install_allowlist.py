@@ -23,6 +23,7 @@ TRIGGERED = "pi-sleep.service"
 INSTALLED = (
     "briefing-agent.service",
     "platform-ui.service",
+    "platform-notifier.service",
     "pi-sleep.service",
     "pi-sleep.timer",
     "journal-archive.service",

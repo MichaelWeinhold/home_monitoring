@@ -2569,6 +2569,115 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
       (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
       `111` went too on 2026-10-09 — *nfs-common and rpcbind* below.
 
+## Security updates
+
+**Decided in ADR 0012 D2, and under way since 2026-10-09 under #281.** The Pi installs
+Debian's security updates by itself, through the `apt-daily` timers that were already
+enabled and had nothing to run. Everything else stays an attended `apt upgrade`. Three
+conditions are D2's:
+
+1. The first catch-up is attended and run by the operator, never by the timer.
+2. `mosquitto` is blacklisted.
+3. Nothing reboots.
+
+`sudo apt purge unattended-upgrades` followed by `sudo rm
+/etc/apt/apt.conf.d/52home-monitoring` undoes it. The purge removes `20auto-upgrades` as
+well.
+
+Run on the Pi as `michi`, in the operator's own terminal. **Be near the board**, because
+`wpasupplicant` is among the packages and the console is the only fallback on a Wi-Fi-only
+host. No sleep window is set: `sleep-schedule.json` read `"sleep": null` at 23:40, so
+nothing halts the Pi part-way through `dpkg`.
+
+- [x] Read first, at 23:40 on 2026-10-09, from the lists as they stood, with no
+      `apt update` run. The preflight was **7/7**:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **489** lines, **143** with a `stable-security` candidate, 117 `+rpt` (Raspberry Pi's archive) |
+      | `apt-get -s upgrade` | 459 upgraded, 0 new, 0 removed, **30 kept back** |
+      | `apt-get -s full-upgrade` | 489 upgraded, 28 new, 1 removed (`libcamera0.6`) |
+      | `unattended-upgrades` | not installed; candidate `2.12` from `trixie/main` |
+      | `/etc/apt/apt.conf.d/` | `01autoremove 20listchanges 20packagekit 70debconf` |
+      | `mosquitto` | `2.0.21-1`, candidate the same, so it does not move |
+      | `check-broker` | `as platform accepted`, `it enforces credentials, and this account is accepted`, exit `0` |
+
+      The 30 kept back are:
+
+      - the 6.18.50 kernel and its headers (`linux-image-rpi-2712`, `linux-image-rpi-v8`);
+      - `rpi-eeprom`, the bootloader update;
+      - `libcamera`, `pipewire`, `labwc` and the desktop pieces that hang off them.
+
+      They are not this section's: `full-upgrade` takes them, and they want a reboot.
+
+      ⚠️ **Most of what ADR 0012 D2 named as security is not.** Of `xz-utils`,
+      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip`, only `xz-utils` has a
+      `stable-security` candidate.
+      - `wpasupplicant` moves `2:2.10-24` → `2:2.10-24+rpt3`, from
+        `o=Raspberry Pi Foundation`.
+      - `openssh-server`, `libc6`, `sudo` and `systemd` come from the point release or
+        from the Raspberry Pi archive.
+
+      The timer below matches neither, so **those packages only ever move through an
+      attended `apt upgrade`**.
+
+- [ ] Refresh the lists, then take the catch-up. Read the summary line before answering
+      `Y`. It should be close to the simulation above, with **0 to remove**:
+
+      ```bash
+      sudo apt update
+      sudo apt upgrade
+      ```
+
+      If a conffile prompt names a file under `/etc/mosquitto/`, `/etc/ssh/` or
+      `/etc/NetworkManager/`, answer **N** (keep yours) and write the file's name here.
+
+- [ ] Straight after, read the result. Then check that SSH still answers from the laptop,
+      and run the preflight:
+
+      ```bash
+      apt list --upgradable 2>/dev/null | tail -n +2 | wc -l
+      apt list --upgradable 2>/dev/null | grep -c -- -security
+      cd /srv/home_monitoring && HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+      ```
+
+      Expect about 30 left, **0** security, and `verdict it enforces credentials, and this
+      account is accepted`.
+
+- [ ] Write the local policy **before** the package exists, so that no timer run ever sees
+      Debian's defaults:
+
+      ```bash
+      sudo sh -c 'printf "%s\n" "#clear Unattended-Upgrade::Origins-Pattern;" "Unattended-Upgrade::Origins-Pattern { \"origin=Debian,codename=\${distro_codename}-security,label=Debian-Security\"; };" "Unattended-Upgrade::Package-Blacklist { \"mosquitto\"; };" "Unattended-Upgrade::Automatic-Reboot \"false\";" > /etc/apt/apt.conf.d/52home-monitoring'
+      cat /etc/apt/apt.conf.d/52home-monitoring
+      ```
+
+      - `#clear` empties the list from Debian's `50unattended-upgrades`, which would
+        otherwise add the point release as well.
+      - `52` sorts after `50`, so these values win.
+      - The blacklist is a regular expression, so it holds back `libmosquitto1` and
+        `mosquitto-clients` too, which is wanted.
+      - `printf` on one line, not a heredoc: a heredoc is what left a 0-byte `auth.conf` in
+        *MQTT broker* above.
+
+- [ ] Install, and switch the timers on:
+
+      ```bash
+      sudo apt install unattended-upgrades
+      sudo sh -c 'printf "%s\n" "APT::Periodic::Update-Package-Lists \"1\";" "APT::Periodic::Unattended-Upgrade \"1\";" > /etc/apt/apt.conf.d/20auto-upgrades'
+      ```
+
+- [ ] Verify with the tool rather than by reading `/etc`:
+
+      ```bash
+      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot|Periodic::(Update|Unattended)"
+      sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blacklist|Packages that will be upgraded|No packages found"
+      ```
+
+      `Allowed origins` must name only `Debian-Security`, and the blacklist must name
+      `mosquitto`. Then run `scripts/pi_preflight.py` from the laptop, and `check-broker`
+      once more.
+
 ## ModemManager, cups-browsed and bluetooth
 
 **Decided in ADR 0012 D4, group one, and applied on 2026-10-09 under #283.** All three

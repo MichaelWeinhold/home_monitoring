@@ -23,6 +23,10 @@
   and its boot-time argument did not.** The desktop is not on the wake boot's critical
   path, which waits on Wi-Fi, and the baseline boot had the agent running, not stopped.
   The host now boots `multi-user.target`, with the desktop left installed.
+- **Amended:** 2026-10-09 under #281, while D2 was being prepared. **The verdict holds, and
+  its examples were mostly not security updates.** Of the five packages named, only
+  `xz-utils` has a `stable-security` candidate. A security-only timer leaves the point
+  release and Raspberry Pi's `+rpt` archive (117 pending) to an attended `apt upgrade`.
 
 ## Context
 
@@ -193,6 +197,15 @@ Three conditions, each of which exists because of something already in this repo
 3. **Reboots stay manual.** `Unattended-Upgrade::Automatic-Reboot "false"`. ADR 0008 owns
    when this host powers down, and a package upgrade is not allowed to become a third
    thing that halts it.
+
+> **Amended 2026-10-09 under #281.** "494 packages includes `xserver-xorg-core` and
+> `wpasupplicant`" is true. Reading those two as security fixes was not: only 143 of the
+> pending lines had a `stable-security` candidate, and `wpasupplicant`'s comes from
+> `o=Raspberry Pi Foundation`. `openssh-server`, `libc6`, `sudo` and `systemd` came from the
+> point release or from that archive too. So the timer confined to `Debian-Security` covers
+> what D2 ranked, and nothing else. The rest stays an attended `apt upgrade`. Widening the
+> origins would reopen the `+rpt` argument above, and nobody has decided that.
+> → docs/MANUAL_STEPS.md, *Security updates*.
 
 **What would reopen it:** nothing. An unattended host that is never patched is the one
 item in this ADR with no argument on the other side.

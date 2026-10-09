@@ -27,6 +27,10 @@
   its examples were mostly not security updates.** Of the five packages named, only
   `xz-utils` has a `stable-security` candidate. A security-only timer leaves the point
   release and Raspberry Pi's `+rpt` archive (117 pending) to an attended `apt upgrade`.
+- **Amended:** 2026-10-09 under #287, while D9 was being prepared. **The decision holds,
+  and Debian's defaults would have broken its condition 2.** The stock `nftables.conf` and
+  the unit's stop command both flush the whole ruleset, Tailscale's chains included, so the
+  ruleset is a table of its own and is never flushed.
 
 ## Context
 
@@ -491,6 +495,20 @@ So it goes on, with three conditions:
    ruleset, apply it with a session held open, log in from a **second** session before
    closing the first, and keep the physical console as the fallback. `docs/MANUAL_STEPS.md`,
    *SSH and sudo on the Pi*, step 3 is the model.
+
+> **Amended 2026-10-09 under #287.** Condition 2 is harder than it reads. tailscaled writes
+> its chains through `iptables-nft`, so they share the kernel ruleset with anything
+> `nftables.service` loads. Debian's stock `/etc/nftables.conf` begins with `flush ruleset`,
+> and the unit's `ExecStop=` is `nft flush ruleset`. Either one deletes Tailscale's chains,
+> on load and again on every stop. So the ruleset is a table of its own, `inet home_filter`,
+> which replaces itself on reload. A drop-in makes the stop command delete only that table.
+> The accepted set also needs two inputs beyond `22` and `5353`: `41641/udp`, which is
+> tailscaled's direct path, and DHCP replies. "Refused" in the issue's done criteria
+> becomes a **timeout**. Port 111 answers `Connection refused` when nothing listens and
+> nothing filters, and it times out once a drop policy filters it. That difference is what
+> shows the policy at work. Step 5 adds a ten-minute `systemd-run` timer that undoes the
+> load unless it is cancelled, so a lockout that also loses the open terminal ends on its
+> own. → `docs/MANUAL_STEPS.md`, *The host firewall*.
 
 **What would reopen it as a rejection:** a ruleset that has locked the operator out once.
 A firewall that costs an evening of recovery on a home Pi has spent more than it saved, and

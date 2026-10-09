@@ -230,7 +230,9 @@ has not finished, and never bypass the ruleset.
 
 The merge is not always the last close. If the issue has a parent, read the
 parent's count — `gh issue view <parent>` at `n/n` means this was the last open
-child and the parent closes now. GitHub does not close it for you.
+child and the parent closes now. GitHub does not close it for you, and
+`scripts/check_issue_umbrellas.py` is run before that close — *A research issue
+is different* below has what it reports and what its exit codes mean.
 
 ### If the work was done in a worktree
 
@@ -268,6 +270,27 @@ gh issue create --parent <the research issue>
 
 A follow-up found later, while one of the others is being worked, is filed the
 same way. There is no list anywhere that has to be kept in step with it.
+
+**Run the audit once the set is filed, and again before the umbrella closes.**
+Those are its two moments, and nothing else invokes it:
+
+```bash
+uv run python scripts/check_issue_umbrellas.py
+```
+
+It is the only thing that notices an orphaned follow-up, a parent closed with
+children still open, a parent owed a close, and a missing or stray ☂️ — GitHub
+checks none of them. Exit `0` is clean. Exit `1` is problems, on stderr, each
+naming an issue number. Exit `2` means the audit could not run at all — `gh`
+failed, or its JSON was not the shape expected — which is a broken tool to fix,
+not a finding to act on. The parentless issues it prints on **stdout** are
+information and do not fail the run.
+
+A finding is a question about the tracker, not about this branch: answer it with
+`gh issue edit`, not with a commit. It reads the issues live, so it needs the
+network and a token and is **not** one of the five checks.
+→ ADR 0007, D7 and D9; `.claude/rules/pipeline.md`, *One file, three entry
+points*, for why it is not one of the five.
 
 Attaching the first child is what turns the research issue into an umbrella, so
 the same step puts ☂️ on its title — `grooming-an-issue` has the form, and it

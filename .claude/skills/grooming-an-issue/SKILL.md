@@ -49,6 +49,12 @@ explains nothing, so `no:parent-issue` is a list to read, not a list to empty.
 What an issue *waits for* is `--add-blocked-by`, which is many-to-many; a parent
 is not, and an issue may have only one.
 
+Attaching a parent later is the other half of filing a follow-up set, so it ends
+the same way — `uv run python scripts/check_issue_umbrellas.py`, which is what
+notices an orphan, a missing ☂️ or an umbrella closed early.
+→ `.claude/skills/feature-lifecycle/SKILL.md`, *A research issue is different*,
+for what it reports and what each exit code means.
+
 ## Reading what it points at is part of grooming
 
 If the issue points at something — a failing build, another repository, a linked

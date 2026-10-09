@@ -1333,6 +1333,124 @@ which is the intended effect of the order these three sections are in and not a 
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
   the deploy path. #60's UI unit is the first one this will apply to.
 
+### polkit, measured under #7 on 2026-10-09
+
+ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.
+This is the measurement it was accepted on. **Nothing was left installed**: the rule file was in
+place for the length of one script run and removed by the same script. Installing it for real is
+its own issue under #7.
+
+**Read-only, run over the non-interactive `ssh`:**
+
+```bash
+dpkg-query -W polkitd pkexec libpolkit-gobject-1-0
+pkaction --version
+systemctl is-active polkit.service
+pkaction --action-id org.freedesktop.systemd1.manage-units --verbose | grep implicit
+grep -h -A1 addAdminRule /usr/share/polkit-1/rules.d/50-default.rules
+getent group sudo
+id briefing
+```
+
+```
+libpolkit-gobject-1-0:arm64	126-2
+pkexec	126-2
+polkitd	126-2
+pkaction version 126
+active
+  implicit any:      auth_admin
+  implicit inactive: auth_admin
+  implicit active:   auth_admin_keep
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-group:sudo"];
+sudo:x:27:michi
+uid=997(briefing) gid=984(briefing) groups=984(briefing)
+```
+
+**As root, on an explicit yes, typed by the operator in an interactive session** — the script
+and the rule were copied to `/tmp/hm-polkit/` with `scp`, and the script deleted that directory
+when it finished:
+
+```bash
+sudo bash /tmp/hm-polkit/measure.sh
+```
+
+What the script did, in order:
+
+1. Refused to run if `/etc/polkit-1/rules.d/50-home-monitoring.rules` already existed.
+2. Started a transient probe, `systemd-run --unit=hm-polkit-probe -p User=briefing -p
+   Group=briefing -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p
+   PrivateTmp=yes -p CapabilityBoundingSet= /bin/sleep 300` — `platform-ui.service`'s sandbox.
+3. Asked `pkcheck --action-id org.freedesktop.systemd1.manage-units --process <probe pid>
+   --detail unit <unit> --detail verb <verb>` for each pair below, without the rule.
+4. `install -o root -g root -m 0644` the rule from ADR 0010 D4 into `/etc/polkit-1/rules.d/`,
+   and asked again.
+5. From a second transient unit with the same properties, ran `systemctl --no-ask-password
+   restart briefing-agent.service` for real, then `stop mosquitto.service` for real — the
+   second only because `pkcheck` had already refused it.
+6. `rm -f` the rule, asked once more, stopped the probe and removed `/tmp/hm-polkit`.
+
+```
+probe pid=2208 user=briefing
+== 1. without the rule
+  briefing-agent.service       start    challenge
+  briefing-agent.service       stop     challenge
+  briefing-agent.service       restart  challenge
+  briefing-agent.service       reload   challenge
+  briefing-agent.service       kill     challenge
+  platform-ui.service          start    challenge
+  platform-ui.service          stop     challenge
+  platform-ui.service          restart  challenge
+  mosquitto.service            stop     challenge
+  mosquitto.service            restart  challenge
+  pi-sleep.timer               stop     challenge
+  ssh.service                  stop     challenge
+  systemd-timesyncd.service    stop     YES
+== 2. with /etc/polkit-1/rules.d/50-home-monitoring.rules
+  briefing-agent.service       start    YES
+  briefing-agent.service       stop     YES
+  briefing-agent.service       restart  YES
+  briefing-agent.service       reload   challenge
+  briefing-agent.service       kill     challenge
+  platform-ui.service          start    challenge
+  platform-ui.service          stop     challenge
+  platform-ui.service          restart  YES
+  mosquitto.service            stop     challenge
+  mosquitto.service            restart  challenge
+  pi-sleep.timer               stop     challenge
+  ssh.service                  stop     challenge
+  systemd-timesyncd.service    stop     YES
+== 3. real call from inside platform-ui's sandbox: restart briefing-agent.service
+NRestarts=0
+ExecMainStartTimestamp=Fri 2026-10-09 01:14:42 CEST
+exit=0
+ExecMainStartTimestamp=Fri 2026-10-09 09:50:58 CEST
+ActiveState=active
+SubState=running
+== 4. real call refused: stop mosquitto.service
+Failed to stop mosquitto.service: Interactive authentication required.
+See system logs and 'systemctl status mosquitto.service' for details.
+exit=1
+ActiveState=active
+SubState=running
+== 5. rule removed
+  briefing-agent.service       restart  challenge
+```
+
+Read back afterwards over the non-interactive `ssh`: the rule file absent, `hm-polkit-probe`
+`inactive`, `briefing-agent`, `platform-ui` and `mosquitto` all `active (running)` with
+`NRestarts=0`. The one side effect is that `briefing-agent.service` was restarted once, at
+09:50:58.
+
+⚠️ **`systemd-timesyncd.service stop` is `YES` for any local account, without our rule.** Three
+vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subject — from the
+`gui-pkinst`, `gui-updater` and `rp-prefapps` packages; `piwiz`'s fourth is scoped to
+`rpi-first-boot-wizard`. It is recorded, not overridden; ADR 0010, *Consequences*, has why.
+
+**The `01:14:42` above is not a start time.** The Pi had booted at about 09:48, after the night's
+halt; the units started before NTP corrected the clock, so their wall-clock start time is the
+previous halt's. → ADR 0008 D8, ADR 0010 D2.
+
 ## Retired from the Pi
 
 Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state

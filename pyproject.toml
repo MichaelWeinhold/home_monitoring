@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 briefing-agent = "briefing_agent.__main__:main"
+journal-archive = "home_platform.journal.__main__:main"
 pi-sleep = "home_platform.sleep.__main__:main"
 platform-notifier = "home_platform.notify.__main__:main"
 platform-ui = "home_platform.ui.__main__:main"
@@ -51,6 +52,9 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # The sleep enactor asks systemd whether the clock is synchronised and tells it to halt.
 # Both run as root from a unit file in production, and both name their binary.
 "src/home_platform/sleep/enactor.py" = ["S603", "S607"]
+# The journal archive asks journald to sync and rotate, and reads an archived boot back.
+# The argument vectors are constants plus a path this module listed itself.
+"src/home_platform/journal/archive.py" = ["S603", "S607"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
 "scripts/check_pr_closes.py" = ["S603", "S607"]
 "scripts/prompt_audit.py" = ["S603", "S607"]

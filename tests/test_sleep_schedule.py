@@ -169,7 +169,9 @@ def test_the_schedule_lives_beside_the_rest_of_the_runtime_state() -> None:
 
 
 def test_a_missing_file_means_never_sleep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path))
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
 
     assert load(Profile.DEVELOPMENT) == Schedule()
 
@@ -177,7 +179,9 @@ def test_a_missing_file_means_never_sleep(monkeypatch: pytest.MonkeyPatch, tmp_p
 def test_a_file_that_is_not_json_means_never_sleep(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr("home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path))
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
     (tmp_path / FILENAME).write_text("sleep from 23:00", encoding="utf-8")
 
     assert load(Profile.DEVELOPMENT) == Schedule()
@@ -186,7 +190,9 @@ def test_a_file_that_is_not_json_means_never_sleep(
 def test_a_file_the_model_refuses_means_never_sleep(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr("home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path))
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
     (tmp_path / FILENAME).write_text('{"sleep": {"days": [], "start": "x"}}', encoding="utf-8")
 
     assert load(Profile.DEVELOPMENT) == Schedule()
@@ -195,7 +201,9 @@ def test_a_file_the_model_refuses_means_never_sleep(
 def test_a_schedule_saved_for_a_profile_is_the_one_loaded_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr("home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path))
+    monkeypatch.setattr(
+        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
+    )
     schedule = Schedule(sleep=window(days=("saturday", "sunday")))
     save(Profile.DEVELOPMENT, schedule)
 

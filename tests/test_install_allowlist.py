@@ -25,6 +25,7 @@ INSTALLED = (
     "platform-ui.service",
     "pi-sleep.service",
     "pi-sleep.timer",
+    "journal-archive.service",
     "home-monitoring.target",
 )
 UNRESOLVED = "$"

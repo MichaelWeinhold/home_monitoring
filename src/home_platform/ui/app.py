@@ -18,19 +18,10 @@ from starlette.types import Scope
 
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
 from home_platform.ui.identity import privileged, viewer
-from home_platform.ui.journal import (
-    PAGE,
-    UNITS,
-    Entry,
-    Filter,
-    Include,
-    Journal,
-    JournalError,
-    Priority,
-    cursor,
-)
+from home_platform.ui.journal import PAGE, Filter, Include, Journal
 from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
 from home_platform.ui.status import StatusBoard
 
@@ -232,9 +223,11 @@ def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
     async def logs(request: Request) -> Response:
         chosen = log_filter(request)
         entries: list[Entry] = []
+        archived = 0
         unavailable = None
         try:
             entries = await journal.newest(chosen)
+            archived = journal.archived()
         except (CapabilityError, JournalError) as error:
             unavailable = str(error)
         return page(
@@ -245,6 +238,7 @@ def build_app(board: StatusBoard, journal: Journal, power: Power) -> Starlette:
                 "at_start": len(entries) < PAGE,
                 "stream": stream_url(entries, chosen),
                 "chosen": chosen,
+                "archived": archived,
                 "unavailable": unavailable,
             },
         )

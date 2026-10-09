@@ -16,10 +16,11 @@ from starlette.testclient import TestClient
 from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
 from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Entry, Filter, JournalError, Priority, cursor
+from home_platform.ui.journal import PAGE, Filter
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -60,8 +61,10 @@ class FakeJournal:
         older: Sequence[Entry] = (),
         batches: Sequence[list[Entry]] = (),
         missing: bool = False,
+        archived: int = 0,
     ) -> None:
         self._newest = list(newest)
+        self._archived = archived
         self._older = list(older)
         self._batches = list(batches)
         self._missing = missing
@@ -93,6 +96,10 @@ class FakeJournal:
     async def _follow(self) -> AsyncGenerator[list[Entry], None]:
         for batch in self._batches:
             yield batch
+
+    def archived(self) -> int:
+        self._require()
+        return self._archived
 
 
 def unwritten() -> Power:
@@ -715,3 +722,12 @@ def test_newest_first_streams_and_pages_rows_newest_first() -> None:
     assert stream.index("message 4") < stream.index("message 3")
     assert older.index("message 2") < older.index("message 1")
     assert 'hx-swap="beforeend"' in older
+
+
+def test_the_log_page_says_how_much_history_it_holds() -> None:
+    current = client(journal=FakeJournal()).get("/logs").text
+    archived = client(journal=FakeJournal(archived=3)).get("/logs").text
+
+    assert "This boot only" in current
+    assert "With 3 earlier boots archived at shutdown." in archived
+    assert "A crash or a power cut leaves no archive." in archived

@@ -847,7 +847,9 @@ Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent
+    /var/lib/briefing-agent, \
+    /usr/bin/install -d -o root -g systemd-journal -m 2750 \
+    /var/lib/home-platform-journal
 Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
@@ -862,6 +864,9 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
+    /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
@@ -884,6 +889,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable journal-archive.service, \
+    /usr/bin/systemctl reenable journal-archive.service, \
+    /usr/bin/systemctl disable journal-archive.service, \
+    /usr/bin/systemctl start journal-archive.service, \
+    /usr/bin/systemctl stop journal-archive.service, \
+    /usr/bin/systemctl restart journal-archive.service, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \

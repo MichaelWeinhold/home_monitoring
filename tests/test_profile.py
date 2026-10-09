@@ -70,6 +70,7 @@ def test_production_paths_are_unchanged() -> None:
     places = layout(Profile.PRODUCTION)
 
     assert places.state == Path("/var/lib/briefing-agent")
+    assert places.journal == Path("/var/lib/home-platform-journal")
 
 
 def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,6 +81,7 @@ def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert places.state == Path(r"C:\Users\someone\AppData\Local") / "home_monitoring"
     assert "var" not in places.state.parts
+    assert places.journal.parent == places.state
 
 
 def test_the_user_directory_follows_the_operating_system(monkeypatch: pytest.MonkeyPatch) -> None:

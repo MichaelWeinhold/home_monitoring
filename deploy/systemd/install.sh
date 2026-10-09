@@ -5,19 +5,24 @@ UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
+ARCHIVE_UNIT="journal-archive.service"
 TARGET="home-monitoring.target"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
 STATE_DIR="/var/lib/briefing-agent"
+JOURNAL_DIR="/var/lib/home-platform-journal"
+JOURNAL_GROUP="systemd-journal"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
+ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
 STAGED_UNIT="$STAGE_DIR/$UNIT"
 STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
+STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
@@ -36,7 +41,7 @@ note() {
 }
 
 stage() {
-    sed -e "s|__ROOT__|$ROOT|g" -e "s|__STATE_DIR__|$STATE_DIR|g" "$HERE/$1" >"$2"
+    sed -e "s|__ROOT__|$ROOT|g" -e "s|__STATE_DIR__|$STATE_DIR|g" -e "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" "$HERE/$1" >"$2"
     if grep -qE '__[A-Z_]+__' "$2"; then
         rm -f "$2"
         fail "$1 still holds a placeholder this script does not substitute"
@@ -140,7 +145,7 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT" "$SLEEP_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$SLEEP_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
@@ -150,7 +155,7 @@ for name in "$UNIT" "$UI_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER"; do
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$SLEEP_TIMER"; do
+for name in "$UNIT" "$UI_UNIT" "$SLEEP_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -167,6 +172,12 @@ if grep -q "^User=" "$HERE/$SLEEP_UNIT"; then
 ADR 0008 D2 keeps that privilege in a root unit and out of the web process."
 fi
 
+if grep -q "^PartOf=" "$HERE/$ARCHIVE_UNIT"; then
+    fail "$ARCHIVE_UNIT is PartOf= a target. Its work is in ExecStop=, so stopping that target
+would archive the journal then, and the shutdown that follows would find the unit already
+stopped and archive nothing."
+fi
+
 grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
     || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
@@ -178,6 +189,10 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/platform-ui " "$HERE/$UI_UNIT" \
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
+
+grep -q "^ExecStop=__ROOT__/.venv/bin/journal-archive " "$HERE/$ARCHIVE_UNIT" \
+    || fail "$ARCHIVE_UNIT does not stop through the entry point this script builds at
+$ARCHIVE_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
@@ -202,6 +217,8 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
 per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
+    check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
 the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
@@ -227,6 +244,10 @@ sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" \
     || fail "sudo refused install -d for $STATE_DIR, which the allowlist pins argument for
 argument. See $ALLOWLIST"
 
+sudo -n install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR" \
+    || fail "sudo refused install -d for $JOURNAL_DIR, which the allowlist pins argument for
+argument. See $ALLOWLIST"
+
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
 stage "$TARGET" "$STAGED_TARGET"
@@ -234,6 +255,7 @@ stage "$UNIT" "$STAGED_UNIT"
 stage "$UI_UNIT" "$STAGED_UI_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
+stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -247,7 +269,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system
     || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
     || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
-rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER"
+sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/system/$ARCHIVE_UNIT" \
+    || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
+rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
+    "$STAGED_ARCHIVE_UNIT"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -262,6 +287,8 @@ sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
 because starting it by hand is a halt. See $ALLOWLIST"
+sudo -n systemctl reenable "$ARCHIVE_UNIT" \
+    || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 sudo -n systemctl restart "$UNIT" \
@@ -270,13 +297,16 @@ sudo -n systemctl restart "$UI_UNIT" \
     || fail "sudo refused systemctl restart $UI_UNIT. See $ALLOWLIST"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
+sudo -n systemctl start "$ARCHIVE_UNIT" \
+    || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
+in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
 sleep 3
-for name in "$TARGET" "$UNIT" "$UI_UNIT" "$SLEEP_TIMER"; do
+for name in "$TARGET" "$UNIT" "$UI_UNIT" "$SLEEP_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT and $SLEEP_TIMER installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $SLEEP_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

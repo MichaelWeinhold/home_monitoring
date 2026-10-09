@@ -454,6 +454,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
     units = platform_units()
     assert units == [
         "briefing-agent.service",
+        "journal-archive.service",
         "pi-sleep.service",
         "pi-sleep.timer",
         "platform-ui.service",

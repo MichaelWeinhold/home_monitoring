@@ -157,11 +157,11 @@ def entry_points(root: PurePosixPath) -> list[str]:
     found: list[str] = []
     for unit in sorted(UNIT_DIRECTORY.glob("*.service")):
         body = unit.read_text(encoding="utf-8")
+        if f"User={SERVICE_USER}" not in body.splitlines():
+            continue
         started = EXEC_START.search(body)
         if started is None:
             raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
-        if f"User={SERVICE_USER}" not in body.splitlines():
-            continue
         found.append(started.group(1).replace(ROOT_PLACEHOLDER, str(root)))
     return found
 

@@ -1,0 +1,24 @@
+[Unit]
+Description=Archive the volatile journal at every orderly shutdown
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+After=systemd-journald.service local-fs.target
+RequiresMountsFor=__JOURNAL_DIR__
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Group=briefing
+WorkingDirectory=__ROOT__
+Environment=HOME_PLATFORM_PROFILE=production
+ExecStop=__ROOT__/.venv/bin/journal-archive run
+TimeoutStopSec=60
+LogRateLimitIntervalSec=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+ReadWritePaths=__JOURNAL_DIR__ /run/systemd/journal
+
+[Install]
+WantedBy=home-monitoring.target

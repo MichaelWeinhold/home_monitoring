@@ -13,11 +13,13 @@ UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
+ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
 TARGET = DEPLOY / "home-monitoring.target"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
 TRIGGERED = (SLEEP_UNIT.name,)
-INSTALLED = (UNIT, UI_UNIT, SLEEP_UNIT, SLEEP_TIMER, TARGET)
+STOPPED = (ARCHIVE_UNIT.name,)
+INSTALLED = (UNIT, UI_UNIT, SLEEP_UNIT, SLEEP_TIMER, ARCHIVE_UNIT, TARGET)
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
@@ -76,7 +78,7 @@ def test_nothing_is_staged_in_tmp(script: str) -> None:
 
 
 def test_the_entry_point_it_demands_is_the_one_that_unit_starts(script: str) -> None:
-    demanded = re.findall(r'grep -q "\^(ExecStart=\S+) " "\$HERE/(\$\w+)"', script)
+    demanded = re.findall(r'grep -q "\^(Exec(?:Start|Stop)=\S+) " "\$HERE/(\$\w+)"', script)
 
     assert len(demanded) == len(SERVICES)
     for line, variable in demanded:
@@ -174,7 +176,7 @@ def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> No
 def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: str) -> None:
     reenabled = set(re.findall(r'sudo -n systemctl reenable "\$(\w+)"', script))
 
-    assert reenabled == {"UNIT", "UI_UNIT", "SLEEP_TIMER", "TARGET"}
+    assert reenabled == {"UNIT", "UI_UNIT", "SLEEP_TIMER", "ARCHIVE_UNIT", "TARGET"}
     assert not re.search(r'sudo -n systemctl enable "', script)
 
 
@@ -182,7 +184,8 @@ def test_the_target_wants_every_unit_and_nothing_wants_multi_user_twice(script: 
     target = named(script, "TARGET")
     for path in SERVICES + TIMERS:
         body = path.read_text(encoding="utf-8")
-        assert f"PartOf={target}" in body.splitlines(), path.name
+        partof = f"PartOf={target}" in body.splitlines()
+        assert partof is (path.name not in STOPPED), path.name
         assert "WantedBy=multi-user.target" not in body, path.name
         if path.name in TRIGGERED:
             assert "[Install]" not in body, path.name
@@ -252,3 +255,30 @@ def test_only_the_ui_may_read_the_journal(services: dict[str, str]) -> None:
 
     assert readers == {UI_UNIT.name}
     assert "SupplementaryGroups=systemd-journal" in UI_UNIT.read_text(encoding="utf-8").splitlines()
+
+
+def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -> None:
+    lines = ARCHIVE_UNIT.read_text(encoding="utf-8").splitlines()
+
+    assert "Type=oneshot" in lines
+    assert "RemainAfterExit=yes" in lines
+    assert not any(line.startswith("ExecStart=") for line in lines)
+    assert any(line.startswith("ExecStop=__ROOT__/.venv/bin/journal-archive ") for line in lines)
+    assert "After=systemd-journald.service local-fs.target" in lines
+    assert not any(line.startswith(("PartOf=", "User=")) for line in lines)
+    assert "Group=briefing" in lines
+    assert 'sudo -n systemctl start "$ARCHIVE_UNIT"' in script
+    assert 'systemctl restart "$ARCHIVE_UNIT"' not in script
+
+
+def test_the_archive_writes_only_the_directory_the_install_creates(script: str) -> None:
+    writable = [
+        line.removeprefix("ReadWritePaths=").split()
+        for line in ARCHIVE_UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ReadWritePaths=")
+    ]
+
+    assert writable == [["__JOURNAL_DIR__", "/run/systemd/journal"]]
+    assert 'install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
+    assert named(script, "JOURNAL_DIR") == "/var/lib/home-platform-journal"
+    assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script

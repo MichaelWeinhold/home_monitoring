@@ -368,17 +368,40 @@ no `StandardOutput=append:…` on either unit, and `LogRateLimitIntervalSec=0` o
 `tests/test_install_script.py` asserts them over every unit file, so a third unit cannot
 land without them. The third setting is `journald.conf`, which no deploy touches.
 
-- [ ] ⚠️ **The premise of this item was wrong, measured 2026-10-07 under #18.** There is no
-      Log2Ram on this Pi — `systemctl is-enabled log2ram` answers `not-found` and
-      `findmnt /var/log` puts it on `/dev/mmcblk0p2`, the SD card. What makes the journal
-      volatile is the vendor drop-in
-      `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, which sets
-      `Storage=volatile`: `journalctl --header` reports the active file as
-      `/run/log/journal/<machine-id>/system.journal`, `/var/log/journal` is empty, and
-      `journalctl --list-boots` lists exactly **one** boot however many there have been. So
-      the knob is `RuntimeMaxUse=` and not `SystemMaxUse=`, and the question underneath it is
-      whether the log views of ADR 0005 may lose their whole history at every boot — which is
-      **#196**, where it is decided. → ADR 0008, *Consequences*.
+**Decided under #196: `journald.conf` is left alone, so there is no step here.** The journal
+stays `Storage=volatile`. The vendor drop-in
+`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf` sets it. There is no Log2Ram on
+this Pi (`systemctl is-enabled log2ram` answers `not-found`, measured 2026-10-07 under #18), so
+the earlier premise of this item was wrong. The history that a volatile journal loses at every
+boot is kept by `journal-archive.service` instead. That unit arrives with a deploy and copies the
+rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown.
+→ `docs/adr/0011-journal-archive-at-shutdown.md`.
+
+- [ ] **One reboot shows that the archive works, after the first deploy that carries it.** Two
+      things in ADR 0011 are reasoned and not measured: that `journalctl --sync` and `--rotate`
+      work under the unit's confinement, and that `ExecStop=` runs before journald stops. One
+      reboot settles both:
+
+      ```bash
+      systemctl is-active journal-archive.service
+      sudo reboot
+      ls -l /var/lib/home-platform-journal
+      journalctl --directory=/var/lib/home-platform-journal/<boot-id> --list-boots
+      HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
+      ```
+
+      The first line must say `active`, from before the reboot. After it, the directory holds
+      exactly one 32-hex boot ID, owned `root:systemd-journal` with files at `0640`.
+      `--list-boots` names that boot, and the Logs page in the platform UI says "With 1 earlier
+      boot archived at shutdown". `/var/log/journal` must still be empty. If the directory is
+      empty instead, the archive failed, and its error went down with the boot. In that case run
+      `sudo systemctl stop journal-archive.service` and then read
+      `journalctl -u journal-archive.service`, which shows the same run while the journal is
+      still live.
+- [ ] **Size a real day's journal.** ADR 0011 D5 keeps 14 boots and 256 MB, and both numbers
+      are placeholders. Read the `bytes` that `journal-archive check-config` reports after a
+      few nights, and change the constants in `home_platform.journal.archive` if they are far
+      off.
 
 ## LLM providers
 
@@ -847,7 +870,9 @@ Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
     /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent
+    /var/lib/briefing-agent, \
+    /usr/bin/install -d -o root -g systemd-journal -m 2750 \
+    /var/lib/home-platform-journal
 Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
@@ -862,6 +887,9 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
+    /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
@@ -884,6 +912,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable journal-archive.service, \
+    /usr/bin/systemctl reenable journal-archive.service, \
+    /usr/bin/systemctl disable journal-archive.service, \
+    /usr/bin/systemctl start journal-archive.service, \
+    /usr/bin/systemctl stop journal-archive.service, \
+    /usr/bin/systemctl restart journal-archive.service, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \
@@ -1162,6 +1196,15 @@ before any install whose point is to prove an entry matches. → #162.
       warm timestamp satisfies `sudo -n` whatever the file says. The resolved list must carry the
       two `install` targets and the six `pi-sleep.timer` verbs, and **no** line naming
       `pi-sleep.service` after a `systemctl` verb.
+- [ ] Re-install it with what #196 added, by the same route and **before** the promotion that
+      carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
+      `BRIEFING_DIRS`, the `journal-archive.service` install in `BRIEFING_UNIT`, and its six
+      verbs in `BRIEFING_CTL`. A deploy against the older file stops at that `install -d`,
+      before any unit is staged. If both this item and the one above are still open, one
+      reinstall from the current block settles both. `sudo -n -l | grep journal` must then show
+      the directory, the unit install and the six verbs. Unlike `pi-sleep.service`, this unit
+      may be started and stopped by hand. A stop runs one archive and nothing worse, which
+      `docs/adr/0011-journal-archive-at-shutdown.md` D2 relies on.
 
 ### 2. Removing blanket passwordless root
 

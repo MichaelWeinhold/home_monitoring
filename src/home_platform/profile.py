@@ -9,6 +9,7 @@ ENV_KEY: Final = "HOME_PLATFORM_PROFILE"
 APPLICATION: Final = "home_monitoring"
 PRODUCTION_SYSTEM: Final = "Linux"
 PRODUCTION_STATE: Final = Path("/var/lib/briefing-agent")
+PRODUCTION_JOURNAL: Final = Path("/var/lib/home-platform-journal")
 
 
 class ProfileError(RuntimeError):
@@ -27,6 +28,7 @@ class Profile(StrEnum):
 @dataclass(frozen=True, slots=True)
 class Layout:
     state: Path
+    journal: Path
 
 
 def resolve(value: str | None = None) -> Profile:
@@ -61,5 +63,5 @@ def user_base() -> Path:
 
 def layout(profile: Profile) -> Layout:
     if profile.is_production:
-        return Layout(PRODUCTION_STATE)
-    return Layout(user_base())
+        return Layout(PRODUCTION_STATE, PRODUCTION_JOURNAL)
+    return Layout(user_base(), user_base() / "journal")

@@ -210,10 +210,14 @@ enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=producti
 profile before installing anything — so the pre-install check exercises the same paths
 the running unit will. Two long-running services, `briefing-agent.service` and
 `platform-ui.service`, both `After=network-online.target`, and one root oneshot,
-`pi-sleep.service`, fired every minute by `pi-sleep.timer`. All four are grouped by
-`home-monitoring.target`, which is the unit `install.sh` enables into `multi-user.target` —
-ADR 0001 D3. Each is `PartOf=` the target, so one `systemctl stop` on it takes the stack
-down. Nothing depends on `mosquitto` today; when the MQTT signal source lands, the agent
+`pi-sleep.service`, fired every minute by `pi-sleep.timer`. A fifth unit,
+`journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
+volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
+(ADR 0011). All five are grouped by `home-monitoring.target`, which is the unit `install.sh`
+enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
+`systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
+of the target would archive at that moment, and the real shutdown after it would then archive
+nothing. Nothing depends on `mosquitto` today; when the MQTT signal source lands, the agent
 will.
 
 **The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
@@ -237,9 +241,10 @@ root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
 under `/sys` that root owns.
 
 **The UI reads the journal, and it is the only unit that may.** Its log view runs
-`journalctl` as a subprocess — never a shell — for this boot and the platform units only,
-named once in `home_platform.ui.journal.UNITS` and held equal to the `.service` files by a
-test. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
+`journalctl` as a subprocess — never a shell — for the platform units only, named once in
+`home_platform.journal.records.UNITS` and held equal to the `.service` files by a test. A page
+read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
+The live tail follows this boot alone, because nothing else is still being written. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
 `SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
 SSE with the last cursor of each batch as the event id (D4), paged backwards with

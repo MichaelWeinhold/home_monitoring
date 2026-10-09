@@ -6,12 +6,13 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
+from home_platform.journal.records import Entry, JournalError
 from home_platform.profile import Profile
 from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Schedule, Weekday, Window, loaded
 from home_platform.ui.app import build_app
 from home_platform.ui.identity import HEADER
-from home_platform.ui.journal import Entry, Filter, JournalError
+from home_platform.ui.journal import Filter
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 
@@ -32,6 +33,9 @@ class NoJournal:
 
     def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]:
         raise JournalError("no journal in this test")
+
+    def archived(self) -> int:
+        return 0
 
 
 class Halts:

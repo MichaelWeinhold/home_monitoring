@@ -18,7 +18,7 @@
 
   document.addEventListener("change", function (event) {
     var control = event.target;
-    if (control instanceof HTMLSelectElement && control.dataset.apply === "change" && control.form) {
+    if ((control instanceof HTMLSelectElement || control instanceof HTMLInputElement) && control.dataset.apply === "change" && control.form) {
       apply(control.form);
     }
   });

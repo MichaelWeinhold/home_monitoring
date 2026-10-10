@@ -739,13 +739,53 @@ def test_the_filter_bar_shows_the_active_filter() -> None:
     assert "filters.js" in text
 
 
-def test_without_a_level_the_direction_is_disabled_and_nothing_is_reset() -> None:
+def test_without_a_level_there_is_no_direction_and_nothing_is_reset() -> None:
     text = client().get("/logs").text
 
-    assert 'aria-label="Include" data-apply="change" disabled' in text
+    assert 'name="include"' not in text
     assert "<summary>All units</summary>" in text
     assert "<summary>Any time</summary>" in text
     assert 'class="reset"' not in text
+
+
+@pytest.mark.parametrize(
+    ("include", "title", "checked"),
+    [("severe", "And more severe", ""), ("mild", "And less severe", " checked")],
+)
+def test_with_a_level_the_direction_is_an_icon_toggle(
+    include: str, title: str, checked: str
+) -> None:
+    text = client().get("/logs", params={"level": "warning", "include": include}).text
+
+    assert f'<label class="toggle" title="{title}">' in text
+    assert (
+        f'name="include" value="mild" aria-label="And less severe" data-apply="change"{checked}>'
+        in text
+    )
+    assert text.count("<select") == 1
+
+
+@pytest.mark.parametrize(
+    ("params", "title", "checked"),
+    [({}, "Oldest first", ""), ({"order": "newest"}, "Newest first", " checked")],
+)
+def test_the_order_is_an_icon_toggle(params: dict[str, str], title: str, checked: str) -> None:
+    text = client().get("/logs", params=params).text
+
+    assert f'<label class="toggle" title="{title}">' in text
+    assert (
+        f'name="order" value="newest" aria-label="Newest first" data-apply="change"{checked}>'
+        in text
+    )
+    assert text.count("<select") == 1
+
+
+def test_an_unchecked_toggle_falls_back_to_the_default() -> None:
+    journal = FakeJournal()
+
+    client(journal=journal).get("/logs", params={"level": "warning"})
+
+    assert journal.filters == [Filter(level=Priority.WARNING)]
 
 
 def test_newest_first_puts_the_newest_row_on_top_and_older_pages_below() -> None:

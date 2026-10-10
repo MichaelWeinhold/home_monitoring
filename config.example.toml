@@ -55,7 +55,7 @@ horizon_days = 2
 # name = "pi-health"
 # type = "mqtt"
 # enabled = false
-# topic = "home/+/health/#"
+# topic = "home/system/+/status"
 
 # ── Triage ──────────────────────────────────────────────────
 # Rules run before the LLM and are free. They cut LLM volume by ~70%.

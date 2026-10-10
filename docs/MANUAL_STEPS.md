@@ -37,8 +37,11 @@ only path.
 
 ## Telegram
 
-- [ ] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
-      Use a **separate bot** from the platform notifier's — see below.
+- [x] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
+      Use a **separate bot** from the platform notifier's — see below. Evidenced rather
+      than recorded at the time: the agent sends `READY=1` only once Telegram answers
+      (#248), and it has been ready on every deploy since — *When the Pi went silent* has
+      one that waited on it.
 - [ ] Send the new bot a message, then read your numeric chat ID from
       `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
 - [ ] BotFather → `/setcommands` for the bot:
@@ -57,13 +60,17 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-- [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
-- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes.
+- [x] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
+- [x] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
+      chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
+      when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
+      Pi*, section 1.
 - [ ] BotFather → `/setprivacy` → **Enable**.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
-- [ ] Verify without sending anything: `uv run platform-notifier check-config`. It
-      prints the broker, the chat and the topic, and never the token.
+- [x] Verify without sending anything: `uv run platform-notifier check-config`. It
+      prints the broker, the chat and the topic, and never the token. `install.sh` runs it
+      under the production profile on every deploy, and the 2026-10-09 deploy of `df5adef`
+      passed it.
 
 ## MQTT broker
 
@@ -148,10 +155,12 @@ never that the broker would accept it.
       one account live in two files, and nothing reconciles them automatically. Done on
       2026-10-07 by reading the password out of `.env` rather than choosing one, so the two
       halves cannot disagree — the next subsection has the command.
-- [ ] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
+- [x] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
       three times while blanket passwordless `sudo` is being removed, and an install that
       stops here fails for a missing credential rather than for the allowlist being wrong,
-      which is a confusing way to find out either one.
+      which is a confusing way to find out either one. That section was applied on
+      2026-10-06 with all three deploys completing, and `check-broker` accepted the account
+      on 2026-10-07 and again on 2026-10-09.
 
 Setting the credential this far ahead was free, which is the whole reason it went first:
 with `allow_anonymous true` and no password file, mosquitto accepted a client that offered
@@ -259,7 +268,9 @@ Measured on the Pi on 2026-10-08, which is why none of this is urgent:
   which still only warns.
 - `unattended-upgrades` is not installed. `apt-daily-upgrade.timer` is enabled, but without
   that package it installs nothing, so a new mosquitto arrives only through an `apt upgrade`
-  typed by the operator.
+  typed by the operator. ⚠️ **Since 2026-10-10 the package is installed** (*Security
+  updates*, below), and that conclusion still holds only because its policy blacklists
+  `mosquitto`. Taking the blacklist out puts the broker back on the timer.
 - `id mosquitto` is `uid=110(mosquitto) gid=116(mosquitto) groups=116(mosquitto)`, and
   `/etc/mosquitto` is `root:root 0755`.
 - The broker logs to `/var/log/mosquitto/mosquitto.log`, `0600 mosquitto`. Read from the
@@ -323,6 +334,15 @@ one component whose entire job is to be trusted.
       ```
       Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
       through the same check. → *The password file's ownership, settled under #213*.
+- [ ] **Lengthen the `platform` password, in this same sitting.** Measured on 2026-10-09
+      under #195: it is **8 characters**. On loopback that is unreachable by anything not
+      already on the host; the `listener` line is what turns it into a LAN-guessable
+      secret, which is why it belongs here and not in its own issue.
+      `sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "<new password>"` — without
+      `-c`, which would truncate the file — then update `MQTT_USERNAME` / `MQTT_PASSWORD`
+      in `.env` and confirm with `check-broker` **before** `lan.conf` goes on. ⚠️ Changing
+      it without updating `.env` locks every platform service out, loopback included.
+      → ADR 0012 D6.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`. Only this step takes the broker off
       loopback, and it is deliberately the last one. `allow_anonymous false` and
       `password_file` are already in `auth.conf`, so this file adds the two that are not:
@@ -377,7 +397,7 @@ boot is kept by `journal-archive.service` instead. That unit arrives with a depl
 rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown.
 → `docs/adr/0011-journal-archive-at-shutdown.md`.
 
-- [ ] **One reboot shows that the archive works, after the first deploy that carries it.** Two
+- [x] **One reboot shows that the archive works, after the first deploy that carries it.** Two
       things in ADR 0011 are reasoned and not measured: that `journalctl --sync` and `--rotate`
       work under the unit's confinement, and that `ExecStop=` runs before journald stops. One
       reboot settles both:
@@ -391,13 +411,22 @@ rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderl
       ```
 
       The first line must say `active`, from before the reboot. After it, the directory holds
-      exactly one 32-hex boot ID, owned `root:systemd-journal` with files at `0640`.
-      `--list-boots` names that boot, and the Logs page in the platform UI says "With 1 earlier
-      boot archived at shutdown". `/var/log/journal` must still be empty. If the directory is
+      one 32-hex boot ID for every orderly shutdown since the deploy, owned
+      `root:systemd-journal` with files at `0640`. `--list-boots` names each of those boots, and
+      the Logs page in the platform UI says "With N earlier boot(s) archived at shutdown" with
+      the same N. `/var/log/journal` must still be empty. If the directory is
       empty instead, the archive failed, and its error went down with the boot. In that case run
       `sudo systemctl stop journal-archive.service` and then read
       `journalctl -u journal-archive.service`, which shows the same run while the journal is
       still live.
+
+      **Done 2026-10-09, on three boots rather than one.** Four of the readings are under
+      *Two operator power cycles later the same day* below. The fifth was the Logs page, and the
+      owner read it in the UI: "With 3 earlier boots archived at shutdown." `check-config` under
+      the production profile agreed, with `archived 3 boots, 25165824 bytes`, which is 3 × 8 MiB,
+      and retention `14 boots, 256 MB`. The third directory, `ff9113e0…29e6`, is the boot that
+      halted at 20:40:00 in #209's end-to-end run. So `ExecStop=` runs on a scheduled halt as
+      well as on a reboot, which settles the second assumption in #196.
 - [ ] **Size a real day's journal.** ADR 0011 D5 keeps 14 boots and 256 MB, and both numbers
       are placeholders. Read the `bytes` that `journal-archive check-config` reports after a
       few nights, and change the constants in `home_platform.journal.archive` if they are far
@@ -632,8 +661,8 @@ can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
 **`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
 creates the service account, lets it into the checkout, sets `.env` to
-`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and log
-directories with the right owner, and keeps the Python interpreter out of a home directory
+`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and journal
+archive directories with the right owner, and keeps the Python interpreter out of a home directory
 by pointing `UV_PYTHON_INSTALL_DIR` at `/opt/uv/python`. ⚠️ That last one is not
 cosmetic: this project pins Python 3.12 and Debian 13 ships 3.13, so `uv` downloads its own
 interpreter — by default under `~/.local/share/uv/`, where the service account cannot reach
@@ -789,6 +818,39 @@ Two things follow, and only two:
       So four things are now observed in production rather than reasoned: the enactor reads the
       schedule path, an absent file means **never sleep** (ADR 0008 D6), the window evaluation
       runs, and the minutely timer fires. `wakealarm` read back empty and nothing was armed.
+
+- [x] **What `install.sh`'s validation can and cannot say about the schedule, settled under
+      #289 on 2026-10-09.** The installer runs `pi-sleep check-config` as the **operator**, and
+      `/var/lib/briefing-agent/sleep-schedule.json` belongs to `briefing` — so that read fails
+      with `[Errno 13] Permission denied` on every deploy, not now and then. Measured at 21:19
+      on `production` `dd78f66`, hours after the window in the next item halted and woke the
+      board.
+
+      Until #289 it printed `window      none — the host never sleeps`, because the CLI rendered
+      the schedule through the same swallow the enactor uses (ADR 0008 D6's inert default) and
+      the reason went into an `info` log line instead. With a window configured that was the
+      opposite of the truth, which is the failure that matters: somebody promotes, reads it, and
+      is surprised when the board halts that night. It now says what it does not know:
+
+      ```
+      window      unknown — /var/lib/briefing-agent/sleep-schedule.json could not be read: [Errno 13] Permission denied: '/var/lib/briefing-agent/sleep-schedule.json'
+      now         unknown — the enactor reads that file as root, this reader could not
+      ```
+
+      ⚠️ **That is not a reason to stop a deploy, and `install.sh` does not stop.**
+      `check-config` still exits `0`: the enactor reads the file correctly as root, and the
+      schedule is runtime state that no release contains. What still exits `2` is what a release
+      can be wrong about — `[briefing] send_at` unreadable in `config.toml`, or a window that
+      covers the briefing. → ADR 0008 D10.
+
+      **Do not widen the file's mode, and do not put the operator in group `briefing`, to make
+      the line go away.** That trades who may read platform state for a tidier message. To see
+      the window as a person, run the check as root, which needs the operator at the keyboard
+      because no `sudo` entry pins it:
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      ```
 
 - [x] **`pi-sleep.timer` slept and woke the board on its own, end to end. Done 2026-10-09,
       halted 20:40:00 and back at 20:47:14 CEST**, on `production` `df5adef`. What the
@@ -1074,9 +1136,9 @@ What makes the order safe was measured on 2026-10-01, before anything was applie
 ### 1. The sudoers allowlist
 
 `deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
-matches the exact argument vector, so argument order in the script is load-bearing, each unit
-has to be spelled in full — `briefing-agent.service`, `platform-ui.service` and the
-`home-monitoring.target` that groups them — and the checkout path has to be the real one.
+matches the exact argument vector, so argument order in the script is load-bearing, every unit
+has to be spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout
+path has to be the real one.
 `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
 token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
@@ -1191,15 +1253,15 @@ Nine things about that file are deliberate:
   `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
   this entry must survive the allowlist, or checks 5 and 6 become unaskable.
 - **No wildcard on a `systemctl` verb, and none on a unit name.** `systemctl edit` opens an
-  editor as root, so the verbs are listed one by one, and each of the three unit names is
-  written out beside each verb rather than globbed. `start`, `stop` and `disable` are there
+  editor as root, so the verbs are listed one by one, and each unit name is written out
+  beside each verb rather than globbed. `start`, `stop` and `disable` are there
   because the **Change** set in `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent
   run them outside `install.sh`. `reenable` is there because `enable` alone cannot move a unit
   between targets: `briefing-agent.service` was `WantedBy=multi-user.target` and is now
   `WantedBy=home-monitoring.target`, and `enable` adds the new symlink without removing the old
   one, which would leave the agent started twice over at boot. → #60.
 - **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
-  stages all three substituted files in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
+  stages every substituted file in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
   in `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
   creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
   and the `sudo install` that copies it, and root then installs that unit. That the staged path
@@ -1445,8 +1507,9 @@ before any install whose point is to prove an entry matches. → #162.
       each for `pi-sleep.timer` and `journal-archive.service`,
       `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm`, and **no** `systemctl` verb naming
       `pi-sleep.service` and **no** `halt`, `poweroff`, `reboot` or `shutdown` anywhere.
-      ⚠️ `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
-      `sudo -n` remains gated by this file — section 2 below is still owed.
+      `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
+      `sudo -n` remains gated by this file — which is the state section 2 below left on
+      purpose.
 - [x] **Settled by the same 2026-10-09 10:56 reinstall as the item above**, which is what that
       item's last paragraph says should happen. Re-installed with what #196 added, by the same
       route and **before** the deploy that carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
@@ -1551,11 +1614,11 @@ before any install whose point is to prove an entry matches. → #162.
 
 This is the half that can lock the deploy path out, so each step ends in evidence.
 
-**What counts as a healthy deploy here, because `install.sh`'s own gate is not enough.** That
-gate is `sleep 3` and then `systemctl is-active --quiet`, which samples once: a unit that reaches
-`active` and dies at second four passes it. It is not fooled by a unit that is already looping —
-`is-active` exits 3 for `activating`, `inactive` and `failed` alike — but it cannot see a unit
-that fails just after it looked. Readiness instead of liveness is #93's to build. Until then the
+**What counts as a healthy deploy here, because `install.sh`'s own gate was not enough.** When
+this section was applied, that gate was `sleep 3` and then `systemctl is-active --quiet`, which
+samples once: a unit that reaches `active` and dies at second four passes it. Since #248 every
+long-running unit is `Type=notify` and `install.sh`'s `systemctl restart` waits for `READY=1`,
+which is readiness rather than liveness. A unit can still fail after it was ready, so the
 evidence for every deploy below is `NRestarts`, read before and after:
 
 ```bash
@@ -1715,14 +1778,14 @@ which is the intended effect of the order these three sections are in and not a 
   `(ALL:ALL) ALL` survives behind a password and only the deploy path is passwordless. That
   is the intended effect.
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
-  the deploy path. #60's UI unit is the first one this will apply to.
+  the deploy path. Every unit since `platform-ui.service` has needed one.
 
 ### polkit, measured under #7 on 2026-10-09
 
 ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.
 This is the measurement it was accepted on. **Nothing was left installed**: the rule file was in
-place for the length of one script run and removed by the same script. Installing it for real is
-its own issue under #7.
+place for the length of one script run and removed by the same script. It was installed for
+real under #249, through `install.sh` — the `BRIEFING_POLKIT` item in section 1 above.
 
 **Read-only, run over the non-interactive `ssh`:**
 
@@ -1835,6 +1898,244 @@ vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subje
 halt; the units started before NTP corrected the clock, so their wall-clock start time is the
 previous halt's. → ADR 0008 D8, ADR 0010 D2.
 
+## The 2026-10-09 audit readings
+
+Taken under #195 between 20:25 and 20:40 CEST, from one laptop on the home network, with
+`scripts/pi_preflight.py` **7/7** immediately beforehand. **Nothing was changed.** The
+decisions these readings carry are `docs/adr/0012-host-security-posture.md`; what is here
+is the record, so a later session can re-run a command rather than believe this file.
+
+⚠️ **The baseline was a stopped one.** Check 7 reported `restarts=0` on all six units,
+which reads as six healthy units: `briefing-agent.service` was `enabled inactive/dead`,
+stopped from the UI's unit control at 20:20:13 by the operator. No reading below depends on
+the agent running.
+
+- [x] **One Ask, run on an explicit yes.** `apt` is in ADR 0004 D2's Ask set by name; this
+      form is read-only, installs nothing and prints no secret. Asked and answered on
+      2026-10-09, and recorded here because D2's second condition is the record and not
+      the permission:
+
+      ```bash
+      ssh rp5 'apt list --upgradable'
+      ```
+
+      **494 upgradable packages, 143 of them from a `*-security` suite** — `xz-utils`,
+      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip` among them. This is the
+      single largest finding in the audit. → ADR 0012 D2.
+
+- [x] **The listening set**, read with plain `/usr/bin/ss -tulnH` (no `sudo`, so no process
+      names). The identifications are from the unit list beside it, not from `ss`:
+
+      | Socket | What it is | Reachable from |
+      |---|---|---|
+      | `0.0.0.0:22`, `[::]:22` | `sshd` | the LAN and the tailnet |
+      | `0.0.0.0:111`, `[::]:111`, `:111/udp` ×2 | `rpcbind` — **removed**, #282 | **the LAN** |
+      | `0.0.0.0:5353/udp`, `*:5353/udp` | `avahi-daemon` | **the LAN** |
+      | `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
+      | `127.0.0.1:8080` | `platform-ui` | loopback only |
+      | `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
+      | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
+      | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
+      | `0.0.0.0:43599/udp`, `*:38369/udp` | `avahi-daemon` — identified under #282 | the LAN |
+      | `[fe80::…]:546/udp` | DHCPv6 client | link-local |
+
+      ⚠️ Compare this table at every promotion. A row nobody can account for is the
+      finding — `rpcbind` and Cockpit were both exactly that. → ADR 0012 D10.
+
+- [x] **Name the two unidentified UDP ports.** They are **`avahi-daemon`'s**, read on
+      2026-10-09 at 22:20 without `sudo`. ⚠️ **D4's group one was not the owner**: at 21:35,
+      after `cups-browsed`, `bluetooth` and `ModemManager` were purged, the two sockets were
+      still bound, renumbered by then to `0.0.0.0:56783` and `*:37276` (#283). **Nor was
+      `rpcbind`**: both survived its removal under #282. `/proc/net/udp` carries each
+      socket's owning uid, which `ss` without `-p` does not need root to report:
+
+      ```bash
+      ssh rp5 'grep -E ":(DDCF|919C|14E9) " /proc/net/udp /proc/net/udp6'   # 56783, 37276, 5353 in hex
+      ```
+
+      All four rows are uid **`101`**, which `getent passwd avahi` names, and their inodes
+      run `8836`–`8839` consecutively — the two `5353` sockets and these two were opened
+      together by the same process. So they are avahi's, they are expected, and
+      `avahi-daemon` stays (ADR 0012 D4). The port numbers move on every boot; the uid is
+      the reading to repeat.
+
+- [x] **`sshd` offers `publickey` and nothing else**, asked of the server rather than read
+      out of a file. All three refused with `Permission denied (publickey).`, exit 255:
+
+      ```bash
+      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
+      ssh -o BatchMode=yes -o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no rp5 true
+      ssh -o BatchMode=yes root@rasperypi5.local true
+      ```
+
+      `/etc/ssh/sshd_config.d/10-hardening.conf` is present, 77 bytes. ⚠️ `PermitRootLogin
+      no` as `sshd` parsed it was **not** re-measured — `sudo sshd -T` is outside the
+      allowlist — so it still rests on the 2026-10-06 reading in *3. `PasswordAuthentication
+      no`, and `PermitRootLogin no`*.
+
+- [x] **The broker enforces credentials.** `check-broker` in the production profile:
+
+      ```
+      profile     production
+      broker      localhost:1883
+      credential  platform, with a password of 8 characters
+      as platform accepted
+      anonymous   refused — MqttConnectError: [code:135] Not authorized
+      verdict     it enforces credentials, and this account is accepted
+      ```
+
+      `/etc/mosquitto/conf.d/` holds only `auth.conf` (`allow_anonymous false`,
+      `password_file /etc/mosquitto/passwd`) and the packaged `README`; `passwd` is
+      `root:mosquitto 0640`; **`/etc/mosquitto/acl` is absent** and no `listener` line
+      exists, so 1883 is loopback only. ⚠️ **The password is 8 characters**, which is a
+      precondition to fix before the LAN listener opens — see the box added to *Opening the
+      listener to the LAN*. → ADR 0012 D6.
+
+- [x] **No firewall, and nothing had ever decided against one.** `ufw` **not installed**;
+      `nftables` installed with `nftables.service` `disabled`/`inactive` and
+      `/etc/nftables.conf` present but unused; `fail2ban` not installed. ⚠️ The kernel
+      ruleset itself was **not** read — `sudo nft list ruleset` needs a password — so this
+      is a statement about the unit, not about the packet path. → ADR 0012 D9.
+
+- [x] **`rpcbind` is on the LAN because an NFS *client* package is installed.**
+      `apt-cache rdepends --installed rpcbind` names exactly one reverse dependency,
+      `nfs-common`; `findmnt -t nfs,nfs4` prints **nothing**; `nfs-kernel-server` is not
+      installed; `nfs-blkmap.service` is running. → ADR 0012 D3. ⚠️ True and incomplete:
+      `nfs-common` is itself a hard dependency of the desktop metapackage `rpd-common`,
+      which this reading did not look at. *nfs-common and rpcbind* below has what removing
+      it actually took.
+
+- [x] **The inherited desktop and peripheral stack.** `systemctl get-default` is
+      `graphical.target`. Running: `lightdm`, `cups`, `cups-browsed`, `bluetooth`,
+      `ModemManager`, `avahi-daemon`, `rpcbind`, `nfs-blkmap`, `udisks2`,
+      `accounts-daemon`, `wpa_supplicant`. Bluetooth adapter `hci0` is present; there is
+      **no** `ttyUSB*` device at all, so `ModemManager` manages nothing. ⚠️ `avahi-daemon`
+      is **load-bearing** — `rasperypi5.local` is mDNS, so the preflight's check 1 and
+      every `ssh rp5` at home go through it. → ADR 0012 D4. `cups-browsed`, `bluetooth`
+      and `ModemManager` were removed the same evening — *ModemManager, cups-browsed and
+      bluetooth* below. → #283.
+
+- [x] **The tailnet is single-owner**, which is the reading ADR 0004 D9 was owed. Three
+      nodes — `rasperypi5`, `macbook-pro-von-michi`, `iphone-13-mini` — **all**
+      `MichaelWeinhold@` with the same `UserID`, **no** `Tags` and **no** `ShareeNode` on
+      any of them. Peer keys expire 2027-04-04; **the Pi's `Self.KeyExpiry` is `None`**, so
+      key expiry is disabled for it. `tailscale serve status` publishes
+      `https://rasperypi5.taila0f772.ts.net` → `127.0.0.1:8080` and nothing else.
+      → ADR 0012 D8.
+
+- [x] **The 2026-09-30 credential backup is still there.**
+      `~/rasperypi-backup-20260930/`, mode `700`, four files at mode `600`: `env` (632
+      bytes), `deploy.env`, `radio-listener.env`, `radio-listener-q`. **Contents were not
+      read.** The matching box in *Retired from the Pi* below is still open nine days on.
+      → ADR 0012 D5. Deleted on 2026-10-09 under #286 — that box, ticked.
+
+- [x] **Host**: Debian 13 (trixie), `mosquitto` 2.0.21-1, `openssh-server` 1:10.0p1-7+deb13u1,
+      `tailscale` 1.102.5, `uv` 0.10.8. `/` at 22% of 58 GB. `/var/log/apt/history.log` is
+      **0 bytes**; `history.log.1.gz` is 2026-10-06 (the Cockpit purge) and
+      `history.log.2.gz` 2026-03-15. `/etc/apt/apt.conf.d/` holds `01autoremove`,
+      `20listchanges`, `20packagekit`, `70debconf` — **no** `20auto-upgrades`, and
+      `unattended-upgrades` is **not installed**, while `apt-daily.timer` and
+      `apt-daily-upgrade.timer` are both `enabled`. → ADR 0012 D2.
+
+## The 2026-10-10 update-policy readings
+
+Taken under #298 between 11:47 and 11:53 CEST, from one laptop on the home network, with
+`scripts/pi_preflight.py` **7/7** immediately beforehand. **Nothing was changed.** The
+decisions these readings carry are `docs/adr/0013-keeping-the-pi-up-to-date.md`; what is
+here is the record, so a later session can re-run a command rather than believe this file.
+
+- [x] **One Ask, run on an explicit yes.** `apt` and the file reads are in ADR 0004 D2's
+      Ask set; every form below is read-only, installs nothing and prints no secret. Asked
+      and answered on 2026-10-10, and recorded here because D2's second condition is the
+      record and not the permission. The package lists were the ones `sudo apt update` left
+      at 00:12, **eleven hours old** — `sudo apt update` is not in the sudoers allowlist
+      and a non-interactive `ssh` has no terminal for the password, so this session could
+      not refresh them.
+
+      ```bash
+      ssh rp5 'apt list --upgradable'
+      ssh rp5 'apt-get -s upgrade'
+      ssh rp5 'apt-get -s full-upgrade'
+      ssh rp5 'apt-cache policy'
+      ssh rp5 'apt-cache policy mosquitto'
+      ssh rp5 'apt-mark showhold'
+      ssh rp5 'cat /etc/apt/sources.list.d/raspi.sources'
+      ssh rp5 'cat /etc/apt/apt.conf.d/52home-monitoring'
+      ssh rp5 'cat /etc/default/rpi-eeprom-update'
+      ssh rp5 'cat /var/log/unattended-upgrades/unattended-upgrades.log'
+      ssh rp5 'zcat -f /var/log/apt/history.log*'
+      ssh rp5 'ls -l /var/lib/systemd/timers/*apt*'
+      ```
+
+- [x] **Pending**, as the lists stood:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **18**, of which **0** security and 12 `+rpt` — all `libcamera`, `pipewire` and `rpicam-apps` |
+      | `apt-get -s upgrade` | `0 upgraded, 0 newly installed, 0 to remove and 18 not upgraded` |
+      | `apt-get -s full-upgrade` | takes all 18, brings in `awb-nn` and others, removes `libcamera0.6` |
+      | `apt-mark showhold` | empty |
+      | `mosquitto` | `2.0.21-1` from `deb.debian.org trixie/main`, candidate the same, so it does not move |
+
+- [x] **The archives, which is the reading ADR 0013 D2 turns on.** The Raspberry Pi archive
+      publishes **one** suite, with no security label and no security codename:
+
+      ```
+      500 http://archive.raspberrypi.com/debian trixie/main arm64 Packages
+          release o=Raspberry Pi Foundation,a=stable,n=trixie,l=Raspberry Pi Foundation,c=main
+      ```
+
+      Debian publishes three — `trixie` (`v=13.7`, `l=Debian`), `trixie-updates`
+      (`a=stable-updates`, `l=Debian`) and `trixie-security` (`a=stable-security`,
+      `l=Debian-Security`) — and `trixie-backports` and `pkgs.tailscale.com`
+      (`o=Tailscale`) are configured as well. **So `security only` cannot be expressed
+      against the Raspberry Pi archive at all.** → ADR 0013 D2.
+
+- [x] **The policy and the timer.** `52home-monitoring` is as #281 wrote it. Two
+      `unattended-upgrades` runs have ever happened — 00:26:12 and 11:51:27 on 2026-10-10,
+      both `No packages found that can be upgraded unattended`.
+      `apt-daily-upgrade.timer`: `LAST Sat 2026-10-10 11:51:25`,
+      `NEXT Sun 2026-10-11 06:13:56`.
+
+- [x] **The attended cadence, from `/var/log/apt/history.log*`** — every `apt` invocation
+      since 2025-12-12. `apt upgrade` ran on **2026-03-15 10:59** and then not again until
+      **2026-10-10 00:12**: **209 days**. The only other upgrade of any kind is
+      `packagekit role='update-packages'` on 2025-12-12 17:50. → ADR 0013 D1, the
+      measurement the whole decision rests on.
+
+- [x] **Firmware.** `rpi-eeprom` is `28.33-1` and the EEPROM is not:
+
+      ```
+      Skipping automatic bootloader upgrade. current 1765222194 >= min 1746713597
+      BOOTLOADER: up to date
+         CURRENT: Mon Dec  8 07:29:54 PM UTC 2025 (1765222194)
+          LATEST: Fri Sep 25 03:59:09 PM UTC 2026 (1790351949)
+         RELEASE: default
+      ```
+
+      ⚠️ **`rpi-eeprom-update.service` is a minimum-version floor, not a catch-up.** It is
+      `enabled` and it did run at 00:53 on 2026-10-10, after the reboot onto 6.18.50. It
+      compares against `min`, skips, and then prints `BOOTLOADER: up to date` while the
+      EEPROM is nine months behind its own `default` branch. Nothing on this host will
+      close that gap on its own. → ADR 0013 D3.
+
+- [x] **Rollback surface.** `/` is `ext4` on `/dev/mmcblk0p2`, 43G free of 58G;
+      `/boot/firmware` 432M free of 510M. No LVM and no btrfs, so **there is no snapshot to
+      take**. Three kernels are installed — `6.12.47`, `6.12.62` and `6.18.50`, all
+      `+rpt1` — with `linux-image-rpi-2712` pointing at `6.18.50` and `uname -r` reading
+      `6.18.50+rpt-rpi-2712`. → ADR 0013 D5.
+
+- [x] **A window was missed, and nothing said so.** The operator powered the Pi off by hand
+      this morning, so the 06:26 `apt-daily-upgrade` run did not happen; systemd's
+      `Persistent` catch-up fired it at **11:51:25**, eighteen minutes after the host came
+      back. Nothing was pending, so nothing was lost — but no reading anywhere says the
+      window was missed, which is ADR 0013 D1's argument in one observation.
+
+      ⚠️ `uptime -s` read `2026-10-10 11:33:32` while every platform unit and
+      `multi-user.target` reported starting at **00:53**, inside a single boot ID whose
+      journal has a ten-hour gap. **Unresolved, and nothing rests on it** — the operator's
+      account is the fact used.
+
 ## Retired from the Pi
 
 Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state
@@ -1850,13 +2151,40 @@ again.
 - [x] The three files those services needed that exist in **no** git history — `.env`,
       `.deploy.env` and `radio-listener/.env`, all gitignored or untracked — copied to
       `~/rasperypi-backup-20260930/` (mode 700) before the delete.
-- [ ] Reissue or confirm unused the Telegram token in that backup, then delete the
+- [x] Reissue or confirm unused the Telegram token in that backup, then delete the
       directory. `AGENTS.md` requires the platform notifier to use its own bot, so
-      nothing here should be reused as-is.
+      nothing here should be reused as-is. **Done on 2026-10-09 under #286**, three Asks
+      run from the laptop on an explicit yes each. No command printed a token, a bot id or
+      a value:
+
+      1. **Which bot it was.** A script read the live `/srv/home_monitoring/.env` and the
+         backup and printed key names and `same`/`different` only. `env` and
+         `radio-listener.env` each held one Telegram token, the **same** bot, and it was
+         `different` from both `TELEGRAM_BOT_TOKEN` and `PLATFORM_BOT_TOKEN`, so revoking
+         it could not touch either live bot. The operator named it as the retired lottery
+         bot and **deleted it in BotFather**.
+      2. **That it is dead.** `getMe` with the backup token, printing the HTTP status only:
+         **`401`** for both files at 22:37. ⚠️ It took retries: about one TLS connection in
+         three from the Pi to `api.telegram.org` was reset, and IPv6 to it did not answer at
+         all, while `curl -4` answered in 0.09 s.
+      3. **The deletion**, by name, with `rmdir` to fail loudly on anything unaccounted for:
+
+         ```bash
+         ssh rp5 'cd ~/rasperypi-backup-20260930 && rm deploy.env env radio-listener.env radio-listener-q && cd ~ && rmdir rasperypi-backup-20260930'
+         ```
+
+         Exit `0`, and `ls` answers `No such file or directory`. At 22:58
+         `platform-notifier.service` and `briefing-agent.service` were both `active` with
+         `NRestarts=0` — the check that the wrong bot was not revoked.
+
+      ⚠️ **`deploy.env` held a second credential the audit did not know about:
+      `BSR_USERNAME` and `BSR_TOKEN`**, a Buf Schema Registry token. The operator confirms
+      only the retired `RasperyPi` stack used it. It is **not revoked** at buf.build, which
+      is the operator's call; deleting the file ended the copy on the Pi, not the token.
 - [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
-- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. ⚠️ It
-      is a second LAN-listening service on a host that serves no NFS, and it has no issue
-      of its own yet. Recorded here so it is not mistaken for something that was examined.
+- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. It was
+      examined under #195 and **removed on 2026-10-09 under #282** — *nfs-common and
+      rpcbind* below.
 - [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision was
       reversed on 2026-10-06 — Cockpit is **removed**, packages and all, under the
       **Cockpit** section below. → #64.
@@ -2013,11 +2341,17 @@ pipeline can do.
       and which files it reads; `.claude/rules/pipeline.md`, *What is
       deliberately not checked*, for why it is not a CI job.
 
+⚠️ **One line in the install's own validation is expected, and is not a reason to
+stop.** `install.sh` runs `pi-sleep check-config` as the operator, who cannot read
+`briefing`'s `sleep-schedule.json`, so with a window configured it prints
+`window      unknown — … [Errno 13] Permission denied` and exits `0`.
+→ *What `install.sh`'s validation can and cannot say about the schedule*, above, for
+the readings, and `docs/adr/0008-scheduled-sleep-and-wake.md`, D10, for why it does not
+stop a deploy.
+
 ## Reaching the platform UI
 
-Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is needed
-until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
-gates the code.
+Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).
 
 `platform-ui.service` is installed by `deploy/systemd/install.sh` like every other unit —
 there is no hand-written unit file and no step here that writes one. It runs as `briefing`,
@@ -2059,6 +2393,7 @@ the one platform service account, confined per ADR 0001 D10 and grouped by
       online, just now`. Sending the header by hand on the same forward flipped the page to
       *Signed in as …*, which is D7 as written and not a hole: whoever is on that forward is
       `michi`. → ADR 0005 D7, as amended under #100.
+
 ### The tunnel, under #161
 
 The Pi measured on 2026-10-06: Debian 13 trixie, arm64, no `tailscale` and no `tailscaled`,
@@ -2235,7 +2570,7 @@ ssh -L 8080:127.0.0.1:8080 rp5          # then http://127.0.0.1:8080
 ```
 
 ⚠️ That path carries no `Tailscale-User-Login`, so the UI is read-only over it by design —
-the privileged views, which are start and stop once #7 lands, do not appear. A client on
+the unit controls and the power form do not appear. A client on
 that forward can of course send the header itself, which is not a hole and is not a reason
 to add a check: whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 
@@ -2342,6 +2677,660 @@ cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners a
       Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
       should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
       (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
+      `111` went too on 2026-10-09 — *nfs-common and rpcbind* below.
+
+## Security updates
+
+**Decided in ADR 0012 D2 and applied on 2026-10-10 under #281.** The Pi installs
+Debian's security updates by itself, through the `apt-daily` timers that were already
+enabled and had nothing to run. Everything else stays an attended `apt upgrade`. Three
+conditions are D2's:
+
+1. The first catch-up is attended and run by the operator, never by the timer.
+2. `mosquitto` is blacklisted.
+3. Nothing reboots.
+
+`sudo apt purge unattended-upgrades` followed by `sudo rm
+/etc/apt/apt.conf.d/52home-monitoring` undoes it. The purge removes `20auto-upgrades` as
+well.
+
+Run on the Pi as `michi`, in the operator's own terminal. **Be near the board**, because
+`wpasupplicant` is among the packages and the console is the only fallback on a Wi-Fi-only
+host. No sleep window is set: `sleep-schedule.json` read `"sleep": null` at 23:40, so
+nothing halts the Pi part-way through `dpkg`.
+
+- [x] Read first, at 23:40 on 2026-10-09, from the lists as they stood, with no
+      `apt update` run. The preflight was **7/7**:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **489** lines, **143** with a `stable-security` candidate, 117 `+rpt` (Raspberry Pi's archive) |
+      | `apt-get -s upgrade` | 459 upgraded, 0 new, 0 removed, **30 kept back** |
+      | `apt-get -s full-upgrade` | 489 upgraded, 28 new, 1 removed (`libcamera0.6`) |
+      | `unattended-upgrades` | not installed; candidate `2.12` from `trixie/main` |
+      | `/etc/apt/apt.conf.d/` | `01autoremove 20listchanges 20packagekit 70debconf` |
+      | `mosquitto` | `2.0.21-1`, candidate the same, so it does not move |
+      | `check-broker` | `as platform accepted`, `it enforces credentials, and this account is accepted`, exit `0` |
+
+      The 30 kept back are:
+
+      - the 6.18.50 kernel and its headers (`linux-image-rpi-2712`, `linux-image-rpi-v8`);
+      - `rpi-eeprom`, the bootloader update;
+      - `libcamera`, `pipewire`, `labwc` and the desktop pieces that hang off them.
+
+      They are not this section's: `full-upgrade` takes them, and they want a reboot.
+
+      ⚠️ **Most of what ADR 0012 D2 named as security is not.** Of `xz-utils`,
+      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip`, only `xz-utils` has a
+      `stable-security` candidate.
+      - `wpasupplicant` moves `2:2.10-24` → `2:2.10-24+rpt3`, from
+        `o=Raspberry Pi Foundation`.
+      - `openssh-server`, `libc6`, `sudo` and `systemd` come from the point release or
+        from the Raspberry Pi archive.
+
+      The timer below matches neither, so **those packages only ever move through an
+      attended `apt upgrade`**.
+
+- [x] Refresh the lists, then take the catch-up. Run by the operator from 00:12:37 to
+      00:17:56 on 2026-10-10:
+
+      ```bash
+      sudo apt update
+      sudo apt upgrade
+      ```
+
+      `/var/log/apt/history.log` for that run: **471 upgraded, 24 newly installed,
+      0 removed**, and no purge. No conffile prompt came up. `term.log` shows dpkg
+      replacing only files nobody had edited:
+
+      - `/etc/debian_version`;
+      - ImageMagick's `policy.xml`;
+      - two Java security files;
+      - the two `z50-raspi-firmware` hooks.
+
+      Nothing under `/etc/mosquitto`, `/etc/ssh` or `/etc/NetworkManager` was touched.
+
+      ⚠️ **`apt upgrade` is not `apt-get upgrade`, and the simulation above was the
+      second.** `apt` installs new packages when an upgrade needs them, so the 24 new
+      packages include the **6.18.50 kernel** (`linux-image-6.18.50+rpt-rpi-2712` and
+      `-v8`), and `rpi-eeprom` moved to `28.33-1`. They became the next boot's kernel the
+      moment dpkg copied them to `/boot/firmware/kernel_2712.img`. Rebooting was then the
+      operator's to do while near the board, rather than something the next wake from
+      sleep would do unattended. The bootloader itself did not move: at 00:19,
+      `rpi-eeprom-update` reported CURRENT 2025-12-08 and LATEST 2026-09-25, with no
+      `pieeprom.upd` staged.
+
+- [x] Read straight after, at 00:19 to 00:21:
+
+      | Reading | Value |
+      |---|---|
+      | `apt list --upgradable` | **18** left, **0** security; all of them `libcamera`, `rpicam-apps` and `pipewire`, which need `libcamera0.6` removed |
+      | `mosquitto` | `2.0.21-1`, unchanged |
+      | `xz-utils` / `wpasupplicant` / `openssh-server` | `5.8.1-1+deb13u2` / `2:2.10-24+rpt3` / `1:10.0p1-7+deb13u4` |
+      | `ssh.service` | restarted by the upgrade at 00:16:48, `NRestarts=0` |
+      | a password login from the laptop | `Permission denied (publickey)`, exit 255, so the sshd drop-in survived |
+      | `check-broker` | `it enforces credentials, and this account is accepted`, exit 0 |
+      | `scripts/pi_preflight.py` | **7/7** |
+
+- [x] Write the local policy. ⚠️ **Not as first written, and not before the package.**
+      The one-line `printf` this box first held was wrapped by the terminal the
+      operator copied it from. The line breaks split `sh -c`'s script, so the
+      `> /etc/apt/apt.conf.d/52home-monitoring` landed on a line of its own. That line
+      failed with `not found`, and it left the file **0 bytes**. `apt install` in the
+      same paste then ran against Debian's defaults. At 00:22, `apt-config dump` showed
+      three `Origins-Pattern` entries, the point release among them, and no blacklist.
+      **Nothing ran on those defaults:** the next `apt-daily-upgrade.timer` run was at
+      06:26. So D2 condition 1 held by six hours, not by the order of the steps.
+
+      ⚠️ **Corrected on 2026-10-10 under #298: "06:26" was a `NEXT` reading and not a
+      run.** The timer's `LAST` was still `2026-10-09 10:57` when it was read at 11:48, so
+      no unattended run happened at 06:26 at all — the host was off. The conclusion holds
+      and is stronger than it was: nothing ran on Debian's defaults because nothing ran.
+      → *The 2026-10-10 update-policy readings*; ADR 0013 D1.
+
+      What fixed it, at 00:25, is short lines that cannot wrap:
+
+      ```bash
+      sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+      };
+      Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+      EOF
+      ```
+
+      The paste indented every line by two spaces, which apt ignores. The file is 278
+      bytes, `md5 79a22c91161d3375cc5a17517c9e1302`.
+
+      - `#clear` empties the list from Debian's `50unattended-upgrades`, which would
+        otherwise add the point release as well.
+      - `52` sorts after `50`, so these values win.
+      - The blacklist is a regular expression, so it holds back `libmosquitto1` and
+        `mosquitto-clients` too, which is wanted.
+      - ⚠️ **For a command handed to the operator, the length of its lines is the hazard,
+        not the form.** A heredoc only works if its `EOF` line arrives without indentation.
+        *The host firewall* below has the case where it did not.
+
+- [x] Install. Run at about 00:21, inside the same paste:
+
+      ```bash
+      sudo apt install unattended-upgrades
+      ```
+
+      `Installing: 2` (`unattended-upgrades 2.12`, `python3-distro-info 1.13`),
+      `Removing: 0`, `Not Upgrading: 18`. **The package writes `20auto-upgrades` itself**:
+      `Creating config file /etc/apt/apt.conf.d/20auto-upgrades with new version`, holding
+      `Update-Package-Lists "1"` and `Unattended-Upgrade "1"`. Those are the values the
+      second command was meant to write, so that command is not needed. It also failed in
+      the same paste, with `Syntax error: newline unexpected`.
+
+- [x] Verify with the tool rather than by reading `/etc`. Run at 00:25:
+
+      ```bash
+      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot |Periodic::(Update|Unattended)"
+      ```
+
+      ```
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Origins-Pattern "";
+      Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+      Unattended-Upgrade::Package-Blacklist "";
+      Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+      Unattended-Upgrade::Automatic-Reboot "false";
+      ```
+
+      ```bash
+      sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blacklist|Packages that will|No packages found"
+      ```
+
+      ```
+      Allowed origins are: origin=Debian,codename=trixie-security,label=Debian-Security
+      Initial blacklist: mosquitto
+      Packages blacklist due to conffile prompts: []
+      No packages found that can be upgraded unattended and no pending auto-removals
+      ```
+
+- [x] Reboot onto the new kernel, run by the operator at about 00:26. Doing it attended
+      was a deliberate choice, so that 6.18.50's first start was not left to an unwatched
+      wake. SSH answered again at **00:27:18**:
+
+      | Reading | Value |
+      |---|---|
+      | `uname -r` | `6.18.50+rpt-rpi-2712` |
+      | `systemd-analyze` | `1.714s (kernel) + 14.426s (userspace) = 16.140s` |
+      | `systemctl is-system-running` / `--failed` | `running` / none |
+      | platform units, `mosquitto`, `tailscaled`, `ssh`, `unattended-upgrades` | all `active running`, `NRestarts=0` |
+      | `check-broker` | `it enforces credentials, and this account is accepted` |
+      | the UI over the tailnet | HTTP 200 |
+      | `scripts/pi_preflight.py` | **7/7** |
+
+      `journalctl -b -p err` held five lines, none from a platform unit: two from the
+      ALSA udev rule, one firmware request, and two from `wpa_supplicant`'s `bgscan`.
+      The figures for *The boot target*'s next-boot box come from this boot as well.
+
+The old kernels stay installed (`6.12.62` and `6.12.47`). `apt autoremove` offers the
+`6.12.47` ones among about 150 desktop packages, and that is left alone for the reason
+*The boot target* gives.
+
+## ModemManager, cups-browsed and bluetooth
+
+**Decided in ADR 0012 D4, group one, and applied on 2026-10-09 under #283.** All three
+came with the Raspberry Pi OS desktop image, and nothing was using any of them: there is no
+`ttyUSB*` device for `ModemManager` to manage, `cups-browsed` is network printer discovery
+and the component behind the 2024 remote-code-execution chain, and adapter `hci0` exists but
+nothing in this repository has ever used Bluetooth. `sudo apt install modemmanager
+cups-browsed bluez pulseaudio-module-bluetooth` puts all four packages back.
+
+⚠️ **Not in this section:** `cups`, `avahi-daemon` and `lightdm` with `graphical.target`
+are D4's group two, and they are the operator's question. **`avahi-daemon` stays** either
+way — `rasperypi5.local` is mDNS. The desktop was answered under #285 → *The boot target*.
+
+Run on the Pi as `michi`, in the operator's own terminal — `sudo` needs a password since
+*SSH and sudo on the Pi*. `scripts/pi_preflight.py` was **7/7** at 21:32 beforehand.
+
+- [x] Read first. All three units were `enabled active`, `ls /dev/ttyUSB*` found nothing,
+      and the dry run named exactly four packages, with `cups` and `avahi-daemon` not among
+      them:
+
+      ```bash
+      apt-get -s remove --purge modemmanager cups-browsed bluez
+      ```
+
+      `pulseaudio-module-bluetooth` is the fourth, pulled in because it depends on `bluez`.
+      The dry run also listed `libmbim-glib4`, `libmbim-proxy`, `libmbim-utils`,
+      `libqmi-glib5`, `libqmi-proxy`, `libqmi-utils`, `libqrtr-glib0` and
+      `libwlroots-0.18` as no longer required.
+
+- [x] Stop and disable the three first, so nothing half-removed is left running:
+
+      ```bash
+      sudo systemctl disable --now ModemManager.service cups-browsed.service bluetooth.service
+      ```
+
+      It removed `bluetooth.target.wants/bluetooth.service`, `dbus-org.bluez.service`,
+      `dbus-org.freedesktop.ModemManager1.service`, and the `multi-user.target.wants`
+      links for `cups-browsed.service` and `ModemManager.service`.
+
+- [x] Purge the four **by name**:
+
+      ```bash
+      sudo apt purge modemmanager cups-browsed bluez pulseaudio-module-bluetooth
+      ```
+
+      `Removing: 4`, 13.9 MB freed, and config files purged for `cups-browsed`, `bluez` and
+      `modemmanager`.
+
+- [x] ⚠️ Read `autoremove` with `-s` first, then purge the orphans **by name** — the
+      *Cockpit* precedent above:
+
+      ```bash
+      sudo apt-get -s autoremove
+      sudo apt purge libmbim-glib4 libmbim-proxy libmbim-utils libqmi-glib5 \
+          libqmi-proxy libqmi-utils libqrtr-glib0
+      ```
+
+      `-s autoremove` offered eight: the seven `ModemManager` libraries and
+      `libwlroots-0.18`. The seven were purged (`Removing: 7`, 7,419 kB freed).
+      ⚠️ `libwlroots-0.18` was **left installed**, for the reason the *Cockpit* section gives,
+      and is still queued. `bluez-firmware` also stays installed — it is firmware files
+      only, with no unit.
+
+- [x] Confirm it, which is #283's *Done when*. Read at 21:35, from the laptop:
+
+      ```bash
+      ssh rp5 'systemctl is-active ModemManager.service cups-browsed.service bluetooth.service cups.service avahi-daemon.service'
+      ssh rp5 'ss -tulnH'
+      HOME_MONITORING_PI_HOST=rp5 HOME_MONITORING_PI_ROOT=/srv/home_monitoring \
+          uv run python scripts/pi_preflight.py
+      ```
+
+      The three are `not-found`, and `cups` and `avahi-daemon` are `enabled active`.
+      `ss -tulnH` is **row-for-row identical** to the reading at
+      21:32: it gained no row and lost none, `cups` is still on `127.0.0.1:631` and
+      `[::1]:631`, and `avahi-daemon` is still on `5353/udp`. `/etc/bluetooth`,
+      `/var/lib/bluetooth`, `/etc/ModemManager` and `/etc/cups/cups-browsed.conf` are gone.
+      The preflight is **7/7** again, so mDNS and `ssh rp5` were untouched.
+
+## nfs-common and rpcbind
+
+**Decided in ADR 0012 D3, amended, and applied on 2026-10-09 under #282.** `rpcbind` was
+on `0.0.0.0:111` over TCP and UDP because the NFS client `nfs-common` was installed, on a
+host that mounts no NFS and serves none.
+
+⚠️ **It was not the clean removal D3 described.** `rpd-common`, the Raspberry Pi desktop's
+core metapackage, lists `nfs-common` in its `Depends:`, so purging `nfs-common` also purges
+`rpd-common`, `rpd-x-core`, `rpd-wayland-core` and `pcmanfm` — and removes **nothing** from
+`rpcbind`, which is only left orphaned beside the whole desktop. Asked of the operator on
+2026-10-09: nobody uses a screen on this Pi, so the host goes headless, and that answer is
+#285's as well. The desktop programs themselves (`labwc`, `lightdm`, `lxpanel-pi`, …) were
+**left installed**; `sudo apt install nfs-common rpd-wayland-core rpd-x-core` puts all of it
+back.
+
+Run on the Pi as `michi`, in the operator's own terminal. `scripts/pi_preflight.py` was
+**7/7** at 21:40 beforehand.
+
+- [x] Read first. All three units `enabled active`; `rpcinfo -p` listed only the portmapper
+      itself; `rpc-statd` inactive. The dry run is where the coupling showed:
+
+      ```bash
+      apt-get -s remove --purge nfs-common
+      ```
+
+      `REMOVED: nfs-common pcmanfm rpd-common rpd-wayland-core rpd-x-core`, with `rpcbind`
+      only in the *no longer required* list. `network-manager` and `wpasupplicant` — the
+      Pi's only link is Wi-Fi — are `apt-mark` **manual**, and neither they nor
+      `openssh-server` nor `avahi-daemon` were in that list.
+
+- [x] Stop the listeners first:
+
+      ```bash
+      sudo systemctl disable --now rpcbind.socket rpcbind.service nfs-blkmap.service
+      ```
+
+      It removed the `sockets.target.wants`, `nfs-client.target.wants` and
+      `multi-user.target.wants` links. The "triggering units are still active" warning is
+      the order the three were named in: at 22:15 all three were `inactive` and nothing was
+      on `111`.
+
+- [x] Purge the five the dry run named, **by name**:
+
+      ```bash
+      sudo apt purge nfs-common rpd-common rpd-x-core rpd-wayland-core pcmanfm
+      ```
+
+      `Removing: 5`, 5,163 kB freed. `update-alternatives` moved `x-session-manager` to
+      `lxsession`, and `dpkg` left `/usr/share/raspi-ui-overrides/applications` behind as
+      not empty.
+
+- [x] ⚠️ Read `autoremove` with `-s` first, then purge **by name** — the *Cockpit*
+      precedent:
+
+      ```bash
+      apt-get -s autoremove | grep -E '^Remv' | wc -l
+      apt-get -s purge rpcbind libnfsidmap1
+      sudo apt purge rpcbind libnfsidmap1
+      ```
+
+      `-s autoremove` offered **69**: `rpcbind`, `libnfsidmap1` and the 67 desktop
+      packages the four metapackages had held. Only the two were purged (`Removing: 2`,
+      569 kB). The 67 are **still queued**, so a blanket `autoremove` now takes the desktop —
+      which on a headless host is not a loss, and is still a decision for #285 rather than a
+      side effect of anything else. `libnfsidmap1` had no installed reverse dependency.
+
+- [x] Confirm it, which is #282's *Done when*. Read at 22:17, from the laptop:
+
+      ```bash
+      ssh rp5 'ss -tulnH'
+      HOME_MONITORING_PI_HOST=rp5 HOME_MONITORING_PI_ROOT=/srv/home_monitoring \
+          uv run python scripts/pi_preflight.py
+      ```
+
+      Against the 21:40 reading `ss -tulnH` lost **exactly the four `111` rows** and gained
+      none; `dpkg -l` no longer knows `rpcbind` or `libnfsidmap1`. The preflight is **7/7**,
+      `avahi-daemon`, `NetworkManager` and `ssh` are `active`, and `systemctl get-default`
+      is still `graphical.target` — the boot target is #285's change, not this one. The two
+      UDP sockets that survived were named under *The 2026-10-09 audit readings*: avahi's.
+
+## The boot target
+
+**Decided in ADR 0012 D4 group two, amended, and applied on 2026-10-09 under #285.** The
+operator's answer, which is a statement about the household and cannot be read off the
+host: **nobody uses a screen on this Pi.** So it boots `multi-user.target`, and the
+desktop is installed but never started. `sudo systemctl set-default graphical.target`
+puts it back at the next boot.
+
+Run on the Pi as `michi`, in the operator's own terminal. `scripts/pi_preflight.py` was
+**7/7** at 23:07 beforehand.
+
+- [x] Read first, on the wake boot of 20:47:14 that the end-to-end sleep item above
+      measured — still the running boot at 23:07, `/proc/uptime` `8409.76`:
+
+      ```bash
+      systemd-analyze
+      systemd-analyze critical-chain graphical.target
+      systemctl show -p ActiveEnterTimestampMonotonic lightdm.service ssh.service \
+          multi-user.target graphical.target
+      ```
+
+      | Unit | Active at, monotonic |
+      |---|---|
+      | `ssh.service` | 8.216 s |
+      | `lightdm.service` | 8.346 s |
+      | `multi-user.target` | 17.411 s |
+      | `graphical.target` | 17.411 s |
+
+      ⚠️ **The desktop is not on the critical path, so this change does not shorten a wake.**
+      `multi-user.target` and `graphical.target` are reached in the same instant, and what
+      both wait for is `home-monitoring.target` → `network-online.target` →
+      `NetworkManager-wait-online.service` at **+7.033 s**, the longest unit in
+      `systemd-analyze blame` — the Wi-Fi association, *The link this host is on* above.
+      `lightdm` was up nine seconds before either target.
+
+      ⚠️ **That boot did not have the briefing agent stopped**, though ADR 0012 D4 said so.
+      It was stopped from the UI at 20:20:13 on the boot before; it is `enabled`, so
+      `journalctl -u briefing-agent.service -b` shows it starting at 20:47:29 and ready at
+      20:47:31 on this one.
+
+      So the before/after wake-boot pair #285 asked for was **not taken**, on the operator's
+      decision: the reading above predicts no difference, and the pair costs a sleep cycle.
+      What would reopen it is the next boot's `systemd-analyze` putting `multi-user.target`
+      materially earlier than 15.5 s of userspace.
+
+- [x] Switch the default, which is the whole change:
+
+      ```bash
+      sudo systemctl set-default multi-user.target
+      systemctl get-default
+      ```
+
+      ```
+      Removed '/etc/systemd/system/default.target'.
+      Created symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/multi-user.target'.
+      multi-user.target
+      ```
+
+      At 23:33 `readlink /etc/systemd/system/default.target` read
+      `/usr/lib/systemd/system/multi-user.target` and the preflight was **7/7**. `lightdm`
+      is still `active`: `set-default` changes the next boot and stops nothing, and nobody
+      ran `systemctl stop lightdm.service`, so the desktop runs until the Pi next boots.
+
+- [x] At the next boot, for whatever reason it happens, read `systemctl get-default`,
+      `systemctl is-active lightdm.service` (expect `inactive`) and `systemd-analyze`, and
+      write the figures here beside the table above.
+
+      The next boot was the attended reboot onto the 6.18.50 kernel at 00:27 on 2026-10-10,
+      under *Security updates*. `get-default` read `multi-user.target` and `lightdm.service`
+      read `inactive`. `systemd-analyze` read
+      `Startup finished in 1.714s (kernel) + 14.426s (userspace) = 16.140s` and
+      `multi-user.target reached after 14.354s in userspace`; `ssh.service` was active at
+      8.176 s. That is 14.4 s of userspace against the 15.5 s that would reopen the
+      before/after pair. It was not a wake boot and it ran a different kernel, so it is
+      consistent with the prediction rather than a measurement of the desktop's cost.
+
+⚠️ **Not changed, and found on the way: `michi` is logged in automatically on the console.**
+`/etc/systemd/system/getty@tty1.service.d/autologin.conf` runs
+`agetty --autologin michi`, and `/etc/lightdm/lightdm.conf` sets `autologin-user=michi`
+with `autologin-session=rpd-labwc`. Booting headless ends the second; the first stays, so
+anybody at the keyboard has a shell as `michi`. `sudo` still asks for the password. That is
+a physical-access question and nobody has asked it yet.
+
+**The 67 desktop packages `apt-get -s autoremove` offers are left installed**, on the
+operator's decision. Nothing starts them on `multi-user.target`, and removing them is a large
+`apt` change best made on its own, read package by package — never as a blanket
+`autoremove`.
+
+## The host firewall
+
+**Decided in ADR 0012 D9 and applied on 2026-10-10 under #287.**
+The Pi drops every inbound connection it was not told to accept, so the next package that
+opens a port on every interface is blocked rather than invisible. It accepts:
+
+- loopback;
+- replies to connections the Pi opened;
+- everything on `tailscale0`;
+- ICMP;
+- `22/tcp`, which is key-only SSH;
+- `5353/udp`, which is mDNS and **load-bearing**, since the preflight resolves
+  `rasperypi5.local` through it;
+- `41641/udp`, which is tailscaled's direct path;
+- DHCP replies.
+
+`sudo systemctl disable --now nftables.service` undoes it, and with the drop-in below that
+removes only this table.
+
+⚠️ **This section is the operator's.** `sudo nft` is not in the allowlist, so an agent can
+prepare it but not apply it. **Apply it only after the *Security updates* section is
+finished**, which is D9 condition 1. Be near the board: the fallback is the physical
+console, where `tty1` logs `michi` in by itself (*The boot target*). ADR 0012 D9's reopen
+condition is a ruleset that has locked the operator out once, so the undo timer below
+protects against that.
+
+- [x] Read first, at 23:52 on 2026-10-09, as `michi` without `sudo`. The preflight was
+      **7/7** beforehand.
+
+      | Reading | Value |
+      |---|---|
+      | `ss -tulnH`, LAN-facing | `0.0.0.0:22`, `[::]:22`, `*:5353/udp`, `*:41641/udp`, `[fe80::…]:546/udp`, and two ephemeral UDP ports, `56783` and `37276` |
+      | `ss -tulnH`, not LAN-facing | `127.0.0.1` and `[::1]` on `631`, `1883` and `8080`; `100.69.36.62` and `fd7a:…` on `443` and tailscaled's own ports |
+      | `nftables.service` | `disabled`, `inactive` |
+      | `/etc/nftables.conf` | Debian's stock file, 243 bytes, an empty `inet filter` table that opens with **`flush ruleset`** |
+      | `ExecStop=` of `nftables.service` | **`/usr/sbin/nft flush ruleset`** |
+      | packages | `nftables 1.1.3-1`, `iptables 1.8.11-2` as `iptables-nft`, `tailscale 1.102.5` |
+      | tailscaled | `NetfilterMode` `2` (on), `PORT="41641"` in `/etc/default/tailscaled` |
+      | kernel | `6.12.62+rpt-rpi-2712` |
+
+      ⚠️ **The stock file and the stock unit would each break D9 condition 2.** tailscaled
+      writes its own chains (`ts-input`, `ts-forward`, `ts-postrouting`) through
+      `iptables-nft`, so they live in the same kernel ruleset. `flush ruleset` deletes all of
+      them. It would happen once when the file is loaded, and again every time the service
+      stops. So the ruleset below is a table of its own, `inet home_filter`, replaced by
+      itself on reload and never flushed. The drop-in below changes the stop command to delete
+      only that table.
+
+      The two ephemeral UDP ports were `avahi-daemon`'s on the last reading (ADR 0012, the
+      #282 amendment). They receive replies to queries the Pi sent, which the
+      `established,related` rule accepts.
+
+- [x] The ruleset, checked by the Pi's own `nft` in a throwaway user and network namespace.
+      The check used no `sudo`, wrote no file and never touched the host's ruleset. It was
+      run with the operator's yes on 2026-10-09:
+
+      ```bash
+      ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && /usr/sbin/nft list ruleset"' < nftables.conf
+      ```
+
+      It loaded twice and listed one table, so a reload replaces the table rather than
+      stacking a second copy. Exit 0. `/etc/nftables.conf`, 489 bytes,
+      `md5 ccbcfa4556c158c03c8056ddeaf48fb7`:
+
+      ```
+      #!/usr/sbin/nft -f
+
+      table inet home_filter
+      delete table inet home_filter
+
+      table inet home_filter {
+      	chain input {
+      		type filter hook input priority filter; policy drop;
+      		iif "lo" accept
+      		ct state established,related accept
+      		ct state invalid drop
+      		iifname "tailscale0" accept
+      		meta l4proto { icmp, ipv6-icmp } accept
+      		tcp dport 22 accept
+      		udp dport 5353 accept
+      		udp dport 41641 accept
+      		udp sport 67 udp dport 68 accept
+      		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+      	}
+      }
+      ```
+
+      The empty `table` line before the `delete` makes the delete safe when the table does
+      not exist yet. There is no `forward` or `output` chain, because D9 is about inbound
+      only. Indentation is tabs.
+
+- [x] **Read again on the day, after *Security updates* was finished and the reboot onto
+      6.18.50, at about 00:28 on 2026-10-10.** Two of these are readings ADR 0012 D10 could
+      not take, and both gaps close here.
+
+      - `ss -tulnH` showed the same LAN-facing set: `22`, `5353/udp`, `41641/udp` and
+        `546/udp`. The two ephemeral ports were now `51255` and `60535`.
+      - `sudo ss -tulnp` named every owner:
+
+        | Port | Owner |
+        |---|---|
+        | `5353/udp` and both ephemeral ports | `avahi-daemon` |
+        | `41641/udp` | `tailscaled` |
+        | `546/udp` on `fe80::…` | `NetworkManager` (DHCPv6) |
+        | `22/tcp` | `sshd` |
+
+      - `sudo nft list ruleset` held only `iptables-nft`'s tables: `ip`/`ip6` `filter`,
+        `nat` and `mangle`, with tailscaled's `ts-input`, `ts-forward` and
+        `ts-postrouting` chains in them. Nothing else was loaded.
+      - `nc -vz 192.168.178.25 111` from the laptop said `Connection refused`.
+
+- [x] Write both files. ⚠️ **The first paste failed, harmlessly.** The terminal indented
+      every pasted line by two spaces, so the shell never saw either `EOF` and both
+      heredocs ran on. The operator ended them by typing `EOF` at the `>` prompt.
+      `/etc/nftables.conf` was left with a trailing `  EOF` line. The drop-in was left with
+      the `EOF` line and the two commands that should have followed it, so `daemon-reload`
+      and `nft -c` never ran. The service was still `disabled` and nothing was loaded. Each
+      file was read back with `cat -A`, then repaired with short lines that cannot wrap:
+
+      ```bash
+      sudo sed -i '/^ *EOF$/d' /etc/nftables.conf
+      sudo sed -i -e '/^ *EOF$/,$d' -e 's/^ *//' /etc/systemd/system/nftables.service.d/10-home-monitoring.conf
+      sudo systemctl daemon-reload
+      sudo nft -c -f /etc/nftables.conf && echo CHECK-OK
+      ```
+
+      `CHECK-OK`.
+
+      - The drop-in is byte-identical to the block below,
+        `md5 7a8d0a872b588c651009ca23a1a3b726`, and `systemctl cat nftables.service`
+        shows it after the stock `ExecStop=`.
+      - `/etc/nftables.conf` holds the rules above, word for word, indented with two
+        spaces instead of tabs, which `nft` does not care about:
+        `md5 78e7684cab9a476dd4ccc21712c87de2`.
+
+      ```
+      [Service]
+      ExecStop=
+      ExecStop=/usr/sbin/nft delete table inet home_filter
+      ```
+
+      The empty `ExecStop=` clears Debian's `flush ruleset` before the new command is set.
+      If a later `nftables` upgrade asks about `/etc/nftables.conf`, answer **N**.
+
+- [x] **Arm the undo, then load.** Run with the first terminal held open, at about 00:34:
+
+      ```bash
+      sudo systemd-run --unit=nft-revert --on-active=10min /usr/sbin/nft delete table inet home_filter
+      sudo nft -f /etc/nftables.conf && echo LOADED
+      ```
+
+      ```
+      Running timer as unit: nft-revert.timer
+      Will run service as unit: nft-revert.service
+      LOADED
+      ```
+
+      Unless it is cancelled, the timer deletes the table ten minutes later. That covers a
+      lockout that also loses this terminal.
+
+- [x] From the laptop, as the **second** session, at 00:34 to 00:37:
+
+      | Check | Result |
+      |---|---|
+      | `ssh rp5 true` | ok |
+      | `scripts/pi_preflight.py`, whose check 1 resolves `rasperypi5.local` over mDNS | **7/7** |
+      | `nc -vz 192.168.178.25 22` | `succeeded` |
+      | `nc -vz 192.168.178.25 111` | **`Operation timed out`**, where it said `Connection refused` before the load |
+      | the UI over the tailnet | HTTP 200 |
+      | `tailscale ping rasperypi5` | `via 192.168.178.25:41641 in 9ms`, a direct path and not a DERP relay |
+      | outbound from the Pi | `ping 1.1.1.1` answered; `tailscale netcheck` `UDP: true` |
+      | `check-broker` | `it enforces credentials, and this account is accepted` |
+
+      The timeout on 111 is the evidence #287 asked for, where its done criteria said
+      "refused". A port nothing listens on answers with a refusal. Under a drop policy it
+      answers nothing at all.
+
+      On macOS, `nc -w` does not bound the connect. Use `nc -G3` instead, or a closed port
+      hangs for about 75 s.
+
+- [x] Keep it. In the first terminal, at 00:37:
+
+      ```bash
+      sudo systemctl stop nft-revert.timer
+      sudo systemctl enable --now nftables.service
+      systemctl is-enabled nftables.service; systemctl is-active nftables.service
+      sudo nft list ruleset | grep -E "^table"
+      ```
+
+      `Created symlink '/etc/systemd/system/sysinit.target.wants/nftables.service'`,
+      `enabled`, `active`. The tables listed were `ip filter`, `ip nat`, `ip6 filter`,
+      `ip6 nat`, `ip mangle`, `ip6 mangle` **and** `inet home_filter`, so starting the
+      service flushed nothing of tailscaled's. At 00:37:47 the revert timer was gone,
+      `tailscaled` had `NRestarts=0`, the UI answered 200 and the preflight was **7/7**.
+
+- [x] Reboot, attended, at about 00:39, so that the boot order is proved while the
+      operator is near the board rather than at the next wake from sleep. SSH answered at
+      **00:39:54**.
+
+      - `nftables.service` was `enabled` and `active`, and the system was `running` with no
+        failed units: `1.710s (kernel) + 17.005s (userspace)`. Every platform unit,
+        `mosquitto`, `tailscaled` and `ssh` was at `NRestarts=0`.
+      - Active at, monotonic: `nftables.service` 4.37 s → `network-pre.target` 6.19 s →
+        `NetworkManager.service` 8.02 s → `tailscaled.service` 9.03 s. So the table is in
+        place before Wi-Fi comes up, and tailscaled adds its chains after it.
+      - `sudo nft list ruleset | grep -E "^table"` showed `inet home_filter` and all six of
+        `iptables-nft`'s tables.
+      - Port 22 was `succeeded` and port 111 `Operation timed out`. The UI answered 200,
+        `tailscale ping` went direct via `:41641` in 9 ms, and the preflight was **7/7**.
 
 ## Automatic deployment to the Pi
 

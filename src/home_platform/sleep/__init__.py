@@ -5,6 +5,7 @@ from home_platform.sleep.schedule import (
     WEEKDAYS,
     Schedule,
     ScheduleError,
+    ScheduleMissingError,
     Weekday,
     Window,
     load,
@@ -13,6 +14,7 @@ from home_platform.sleep.schedule import (
     read,
     save,
     send_at,
+    stored,
     write,
 )
 
@@ -26,6 +28,7 @@ __all__ = [
     "Host",
     "Schedule",
     "ScheduleError",
+    "ScheduleMissingError",
     "Systemd",
     "Weekday",
     "Window",
@@ -35,5 +38,6 @@ __all__ = [
     "read",
     "save",
     "send_at",
+    "stored",
     "write",
 ]

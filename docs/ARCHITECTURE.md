@@ -229,8 +229,8 @@ volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every order
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
-nothing. Nothing depends on `mosquitto` today; when the MQTT signal source lands, the agent
-will.
+nothing. Only `platform-notifier.service` orders itself `After=mosquitto.service`; when the
+MQTT signal source lands, the agent will too.
 
 **The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
 carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
@@ -285,7 +285,7 @@ and carded, and below it one row per registered unit with systemd's state and th
 by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
 page, in a box that fills the window and scrolls inside itself while the page does not,
 `/monitor` is the Pi's own health, and `/power` is the sleep schedule. `PAGES` in
-`home_platform.ui.app` lists them, and a page for #7 is added there with its content, never
+`home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.
 
 **`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
@@ -339,7 +339,7 @@ fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
 `install.sh` **provisions** rather than instructs: it creates the service account if it is
 absent, puts the checkout's group and mode where the service user can read it, sets `.env`
-to `<owner>:briefing` 640, and creates the state and log directories. It refuses exactly
+to `<owner>:briefing` 640, and creates the state and journal archive directories. It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore
 a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:
@@ -365,10 +365,10 @@ is not there, it does not exist.
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
 
-The larger question — a service registry, log correlation, and starting and
-stopping units — is platform work rather than agent work, and is under research in
-#7. What that lands on will decide whether the briefing consumes MQTT directly or
-reads from the platform's own store.
+The service registry, log correlation, and starting and stopping units are platform
+work rather than agent work, decided in ADR 0010 under #7 and built. That decision did
+not settle whether the briefing consumes MQTT directly or reads from the platform's own
+store; the `MqttSource` above is where it gets settled.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

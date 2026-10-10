@@ -10,9 +10,9 @@ from home_platform.sleep.schedule import (
     MARGIN,
     Schedule,
     ScheduleError,
-    load,
     path,
     send_at,
+    stored,
 )
 
 
@@ -30,7 +30,9 @@ def enactor(profile: Profile, config: Path) -> Enactor:
     return Enactor(profile, path(profile), config, Systemd(profile))
 
 
-def window_of(schedule: Schedule) -> str:
+def window_of(schedule: Schedule | ScheduleError) -> str:
+    if isinstance(schedule, ScheduleError):
+        return f"unknown — {schedule}"
     window = schedule.sleep
     if window is None:
         return "none — the host never sleeps"
@@ -41,7 +43,7 @@ def window_of(schedule: Schedule) -> str:
 
 
 def check_config(profile: Profile, config: Path) -> int:
-    schedule = load(profile)
+    schedule = stored(profile)
     print(f"profile     {profile}")
     print(f"schedule    {path(profile)}")
     print(f"window      {window_of(schedule)}")
@@ -52,6 +54,10 @@ def check_config(profile: Profile, config: Path) -> int:
         print(f"briefing    {error}", file=sys.stderr)
         return 2
     print(f"briefing    {briefing.isoformat(timespec='minutes')} from {config}")
+    if isinstance(schedule, ScheduleError):
+        print("now         unknown — the enactor reads that file as root, this reader could not")
+        print(f"host        {describe(profile)}")
+        return 0
     if schedule.covers(briefing):
         print("refused     the window covers the briefing", file=sys.stderr)
         return 2

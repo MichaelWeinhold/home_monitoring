@@ -33,7 +33,7 @@ writes for itself is folded in or deleted, never left as a truth nobody sees.
 
 A self-hosted platform on a Raspberry Pi carrying **agents** (the daily briefing
 agent is the first and only one with code) and **services** (the units on the
-Pi, under research in #7, with the UI in #8). → README, the opening section.
+Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening section.
 
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
@@ -77,8 +77,8 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    → README, *Design commitments*, for 2, 3 and 4; ADR 0005, D6, for the UI.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
-   `HOME_PLATFORM_PROFILE`; `layout(profile)` is where state and log directories
-   come from. Never write a POSIX path into code or config. Never put state
+   `HOME_PLATFORM_PROFILE`; `layout(profile)` is where the state and journal
+   archive directories come from. Never write a POSIX path into code or config. Never put state
    under `/var/log`. Use `platform.system()`, never `sys.platform`.
    → README, *Profiles* and *Development*.
 6. **Add a new `SignalSource` for a new input type.** Never special-case a

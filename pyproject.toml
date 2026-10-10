@@ -1,7 +1,7 @@
 [project]
 name = "briefing-agent"
 version = "0.1.0"
-description = "Two-way daily briefing agent for a Raspberry Pi"
+description = "A self-hosted platform of agents and services for a Raspberry Pi"
 requires-python = ">=3.12"
 dependencies = [
     "aiomqtt>=2.5.1",

@@ -43,7 +43,7 @@ not interchangeable:
   operator is who runs `git pull` and `install.sh`, so these are theirs.
 - `[briefing]` — checks 5–6, asked *as the service user* with
   `sudo -n -u briefing test`, because `briefing` is who the unit runs as. It has
-  to be able to write the state and log directories, traverse the checkout, read
+  to be able to write the state directory, traverse the checkout, read
   `config.toml` and `.env`, and execute both what `ExecStart` names **and the
   interpreter that file's shebang names** — a console script is not the thing
   the kernel has to exec. → #107, #117.

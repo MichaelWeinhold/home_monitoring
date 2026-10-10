@@ -1,12 +1,14 @@
 # Task model
 
-You said the details of how you organise tasks will come later. This file is where
-that goes, and this is the shape the code is holding open for it.
+How tasks are organised is still to be decided. This file is where that decision
+goes, and this is the shape the code is holding open for it.
 
 ## Interim model
 
-`SqliteTaskStore` implements `TaskStore` with these fields. They are deliberately
-generic — enough to be useful now, loose enough not to constrain your real system.
+What exists today is the `TaskStore` port, the `Task` domain model and the `tasks`
+table in the state database. No adapter implements the port yet: `SqliteTaskStore`
+is P2 in `docs/ROADMAP.md`. The fields are deliberately generic — enough to be
+useful, loose enough not to constrain the real system.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -14,7 +16,7 @@ generic — enough to be useful now, loose enough not to constrain your real sys
 | `title` | str | Short, imperative |
 | `notes` | str | Free text; extraction puts context here |
 | `due_at` | datetime? | Drives the deadline section of the briefing |
-| `priority` | int | 0–3 |
+| `priority` | int | 0–100 |
 | `project` | str? | Your grouping concept, whatever it turns out to be |
 | `tags` | list[str] | |
 | `status` | enum | `open` / `done` / `snoozed` / `dropped` |
@@ -30,7 +32,7 @@ When you're ready, answer these and the adapter follows:
 2. **What is your grouping unit?** `project` is a placeholder. If you think in
    areas, contexts, GTD-style next-actions, or per-client buckets, say so — it
    changes the field, not the architecture.
-3. **How do priorities work?** A 0–3 int, an Eisenhower quadrant, or derived
+3. **How do priorities work?** A 0–100 int, an Eisenhower quadrant, or derived
    entirely from `due_at`?
 4. **What makes a task worth creating?** Right now: any actionable mail. If your
    system has an inbox/triage step of its own, extraction should target that

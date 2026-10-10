@@ -37,8 +37,11 @@ only path.
 
 ## Telegram
 
-- [ ] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
-      Use a **separate bot** from the platform notifier's — see below.
+- [x] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
+      Use a **separate bot** from the platform notifier's — see below. Evidenced rather
+      than recorded at the time: the agent sends `READY=1` only once Telegram answers
+      (#248), and it has been ready on every deploy since — *When the Pi went silent* has
+      one that waited on it.
 - [ ] Send the new bot a message, then read your numeric chat ID from
       `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
 - [ ] BotFather → `/setcommands` for the bot:
@@ -57,13 +60,17 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-- [ ] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
-- [ ] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes.
+- [x] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
+- [x] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
+      chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
+      when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
+      Pi*, section 1.
 - [ ] BotFather → `/setprivacy` → **Enable**.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
-- [ ] Verify without sending anything: `uv run platform-notifier check-config`. It
-      prints the broker, the chat and the topic, and never the token.
+- [x] Verify without sending anything: `uv run platform-notifier check-config`. It
+      prints the broker, the chat and the topic, and never the token. `install.sh` runs it
+      under the production profile on every deploy, and the 2026-10-09 deploy of `df5adef`
+      passed it.
 
 ## MQTT broker
 
@@ -148,10 +155,12 @@ never that the broker would accept it.
       one account live in two files, and nothing reconciles them automatically. Done on
       2026-10-07 by reading the password out of `.env` rather than choosing one, so the two
       halves cannot disagree — the next subsection has the command.
-- [ ] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
+- [x] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
       three times while blanket passwordless `sudo` is being removed, and an install that
       stops here fails for a missing credential rather than for the allowlist being wrong,
-      which is a confusing way to find out either one.
+      which is a confusing way to find out either one. That section was applied on
+      2026-10-06 with all three deploys completing, and `check-broker` accepted the account
+      on 2026-10-07 and again on 2026-10-09.
 
 Setting the credential this far ahead was free, which is the whole reason it went first:
 with `allow_anonymous true` and no password file, mosquitto accepted a client that offered
@@ -259,7 +268,9 @@ Measured on the Pi on 2026-10-08, which is why none of this is urgent:
   which still only warns.
 - `unattended-upgrades` is not installed. `apt-daily-upgrade.timer` is enabled, but without
   that package it installs nothing, so a new mosquitto arrives only through an `apt upgrade`
-  typed by the operator.
+  typed by the operator. ⚠️ **Since 2026-10-10 the package is installed** (*Security
+  updates*, below), and that conclusion still holds only because its policy blacklists
+  `mosquitto`. Taking the blacklist out puts the broker back on the timer.
 - `id mosquitto` is `uid=110(mosquitto) gid=116(mosquitto) groups=116(mosquitto)`, and
   `/etc/mosquitto` is `root:root 0755`.
 - The broker logs to `/var/log/mosquitto/mosquitto.log`, `0600 mosquitto`. Read from the
@@ -650,8 +661,8 @@ can never start. → #86, and ADR 0004 D3 for the check that now catches it.
 
 **`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
 creates the service account, lets it into the checkout, sets `.env` to
-`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and log
-directories with the right owner, and keeps the Python interpreter out of a home directory
+`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and journal
+archive directories with the right owner, and keeps the Python interpreter out of a home directory
 by pointing `UV_PYTHON_INSTALL_DIR` at `/opt/uv/python`. ⚠️ That last one is not
 cosmetic: this project pins Python 3.12 and Debian 13 ships 3.13, so `uv` downloads its own
 interpreter — by default under `~/.local/share/uv/`, where the service account cannot reach
@@ -1125,9 +1136,9 @@ What makes the order safe was measured on 2026-10-01, before anything was applie
 ### 1. The sudoers allowlist
 
 `deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
-matches the exact argument vector, so argument order in the script is load-bearing, each unit
-has to be spelled in full — `briefing-agent.service`, `platform-ui.service` and the
-`home-monitoring.target` that groups them — and the checkout path has to be the real one.
+matches the exact argument vector, so argument order in the script is load-bearing, every unit
+has to be spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout
+path has to be the real one.
 `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry below in the same position, and only a
 token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
@@ -1242,15 +1253,15 @@ Nine things about that file are deliberate:
   `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
   this entry must survive the allowlist, or checks 5 and 6 become unaskable.
 - **No wildcard on a `systemctl` verb, and none on a unit name.** `systemctl edit` opens an
-  editor as root, so the verbs are listed one by one, and each of the three unit names is
-  written out beside each verb rather than globbed. `start`, `stop` and `disable` are there
+  editor as root, so the verbs are listed one by one, and each unit name is written out
+  beside each verb rather than globbed. `start`, `stop` and `disable` are there
   because the **Change** set in `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent
   run them outside `install.sh`. `reenable` is there because `enable` alone cannot move a unit
   between targets: `briefing-agent.service` was `WantedBy=multi-user.target` and is now
   `WantedBy=home-monitoring.target`, and `enable` adds the new symlink without removing the old
   one, which would leave the agent started twice over at boot. → #60.
 - **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
-  stages all three substituted files in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
+  stages every substituted file in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
   in `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
   creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
   and the `sudo install` that copies it, and root then installs that unit. That the staged path
@@ -1496,8 +1507,9 @@ before any install whose point is to prove an entry matches. → #162.
       each for `pi-sleep.timer` and `journal-archive.service`,
       `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm`, and **no** `systemctl` verb naming
       `pi-sleep.service` and **no** `halt`, `poweroff`, `reboot` or `shutdown` anywhere.
-      ⚠️ `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
-      `sudo -n` remains gated by this file — section 2 below is still owed.
+      `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
+      `sudo -n` remains gated by this file — which is the state section 2 below left on
+      purpose.
 - [x] **Settled by the same 2026-10-09 10:56 reinstall as the item above**, which is what that
       item's last paragraph says should happen. Re-installed with what #196 added, by the same
       route and **before** the deploy that carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
@@ -1602,11 +1614,11 @@ before any install whose point is to prove an entry matches. → #162.
 
 This is the half that can lock the deploy path out, so each step ends in evidence.
 
-**What counts as a healthy deploy here, because `install.sh`'s own gate is not enough.** That
-gate is `sleep 3` and then `systemctl is-active --quiet`, which samples once: a unit that reaches
-`active` and dies at second four passes it. It is not fooled by a unit that is already looping —
-`is-active` exits 3 for `activating`, `inactive` and `failed` alike — but it cannot see a unit
-that fails just after it looked. Readiness instead of liveness is #93's to build. Until then the
+**What counts as a healthy deploy here, because `install.sh`'s own gate was not enough.** When
+this section was applied, that gate was `sleep 3` and then `systemctl is-active --quiet`, which
+samples once: a unit that reaches `active` and dies at second four passes it. Since #248 every
+long-running unit is `Type=notify` and `install.sh`'s `systemctl restart` waits for `READY=1`,
+which is readiness rather than liveness. A unit can still fail after it was ready, so the
 evidence for every deploy below is `NRestarts`, read before and after:
 
 ```bash
@@ -1766,14 +1778,14 @@ which is the intended effect of the order these three sections are in and not a 
   `(ALL:ALL) ALL` survives behind a password and only the deploy path is passwordless. That
   is the intended effect.
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
-  the deploy path. #60's UI unit is the first one this will apply to.
+  the deploy path. Every unit since `platform-ui.service` has needed one.
 
 ### polkit, measured under #7 on 2026-10-09
 
 ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.
 This is the measurement it was accepted on. **Nothing was left installed**: the rule file was in
-place for the length of one script run and removed by the same script. Installing it for real is
-its own issue under #7.
+place for the length of one script run and removed by the same script. It was installed for
+real under #249, through `install.sh` — the `BRIEFING_POLKIT` item in section 1 above.
 
 **Read-only, run over the non-interactive `ssh`:**
 
@@ -2240,9 +2252,7 @@ stop a deploy.
 
 ## Reaching the platform UI
 
-Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7). Nothing here is needed
-until the UI lands; the app binds `127.0.0.1` from its first commit, so none of this
-gates the code.
+Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).
 
 `platform-ui.service` is installed by `deploy/systemd/install.sh` like every other unit —
 there is no hand-written unit file and no step here that writes one. It runs as `briefing`,
@@ -2284,6 +2294,7 @@ the one platform service account, confined per ADR 0001 D10 and grouped by
       online, just now`. Sending the header by hand on the same forward flipped the page to
       *Signed in as …*, which is D7 as written and not a hole: whoever is on that forward is
       `michi`. → ADR 0005 D7, as amended under #100.
+
 ### The tunnel, under #161
 
 The Pi measured on 2026-10-06: Debian 13 trixie, arm64, no `tailscale` and no `tailscaled`,
@@ -2460,7 +2471,7 @@ ssh -L 8080:127.0.0.1:8080 rp5          # then http://127.0.0.1:8080
 ```
 
 ⚠️ That path carries no `Tailscale-User-Login`, so the UI is read-only over it by design —
-the privileged views, which are start and stop once #7 lands, do not appear. A client on
+the unit controls and the power form do not appear. A client on
 that forward can of course send the header itself, which is not a hole and is not a reason
 to add a check: whoever is on that forward is `michi`. → ADR 0005 D7, as amended under #100.
 

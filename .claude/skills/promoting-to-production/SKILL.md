@@ -60,10 +60,9 @@ directly; it only ever moves forward from `main`.
    and any commands, agent definitions and output styles. It does not read
    `docs/` or `.claude/settings.json` — the latter because it can hold secrets —
    so `docs/MANUAL_STEPS.md` is still step 2's job, and `docs/SECURITY.md` and
-   `docs/adr/` are nobody's audit but the reader's. A run on this laptop also
-   reads `~/.claude/CLAUDE.md`, `~/.claude/RTK.md` and the user-level skills,
-   because they load into the same session; those findings are the laptop's and
-   nobody's PR here.
+   `docs/adr/` are nobody's audit but the reader's. A run on a laptop also reads
+   that laptop's `~/.claude/CLAUDE.md` and user-level skills, because they load
+   into the same session; those findings are the laptop's and nobody's PR here.
    → `.claude/rules/pipeline.md`, *What is deliberately not checked*, for why
    this is not a CI job.
 
@@ -97,5 +96,9 @@ than no automation at all.
 
 On `production` a failed install is an **error**: the release is broken. Roll
 back to the previous `production` commit rather than leaving it half-applied.
+**First read why it failed.** A unit that did not report ready because the Pi's
+Wi-Fi dropped DNS or Telegram is the link failing, not the release, and the answer
+is to re-run `install.sh` — it is idempotent. → `docs/MANUAL_STEPS.md`, *When the
+Pi went silent, 2026-10-09*.
 The running systemd unit always corresponds to the tip of `production`. On
 `main` no such guarantee exists and none is expected.

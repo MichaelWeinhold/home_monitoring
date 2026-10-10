@@ -42,17 +42,16 @@ only path.
       than recorded at the time: the agent sends `READY=1` only once Telegram answers
       (#248), and it has been ready on every deploy since — *When the Pi went silent* has
       one that waited on it.
-- [ ] Send the new bot a message, then read your numeric chat ID from
-      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
-- [ ] BotFather → `/setcommands` for the bot:
-      ```
-      briefing - Run today's briefing now
-      tasks - Show open tasks
-      why - Show the mail behind a task
-      snooze - Defer a task
-      audit - Recent agent actions
-      ```
-- [ ] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+- [x] Send the new bot a message, then read your numeric chat ID from
+      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`. Confirmed
+      correct by the operator on 2026-10-10 (#303).
+- [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
+      not the planned list up front. The agent answers a typed command whether or not it
+      is registered, and today it answers only `ping`. Decided 2026-10-10 (#303).
+- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+      Enabled is the wanted state — no group chat is planned (operator, 2026-10-10,
+      #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 
 ## Telegram — platform alerts
 
@@ -65,7 +64,9 @@ them cannot depend on this repo's Python being up. See #21.
       chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
       when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
       Pi*, section 1.
-- [ ] BotFather → `/setprivacy` → **Enable**.
+- [x] BotFather → `/setprivacy` → **Enable**. Enabled is the wanted state — no group
+      chat is planned (operator, 2026-10-10, #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
 - [x] Verify without sending anything: `uv run platform-notifier check-config`. It
       prints the broker, the chat and the topic, and never the token. `install.sh` runs it
@@ -723,8 +724,10 @@ of the code and a credential on the machine — and the values only a person can
 - [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
       2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
       there; the value was never displayed.
-- [ ] Set `latitude` / `longitude` in `config.toml`. ⚠️ Still the Munich placeholder
-      `48.1372, 11.5756`, so today's weather is for the wrong place.
+- [x] Set `latitude` / `longitude` in `config.toml`. Munich, `48.1372, 11.5756`, stands as
+      the home location by the operator's choice on 2026-10-10 (#303) — the value already
+      on the Pi. Real home coordinates, if they ever replace it, stay out of every tracked
+      file.
 - [x] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
       logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
       Confirmed 2026-10-07: `Time zone: Europe/Berlin (CEST, +0200)`, `RTC in local TZ: no`,

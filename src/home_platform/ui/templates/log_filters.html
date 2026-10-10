@@ -1,3 +1,4 @@
+{% from "icons.html" import icon %}
 <form class="filters" method="get" action="/logs" aria-label="Filter the log">
   <details class="pick" data-apply="close">
     <summary>{% if not chosen.unit %}All units{% elif chosen.unit | length == 1 %}{{ chosen.unit[0] | unit }}{% else %}{{ chosen.unit | length }} units{% endif %}</summary>
@@ -22,14 +23,16 @@
     <option value="{{ level.name | lower }}"{% if chosen.level == level %} selected{% endif %}>{{ level.name | lower }}</option>
     {% endfor %}
   </select>
-  <select name="include" aria-label="Include" data-apply="change"{% if chosen.level is none %} disabled{% endif %}>
-    <option value="severe"{% if chosen.include == Include.SEVERE %} selected{% endif %}>and more severe</option>
-    <option value="mild"{% if chosen.include == Include.MILD %} selected{% endif %}>and less severe</option>
-  </select>
-  <select name="order" aria-label="Order" data-apply="change">
-    <option value="oldest"{% if not chosen.newest_first %} selected{% endif %}>Oldest first</option>
-    <option value="newest"{% if chosen.newest_first %} selected{% endif %}>Newest first</option>
-  </select>
+  {% if chosen.level is not none %}
+  <label class="toggle" title="{{ 'And less severe' if chosen.include == Include.MILD else 'And more severe' }}">
+    <input type="checkbox" name="include" value="mild" aria-label="And less severe" data-apply="change"{% if chosen.include == Include.MILD %} checked{% endif %}>
+    <span class="off">{{ icon("severe") }}</span><span class="on">{{ icon("mild") }}</span>
+  </label>
+  {% endif %}
+  <label class="toggle" title="{{ 'Newest first' if chosen.newest_first else 'Oldest first' }}">
+    <input type="checkbox" name="order" value="newest" aria-label="Newest first" data-apply="change"{% if chosen.newest_first %} checked{% endif %}>
+    <span class="off">{{ icon("oldest") }}</span><span class="on">{{ icon("newest") }}</span>
+  </label>
   <noscript><button type="submit">Apply</button></noscript>
   {% if chosen.query() %}<a class="reset" href="/logs">Reset</a>{% endif %}
 </form>

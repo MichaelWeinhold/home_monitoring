@@ -522,11 +522,68 @@ body.fill > main {
 }
 
 .filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 0 0 12px;
   font-size: var(--control-text);
+}
+
+.filters > .pick,
+.filters > select {
+  flex: 1 1 calc(50% - 3px);
+  min-width: 0;
+  width: auto;
+}
+
+.filters .toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--control);
+  height: var(--control);
+  margin: 0;
+  border: var(--pico-border-width) solid var(--pico-form-element-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-form-element-background-color);
+  color: var(--pico-color);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  border-color: var(--pico-form-element-focus-color);
+}
+
+.toggle:has(input:focus-visible) {
+  outline: 2px solid var(--pico-primary-focus);
+  outline-offset: 1px;
+}
+
+.toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+.toggle .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.toggle .on,
+.toggle input:checked ~ .off {
+  display: none;
+}
+
+.toggle input:checked ~ .on,
+.toggle .off {
+  display: inline-flex;
 }
 
 .filters select,
@@ -545,10 +602,6 @@ body.fill > main {
   padding-inline: 10px 32px;
   background-position: right 10px center;
   background-size: 14px auto;
-}
-
-.filters select:disabled {
-  opacity: 0.5;
 }
 
 .pick {
@@ -678,7 +731,12 @@ body.fill > main {
 
 @media (min-width: 48rem) {
   .filters {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+    flex-wrap: nowrap;
+  }
+
+  .filters > .pick,
+  .filters > select {
+    flex-basis: 0;
   }
 
   .pick:nth-of-type(2n) > fieldset {

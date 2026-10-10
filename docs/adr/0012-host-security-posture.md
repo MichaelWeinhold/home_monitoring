@@ -215,6 +215,11 @@ Three conditions, each of which exists because of something already in this repo
 > the board.
 > → docs/MANUAL_STEPS.md, *Security updates*.
 
+> **Decided on 2026-10-10 under #298.** ADR 0013 D2 widens the policy by one Debian suite,
+> `trixie-updates`, and rejects the Raspberry Pi archive — it publishes no
+> security-labelled suite, so there is nothing to select short of the kernel and
+> `wpasupplicant`. The remembering moves to a check instead. → ADR 0013.
+
 **What would reopen it:** nothing. An unattended host that is never patched is the one
 item in this ADR with no argument on the other side.
 
@@ -643,7 +648,10 @@ sensor account or any second broker account.
 across a Raspberry Pi OS desktop stack, with `rpt`-suffixed packages that have moved desktop
 components before, is not a change to take unattended overnight. **Reopened by** the host
 dropping its desktop stack under D4 group two, which would make the blast radius of a
-blanket upgrade much smaller.
+blanket upgrade much smaller. That condition was met on 2026-10-09 and reopened under #298:
+ADR 0013 D2 answers it, and the answer is still no, for a reason this ADR did not have —
+the archive has no security suite to select, and the blast radius that stayed is the kernel
+and `wpasupplicant`, not the desktop.
 
 **Automatic reboots after upgrades.** Rejected in D2 condition 3: ADR 0008 owns when this
 host powers down and a package upgrade is not allowed to become a third thing that halts it.

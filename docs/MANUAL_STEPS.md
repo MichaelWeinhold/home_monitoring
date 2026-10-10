@@ -48,7 +48,10 @@ only path.
 - [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
       not the planned list up front. The agent answers a typed command whether or not it
       is registered, and today it answers only `ping`. Decided 2026-10-10 (#303).
-- [ ] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+      Enabled is the wanted state — no group chat is planned (operator, 2026-10-10,
+      #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 
 ## Telegram — platform alerts
 
@@ -61,7 +64,9 @@ them cannot depend on this repo's Python being up. See #21.
       chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
       when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
       Pi*, section 1.
-- [ ] BotFather → `/setprivacy` → **Enable**.
+- [x] BotFather → `/setprivacy` → **Enable**. Enabled is the wanted state — no group
+      chat is planned (operator, 2026-10-10, #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
 - [x] Verify without sending anything: `uv run platform-notifier check-config`. It
       prints the broker, the chat and the topic, and never the token. `install.sh` runs it

@@ -16,8 +16,6 @@ client_secret*.json
 *.db
 *.db-wal
 *.db-shm
-state/
-build/
 
 # Python
 __pycache__/

@@ -38,6 +38,11 @@
   no credential and no line of code changes. What D9 keeps is the part that was never about
   mDNS: the preflight fails with a sentence rather than hanging, and a precondition this
   session cannot verify is named and handed back rather than assumed.
+- **Amended:** 2026-10-10 under #317. **D5's "use the absolute `uv` path it printed" is
+  corrected in wording only.** `install.sh` takes no path argument; it finds `uv` with
+  `command -v` and stops at `uv is not on PATH`. What the skills and the preflight now say is
+  to put that `uv`'s directory first on `PATH`, which is how the 2026-10-10 deploy ran. The
+  decision — installation stays in `promoting-to-production`, preflight first — is unchanged.
 
 ## Context
 
@@ -303,6 +308,10 @@ It is invoked when something on the Pi needs looking at.
 lines: run the preflight first, and use the absolute `uv` path it printed. Splitting a
 three-command install and a rollback rule across two files would buy nothing and would
 create the second copy that ADR 0003 D7 warns about.
+
+> **Amended 2026-10-10 under #317.** `install.sh` takes no `uv` path; it finds `uv` with
+> `command -v`. The line the skill gained is to put the printed `uv`'s directory first on
+> `PATH`.
 
 ### D6 — Nothing under `src/` learns to reach another machine
 

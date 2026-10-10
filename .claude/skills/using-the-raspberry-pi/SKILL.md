@@ -29,8 +29,9 @@ from one laptop to the next, and a guessed checkout path that *finds something*
 would validate the wrong directory. `docs/MANUAL_STEPS.md`, *Reaching the Pi from
 a laptop*, is where they are written down.
 
-Check 3 prints the absolute path of `uv` on the Pi. **Use that path when you run
-`install.sh`.** A non-interactive `ssh` command gets a minimal `PATH`, so
+Check 3 prints the absolute path of `uv` on the Pi. **Put its directory first on
+`PATH` when you run `install.sh`**, which finds `uv` with `command -v` and takes
+no path argument. A non-interactive `ssh` command gets a minimal `PATH`, so
 `ssh <alias> 'uv sync'` fails with `command not found` while the same command
 typed in an interactive shell works. `uv` is build-time only — the unit starts
 `.venv/bin/briefing-agent` directly, so nothing at runtime needs it.

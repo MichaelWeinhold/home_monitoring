@@ -210,11 +210,13 @@ gh run view <id> --log
 ```
 
 Fix, commit, push, and wait again until green. If the PR is not mergeable
-because the branch is behind, rebase onto `main` and force-push — the ruleset
-protects `main` and `production`, never a feature branch:
+because the branch is behind, fetch, rebase onto `origin/main` and force-push.
+A worktree's local `main` is not updated by anything here, so rebasing onto it
+can leave the branch exactly as far behind. The ruleset protects `main` and
+`production`, never a feature branch:
 
 ```bash
-git rebase main && git push --force-with-lease
+git fetch origin && git rebase origin/main && git push --force-with-lease
 ```
 
 ## 7. It is merged

@@ -24,8 +24,8 @@ the briefing normalises to one `Signal` type.
 | Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
-| Service management | **Partly built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry and its dashboard rows exist, start/stop is the open part. |
-| Platform UI | **In progress.** `platform-ui`, HTMX on loopback with a live status strip — [#60](https://github.com/MichaelWeinhold/home_monitoring/issues/60) — and the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — on a mobile-first dashboard and log page — [#190](https://github.com/MichaelWeinhold/home_monitoring/issues/190). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
+| Service management | **Built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry, its dashboard rows, and start, stop and restart from the UI, each audited before it runs and granted by polkit — [#250](https://github.com/MichaelWeinhold/home_monitoring/issues/250). |
+| Platform UI | **Built.** `platform-ui`, HTMX on loopback, reached through a tunnel: the dashboard, the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — the Pi's own health — [#276](https://github.com/MichaelWeinhold/home_monitoring/issues/276) — and the sleep schedule — [#210](https://github.com/MichaelWeinhold/home_monitoring/issues/210). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:
 
@@ -52,7 +52,7 @@ not the rules. The rules they produce are numbered in
 [AGENTS.md](AGENTS.md#architecture-rules).
 
 **Everything that can feed the briefing is a `Signal`.** Email, calendar events,
-weather, and — once #7 lands — service health all normalise to one type behind one
+weather, and service health all normalise to one type behind one
 `SignalSource` port. Service monitoring reaching the briefing is a new adapter
 class plus a config entry, not a redesign.
 
@@ -175,8 +175,9 @@ alerting down with it.
 
 Platform code publishes to the bus, and for one case that is not enough: a deploy
 stops `home-monitoring.target`, so the notifier is down exactly when a failed release
-needs reporting and an alert on the bus has no subscriber. Platform alerting (#21)
-therefore needs a path depending on neither the broker nor any Python here.
+needs reporting and an alert on the bus has no subscriber. That case needs a path
+depending on neither the broker nor any Python here, and none is built yet: the
+notifier #21 delivered covers everything but it.
 
 ## Relationship to the other repos
 
@@ -266,8 +267,8 @@ real broker — that is the point of testing in development.
 
 ## Running it locally
 
-systemd starts the two processes on the Pi and cannot on Windows or macOS, so Docker
-stands in for it:
+systemd starts the platform's processes on the Pi and cannot on Windows or macOS, so
+Docker stands in for it:
 
 ```bash
 cp .env.example .env          # fill in both bot tokens and your chat ID
@@ -275,8 +276,11 @@ cp config.example.toml config.toml
 docker compose -f deploy/local/docker-compose.yml up
 ```
 
-That brings up mosquitto, `platform-notifier` and `briefing-agent` — the same processes
-the Pi runs, started by compose instead of systemd, against your real Telegram bots.
+That brings up mosquitto, `platform-notifier` and `briefing-agent`, started by compose
+instead of systemd, against your real Telegram bots. `platform-ui` is not among them: it
+binds loopback inside its own container, where nothing could open it, so run it on the
+host with `uv run platform-ui run` against the composed broker. The sleep timer and the
+journal archive are systemd's alone and have no compose counterpart.
 
 **What it proves:** the bus is a real broker, so topic filters, retain, QoS 1 and the
 Last Will all behave as they will on the Pi. Killing the notifier leaves `offline`
@@ -358,7 +362,7 @@ reaches `conf.d` — `platform-ui` restarted six times in the gap where it did n
 ## Development
 
 Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
-`development`, which keeps state and logs inside your own user directory.
+`development`, which keeps state inside your own user directory and logs on the console.
 
 Five checks — lint, format, types, tests, and the instruction files themselves —
 must pass before a PR, and the branch ruleset will not let one merge until they

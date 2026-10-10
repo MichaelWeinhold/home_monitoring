@@ -81,8 +81,10 @@ uses it rather than IMAP.
 
 ## Secrets
 
-- `.env`, mode `0600`, owned by a dedicated `briefing` system user. Never committed;
-  `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
+- `.env`, `<owner>:briefing` mode `0640`, which `install.sh` sets on every run: the
+  operator who deploys owns it, and the `briefing` service account can read it and not
+  write it. Never committed; `.gitignore` covers `.env`, `config.toml`, `*.age`, and the
+  Google client JSON.
 - OAuth **refresh tokens** are encrypted at rest in SQLite with
   `TOKEN_ENCRYPTION_KEY` (AES-GCM). A database file lifted off the SD card is not
   a working mailbox credential without the key from `.env`.
@@ -92,22 +94,26 @@ uses it rather than IMAP.
 
 ## systemd sandboxing
 
+What `briefing-agent.service` carries today (#158, ADR 0001 D10). `platform-ui.service`
+carries the same, and `platform-notifier.service` too with an empty `ReadWritePaths=`,
+because it keeps no state:
+
 ```ini
 User=briefing
+Group=briefing
 NoNewPrivileges=yes
-PrivateTmp=yes
-PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=yes
-ProtectKernelTunables=yes
-ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+PrivateTmp=yes
 CapabilityBoundingSet=
 ReadWritePaths=/var/lib/briefing-agent
-MemoryMax=512M
 Restart=on-failure
-RestartSec=30
 ```
+
+P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=`,
+`ProtectControlGroups=`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` and a
+`MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
+against it.
 
 **One unit on the box runs as root, and it is the smallest one.** `pi-sleep.service` is a
 oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
@@ -209,8 +215,10 @@ here asked for: `rpcbind` on `0.0.0.0:111` over TCP **and** UDP, and `avahi-daem
 `0.0.0.0:5353`. The first was listening only because an NFS *client* package was installed on a
 host that mounts no NFS, and it was removed on 2026-10-09 under #282. The second is
 load-bearing, because `rasperypi5.local` is mDNS and the preflight reaches the Pi through it. The same audit found **494 upgradable packages, 143
-from a security suite**, with `unattended-upgrades` not installed — which is a larger
-exposure than anything in this document, and is not about the agent at all. The full listener
+from a security suite**, with `unattended-upgrades` not installed — which was a larger
+exposure than anything in this document, and is not about the agent at all. Since 2026-10-10
+the Pi installs Debian's security updates itself, `mosquitto` excepted (#281), and drops every
+inbound connection it was not told to accept (#287). The full listener
 table, the verdict on each finding and the condition that would reopen it are in
 `docs/adr/0012-host-security-posture.md`; the readings themselves are `docs/MANUAL_STEPS.md`,
 *The 2026-10-09 audit readings*. Nothing in this section is restated there.

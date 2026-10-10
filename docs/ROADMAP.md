@@ -5,13 +5,19 @@ Two tracks run in this repo. They are independent — neither blocks the other.
 **Agent track (P0–P6 below).** The daily briefing agent, phased so that it holds
 read-only credentials until P4.
 
-**Platform track.** Managing the services on the Pi, and the UI that fronts it.
-Both start as research, and neither gets code before its ADR is accepted:
+**Platform track.** Managing the services on the Pi, and the UI that fronts it. It
+is not phased here: each piece starts as a research issue, gets code only once its
+ADR is accepted, and is tracked by the follow-up issues that ADR opens. Built so far:
 
-- #7 — service registry, health, log correlation, start/stop
-- #8 — frontend stack for a Pi 5. Decided in `docs/adr/0005-platform-ui-frontend.md`:
-  HTMX and server-rendered templates, bound to loopback and reached through a
-  tunnel. The UI itself is built in the follow-ups that ADR opened.
+- the service bus — ADR 0002
+- the platform notifier — #21
+- the platform UI, HTMX on loopback behind a tunnel — ADR 0005, #8
+- the service registry and audited start, stop and restart — ADR 0010, #7
+- scheduled sleep and wake — ADR 0008
+- the journal archive at shutdown — ADR 0011
+- the host's security posture — ADR 0012
+
+What is open is on the issue tracker, not here.
 
 Ordered so that every phase ends with something running on the Pi that you can
 judge. Each phase is one branch, one PR, per
@@ -23,7 +29,7 @@ triage judgement for a couple of weeks and know whether to trust it.
 
 ## P0 — Skeleton
 
-Nothing intelligent, everything wired.
+**Done** — #4. Nothing intelligent, everything wired.
 
 - `pyproject.toml`, uv lock, ruff + mypy + pytest, GitHub Actions CI
 - Package layout, all `ports/` protocols defined, `NullKnowledgeStore`
@@ -81,9 +87,11 @@ The first phase with write access.
 
 ## P5 — Hardening
 
-- systemd sandboxing directives
+- The rest of the systemd sandboxing directives. The base set is on every unit
+  already (#158); `docs/SECURITY.md`, *systemd sandboxing*, has what P5 adds
 - `TOKEN_ENCRYPTION_KEY` encryption of refresh tokens at rest
-- `audit_log` and `/audit`
+- `audit_log` and `/audit` — the platform's own audit exists (`home_platform.audit`),
+  and the agent's moves into it
 - Degraded-mode paths: LLM down, provider budget exhausted, mail API 5xx
 - Prompt-injection regression tests — a corpus of hostile emails asserting that
   no recipient escapes the thread and no send happens without a tap
@@ -92,8 +100,11 @@ The first phase with write access.
 
 ## P6+ — Deferred, ports already in place
 
-- **Server monitoring.** `MqttSource` subscribing to Pi health topics; alerts join
-  the briefing. Optional `IssueSink` to open GitHub issues.
+- **Server monitoring in the briefing.** The platform already watches itself: every
+  service announces `SystemStatus` on `home/system/{service}/status`,
+  `platform-notifier` sends alerts, and the UI's Monitoring page reads the host. What
+  is left is an `MqttSource` subscribing to `ALL_SERVICE_STATUS`, so those alerts
+  join the briefing. Optional `IssueSink` to open GitHub issues.
 - **Knowledge.** `sqlite-vec` behind `KnowledgeStore`, wired into drafting.
 - **Redaction.** Local scrubber in the router before cloud calls.
 

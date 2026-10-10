@@ -63,7 +63,7 @@ A fourth workflow file exists and is **not** an entry point:
 **Adding one of the five means editing `checks.yml` and the `## Tooling` block in
 `AGENTS.md`, in the same commit.** Adding it to one entry point and not the
 others is the mistake the split above exists to prevent; the equality assertion
-is what now makes the second half of it unskippable.
+makes the second half of it unskippable.
 
 That sentence is about **the five mandatory offline checks**, and two other kinds
 of check are deliberately not among them:
@@ -101,10 +101,9 @@ the current conventions, so such a check turns `production` red over commits
 nobody can now rewrite. A check scoped to the commits in a PR is a different
 thing and is fine.
 
-The instruction-file check is the safe shape of the same idea: it grades the
-files as they are now, and they were brought into shape in the same series of
-changes that added it. That ordering is the whole difference — fix first, then
-check, never the reverse.
+A check that grades files as they are now is the safe shape of the same idea,
+provided the change that adds it also brings those files into shape. That
+ordering is the whole difference — fix first, then check, never the reverse.
 
 ## What is deliberately not checked
 

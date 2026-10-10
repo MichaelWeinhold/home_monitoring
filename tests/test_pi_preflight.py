@@ -217,7 +217,9 @@ def test_uv_is_reported_as_a_build_time_tool(capsys: pytest.CaptureFixture[str])
     ssh = healthy()
 
     assert run(ssh) == 0
-    assert "nothing at runtime needs it" in capsys.readouterr().out.splitlines()[UV + 1]
+    line = capsys.readouterr().out.splitlines()[UV + 1]
+    assert "run install.sh with PATH=/home/michi/.local/bin:$PATH" in line
+    assert "nothing at runtime needs it" in line
 
 
 def test_an_absent_checkout_says_install_has_never_run(capsys: pytest.CaptureFixture[str]) -> None:

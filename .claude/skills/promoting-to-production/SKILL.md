@@ -34,10 +34,9 @@ directly; it only ever moves forward from `main`.
 
    **Nobody types this command into a session.** The script runs
    `claude -p "/doctor prompt-audit"` itself. `prompt-audit` is an **argument to
-   the `/doctor` slash command**, not a subcommand of the `claude doctor` CLI —
-   that CLI takes `-h` and nothing else, so `claude doctor --help` is not where
-   to check for this and never will be. `/doctor` recognises the argument and
-   hands off to the bundled `claude-api` skill, which carries the audit itself.
+   the `/doctor` slash command**, not a subcommand of the `claude doctor` CLI;
+   `/doctor` hands off to the bundled `claude-api` skill, which carries the audit
+   itself.
 
    It needs Claude Code **v2.1.283 or later**, the release the argument was
    added in. Below it, and equally when the bundled `claude-api` skill is
@@ -79,12 +78,14 @@ it.
 Deployment is mandatory on `production` alone, and is run by hand:
 
 ```bash
-git checkout production && git pull && ./deploy/systemd/install.sh
+git checkout production && git pull && PATH=<uv dir>:$PATH ./deploy/systemd/install.sh
 ```
 
-Run it on the Pi, with the **absolute `uv` path the preflight printed**. A
-non-interactive `ssh` command gets a minimal `PATH`, so a bare `uv` there fails
-with `command not found` while the same line typed interactively works.
+Run it on the Pi, with `<uv dir>` the directory of the **`uv` the preflight
+printed** — check 3 prints the whole `PATH=` form. `install.sh` finds `uv` with
+`command -v` and stops at `uv is not on PATH` otherwise, because a
+non-interactive `ssh` command gets a minimal `PATH` while the same line typed
+interactively works.
 
 **This is the only way the Pi is updated.** No platform process triggers it and
 no pipeline reaches the device — ADR 0001 D1 rejects both — so `production.yml`

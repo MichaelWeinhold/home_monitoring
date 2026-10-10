@@ -224,7 +224,8 @@ def check_uv(remote: Remote) -> str:
             PI_SECTION,
         )
     return (
-        f"{version} at {path} — install.sh uses this absolute path, and nothing at runtime needs it"
+        f"{version} at {path} — run install.sh with PATH={PurePosixPath(path).parent}:$PATH, "
+        "and nothing at runtime needs it"
     )
 
 

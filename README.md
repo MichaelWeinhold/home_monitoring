@@ -121,10 +121,27 @@ misspelled topic parameter, a handler whose signature does not match what it wil
 handed, and `topic.split("/")[2]` at the receiving end — the wildcard segment arrives
 typed.
 
-| Topic | Payload | Retained |
-|---|---|---|
-| `home/system/{service}/status` | `SystemStatus` | yes |
-| `home/notify/telegram` | `Notification` | no |
+| Topic | Payload | Unit | Retained |
+|---|---|---|---|
+| `home/system/{service}/status` | `SystemStatus` | — | yes |
+| `home/notify/telegram` | `Notification` | — | no |
+| `home/{room}/{device}/temperature` | `Temperature` | °C | no |
+| `home/{room}/{device}/humidity` | `Humidity` | %RH | no |
+| `home/{room}/{device}/power` | `Power` | W | no |
+| `home/{room}/{device}/energy` | `Energy` | kWh | no |
+| `home/{room}/{device}/contact` | `Contact` | open / closed | no |
+
+**A sensor reading is one topic per quantity.** The last segment names the reading, so a
+DHT22 publishes temperature and humidity to two topics rather than colliding on one
+`/value`; the unit is fixed by the topic and carried in no field, and each range is an
+allowlist, which is also what refuses the `NaN` a failed sensor read produces. A reading
+carries a `kind` the topic already says, so a node misconfigured onto the wrong topic is
+refused on receive rather than read as a plausible 48 °C. The room and the device arrive
+as a `Sensor(room, device)` key. **No node exists yet** — the contract is what lets the
+console sitting that opens port 1883 be about the broker rather than about the schema.
+The reasoning, including why a reading is never retained and why the node emits this JSON
+itself instead of an adapter normalising ESPHome's, is in
+[docs/adr/0014-sensor-reading-payloads.md](docs/adr/0014-sensor-reading-payloads.md).
 
 **Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
 current state; alerts never are, because a retained alert re-fires on every reconnect.

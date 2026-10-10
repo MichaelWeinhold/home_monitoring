@@ -324,14 +324,37 @@ one component whose entire job is to be trusted.
       topics, `home/system/platform-ui/status` and the `home/system/+/status` it subscribes
       to, are inside `home/system/#` already. The client identifier is per service; the
       broker account is not.
+
+      A sensor account is confined to the **exact topics its node publishes**, one
+      `topic write` line each, never to a subtree: a node carrying a thermometer has no
+      business publishing energy. One reading is one topic, so a device that measures two
+      quantities gets two lines. The five topics that exist are the ones `contracts.py`
+      defines, and nothing else is on the bus:
+      ```
+      home/<room>/<device>/temperature
+      home/<room>/<device>/humidity
+      home/<room>/<device>/power
+      home/<room>/<device>/energy
+      home/<room>/<device>/contact
+      ```
       ```
       user platform
       topic readwrite home/system/#
       topic readwrite home/notify/#
+      topic read home/#
 
-      user sensor-<name>
-      topic write home/<room>/<device>/value
+      user sensor-kitchen
+      topic write home/kitchen/dht22/temperature
+      topic write home/kitchen/dht22/humidity
       ```
+      `topic read home/#` is what lets a platform subscriber hear a node at all: a reading
+      is outside both `home/system/#` and `home/notify/#`, so without that line the platform
+      would be authorised to send alerts and not to read a thermometer. The platform writes
+      only its own two subtrees and reads everything; a node writes its own topics and reads
+      nothing. ⚠️ **A sensor account that gains a `read` rule changes the threat model** —
+      it could subscribe to `home/notify/telegram` and learn what the Pi reports — so an
+      actuated node, a relay or a valve, is a decision rather than a line to add here.
+      → ADR 0014, D1 and D5.
       Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
       through the same check. → *The password file's ownership, settled under #213*.
 - [ ] **Lengthen the `platform` password, in this same sitting.** Measured on 2026-10-09

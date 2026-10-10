@@ -362,6 +362,13 @@ journald for logs, so `home/system/{service}/status` is the only topic under tha
 prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`; if it
 is not there, it does not exist.
 
+**Sensor readings.** Five reading topics exist — temperature, humidity, power, energy and
+a door contact, one topic per quantity under `home/{room}/{device}/` — and nothing
+consumes them yet. Giving the briefing a reading is architecture rule 6: a new
+`SignalSource`, not a special case inside the pipeline. `MqttSourceConfig` in
+`src/briefing_agent/config.py` is the half-built part, and its `topic: str` can presently
+name a topic that is not on the bus at all. → ADR 0014.
+
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
 

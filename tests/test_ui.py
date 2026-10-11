@@ -887,7 +887,7 @@ SubState=running
 NRestarts=0
 ExecMainStartTimestampMonotonic=400000000
 
-Id=ollama.service
+Id=mosquitto.service
 LoadState=not-found
 ActiveState=inactive
 SubState=dead

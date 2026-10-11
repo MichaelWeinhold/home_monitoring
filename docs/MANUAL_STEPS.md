@@ -2940,6 +2940,95 @@ The old kernels stay installed (`6.12.62` and `6.12.47`). `apt autoremove` offer
 `6.12.47` ones among about 150 desktop packages, and that is left alone for the reason
 *The boot target* gives.
 
+### Widening the policy to `trixie-updates`
+
+**Decided in ADR 0013 D2, under #306, and not yet applied.** The policy #281 wrote takes
+`trixie-security` only. It gains one suite and nothing else:
+
+```
+"origin=Debian,codename=${distro_codename}-updates,label=Debian";
+```
+
+`trixie-updates` is `a=stable-updates, o=Debian, l=Debian` — Debian's own channel for fixes
+too urgent to wait for a point release. On **this** host it cannot reach the kernel or the
+firmware, because neither is Debian's: `linux-image-rpi-2712` is `+rpt` and `/boot/firmware`
+is Raspberry Pi's. The Raspberry Pi archive and Tailscale stay attended, and ADR 0013 D2 says
+why for each. `mosquitto` stays on `Package-Blacklist`, because it *is* Debian's package and
+this is the widening that would otherwise newly expose it.
+
+Rewriting the file with the one-suite heredoc of *Security updates* above undoes it; nothing
+else here has to be undone.
+
+Run on the Pi as `michi`, in the operator's own terminal. `tee` is not in the sudoers
+allowlist and a non-interactive `ssh` has no terminal to type a password into, so this is not
+a step a session can take — → *SSH and sudo on the Pi*. **Short lines that cannot wrap**, for
+the reason the ⚠️ in *Security updates* records.
+
+- [ ] Read first, and keep the readings. What `trixie-updates` currently offers is what the
+      next timer run would take, so it is read before the policy can take it:
+
+      ```bash
+      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot "
+      md5sum /etc/apt/apt.conf.d/52home-monitoring
+      apt list --upgradable 2>/dev/null | grep -c .
+      apt list --upgradable 2>/dev/null | grep stable-updates
+      systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp \
+          apt-daily-upgrade.service
+      ```
+
+      The file should still be the 278 bytes and `md5 79a22c91161d3375cc5a17517c9e1302`
+      *Security updates* recorded. A different sum means something edited it since
+      2026-10-10, and that is read before anything is written over it.
+
+- [ ] Write both suites. The whole file, so the result does not depend on where a line
+      landed:
+
+      ```bash
+      sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+      };
+      Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+      EOF
+      ```
+
+      The `EOF` line has to arrive without indentation. Record the new size and md5 here.
+
+- [ ] Verify with the tool and not by reading `/etc`:
+
+      ```bash
+      apt-config dump | grep Origins-Pattern
+      sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blacklist"
+      ```
+
+      Both suites and nothing else, and both of them in `Allowed origins`:
+
+      ```
+      Allowed origins are: origin=Debian,codename=trixie-security,label=Debian-Security, origin=Debian,codename=trixie-updates,label=Debian
+      Initial blacklist: mosquitto
+      ```
+
+      A third `Origins-Pattern` entry means `#clear` did not run and Debian's
+      `50unattended-upgrades` is still contributing the point release. Paste what it printed.
+
+- [ ] If the dry run names packages, take them attended in the same sitting, with
+      `sudo apt install <names>` and not `upgrade`. The reason is ADR 0012 D2 condition 1's:
+      the first catch-up under a widened policy is watched by a person, not handed to an
+      unwatched timer. Record what moved, and whether `mosquitto` stayed at `2.0.21-1`.
+
+- [ ] Close with the two checks this host is judged by, and paste both:
+
+      ```bash
+      cd /srv/home_monitoring
+      HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+      ```
+
+      `it enforces credentials, and this account is accepted`, and
+      `scripts/pi_preflight.py` **7/7** from the laptop afterwards.
+
 ## ModemManager, cups-browsed and bluetooth
 
 **Decided in ADR 0012 D4, group one, and applied on 2026-10-09 under #283.** All three

@@ -103,7 +103,7 @@ def nights(**values: object) -> dict[str, object]:
 
 
 def test_the_page_starts_with_no_window_and_offers_one(tmp_path: Path) -> None:
-    text = client(power(tmp_path)).get("/config").text
+    text = client(power(tmp_path)).get("/config/power").text
 
     assert "Switch off on a schedule" in text
     assert "Nothing scheduled" in text
@@ -112,7 +112,7 @@ def test_the_page_starts_with_no_window_and_offers_one(tmp_path: Path) -> None:
 
 
 def test_the_page_names_the_configured_briefing_time(tmp_path: Path) -> None:
-    text = client(power(tmp_path, send_at="07:15")).get("/config").text
+    text = client(power(tmp_path, send_at="07:15")).get("/config/power").text
 
     assert "07:15 — never slept through" in text
 
@@ -125,7 +125,7 @@ def test_a_saved_window_is_written_where_the_enactor_reads_it(tmp_path: Path) ->
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/config#power"
+    assert response.headers["location"] == "/config/power"
     assert loaded(place.state) == Schedule(
         sleep=Window(days=(Weekday.FRIDAY, Weekday.SATURDAY), start=time(23, 0), end=time(6, 30))
     )
@@ -155,7 +155,7 @@ def test_a_saved_window_comes_back_in_the_form(tmp_path: Path) -> None:
         "/config/power", data=nights(day=["monday"], start="22:15", end="05:45"), headers=ME
     )
 
-    text = opened.get("/config").text
+    text = opened.get("/config/power").text
 
     assert 'value="monday" checked' in text
     assert 'value="tuesday"' in text
@@ -174,7 +174,7 @@ def test_switching_it_off_writes_a_schedule_that_never_sleeps(tmp_path: Path) ->
 
     assert response.status_code == 303
     assert loaded(place.state) == Schedule()
-    assert "Nothing scheduled" in opened.get("/config").text
+    assert "Nothing scheduled" in opened.get("/config/power").text
 
 
 def test_a_window_covering_the_briefing_is_refused_with_a_readable_message(
@@ -226,7 +226,7 @@ def test_a_configuration_with_no_send_time_refuses_the_write(tmp_path: Path) -> 
 def test_a_configuration_with_no_send_time_says_so_on_the_page(tmp_path: Path) -> None:
     place = Power(tmp_path / FILENAME, tmp_path / "config.toml")
 
-    text = client(place).get("/config").text
+    text = client(place).get("/config/power").text
 
     assert "nothing will be slept" in text
 
@@ -239,7 +239,7 @@ def test_the_next_transition_is_the_window_opening(
     opened.post("/config/power", data=nights(), headers=ME)
     monkeypatch.setattr("home_platform.ui.app.now", lambda: FRIDAY_NOON)
 
-    assert "Asleep from Fri 9 Oct, 23:00" in opened.get("/config").text
+    assert "Asleep from Fri 9 Oct, 23:00" in opened.get("/config/power").text
 
 
 def test_the_next_transition_is_the_window_closing_while_it_is_in_effect(
@@ -250,7 +250,7 @@ def test_the_next_transition_is_the_window_closing_while_it_is_in_effect(
     opened.post("/config/power", data=nights(), headers=ME)
     monkeypatch.setattr("home_platform.ui.app.now", lambda: FRIDAY_NIGHT)
 
-    assert "Awake again Sat 10 Oct, 06:30" in opened.get("/config").text
+    assert "Awake again Sat 10 Oct, 06:30" in opened.get("/config/power").text
 
 
 def test_a_write_without_an_identity_does_not_exist(tmp_path: Path) -> None:
@@ -272,7 +272,7 @@ def test_a_write_with_a_malformed_identity_does_not_exist(tmp_path: Path) -> Non
 
 
 def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
-    form = sleep_form(client(power(tmp_path)).get("/config").text)
+    form = sleep_form(client(power(tmp_path)).get("/config/power").text)
 
     assert form.count("disabled") == 10
     assert '<button type="submit">' not in form
@@ -280,7 +280,7 @@ def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
 
 
 def test_the_form_is_writable_with_an_identity(tmp_path: Path) -> None:
-    form = sleep_form(client(power(tmp_path)).get("/config", headers=ME).text)
+    form = sleep_form(client(power(tmp_path)).get("/config/power", headers=ME).text)
 
     assert "disabled" not in form
     assert '<button type="submit">Save</button>' in form

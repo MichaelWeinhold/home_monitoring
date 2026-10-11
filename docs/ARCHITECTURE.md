@@ -303,18 +303,21 @@ page, in a box that fills the window and scrolls inside itself while the page do
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.
 
-**`/config` is one page of sections, not a page per setting.** `SECTIONS` in
-`home_platform.ui.app` lists them in the order they are rendered, the sticky nav at the top
-links each one by anchor, and a section is added there with its template. Today they are
-*Power* — the sleep window that used to be `/power`, which still answers as a `303` to
-`/config#power` — *Level*, the journal priority at or above which a Telegram message is sent,
-and *What may notify*, one switch per rule allowed to send. The two notification sections are
-one form, because they are one stored decision. Nothing reads those rules yet and the page
-says so: the sentinel that follows the journal and sends on them is ADR 0015, accepted under
-issue 311 and blocked by this page, and what is saved here is what it will read — a missing
-file means on at `CRITICAL`, and one that does not parse is logged at `error` and treated as
-missing, because a Pi that has stopped pinging over a typo is the failure that page exists to
-prevent. → ADR 0015 D3; #313.
+**`/config` is a rail of sections, and each section is its own address.** `SECTIONS` in
+`home_platform.ui.app` pairs each section's path with its label, `config.html` renders the
+rail from it and marks the current entry `aria-current="page"`, and each section is a template
+extending that shell and filling its `pane` block. Today they are `/config/power` — the sleep
+window that used to be `/power`, which still answers as a `303` — and
+`/config/notifications`, which holds *Level*, the journal priority at or above which a
+Telegram message is sent, and *What may notify*, one switch per rule allowed to send. `GET
+/config` is a `303` to the first entry, so the bare address stays a link worth keeping. One
+section renders at a time, which is what makes a refusal re-render its own form and nothing
+else; the two notification groups are one form inside one section, because they are one
+stored decision. Nothing reads those rules yet and the page says so: the sentinel that follows
+the journal and sends on them is ADR 0015, accepted under issue 311 and blocked by this page,
+and what is saved here is what it will read — a missing file means on at `CRITICAL`, and one
+that does not parse is logged at `error` and treated as missing, because a Pi that has stopped
+pinging over a typo is the failure that page exists to prevent. → ADR 0015 D3; #313, #337.
 
 **`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
 `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, the filesystem holding the state
@@ -338,16 +341,17 @@ asked for it. → ADR 0010 D6, D7. **Every acting route refuses a request anothe
 `identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
 login header to a cross-site form post exactly as to one from this page.
 
-`POST /config/power` and `POST /config/notifications` are the two writers, and a `GET
-/config` renders what each of them stored. Both go through `identity.privileged`, so without
-a valid `Tailscale-User-Login` neither route exists at all. Both bodies are parsed as
+`POST /config/power` and `POST /config/notifications` are the two writers, and the `GET` at
+each of those same two addresses renders what it stored. Only the `POST` goes through
+`identity.privileged`, so without a valid `Tailscale-User-Login` neither write exists at all
+while both pages still render read-only. Both bodies are parsed as
 `application/x-www-form-urlencoded` by hand — `home_platform.ui.forms.parsed`,
 `urllib.parse.parse_qs` against a per-form allowlist of field names and a 4 KiB bound —
 rather than through `request.form()`, which would add `python-multipart` to a device whose
 state has to stay derivable from `production`. A field outside the allowlist is a refusal,
 not a field that gets ignored. On success the file is written and the response is a `303`
-back to that section; on refusal the whole page comes back at `422` with the reason against
-the form that was refused, the other section still showing what is stored, and
+back to that section; on refusal that section alone comes back at `422` with the reason above
+its form and the submitted values still in it, the other section's stored file untouched, and
 `home_platform.validation.complaints` is what formats it, so no `ValidationError` ever
 carries the submitted values into the page. The sleep window's overlap with
 `[briefing] send_at` is refused here **and again** in the enactor, which is the copy that

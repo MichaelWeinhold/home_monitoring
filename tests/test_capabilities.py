@@ -22,7 +22,12 @@ def test_the_pi_provides_everything() -> None:
 def test_a_development_machine_provides_none_of_it() -> None:
     assert not available(Capability.PI_HARDWARE, Profile.DEVELOPMENT)
     assert not available(Capability.SYSTEMD, Profile.DEVELOPMENT)
-    assert missing(Profile.DEVELOPMENT) == [Capability.PI_HARDWARE, Capability.SYSTEMD]
+    assert not available(Capability.PACKAGES, Profile.DEVELOPMENT)
+    assert missing(Profile.DEVELOPMENT) == [
+        Capability.PI_HARDWARE,
+        Capability.SYSTEMD,
+        Capability.PACKAGES,
+    ]
 
 
 def test_every_capability_declares_its_hosts() -> None:
@@ -47,8 +52,8 @@ def test_requiring_a_present_capability_is_silent() -> None:
 
 
 def test_the_description_covers_both_answers() -> None:
-    assert describe(Profile.DEVELOPMENT) == "pi_hardware no, systemd no"
-    assert describe(Profile.PRODUCTION) == "pi_hardware yes, systemd yes"
+    assert describe(Profile.DEVELOPMENT) == "pi_hardware no, systemd no, packages no"
+    assert describe(Profile.PRODUCTION) == "pi_hardware yes, systemd yes, packages yes"
 
 
 def test_the_temperature_refuses_off_the_pi(tmp_path: Path) -> None:

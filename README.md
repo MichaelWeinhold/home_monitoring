@@ -25,6 +25,7 @@ the briefing normalises to one `Signal` type.
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Service management | **Built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry, its dashboard rows, and start, stop and restart from the UI, each audited before it runs and granted by polkit — [#250](https://github.com/MichaelWeinhold/home_monitoring/issues/250). |
+| Host updates | **Built.** `platform-updates`, a daily oneshot that reads what the Pi still has to install and says so — a retained status every run, a Telegram message only when something is due. Decided in ADR 0013 under [#298](https://github.com/MichaelWeinhold/home_monitoring/issues/298), built under [#302](https://github.com/MichaelWeinhold/home_monitoring/issues/302). |
 | Platform UI | **Built.** `platform-ui`, HTMX on loopback, reached through a tunnel: the dashboard, the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — the Pi's own health — [#276](https://github.com/MichaelWeinhold/home_monitoring/issues/276) — and the sleep schedule — [#210](https://github.com/MichaelWeinhold/home_monitoring/issues/210). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:
@@ -259,7 +260,7 @@ if profile.is_production:
 ### Capabilities
 
 Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
-`systemctl`. `home_platform.capabilities` names them and answers whether the current
+`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and answers whether the current
 profile has them, so code that needs one asks instead of finding out from a
 `FileNotFoundError`:
 

@@ -15,6 +15,11 @@
   announces on `home/system/{service}/status`, and is `None` for one that never connects —
   today `platform-ui` is the only registered unit that does. `pi-sleep.service` and
   `journal-archive.service` are registered as `WATCH`. Nothing in D4's grant changes.
+- **Amended:** 2026-10-11 under #326. **`ollama.service` leaves D1's registry.** It was
+  never installed, so its row only ever read "declared, not installed". Whether a model
+  runs on this host at all is now a question for issue 343, and a declared unit that answers
+  that question in advance is a claim the platform cannot back up. If 343's ADR puts a model
+  service on this host, that service gets a registry entry again. `mosquitto.service` stays.
 
 ## Context
 

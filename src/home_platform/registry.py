@@ -38,5 +38,4 @@ UNITS: Final = (
     Unit("platform-updates.timer", Control.WATCH),
     Unit("platform-updates.service", Control.WATCH),
     Unit("mosquitto.service", Control.WATCH, shipped=False),
-    Unit("ollama.service", Control.WATCH, shipped=False),
 )

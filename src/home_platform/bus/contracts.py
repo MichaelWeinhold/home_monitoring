@@ -58,6 +58,17 @@ TELEGRAM_NOTIFICATIONS: Final[Subscription[None, Notification]] = TELEGRAM_NOTIF
 SENSOR_SEGMENT: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
 
+class Quantity(enum.StrEnum):
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    POWER = "power"
+    ENERGY = "energy"
+    CONTACT = "contact"
+
+
+NumericQuantity = Literal[Quantity.TEMPERATURE, Quantity.HUMIDITY, Quantity.POWER, Quantity.ENERGY]
+
+
 class ContactState(enum.StrEnum):
     OPEN = "open"
     CLOSED = "closed"

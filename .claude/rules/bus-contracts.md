@@ -50,9 +50,11 @@ binding a payload type to a topic.
 - **A sensor reading is never retained either, and its `at` may be `null`.** This
   platform owns no Last Will on a node it did not build, so a retained reading has no
   expiry and no visible age. → ADR 0014, D4.
-- **A new sensor quantity is a new `Pattern`, a new model and a new `topic write` line in
-  the ACL sketch.** Never a parameter in the last segment: a rendered parameter cannot
-  change the payload type. The unit is fixed by the topic and belongs in no field, and
+- **A new sensor quantity is a new `Pattern`, a new model, a new `Quantity` member and a
+  new `topic write` line in the ACL sketch** — and `NumericQuantity` too when it carries a
+  `value`. A test asserts the enum, the topics and each payload's `kind` agree, because
+  configuration names a quantity and never a topic. Never a parameter in the last segment:
+  a rendered parameter cannot change the payload type. The unit is fixed by the topic and belongs in no field, and
   every numeric reading carries **both** range bounds, because a one-sided range lets
   `NaN` through. → ADR 0014, D1 to D3.
 - **Every service connects with a Last Will** publishing `offline` on its own

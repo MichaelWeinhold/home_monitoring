@@ -5,8 +5,16 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from home_platform.bus.contracts import NumericQuantity
 from home_platform.profile import Profile, layout
 
 
@@ -61,13 +69,27 @@ class GoogleCalendarSourceConfig(SourceBase):
     horizon_days: int = Field(default=2, ge=1)
 
 
-class MqttSourceConfig(SourceBase):
-    type: Literal["mqtt"]
-    topic: str
+class ReadingThreshold(Section):
+    quantity: NumericQuantity
+    below: float | None = None
+    above: float | None = None
+
+    @model_validator(mode="after")
+    def bounds_are_usable(self) -> "ReadingThreshold":
+        if self.below is None and self.above is None:
+            raise ValueError("needs below, above, or both")
+        if self.below is not None and self.above is not None and self.below >= self.above:
+            raise ValueError("below has to be under above")
+        return self
+
+
+class ReadingSourceConfig(SourceBase):
+    type: Literal["readings"]
+    threshold: list[ReadingThreshold] = Field(default_factory=list)
 
 
 SourceConfig = Annotated[
-    GmailSourceConfig | GraphSourceConfig | GoogleCalendarSourceConfig | MqttSourceConfig,
+    GmailSourceConfig | GraphSourceConfig | GoogleCalendarSourceConfig | ReadingSourceConfig,
     Field(discriminator="type"),
 ]
 

@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -205,3 +206,15 @@ def test_the_acl_sketch_authorises_every_reading_topic() -> None:
         pattern.template for pattern in READINGS if as_acl_rule(pattern.template) not in manual
     ]
     assert missing == []
+
+
+def test_every_quantity_is_the_last_segment_of_exactly_one_topic() -> None:
+    quantities = {pattern.template.rsplit("/", 1)[1] for pattern in READINGS}
+
+    assert quantities == {quantity.value for quantity in contracts.Quantity}
+
+
+def test_every_quantity_is_the_kind_its_payload_carries() -> None:
+    kinds = {get_args(pattern.payload.model_fields["kind"].annotation)[0] for pattern in READINGS}
+
+    assert kinds == {quantity.value for quantity in contracts.Quantity}

@@ -2,7 +2,18 @@ from pathlib import Path
 
 import pytest
 
-from briefing_agent.config import ConfigError, load_config, load_secrets
+from briefing_agent.config import (
+    ConfigError,
+    ReadingSourceConfig,
+    load_config,
+    load_secrets,
+)
+from home_platform.bus.contracts import Quantity
+
+READINGS = (
+    "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
+    "[[sources]]\nname = 'readings'\ntype = 'readings'\n"
+)
 
 
 def test_example_config_is_valid(example_config_path: Path) -> None:
@@ -105,3 +116,55 @@ def test_non_numeric_chat_id_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="telegram_chat_id"):
         load_secrets(env_file)
+
+
+def test_the_readings_source_names_quantities_rather_than_topics(example_config_path: Path) -> None:
+    config = load_config(example_config_path)
+
+    readings = [source for source in config.sources if isinstance(source, ReadingSourceConfig)]
+
+    assert len(readings) == 1
+    assert [rule.quantity for rule in readings[0].threshold] == [
+        Quantity.TEMPERATURE,
+        Quantity.HUMIDITY,
+    ]
+
+
+def test_a_source_may_no_longer_name_a_topic(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(READINGS + "topic = 'home/+/health/#'\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="topic"):
+        load_config(path)
+
+
+def test_a_threshold_with_no_bound_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        READINGS + "\n[[sources.threshold]]\nquantity = 'temperature'\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigError, match="needs below, above, or both"):
+        load_config(path)
+
+
+def test_a_threshold_whose_bounds_are_the_wrong_way_round_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        READINGS + "\n[[sources.threshold]]\nquantity = 'temperature'\nbelow = 30.0\nabove = 5.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match="below has to be under above"):
+        load_config(path)
+
+
+def test_a_contact_takes_no_threshold(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        READINGS + "\n[[sources.threshold]]\nquantity = 'contact'\nabove = 1.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match="quantity"):
+        load_config(path)

@@ -12,11 +12,13 @@ class CapabilityError(RuntimeError):
 class Capability(StrEnum):
     PI_HARDWARE = "pi_hardware"
     SYSTEMD = "systemd"
+    PACKAGES = "packages"
 
 
 HOSTS: Final[dict[Capability, frozenset[Profile]]] = {
     Capability.PI_HARDWARE: frozenset({Profile.PRODUCTION}),
     Capability.SYSTEMD: frozenset({Profile.PRODUCTION}),
+    Capability.PACKAGES: frozenset({Profile.PRODUCTION}),
 }
 
 

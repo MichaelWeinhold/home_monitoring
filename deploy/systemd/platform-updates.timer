@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily tick for the Pi update check
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+PartOf=home-monitoring.target
+
+[Timer]
+OnCalendar=*-*-* 06:40:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=platform-updates.service
+
+[Install]
+WantedBy=home-monitoring.target

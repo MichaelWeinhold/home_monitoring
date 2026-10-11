@@ -1205,6 +1205,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
+    /etc/systemd/system/platform-updates.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-updates.timer \
+    /etc/systemd/system/platform-updates.timer, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
     /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -1235,6 +1241,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable platform-updates.timer, \
+    /usr/bin/systemctl reenable platform-updates.timer, \
+    /usr/bin/systemctl disable platform-updates.timer, \
+    /usr/bin/systemctl start platform-updates.timer, \
+    /usr/bin/systemctl stop platform-updates.timer, \
+    /usr/bin/systemctl restart platform-updates.timer, \
     /usr/bin/systemctl enable journal-archive.service, \
     /usr/bin/systemctl reenable journal-archive.service, \
     /usr/bin/systemctl disable journal-archive.service, \
@@ -1635,6 +1647,24 @@ before any install whose point is to prove an entry matches. → #162.
       read `active`, `running`, `NRestarts=0`. briefing-agent was `active` again because it is
       enabled and started at boot, not because of a third press on the dashboard. A start and
       a stop from the page had each already been shown to work.
+
+- [ ] Re-install it with the two `platform-updates` entries added under #302, by the same
+      validate-before-install route, **before** the promotion that carries the new units.
+      `install.sh` stops at the first `install` of a unit file otherwise, and the block above
+      and the script change **together** or neither is right. The new entries are two
+      `BRIEFING_UNIT` sources — `platform-updates.service` and `platform-updates.timer` — and
+      the six `BRIEFING_CTL` verbs for `platform-updates.timer`. As with `pi-sleep`, the
+      **timer** carries the verbs and the service carries none: it is triggered, never enabled.
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      sudo -k
+      ```
+
+      Run `sudo -k` last, so the deploy that follows proves the entries match rather than
+      riding a warm timestamp — the ⚠️ above is why that matters. Record the output here.
 
 ### 2. Removing blanket passwordless root
 

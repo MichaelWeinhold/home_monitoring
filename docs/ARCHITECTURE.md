@@ -221,11 +221,16 @@ all `Type=notify`: the agent sends `READY=1` once Telegram answers, the UI once 
 the notifier once the broker has accepted it and Telegram answers, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/telegram`, so until it ran nothing published there reached anyone. And one root
-oneshot, `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A sixth unit,
-`journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
-volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
-(ADR 0011). All five are grouped by `home-monitoring.target`, which is the unit `install.sh`
+`home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
+oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
+because writing the RTC alarm is, and `platform-updates.service`, once a day by
+`platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
+what the host still has to install and publishes a retained status plus a Telegram alert only
+when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
+is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
+about. A seventh unit, `journal-archive.service`, is a root oneshot that does its work in
+`ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
+(ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
@@ -240,6 +245,16 @@ refuses that. So the schedule is read a minute at a time by a unit nobody can tr
 hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
 `pi-sleep.service` that has grown an `[Install]` section or a `User=`, and
 `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
+`platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
+about running the check by hand, and keeping one rule for timer-triggered units is worth more
+than the convenience. It is not the same privilege, though: it runs as `briefing`, because
+every reading it takes is one that account may take — the apt lists, `/var/log/apt/history.log`,
+the timer stamp under `/var/lib/systemd/timers/`, and `/proc/device-tree/chosen/bootloader`,
+which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
+`/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
+Its `ReadWritePaths=` is empty rather than absent: the check only reads, so ADR 0001 D10's
+"limited to its state and log directories" limits it to nothing, and saying so explicitly is
+what distinguishes that from a setting somebody forgot.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`

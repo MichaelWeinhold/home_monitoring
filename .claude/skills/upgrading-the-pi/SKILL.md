@@ -115,6 +115,12 @@ Then `rpi-eeprom-update` again, and the new `CURRENT` goes in the record. **`REL
 `default`** — `latest` is the feature branch, and this host has no want that a newer
 bootloader serves. → ADR 0013 D3.
 
+`-a` stages rather than flashes: `recovery.bin`, `pieeprom.upd` and `pieeprom.sig` land on
+`/boot/firmware` and the ROM applies them at the next boot, which is why the reboot is not
+optional and why `sudo rpi-eeprom-update -r` is the way to change your mind.
+`docs/MANUAL_STEPS.md`, *The bootloader EEPROM*, has that step in full, for the catch-up this
+host still owes — #308.
+
 ## 6. The reboot
 
 It belongs in this sitting whenever the kernel or the firmware moved, and it is the operator's,

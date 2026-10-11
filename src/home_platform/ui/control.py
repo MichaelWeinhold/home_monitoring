@@ -9,7 +9,7 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.logging import get_logger
 from home_platform.registry import UNITS, Unit
-from home_platform.ui.power import LIMIT, URLENCODED
+from home_platform.ui.forms import LIMIT, URLENCODED
 from home_platform.ui.server import SERVICE
 from home_platform.ui.units import UnitError, Units
 

@@ -13,6 +13,7 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.publisher import BusNotifier
+from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
@@ -21,6 +22,7 @@ from home_platform.ui.app import build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.journal import Journalctl
 from home_platform.ui.monitor import Monitor
+from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
@@ -38,17 +40,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def check_config(profile: Profile, broker: BrokerSettings, power: Power) -> int:
+def check_config(
+    profile: Profile, broker: BrokerSettings, power: Power, notifications: Notifications
+) -> int:
     print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
     print(f"identifier  {broker.identifier}")
     print(f"listening   http://{HOST}:{PORT}")
     print(f"schedule    {power.state}")
+    print(f"rules       {notifications.state}")
     print(f"host        {describe(profile)}")
     return 0
 
 
-async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
+async def run(
+    profile: Profile, broker: BrokerSettings, power: Power, notifications: Notifications
+) -> int:
     log = get_logger("home_platform.ui")
     board = StatusBoard()
     stop = asyncio.Event()
@@ -62,7 +69,7 @@ async def run(profile: Profile, broker: BrokerSettings, power: Power) -> int:
     units = Systemctl(profile)
     control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus))
     monitor = Monitor(profile)
-    app = build_app(board, Journalctl(profile), power, units, control, monitor)
+    app = build_app(board, Journalctl(profile), power, units, control, monitor, notifications)
 
     async def closing() -> None:
         monitor.close()
@@ -97,9 +104,10 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     power = Power(path(profile), Path(arguments.config))
+    notifications = Notifications(rules_path(profile))
     if arguments.command == "check-config":
-        return check_config(profile, broker, power)
-    return run_until_complete(run(profile, broker, power))
+        return check_config(profile, broker, power, notifications)
+    return run_until_complete(run(profile, broker, power, notifications))
 
 
 if __name__ == "__main__":

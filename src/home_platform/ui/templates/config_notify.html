@@ -1,0 +1,45 @@
+<form class="notify-form" method="post" action="/config/notifications" aria-label="Notifications">
+  <section id="level" class="config-section" aria-labelledby="level-heading">
+    <hgroup>
+      <h2 id="level-heading">Level</h2>
+      <p>A log line at this level or worse is what a message is sent about.</p>
+    </hgroup>
+    {% if notify_problem %}
+    <p class="power-problem" role="alert">{{ notify_problem }}</p>
+    {% endif %}
+    <label class="notify-level">
+      Send at
+      <select name="level" aria-label="Level"{% if not viewer %} disabled{% endif %}>
+        {% for level in priorities %}
+        <option value="{{ level.name | lower }}"{% if allowed.level == level %} selected{% endif %}>{{ level.name | lower }}</option>
+        {% endfor %}
+      </select>
+      and worse
+    </label>
+  </section>
+  <section id="notify" class="config-section" aria-labelledby="notify-heading">
+    <hgroup>
+      <h2 id="notify-heading">What may notify</h2>
+      <p>Every rule allowed to send a Telegram message. One that is off sends nothing.</p>
+    </hgroup>
+    <ul class="notify-switches">
+      {% for rule in notify_rules %}
+      <li>
+        <label>
+          <input type="checkbox" name="rule" value="{{ rule.value }}" role="switch"{% if allowed.permits(rule) %} checked{% endif %}{% if not viewer %} disabled{% endif %}>
+          {{ rule.label }}
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="power-note">
+      Nothing reads these yet — the rule that watches the log and sends the message is not
+      installed. What is saved here is what it will read.
+    </p>
+    {% if viewer %}
+    <button type="submit">Save</button>
+    {% else %}
+    <p class="power-note">Read-only. Open through the tailnet to change this.</p>
+    {% endif %}
+  </section>
+</form>

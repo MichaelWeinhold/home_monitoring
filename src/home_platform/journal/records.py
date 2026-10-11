@@ -49,6 +49,14 @@ def cursor(value: str) -> str:
     return value
 
 
+def severity(value: object) -> Priority:
+    if isinstance(value, Priority):
+        return value
+    if isinstance(value, str) and value.upper() in Priority.__members__:
+        return Priority[value.upper()]
+    raise ValueError("not a syslog level")
+
+
 def text(value: object) -> str:
     if isinstance(value, str):
         return value

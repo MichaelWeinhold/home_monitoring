@@ -18,6 +18,7 @@ from home_platform.journal.records import (
     Priority,
     cursor,
     entry,
+    severity,
 )
 from home_platform.profile import Profile, layout
 
@@ -61,11 +62,7 @@ class Filter(BaseModel):
     def level_by_name(cls, value: object) -> Priority | None:
         if value is None or value == "":
             return None
-        if isinstance(value, Priority):
-            return value
-        if isinstance(value, str) and value.upper() in Priority.__members__:
-            return Priority[value.upper()]
-        raise ValueError("not a syslog level")
+        return severity(value)
 
     @field_validator("since", "until", mode="before")
     @classmethod

@@ -20,6 +20,7 @@ from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
+from home_platform.notify.rules import FILENAME as RULES
 from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
@@ -28,6 +29,7 @@ from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Filter
 from home_platform.ui.monitor import Monitor
+from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -136,6 +138,10 @@ def unwritten() -> Power:
     return Power(NO_SCHEDULE, EXAMPLE_CONFIG)
 
 
+def settings() -> Notifications:
+    return Notifications(Path(tempfile.mkdtemp()) / RULES)
+
+
 def client(
     board: StatusBoard | None = None,
     journal: FakeJournal | None = None,
@@ -151,6 +157,7 @@ def client(
             chosen,
             controller(chosen),
             Monitor(Profile.DEVELOPMENT),
+            settings(),
         )
     )
 
@@ -173,6 +180,7 @@ def test_the_server_binds_loopback_and_nothing_else() -> None:
             units,
             controller(units),
             Monitor(Profile.DEVELOPMENT),
+            settings(),
         )
     )
 
@@ -365,7 +373,7 @@ def test_the_app_serves_its_own_assets(name: str) -> None:
     assert response.content == (STATIC / name).read_bytes()
 
 
-@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/power"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/config"])
 def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
     html = client().get(path).text
     urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
@@ -615,17 +623,17 @@ async def test_the_dashboard_tallies_the_services_by_state() -> None:
     assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
 
 
-@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/power"])
+@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/config"])
 def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str) -> None:
     text = client().get(path).text
     drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
-    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/power"]
+    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/config"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
     assert "<span>Dashboard</span>" in drawer
     assert "<span>Logs</span>" in drawer
     assert "<span>Monitor</span>" in drawer
-    assert "<span>Power</span>" in drawer
+    assert "<span>Config</span>" in drawer
 
 
 def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:

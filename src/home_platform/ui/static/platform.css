@@ -602,6 +602,7 @@ body.fill > main {
   border-radius: var(--pico-border-radius);
   background: var(--pico-form-element-background-color);
   color: var(--pico-color);
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -609,6 +610,7 @@ body.fill > main {
   border-color: var(--pico-form-element-focus-color);
 }
 
+.toggle:focus-visible,
 .toggle:has(input:focus-visible) {
   outline: 2px solid var(--pico-primary-focus);
   outline-offset: 1px;

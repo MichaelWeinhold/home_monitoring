@@ -30,8 +30,13 @@ LINE_LIMIT: Final = 1 << 20
 
 
 class Include(StrEnum):
+    EXACT = "exact"
     SEVERE = "severe"
     MILD = "mild"
+
+    def following(self) -> Self:
+        members = list(type(self))
+        return members[(members.index(self) + 1) % len(members)]
 
 
 class Order(StrEnum):
@@ -44,7 +49,7 @@ class Filter(BaseModel):
 
     unit: tuple[str, ...] = ()
     level: Priority | None = None
-    include: Include = Include.SEVERE
+    include: Include = Include.EXACT
     order: Order = Order.OLDEST
     since: datetime | None = None
     until: datetime | None = None
@@ -86,9 +91,14 @@ class Filter(BaseModel):
     def newest_first(self) -> bool:
         return self.order is Order.NEWEST
 
+    def cycled(self) -> Self:
+        return self.model_copy(update={"include": self.include.following()})
+
     def levels(self) -> tuple[Priority, ...]:
         if self.level is None:
             return tuple(Priority)
+        if self.include is Include.EXACT:
+            return (self.level,)
         if self.include is Include.SEVERE:
             return tuple(level for level in Priority if level <= self.level)
         return tuple(level for level in Priority if level >= self.level)

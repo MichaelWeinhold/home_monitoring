@@ -27,7 +27,7 @@ from home_platform.registry import UNITS
 from home_platform.ui.app import HUES, STATIC, ago, build_app, event, hue, since, status_strip
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Filter
+from home_platform.ui.journal import PAGE, Filter, Include
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
@@ -629,7 +629,7 @@ def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str
     drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
     assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/config"]
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', drawer) == [path]
     assert "<span>Dashboard</span>" in drawer
     assert "<span>Logs</span>" in drawer
     assert "<span>Monitor</span>" in drawer
@@ -786,20 +786,34 @@ def test_without_a_level_there_is_no_direction_and_nothing_is_reset() -> None:
 
 
 @pytest.mark.parametrize(
-    ("include", "title", "checked"),
-    [("severe", "And more severe", ""), ("mild", "And less severe", " checked")],
+    ("include", "title", "following", "after"),
+    [
+        ("exact", "Exactly this level", "and more severe", "severe"),
+        ("severe", "And more severe", "and less severe", "mild"),
+        ("mild", "And less severe", "exactly this level", "exact"),
+    ],
 )
-def test_with_a_level_the_direction_is_an_icon_toggle(
-    include: str, title: str, checked: str
+def test_with_a_level_the_direction_is_one_button_that_cycles(
+    include: str, title: str, following: str, after: str
 ) -> None:
     text = client().get("/logs", params={"level": "warning", "include": include}).text
 
-    assert f'<label class="toggle" title="{title}">' in text
+    assert f'<input type="hidden" name="include" value="{include}">' in text
     assert (
-        f'name="include" value="mild" aria-label="And less severe" data-apply="change"{checked}>'
-        in text
-    )
+        f'<a class="toggle" href="/logs?level=warning&amp;include={after}" title="{title}" '
+        f'aria-label="{title}, switch to {following}">'
+    ) in text
     assert text.count("<select") == 1
+
+
+def test_the_cycle_keeps_every_other_filter() -> None:
+    params = {**FILTER, "include": "exact", "order": "newest"}
+    text = client().get("/logs", params=params).text
+
+    assert (
+        'href="/logs?unit=briefing-agent.service&amp;level=warning&amp;include=severe'
+        '&amp;order=newest"'
+    ) in text
 
 
 @pytest.mark.parametrize(
@@ -817,12 +831,12 @@ def test_the_order_is_an_icon_toggle(params: dict[str, str], title: str, checked
     assert text.count("<select") == 1
 
 
-def test_an_unchecked_toggle_falls_back_to_the_default() -> None:
+def test_a_level_without_a_direction_falls_back_to_exactly_that_level() -> None:
     journal = FakeJournal()
 
     client(journal=journal).get("/logs", params={"level": "warning"})
 
-    assert journal.filters == [Filter(level=Priority.WARNING)]
+    assert journal.filters == [Filter(level=Priority.WARNING, include=Include.EXACT)]
 
 
 def test_newest_first_puts_the_newest_row_on_top_and_older_pages_below() -> None:

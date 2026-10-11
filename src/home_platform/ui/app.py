@@ -46,10 +46,11 @@ PAGES: Final = (
     ("/monitor", "Monitor", "monitor"),
     ("/config", "Config", "config"),
 )
+POWER: Final = "/config/power"
+NOTIFICATIONS: Final = "/config/notifications"
 SECTIONS: Final = (
-    ("power", "Power"),
-    ("level", "Level"),
-    ("notify", "What may notify"),
+    (POWER, "Power"),
+    (NOTIFICATIONS, "Notifications"),
 )
 MONITOR_SECONDS: Final = 5.0
 REFUSED: Final = 422
@@ -59,6 +60,10 @@ HEADERS: Final = {
     "X-Content-Type-Options": "nosniff",
 }
 IMMUTABLE: Final = "public, max-age=31536000, immutable"
+
+
+def top(path: str) -> str:
+    return "/" + path.split("/", 2)[1]
 
 
 def ago(at: datetime, now: datetime) -> str:
@@ -258,7 +263,7 @@ def build_app(
         return templates.TemplateResponse(
             request,
             name,
-            {"viewer": viewer(request), "current": request.url.path, **context},
+            {"viewer": viewer(request), "current": top(request.url.path), **context},
             status_code=status,
             headers=HEADERS,
         )
@@ -318,12 +323,10 @@ def build_app(
             headers={**HEADERS, "Cache-Control": "no-store"},
         )
 
-    def config_page(
+    def power_page(
         request: Request,
         schedule: Schedule,
-        allowed: Rules,
-        power_problem: str | None = None,
-        notify_problem: str | None = None,
+        problem: str | None = None,
         status: int = 200,
     ) -> Response:
         briefing: time | None = None
@@ -334,69 +337,73 @@ def build_app(
             unreadable = str(error)
         return page(
             request,
-            "config.html",
+            "config_power.html",
             {
+                "section": POWER,
                 "schedule": schedule,
                 "next": schedule.next_transition(now()),
                 "briefing": briefing,
                 "unreadable": unreadable,
-                "allowed": allowed,
-                "power_problem": power_problem,
-                "notify_problem": notify_problem,
+                "problem": problem,
             },
             status,
         )
 
-    async def config_view(request: Request) -> Response:
-        return config_page(request, power.current(), notifications.current())
+    def notifications_page(
+        request: Request, allowed: Rules, problem: str | None = None, status: int = 200
+    ) -> Response:
+        return page(
+            request,
+            "config_notify.html",
+            {"section": NOTIFICATIONS, "allowed": allowed, "problem": problem},
+            status,
+        )
+
+    async def config_moved(request: Request) -> Response:
+        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
 
     async def power_moved(request: Request) -> Response:
-        return RedirectResponse("/config#power", status_code=303, headers=HEADERS)
+        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
+
+    async def power_view(request: Request) -> Response:
+        return power_page(request, power.current())
+
+    async def notifications_view(request: Request) -> Response:
+        return notifications_page(request, notifications.current())
 
     def oversized(request: Request) -> bool:
         length = request.headers.get("content-length", "")
         return length.isdigit() and int(length) > LIMIT
 
     async def power_set(request: Request, login: str) -> Response:
-        stored = notifications.current()
         if oversized(request):
-            return config_page(
-                request, power.current(), stored, "that is more than a form", None, REFUSED
-            )
+            return power_page(request, power.current(), "that is more than a form", REFUSED)
         try:
             content = request.headers.get("content-type", "")
             schedule = window_submitted(content, await request.body())
         except FormError as error:
-            return config_page(request, power.current(), stored, str(error), None, REFUSED)
+            return power_page(request, power.current(), str(error), REFUSED)
         try:
             complaint = refusal(schedule, power.briefing())
         except ScheduleError as error:
-            return config_page(request, schedule, stored, str(error), None, REFUSED)
+            return power_page(request, schedule, str(error), REFUSED)
         if complaint is not None:
-            return config_page(request, schedule, stored, complaint, None, REFUSED)
+            return power_page(request, schedule, complaint, REFUSED)
         power.store(schedule)
-        return RedirectResponse("/config#power", status_code=303, headers=HEADERS)
+        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
 
     async def notifications_set(request: Request, login: str) -> Response:
-        schedule = power.current()
         if oversized(request):
-            return config_page(
-                request,
-                schedule,
-                notifications.current(),
-                None,
-                "that is more than a form",
-                REFUSED,
+            return notifications_page(
+                request, notifications.current(), "that is more than a form", REFUSED
             )
         try:
             content = request.headers.get("content-type", "")
             allowed = rules_submitted(content, await request.body())
         except FormError as error:
-            return config_page(
-                request, schedule, notifications.current(), None, str(error), REFUSED
-            )
+            return notifications_page(request, notifications.current(), str(error), REFUSED)
         notifications.store(allowed)
-        return RedirectResponse("/config#notify", status_code=303, headers=HEADERS)
+        return RedirectResponse(NOTIFICATIONS, status_code=303, headers=HEADERS)
 
     async def unit_control(request: Request) -> Response:
         length = request.headers.get("content-length", "")
@@ -474,9 +481,11 @@ def build_app(
             Route("/logs", logs),
             Route("/monitor", monitor_view),
             Route("/monitor/stream", monitor_stream),
-            Route("/config", config_view),
-            Route("/config/power", privileged(power_set), methods=["POST"]),
-            Route("/config/notifications", privileged(notifications_set), methods=["POST"]),
+            Route("/config", config_moved),
+            Route(POWER, power_view),
+            Route(POWER, privileged(power_set), methods=["POST"]),
+            Route(NOTIFICATIONS, notifications_view),
+            Route(NOTIFICATIONS, privileged(notifications_set), methods=["POST"]),
             Route("/power", power_moved),
             Route("/units", unit_control, methods=["POST"]),
             Route("/status/stream", status_stream),

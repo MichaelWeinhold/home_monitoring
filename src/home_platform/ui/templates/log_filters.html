@@ -24,10 +24,9 @@
     {% endfor %}
   </select>
   {% if chosen.level is not none %}
-  <label class="toggle" title="{{ 'And less severe' if chosen.include == Include.MILD else 'And more severe' }}">
-    <input type="checkbox" name="include" value="mild" aria-label="And less severe" data-apply="change"{% if chosen.include == Include.MILD %} checked{% endif %}>
-    <span class="off">{{ icon("severe") }}</span><span class="on">{{ icon("mild") }}</span>
-  </label>
+  {% set direction = {Include.EXACT: "Exactly this level", Include.SEVERE: "And more severe", Include.MILD: "And less severe"} %}
+  <input type="hidden" name="include" value="{{ chosen.include.value }}">
+  <a class="toggle" href="/logs?{{ chosen.cycled().query() }}" title="{{ direction[chosen.include] }}" aria-label="{{ direction[chosen.include] }}, switch to {{ direction[chosen.include.following()] | lower }}">{{ icon(chosen.include.value) }}</a>
   {% endif %}
   <label class="toggle" title="{{ 'Newest first' if chosen.newest_first else 'Oldest first' }}">
     <input type="checkbox" name="order" value="newest" aria-label="Newest first" data-apply="change"{% if chosen.newest_first %} checked{% endif %}>

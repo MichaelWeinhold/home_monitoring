@@ -1,7 +1,9 @@
 import json
+import re
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
@@ -83,26 +85,42 @@ def notify_form(text: str) -> str:
     return text[start : text.index("</form>", start)]
 
 
-def test_the_page_carries_every_section_and_a_link_to_each(tmp_path: Path) -> None:
-    text = client(place(tmp_path)).get("/config").text
-
-    for anchor, label in SECTIONS:
-        assert f'href="#{anchor}"' in text
-        assert f'id="{anchor}"' in text
-        assert label in text
+def rail(text: str) -> str:
+    start = text.index('class="rail"')
+    return text[start : text.index("</nav>", start)]
 
 
-def test_the_old_power_address_still_lands_on_its_section(tmp_path: Path) -> None:
-    response = client(place(tmp_path)).get("/power")
+@pytest.mark.parametrize("path", [path for path, _ in SECTIONS])
+def test_every_section_carries_the_rail_and_marks_its_own_entry(tmp_path: Path, path: str) -> None:
+    rows = rail(client(place(tmp_path)).get(path).text)
+
+    for other, label in SECTIONS:
+        assert f'href="{other}"' in rows
+        assert label in rows
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', rows) == [path]
+
+
+def test_only_one_section_is_rendered_at_a_time(tmp_path: Path) -> None:
+    settings = place(tmp_path)
+
+    assert 'class="notify-form"' not in client(settings).get("/config/power").text
+    assert 'class="power-form"' not in client(settings).get("/config/notifications").text
+
+
+@pytest.mark.parametrize("path", ["/config", "/power"])
+def test_the_addresses_that_name_no_section_land_on_the_first_one(
+    tmp_path: Path, path: str
+) -> None:
+    response = client(place(tmp_path)).get(path)
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/config#power"
+    assert response.headers["location"] == "/config/power"
 
 
 def test_an_unsaved_page_offers_critical_and_the_rule_switched_on(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
-    form = notify_form(client(settings).get("/config").text)
+    form = notify_form(client(settings).get("/config/notifications").text)
 
     assert '<option value="critical" selected>' in form
     assert 'value="log_level" role="switch" checked' in form
@@ -118,8 +136,8 @@ def test_a_saved_level_and_rule_come_back_in_the_form(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/config#notify"
-    form = notify_form(opened.get("/config").text)
+    assert response.headers["location"] == "/config/notifications"
+    form = notify_form(opened.get("/config/notifications").text)
     assert '<option value="error" selected>' in form
     assert 'value="log_level" role="switch" checked' in form
 
@@ -128,7 +146,7 @@ def test_what_was_saved_survives_a_restart_of_the_page(tmp_path: Path) -> None:
     settings = place(tmp_path)
     client(settings).post("/config/notifications", data={"level": "warning"}, headers=ME)
 
-    form = notify_form(client(place(tmp_path)).get("/config").text)
+    form = notify_form(client(place(tmp_path)).get("/config/notifications").text)
 
     assert '<option value="warning" selected>' in form
     assert 'value="log_level" role="switch" checked' not in form
@@ -202,7 +220,7 @@ def test_a_write_without_an_identity_does_not_exist(tmp_path: Path) -> None:
 
 
 def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
-    form = notify_form(client(place(tmp_path)).get("/config").text)
+    form = notify_form(client(place(tmp_path)).get("/config/notifications").text)
 
     assert form.count("disabled") == 2
     assert '<button type="submit">' not in form
@@ -210,7 +228,7 @@ def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
 
 
 def test_the_form_is_writable_with_an_identity(tmp_path: Path) -> None:
-    form = notify_form(client(place(tmp_path)).get("/config", headers=ME).text)
+    form = notify_form(client(place(tmp_path)).get("/config/notifications", headers=ME).text)
 
     assert "disabled" not in form
     assert '<button type="submit">Save</button>' in form
@@ -291,7 +309,7 @@ def test_a_body_larger_than_the_page_accepts_is_refused(tmp_path: Path) -> None:
     assert not settings.state.exists()
 
 
-def test_a_refused_notification_form_leaves_the_power_section_standing(tmp_path: Path) -> None:
+def test_a_refused_notification_form_leaves_the_power_section_saved(tmp_path: Path) -> None:
     settings = place(tmp_path)
     opened = client(settings)
     opened.post(
@@ -303,10 +321,11 @@ def test_a_refused_notification_form_leaves_the_power_section_standing(tmp_path:
     response = opened.post("/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME)
 
     assert response.status_code == 422
-    assert 'value="friday" checked' in response.text
+    assert 'class="rail"' in response.text
+    assert 'value="friday" checked' in opened.get("/config/power").text
 
 
-def test_a_refused_power_form_leaves_the_notification_sections_standing(tmp_path: Path) -> None:
+def test_a_refused_power_form_leaves_the_notification_section_saved(tmp_path: Path) -> None:
     settings = place(tmp_path)
     opened = client(settings)
     opened.post("/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME)
@@ -318,4 +337,6 @@ def test_a_refused_power_form_leaves_the_notification_sections_standing(tmp_path
     )
 
     assert response.status_code == 422
-    assert '<option value="error" selected>' in notify_form(response.text)
+    assert 'class="rail"' in response.text
+    form = notify_form(opened.get("/config/notifications").text)
+    assert '<option value="error" selected>' in form

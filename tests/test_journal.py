@@ -24,6 +24,7 @@ from home_platform.ui.journal import (
     BACKLOG,
     BATCH,
     Filter,
+    Include,
     Journalctl,
     arguments,
     drain,
@@ -280,6 +281,8 @@ def test_a_unit_filter_narrows_journalctl_to_that_unit() -> None:
 @pytest.mark.parametrize(
     ("level", "include", "levels"),
     [
+        ("warning", "exact", "4..4"),
+        ("emergency", "exact", "0..0"),
         ("info", "severe", "0..6"),
         ("error", "severe", "0..3"),
         ("emergency", "severe", "0..0"),
@@ -293,6 +296,22 @@ def test_a_level_and_its_direction_become_a_priority_range(
     flags = Filter.model_validate({"level": level, "include": include}).flags()
 
     assert flags[flags.index("-p") + 1] == levels
+
+
+def test_a_level_alone_means_exactly_that_level() -> None:
+    assert Filter.model_validate({"level": "warning"}).levels() == (Priority.WARNING,)
+
+
+def test_the_direction_cycles_exact_then_more_then_less_severe() -> None:
+    chosen = Filter.model_validate({"level": "warning"})
+
+    seen = [chosen.include]
+    for _ in range(3):
+        chosen = chosen.cycled()
+        seen.append(chosen.include)
+
+    assert seen == [Include.EXACT, Include.SEVERE, Include.MILD, Include.EXACT]
+    assert chosen.level is Priority.WARNING
 
 
 def test_a_time_window_is_passed_as_epoch_seconds_never_as_text() -> None:

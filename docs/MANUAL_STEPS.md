@@ -891,7 +891,7 @@ Two things follow, and only two:
 
       | What | Measured |
       |---|---|
-      | Window | Friday **20:40 → 20:47**, written through `/power` — `/config` since #313 — and read back from the form |
+      | Window | Friday **20:40 → 20:47**, written through `/power` — `/config/power` since #313 and #337 — and read back from the form |
       | Ticks before it | ten, each `{"decision": "outside every sleep window", "event": "staying up"}`, `wakealarm` empty throughout |
       | The halt | the 20:40:00 tick: `{"wakes": "2026-10-09T20:47", "event": "halting until the window ends", "level": "warning"}`, then `systemd-logind[725]: The system will halt now!` |
       | The witness | `journal-archive.service` stopped **inside** that halt sequence, so the pre-sleep boot `ff9113e0…29e6` became the third directory under `/var/lib/home-platform-journal` |
@@ -923,11 +923,12 @@ Two things follow, and only two:
       Both answered `303` to `/power`. The panel is the only writer of that file in normal use;
       these two lines are what a person clicking Save and then clearing the switch would send.
 
-      ⚠️ **The address moved under #313.** The panel is now a section of `/config`, and the
-      form posts to `/config/power`; `/power` itself answers a `303` to `/config#power` and
-      takes no `POST` at all. The two lines above are left as they were run on 2026-10-09 —
-      to repeat the test today, post to `http://127.0.0.1:8080/config/power` instead, with
-      the same body. Both answer `303` to `/config#power`.
+      ⚠️ **The address moved under #313, and again under #337.** The panel is now the Power
+      section of the config page, which reads and writes at `/config/power`; `/power` and
+      `/config` both answer a `303` there, and neither takes a `POST`. The two lines above are
+      left as they were run on 2026-10-09 — to repeat the test today, post to
+      `http://127.0.0.1:8080/config/power` instead, with the same body. Both answer `303` to
+      `/config/power`.
 
       **To repeat it**, the procedure below stands unchanged — and it is worth repeating after
       any change to the enactor, the timer, or the host's boot path.
@@ -957,7 +958,7 @@ Two things follow, and only two:
       `config.toml`, and whether the current minute is inside a window. **Write down how many
       boot directories that `ls` listed** — the count before the test is half of the oracle.
       Then write a window that opens two minutes from now and closes five minutes after that —
-      through the Power section of `/config`, or by hand into
+      through `/config/power`, or by hand into
       `/var/lib/briefing-agent/sleep-schedule.json` as the `briefing` user — note the clock time
       it closes at, and leave the board alone for ten minutes.
 
@@ -1654,7 +1655,7 @@ before any install whose point is to prove an entry matches. → #162.
       enabled and started at boot, not because of a third press on the dashboard. A start and
       a stop from the page had each already been shown to work.
 
-- [ ] Re-install it with the two `platform-updates` entries added under #302, by the same
+- [x] Re-install it with the two `platform-updates` entries added under #302, by the same
       validate-before-install route, **before** the promotion that carries the new units.
       `install.sh` stops at the first `install` of a unit file otherwise, and the block above
       and the script change **together** or neither is right. The new entries are two
@@ -1671,6 +1672,27 @@ before any install whose point is to prove an entry matches. → #162.
 
       Run `sudo -k` last, so the deploy that follows proves the entries match rather than
       riding a warm timestamp — the ⚠️ above is why that matters. Record the output here.
+
+      **Applied on 2026-10-11 at 13:44.** The staged copy was written from the authoritative
+      block above rather than pasted — 5191 bytes, `md5 f1cda139f42975dc95975b83c8293f12`, and
+      its diff against the pre-#321 block is exactly the two `BRIEFING_UNIT` sources and the
+      six `BRIEFING_CTL` verbs, nothing else. All four commands, in order:
+
+      ```
+      /home/michi/020_briefing-deploy: parsed OK
+      /etc/sudoers: parsed OK
+      /etc/sudoers.d/010_at-export: parsed OK
+      /etc/sudoers.d/010_dpkg-threads: parsed OK
+      /etc/sudoers.d/010_global-tty: parsed OK
+      /etc/sudoers.d/010_proxy: parsed OK
+      /etc/sudoers.d/020_briefing-deploy: parsed OK
+      /etc/sudoers.d/README: parsed OK
+      ```
+
+      The installed file is `-r--r----- 1 root root 5191`, and `sudo -n ls` afterwards answered
+      "a password is required", so the timestamp was cold for the deploy that followed. The two
+      `install.sh` runs that evening both got past the unit-file installs, which is the entries
+      being right rather than being present.
 
 ### 2. Removing blanket passwordless root
 
@@ -3040,6 +3062,95 @@ the reason the ⚠️ in *Security updates* records.
 
       `it enforces credentials, and this account is accepted`, and
       `scripts/pi_preflight.py` **7/7** from the laptop afterwards.
+
+## The update check's first runs
+
+**ADR 0013 D1, built under #302, and on the Pi since 2026-10-11.** `platform-updates` is a
+`Type=oneshot` running as `briefing`, fired by `platform-updates.timer` at 06:40 with
+`RandomizedDelaySec=300` and `Persistent=true`. It reads what the host still has to install and
+publishes a retained `SystemStatus` on `home/system/updates/status` every run, plus a
+`Notification` on `home/notify/telegram` **only when something is due**. It installs nothing.
+
+It took **two deploys and two runs**, and both runs are kept: the first one failed, and that
+failure is the evidence that this section's own acceptance line was worth having.
+
+- [x] **Promoted and deployed at 22:21.** `production` fb8a183 → **2f49f3f**, ten commits,
+      merge commit. The allowlist entries went in first — → *SSH and sudo on the Pi*, item 1 —
+      and `install.sh` reported `home-monitoring.target, briefing-agent.service,
+      platform-ui.service, platform-notifier.service, pi-sleep.timer, platform-updates.timer
+      and journal-archive.service installed from /srv/home_monitoring and running`.
+      `platform-updates check-config` ran inside that install and printed
+      `host pi_hardware yes, systemd yes, packages yes`, `status home/system/updates/status,
+      retained`, `alerts home/notify/telegram, only when something is due`,
+      `stale after 35 days`.
+
+      The preflight was **7/7** afterwards, with check 6 naming
+      `/srv/home_monitoring/.venv/bin/platform-updates` among the entry points `briefing` can
+      execute. ⚠️ **Before** that first install it read `6 FAIL … holds no
+      /srv/home_monitoring/.venv/bin/platform-updates`, because the console script is what the
+      install builds. A failing check 6 on the deploy that introduces a new entry point is
+      expected and is not a reason to stop; a second session reading the Pi independently saw
+      the same line.
+
+- [x] **First run, 22:26:11 — it failed**, started by hand with
+      `sudo systemctl start platform-updates.service`:
+
+      ```
+      {"error": "rpi-eeprom-update failed: Command '('rpi-eeprom-update',)' returned non-zero
+       exit status 1.", "event": "the host could not be read", "level": "error"}
+      ```
+
+      `rpi-eeprom-update` **exits 1 when a bootloader update is available** — the very condition
+      the check exists to report — and the reader treated any non-zero status as an unreadable
+      host. → *The bootloader EEPROM*, the ⚠️ on exit statuses, and #333 for the fix.
+
+      What it proved on the way down is worth as much as the fix: the failure was **loud**. A
+      retained `DEGRADED` status carrying the error, an `error` log line, exit 1, and the unit
+      left in `failed` — no comfortable zero invented, which is architecture rule 8 holding
+      under a real fault.
+
+- [x] **Promoted again and deployed at 22:33.** `production` 2f49f3f → **2f7af51**, carrying
+      #334 (the fix) and #330 (the config page, which only came along because `production` moves
+      forward from `main`). The preflight was 7/7 at 2f7af51, and the UI answered `GET /config`
+      **200** and `GET /power` **303**, which is #313 live on the host.
+
+- [x] **Second run, 22:39:56 — it worked.** `ExecMainStatus=0`, `ActiveState=inactive`,
+      `systemctl --failed` empty and `is-system-running` back to `running`:
+
+      ```
+      {"reasons": ["the bootloader is behind its release"], "detail": "18 pending, 0 security,
+       attended 1 days ago, bootloader 2025-12-08 of 2026-09-25", "event": "something is due",
+       "level": "warning"}
+      ```
+
+      And the message arrived on the phone, which is the only place that can be checked — the
+      notifier logs nothing on a successful send, so a silent success and a message that never
+      arrived look identical in the journal:
+
+      ```
+      🟠 The Pi: the bootloader is behind its release
+      updates · 20:39
+
+      the bootloader is behind its release
+      18 pending, 0 security, attended 1 days ago, bootloader 2025-12-08 of 2026-09-25
+      ```
+
+      One reason, one message. The 18 pending packages carry **0** security updates, so they
+      ride in the retained status and generate no message of their own — the split ADR 0013 D1
+      chose, working as intended on the first real reading.
+
+- [x] **The timer's first firing is Mon 2026-10-12 06:44:53** — 06:40 plus a 293-second
+      randomized delay — and `apt-daily-upgrade.timer` is at 06:43:48, so the check reads the
+      lists shortly after the unattended run has had its chance at them.
+
+Two readings that belong with this, taken the same evening:
+
+| Reading | Value |
+|---|---|
+| the UI's unit list | holds `platform-updates.timer` and `platform-updates.service` |
+| `platform-updates run` on a laptop | exits **1**, and ⚠️ **not where #302 predicted** — with no broker on the laptop it fails at the bus (`MqttError: [Errno 61] Connection refused`) **before** the capability check. The capability refusal itself is pinned by `tests/test_updates_reader.py` and `tests/test_updates_service.py`, and by `check-config` printing `packages no`; it was not observed in this run |
+| `apt list --upgradable` | 18 pending, 0 with a security candidate |
+| the bootloader | `CURRENT` 2025-12-08, `LATEST` 2026-09-25 — still issue 308's to close |
 
 ## The bootloader EEPROM
 

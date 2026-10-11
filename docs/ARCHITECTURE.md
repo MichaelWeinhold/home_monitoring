@@ -15,8 +15,8 @@
 They are peers. Neither imports the other, and anything they come to share moves
 into a common module rather than into one of them. The briefing agent's ports are
 what let service health reach the briefing later without either side knowing about
-the other: an `MqttSource` publishing `Signal(kind="alert")` is an adapter, not a
-change to the pipeline.
+the other: `ReadingSource` publishing `Signal(kind="alert")` off five reading topics is an
+adapter, and adding it changed no stage of the pipeline.
 
 ## The problem this shape solves
 
@@ -51,7 +51,7 @@ Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
-| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource` | `MqttSource` (Pi health) |
+| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
 | `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
@@ -368,9 +368,10 @@ Hardening directives are in [SECURITY.md](SECURITY.md).
 **Server monitoring.** Every service on the platform announces itself with
 `SystemStatus` on `home/system/{service}/status`, retained, with a Last Will that flips
 it to `offline` when the broker loses the connection. `platform-notifier` does this
-today; anything added later gets it from `home_platform.presence`. An `MqttSource`
+today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
-remaining work — those then flow through the same triage and briefing stages as email.
+remaining work — `type = "service_status"` beside the readings source, which is why the
+discriminator names the input and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing stages as email.
 
 There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
 journald for logs, so `home/system/{service}/status` is the only topic under that
@@ -378,11 +379,13 @@ prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`
 is not there, it does not exist.
 
 **Sensor readings.** Five reading topics exist — temperature, humidity, power, energy and
-a door contact, one topic per quantity under `home/{room}/{device}/` — and nothing
-consumes them yet. Giving the briefing a reading is architecture rule 6: a new
-`SignalSource`, not a special case inside the pipeline. `MqttSourceConfig` in
-`src/briefing_agent/config.py` is the half-built part, and its `topic: str` can presently
-name a topic that is not on the bus at all. → ADR 0014.
+a door contact, one topic per quantity under `home/{room}/{device}/` — and
+`briefing_agent.adapters.bus.ReadingSource` consumes all five. It is architecture rule 6
+rather than a special case in the pipeline, and it is a `Signal` only on a **threshold
+crossing**: the source keeps the last band per sensor and quantity, a quantity with no
+threshold in `config.toml` produces nothing, and a door contact needs none because its two
+states are the event. Configuration names quantities and bounds, never a topic — the
+topics are in `contracts.py` and nowhere else. → ADR 0014, D7.
 
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
@@ -390,7 +393,8 @@ adapter — additive, and it does not touch the pipeline.
 The service registry, log correlation, and starting and stopping units are platform
 work rather than agent work, decided in ADR 0010 under #7 and built. That decision did
 not settle whether the briefing consumes MQTT directly or reads from the platform's own
-store; the `MqttSource` above is where it gets settled.
+store; `ReadingSource` settles it for a reading — it subscribes to the bus directly and
+keeps its own state — and the service-status source above inherits that answer.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

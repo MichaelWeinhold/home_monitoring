@@ -8,6 +8,11 @@
   `home/{room}/{device}/*` family is added when whatever consumes it is rebuilt" — and
   corrects the one topic path ADR 0002 D8's ACL sketch had been assuming since
   2026-09-01.
+- **Amended:** 2026-10-11 under #315, which built the first consumer and found the
+  question this ADR had left to it — whether configuration may name a topic — to be a
+  decision about the contract rather than about the briefing. **D7 is added**, and the
+  two sentences that said nothing consumes a reading are corrected where they stand.
+  Nothing in D1 to D6 moves: the topics, the payloads and the ACL are what they were.
 
 ## Context
 
@@ -68,6 +73,11 @@ authorises; it does not apply it.
 
 **Whether a reading reaches the briefing.** That is architecture rule 6 — a new
 `SignalSource` for a new input type — and `MqttSourceConfig`'s missing adapter.
+
+> **Corrected 2026-10-11 (#315).** It is in scope after all, and D7 is where it landed.
+> Not because the source itself is a contract decision — it is not — but because the
+> thing that stopped it from being written was `MqttSourceConfig`'s `topic: str`, and
+> what a topic may be named in is this ADR's subject.
 
 ## Decision
 
@@ -239,6 +249,72 @@ be — a `+` where a name belongs, or the `platform` account itself — and it m
 convention executable instead of prose: lowercase ASCII, digits and hyphens, so
 `wohnzimmer` and `door-north`, never `Küche`.
 
+### D7 — Configuration names quantities and thresholds, never a topic, and a reading is a signal only when it crosses one
+
+**No topic string in configuration.** `MqttSourceConfig`'s `topic: str` is gone, and with
+it the last place outside `contracts.py` where a topic could be written. What took its
+place names the input instead of the path:
+
+```python
+class ReadingThreshold(Section):
+    quantity: NumericQuantity
+    below: float | None = None
+    above: float | None = None
+
+
+class ReadingSourceConfig(SourceBase):
+    type: Literal["readings"]
+    threshold: list[ReadingThreshold] = Field(default_factory=list)
+```
+
+`Quantity` and `NumericQuantity` are in `contracts.py`, beside the `Pattern`s they name,
+and a test asserts each member is the last segment of exactly one topic and the `kind` its
+payload carries — so a sixth quantity cannot be added to one and forgotten in the other.
+Validating the old string against the module instead was the obvious alternative and is
+weaker; it is argued below.
+
+The discriminator moves with it, from the transport to the input: `type = "readings"`,
+not `type = "mqtt"`. Pi health is `ALL_SERVICE_STATUS` and not a reading, so when it
+arrives it is its own source type rather than a second meaning for this one — architecture
+rule 7, applied before there are two things to keep in step.
+
+**A reading is a signal only when it crosses a threshold.** `ReadingSource` keeps the last
+band per sensor and quantity — below, normal, above — and emits a `Signal` when that band
+changes, the return to normal included. A quantity with no threshold configured produces
+nothing at all, so the config is the allowlist of what is worth waking anybody for. A
+contact needs no threshold: its two states **are** its bands, and a change of state is the
+event. The quiet band is the assumed prior, so a first reading already out of range, or a
+door first seen open, is reported — and a door first seen closed is not.
+
+The band lives in the source, not in the pipeline, which is architecture rule 6 read
+strictly: the pipeline does not learn what a reading is, and the state a threshold needs is
+exactly what would otherwise leak into it.
+
+Four smaller things follow from decisions already made, and are recorded so the next
+consumer does not re-decide them:
+
+- **The subject carries no unit** — `kitchen/dht22 temperature 34.2 above 30.0`. D2 fixed
+  the unit to the topic and put it in no field; a unit in the prose would be a third place
+  to keep in step, and the first one a human would mistrust.
+- **`importance` and `urgency` stay at 0 and `actionable` stays false.** Triage scores
+  them (`docs/ARCHITECTURE.md`, stage 3). A source that scored its own signals would be
+  guessing in the one place the pipeline is designed to decide.
+- **`Signal.received_at` is the node's `at` when it has an offset, and our receive time
+  when `at` is null or carries none.** D4 made an absent timestamp legitimate; a naive one
+  is the same thing less honestly, and a consumer cannot place it on the timeline. The
+  model is **not** tightened to `AwareDatetime`, because that would drop an otherwise
+  valid reading over its clock — and it keeps every signal comparable against the `since`
+  the pipeline passes, which a mix of naive and aware timestamps would not be.
+- **The pending queue is bounded** at 256 signals, oldest dropped with a log line. The
+  briefing pulls once a day, and a source that buffers a push until then has to say what
+  it does when nobody comes.
+
+**What would reopen it:** a consumer that wants every reading rather than the crossings —
+a chart, a UI gauge, the journal. That is a different subscriber on the same topics with no
+bands at all, not a widening of this one. And hysteresis: a value resting on a bound flaps,
+one signal per reading. Nothing in hand says how wide a dead band should be, and a guessed
+one is worse than the flap it hides, so the first node that flaps is what decides it.
+
 ## Consequences
 
 **The ACL sketch in `docs/MANUAL_STEPS.md` changed in two ways, and one of them is a
@@ -260,6 +336,11 @@ a reading. That is the shape this issue was scoped to, and the two follow-ons ar
 above: a `SignalSource` so a reading can reach the briefing (architecture rule 6, and
 `MqttSourceConfig`'s `topic: str` which can presently name a topic that is not on the
 bus), and a node liveness contract if retain is ever wanted.
+
+> **Corrected 2026-10-11 (#315).** The first of those two is built.
+> `briefing_agent.adapters.bus.ReadingSource` subscribes to all five, and
+> `MqttSourceConfig` is gone — D7. The second is still open and still wants a node. What
+> remains true of the paragraph is its last clause: retain is not the change to make.
 
 **The first node is the first measurement.** D5's YAML, the suppression of ESPHome's own
 state topics, and whether `on_value` fires often enough to be useful are all open until
@@ -289,6 +370,38 @@ reading.
 
 **Revisit if** the number of quantities grows past the point where one `Pattern` each is
 unwieldy, and a consumer genuinely wants every reading through one subscription.
+
+**Validating `MqttSourceConfig`'s `topic: str` against `contracts.py`.** The shape the
+question arrived in, and the cheaper change: a `field_validator` refusing any string that
+is not one of the filters the module already defines. Rejected because what it buys is
+smaller than it looks. A string that passes still has to be matched back to a payload type
+at runtime, which is the relation ADR 0002 D2 exists to make static — so the adapter behind
+it would be handed a validated string and still no type. Naming the input instead inherits
+the binding `contracts.py` already holds, and the free-form field stops existing rather
+than becoming correct.
+
+**Revisit if** a source arrives whose topic genuinely is an operator's choice — a
+third-party bridge publishing under a prefix someone picked. Then the string is data, and
+validating it against an allowlist is the right shape for it.
+
+**Every reading becomes a signal, and triage decides.** Rejected: a DHT22 on a
+sixty-second interval is 1,440 signals a day per quantity, of which approximately none is
+an event, and the briefing's own question is what changed. Triage's rules would have to
+learn a reading's shape to drop them, which is architecture rule 6 inverted — the special
+case inside the pipeline that the rule exists to forbid.
+
+**Revisit if** a consumer wants the series rather than the crossings, which is the chart
+case D7 names: a second subscriber, not a louder source.
+
+**One threshold per sensor rather than per quantity.** A threshold in D7 applies to every
+sensor publishing that quantity, and 5 °C is a sensible floor in a cellar and not in a
+bathroom. Rejected only because there is no second node to disagree with the first: with
+one sensor per quantity at most, a per-sensor key is configuration nobody can fill in yet.
+`ReadingThreshold` gains optional `room` and `device` fields additively when it is wrong,
+and the lookup becomes most-specific-wins.
+
+**Revisit if** a second node publishes a quantity the first one already does, which is the
+first moment the question has an answer.
 
 **An adapter normalising ESPHome's native topics.** Argued and rejected in D5: a second
 topic family that `contracts.py` does not define, a permanent unit in the path, and a

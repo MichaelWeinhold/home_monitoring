@@ -18,11 +18,12 @@ from home_platform.audit import FILENAME, Audit
 from home_platform.bus.contracts import Notification, ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
-from home_platform.ui.app import STATIC, ago, build_app, event, since, status_strip
+from home_platform.ui.app import HUES, STATIC, ago, build_app, event, hue, since, status_strip
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, Filter
@@ -190,10 +191,11 @@ def test_the_page_renders_read_only_without_an_identity() -> None:
     assert response.headers["content-security-policy"].startswith("default-src 'self'")
 
 
-def test_the_page_names_the_viewer_from_the_tunnel_header() -> None:
+def test_the_page_does_not_print_the_viewer_from_the_tunnel_header() -> None:
     response = client().get("/", headers={HEADER: "michi@example.com"})
 
-    assert "Signed in as <strong>michi@example.com</strong>" in response.text
+    assert "michi@example.com" not in response.text
+    assert "Signed in" not in response.text
     assert "Read-only" not in response.text
 
 
@@ -653,7 +655,34 @@ def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
 
     assert text.count('role="columnheader"') == 4
     assert '<span role="cell" class="level">warning</span>' in text
-    assert '<span role="cell" class="unit" title="platform-ui.service">platform-ui</span>' in text
+    assert (
+        '<span role="cell" class="unit" data-hue="1" title="platform-ui.service">platform-ui</span>'
+        in text
+    )
+
+
+def test_a_log_row_carries_its_priority_for_the_level_colour() -> None:
+    entries = [log_entry(1, priority=Priority.ERROR), log_entry(2, priority=Priority.INFO)]
+    text = client(journal=FakeJournal(newest=entries)).get("/logs").text
+
+    assert 'data-priority="3"' in text
+    assert 'data-priority="6"' in text
+
+
+def test_every_shipped_unit_has_its_own_stable_hue() -> None:
+    hues = [hue(name) for name in JOURNAL_UNITS]
+
+    assert hues == list(range(len(JOURNAL_UNITS)))
+    assert hue("sshd.service") is None
+
+
+def test_the_stylesheet_colours_every_level_and_hue() -> None:
+    css = (STATIC / "platform.css").read_text(encoding="utf-8")
+
+    assert all(f'.row[data-priority="{level}"]' in css for level in range(7))
+    assert all(
+        f'[data-hue="{index}"] {{ --hue: var(--hue-{index}); }}' in css for index in range(HUES)
+    )
 
 
 def test_the_stylesheet_is_mobile_first() -> None:

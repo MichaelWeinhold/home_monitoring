@@ -5,7 +5,7 @@
     <fieldset>
       <legend>Units</legend>
       {% for name in units %}
-      <label><input type="checkbox" name="unit" value="{{ name }}"{% if name in chosen.unit %} checked{% endif %}> {{ name | unit }}</label>
+      <label><input type="checkbox" name="unit" value="{{ name }}"{% if name in chosen.unit %} checked{% endif %}> <span class="swatch" data-hue="{{ name | hue }}"></span>{{ name | unit }}</label>
       {% endfor %}
     </fieldset>
   </details>

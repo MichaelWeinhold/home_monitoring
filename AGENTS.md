@@ -109,7 +109,7 @@ uv run python scripts/check_instructions.py
 
 ## How work happens here
 
-Four procedures live as skills under `.claude/skills/`. Claude Code loads a
+Five procedures live as skills under `.claude/skills/`. Claude Code loads a
 skill's body when it is invoked; another agent opens the file. **Read the
 procedure before doing the thing — never reconstruct it from memory.**
 
@@ -119,13 +119,15 @@ procedure before doing the thing — never reconstruct it from memory.**
 | `.claude/skills/grooming-an-issue/SKILL.md` | when an issue number or a description is handed over, before a branch is cut |
 | `.claude/skills/promoting-to-production/SKILL.md` | when a change is ready to go live on the Pi |
 | `.claude/skills/using-the-raspberry-pi/SKILL.md` | when anything on the Pi is to be looked at or changed, before the first command |
+| `.claude/skills/upgrading-the-pi/SKILL.md` | when the Pi's monthly attended upgrade is due, before the first `apt` command |
 
 A procedure that is not read is a rule that did not run, so nothing below
 depends on one being read. These hold either way, because they are mechanisms:
 
-- The branch ruleset blocks a merge until `checks / check` and
-  `checks / secrets` are green on an up-to-date branch, and permits no direct
-  push, force push or deletion on `main` or `production`.
+- The branch ruleset blocks a merge until `checks / check`,
+  `checks / secrets` and `closing-references` are green on an up-to-date
+  branch, and permits no direct push, force push or deletion on `main` or
+  `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.
 - `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`,

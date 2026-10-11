@@ -18,7 +18,7 @@
   <header class="bar">
     <button type="button" class="burger" aria-controls="drawer" aria-expanded="false" aria-label="Open navigation">{{ icon("menu") }}</button>
     <a class="brand" href="/">Home platform</a>
-    <p class="viewer">{% if viewer %}{{ viewer }}{% else %}Read-only{% endif %}</p>
+    {% if not viewer %}<p class="viewer">Read-only</p>{% endif %}
   </header>
   <dialog id="drawer" class="drawer" aria-label="Navigation">
     <article>
@@ -33,13 +33,6 @@
           {% endfor %}
         </ul>
       </nav>
-      <footer>
-        {% if viewer %}
-        <p>Signed in as <strong>{{ viewer }}</strong></p>
-        {% else %}
-        <p>Read-only. Open through the tailnet to act.</p>
-        {% endif %}
-      </footer>
     </article>
   </dialog>
   <main>{% block main %}{% endblock %}</main>

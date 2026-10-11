@@ -35,6 +35,8 @@ UNITS: Final = (
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH),
+    Unit("platform-updates.timer", Control.WATCH),
+    Unit("platform-updates.service", Control.WATCH),
     Unit("mosquitto.service", Control.WATCH, shipped=False),
     Unit("ollama.service", Control.WATCH, shipped=False),
 )

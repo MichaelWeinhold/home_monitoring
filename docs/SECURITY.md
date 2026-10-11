@@ -115,7 +115,7 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**One unit on the box runs as root, and it is the smallest one.** `pi-sleep.service` is a
+**Two units on the box run as root, and both are oneshots.** `pi-sleep.service` is a
 oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
 five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
@@ -123,6 +123,21 @@ and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but
 make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+
+`journal-archive.service` is root in order to own, not in order to act.
+`/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
+only account that can add a boot's directory to it — and `CapabilityBoundingSet=` is empty, so
+the root it runs as cannot enter `briefing`'s own `750` directories. Its work is in `ExecStop=`,
+which is the only moment it runs. → ADR 0011 D6.
+
+`platform-updates.service` is the unit that could plausibly have been a third and is not. Every
+reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the
+`stamp-apt-daily-upgrade.timer` mtime, `/proc/device-tree/chosen/bootloader`, where
+`rpi-eeprom-update` finds the running bootloader's timestamp without opening the root-only
+`/dev/vcio` — was put to the kernel as the service account with `sudo -n -u briefing test -r`
+before the unit was written, and every one answered yes. So it runs as `briefing`, with an empty
+`ReadWritePaths=`, and it installs nothing: `install.sh` demands that `User=` line the way it
+refuses one on `pi-sleep.service`. → ADR 0013 D1.
 
 ## The polkit grant
 

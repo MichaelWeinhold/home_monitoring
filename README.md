@@ -24,7 +24,9 @@ the briefing normalises to one `Signal` type.
 | Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
+| Critical alerts | **Decided.** `platform-sentinel`, which follows the whole journal and sends a Telegram message for every record at critical or above, repeats collapsed. Decided in ADR 0015 under [#311](https://github.com/MichaelWeinhold/home_monitoring/issues/311); waits for the level and switch [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313) stores. |
 | Service management | **Built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry, its dashboard rows, and start, stop and restart from the UI, each audited before it runs and granted by polkit — [#250](https://github.com/MichaelWeinhold/home_monitoring/issues/250). |
+| Host updates | **Built.** `platform-updates`, a daily oneshot that reads what the Pi still has to install and says so — a retained status every run, a Telegram message only when something is due. Decided in ADR 0013 under [#298](https://github.com/MichaelWeinhold/home_monitoring/issues/298), built under [#302](https://github.com/MichaelWeinhold/home_monitoring/issues/302). |
 | Platform UI | **Built.** `platform-ui`, HTMX on loopback, reached through a tunnel: the dashboard, the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — the Pi's own health — [#276](https://github.com/MichaelWeinhold/home_monitoring/issues/276) — and the sleep schedule — [#210](https://github.com/MichaelWeinhold/home_monitoring/issues/210). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:
@@ -121,10 +123,35 @@ misspelled topic parameter, a handler whose signature does not match what it wil
 handed, and `topic.split("/")[2]` at the receiving end — the wildcard segment arrives
 typed.
 
-| Topic | Payload | Retained |
-|---|---|---|
-| `home/system/{service}/status` | `SystemStatus` | yes |
-| `home/notify/telegram` | `Notification` | no |
+| Topic | Payload | Unit | Retained |
+|---|---|---|---|
+| `home/system/{service}/status` | `SystemStatus` | — | yes |
+| `home/notify/telegram` | `Notification` | — | no |
+| `home/{room}/{device}/temperature` | `Temperature` | °C | no |
+| `home/{room}/{device}/humidity` | `Humidity` | %RH | no |
+| `home/{room}/{device}/power` | `Power` | W | no |
+| `home/{room}/{device}/energy` | `Energy` | kWh | no |
+| `home/{room}/{device}/contact` | `Contact` | open / closed | no |
+
+**A sensor reading is one topic per quantity.** The last segment names the reading, so a
+DHT22 publishes temperature and humidity to two topics rather than colliding on one
+`/value`; the unit is fixed by the topic and carried in no field, and each range is an
+allowlist, which is also what refuses the `NaN` a failed sensor read produces. A reading
+carries a `kind` the topic already says, so a node misconfigured onto the wrong topic is
+refused on receive rather than read as a plausible 48 °C. The room and the device arrive
+as a `Sensor(room, device)` key. **No node exists yet** — the contract is what lets the
+console sitting that opens port 1883 be about the broker rather than about the schema.
+
+The briefing is what reads one. `ReadingSource` is a `SignalSource` like Gmail is, and it
+is deliberately not a feed: a reading becomes a `Signal` when it **crosses a threshold**
+and when it comes back, never once a minute. The source keeps the band per sensor and
+quantity, a quantity with no threshold in `config.toml` reaches nobody, and a door contact
+needs no threshold because its two states are the event. Configuration names the quantity
+and the bounds and **never a topic** — a topic is in `contracts.py` or it does not exist,
+and a config key that could name one that does not was the half-built part this replaced.
+The reasoning, including why a reading is never retained and why the node emits this JSON
+itself instead of an adapter normalising ESPHome's, is in
+[docs/adr/0014-sensor-reading-payloads.md](docs/adr/0014-sensor-reading-payloads.md).
 
 **Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
 current state; alerts never are, because a retained alert re-fires on every reconnect.
@@ -242,7 +269,7 @@ if profile.is_production:
 ### Capabilities
 
 Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
-`systemctl`. `home_platform.capabilities` names them and answers whether the current
+`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and answers whether the current
 profile has them, so code that needs one asks instead of finding out from a
 `FileNotFoundError`:
 

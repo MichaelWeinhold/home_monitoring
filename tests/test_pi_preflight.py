@@ -27,6 +27,7 @@ ROOT = "/srv/home_monitoring"
 ENTRY_POINT = f"{ROOT}/.venv/bin/briefing-agent"
 UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-notifier"
+UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
@@ -217,7 +218,9 @@ def test_uv_is_reported_as_a_build_time_tool(capsys: pytest.CaptureFixture[str])
     ssh = healthy()
 
     assert run(ssh) == 0
-    assert "nothing at runtime needs it" in capsys.readouterr().out.splitlines()[UV + 1]
+    line = capsys.readouterr().out.splitlines()[UV + 1]
+    assert "run install.sh with PATH=/home/michi/.local/bin:$PATH" in line
+    assert "nothing at runtime needs it" in line
 
 
 def test_an_absent_checkout_says_install_has_never_run(capsys: pytest.CaptureFixture[str]) -> None:
@@ -394,10 +397,16 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     run(ssh)
 
-    assert entry_points(PurePosixPath(ROOT)) == [ENTRY_POINT, NOTIFIER_ENTRY_POINT, UI_ENTRY_POINT]
+    assert entry_points(PurePosixPath(ROOT)) == [
+        ENTRY_POINT,
+        NOTIFIER_ENTRY_POINT,
+        UI_ENTRY_POINT,
+        UPDATES_ENTRY_POINT,
+    ]
     assert ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert UI_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert NOTIFIER_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
+    assert UPDATES_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
 
 
 def test_a_crash_looping_unit_is_reported_rather_than_judged(
@@ -461,6 +470,8 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "pi-sleep.timer",
         "platform-notifier.service",
         "platform-ui.service",
+        "platform-updates.service",
+        "platform-updates.timer",
     ]
     assert all(unit in ssh.scripts[UNITS] for unit in units)
 

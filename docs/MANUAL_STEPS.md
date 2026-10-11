@@ -42,17 +42,16 @@ only path.
       than recorded at the time: the agent sends `READY=1` only once Telegram answers
       (#248), and it has been ready on every deploy since — *When the Pi went silent* has
       one that waited on it.
-- [ ] Send the new bot a message, then read your numeric chat ID from
-      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`.
-- [ ] BotFather → `/setcommands` for the bot:
-      ```
-      briefing - Run today's briefing now
-      tasks - Show open tasks
-      why - Show the mail behind a task
-      snooze - Defer a task
-      audit - Recent agent actions
-      ```
-- [ ] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+- [x] Send the new bot a message, then read your numeric chat ID from
+      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`. Confirmed
+      correct by the operator on 2026-10-10 (#303).
+- [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
+      not the planned list up front. The agent answers a typed command whether or not it
+      is registered, and today it answers only `ping`. Decided 2026-10-10 (#303).
+- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
+      Enabled is the wanted state — no group chat is planned (operator, 2026-10-10,
+      #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 
 ## Telegram — platform alerts
 
@@ -65,7 +64,9 @@ them cannot depend on this repo's Python being up. See #21.
       chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
       when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
       Pi*, section 1.
-- [ ] BotFather → `/setprivacy` → **Enable**.
+- [x] BotFather → `/setprivacy` → **Enable**. Enabled is the wanted state — no group
+      chat is planned (operator, 2026-10-10, #303). New bots start enabled; the status was not read back,
+      and BotFather → `/setprivacy` → the bot prints it.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
 - [x] Verify without sending anything: `uv run platform-notifier check-config`. It
       prints the broker, the chat and the topic, and never the token. `install.sh` runs it
@@ -324,14 +325,37 @@ one component whose entire job is to be trusted.
       topics, `home/system/platform-ui/status` and the `home/system/+/status` it subscribes
       to, are inside `home/system/#` already. The client identifier is per service; the
       broker account is not.
+
+      A sensor account is confined to the **exact topics its node publishes**, one
+      `topic write` line each, never to a subtree: a node carrying a thermometer has no
+      business publishing energy. One reading is one topic, so a device that measures two
+      quantities gets two lines. The five topics that exist are the ones `contracts.py`
+      defines, and nothing else is on the bus:
+      ```
+      home/<room>/<device>/temperature
+      home/<room>/<device>/humidity
+      home/<room>/<device>/power
+      home/<room>/<device>/energy
+      home/<room>/<device>/contact
+      ```
       ```
       user platform
       topic readwrite home/system/#
       topic readwrite home/notify/#
+      topic read home/#
 
-      user sensor-<name>
-      topic write home/<room>/<device>/value
+      user sensor-kitchen
+      topic write home/kitchen/dht22/temperature
+      topic write home/kitchen/dht22/humidity
       ```
+      `topic read home/#` is what lets a platform subscriber hear a node at all: a reading
+      is outside both `home/system/#` and `home/notify/#`, so without that line the platform
+      would be authorised to send alerts and not to read a thermometer. The platform writes
+      only its own two subtrees and reads everything; a node writes its own topics and reads
+      nothing. ⚠️ **A sensor account that gains a `read` rule changes the threat model** —
+      it could subscribe to `home/notify/telegram` and learn what the Pi reports — so an
+      actuated node, a relay or a valve, is a decision rather than a line to add here.
+      → ADR 0014, D1 and D5.
       Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
       through the same check. → *The password file's ownership, settled under #213*.
 - [ ] **Lengthen the `platform` password, in this same sitting.** Measured on 2026-10-09
@@ -700,8 +724,10 @@ of the code and a credential on the machine — and the values only a person can
 - [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
       2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
       there; the value was never displayed.
-- [ ] Set `latitude` / `longitude` in `config.toml`. ⚠️ Still the Munich placeholder
-      `48.1372, 11.5756`, so today's weather is for the wrong place.
+- [x] Set `latitude` / `longitude` in `config.toml`. Munich, `48.1372, 11.5756`, stands as
+      the home location by the operator's choice on 2026-10-10 (#303) — the value already
+      on the Pi. Real home coordinates, if they ever replace it, stay out of every tracked
+      file.
 - [x] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
       logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
       Confirmed 2026-10-07: `Time zone: Europe/Berlin (CEST, +0200)`, `RTC in local TZ: no`,
@@ -1179,6 +1205,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
+    /etc/systemd/system/platform-updates.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-updates.timer \
+    /etc/systemd/system/platform-updates.timer, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
     /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -1209,6 +1241,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable platform-updates.timer, \
+    /usr/bin/systemctl reenable platform-updates.timer, \
+    /usr/bin/systemctl disable platform-updates.timer, \
+    /usr/bin/systemctl start platform-updates.timer, \
+    /usr/bin/systemctl stop platform-updates.timer, \
+    /usr/bin/systemctl restart platform-updates.timer, \
     /usr/bin/systemctl enable journal-archive.service, \
     /usr/bin/systemctl reenable journal-archive.service, \
     /usr/bin/systemctl disable journal-archive.service, \
@@ -1609,6 +1647,24 @@ before any install whose point is to prove an entry matches. → #162.
       read `active`, `running`, `NRestarts=0`. briefing-agent was `active` again because it is
       enabled and started at boot, not because of a third press on the dashboard. A start and
       a stop from the page had each already been shown to work.
+
+- [ ] Re-install it with the two `platform-updates` entries added under #302, by the same
+      validate-before-install route, **before** the promotion that carries the new units.
+      `install.sh` stops at the first `install` of a unit file otherwise, and the block above
+      and the script change **together** or neither is right. The new entries are two
+      `BRIEFING_UNIT` sources — `platform-updates.service` and `platform-updates.timer` — and
+      the six `BRIEFING_CTL` verbs for `platform-updates.timer`. As with `pi-sleep`, the
+      **timer** carries the verbs and the service carries none: it is triggered, never enabled.
+
+      ```bash
+      sudo visudo -c -f ~/020_briefing-deploy
+      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+      sudo visudo -c
+      sudo -k
+      ```
+
+      Run `sudo -k` last, so the deploy that follows proves the entries match rather than
+      riding a warm timestamp — the ⚠️ above is why that matters. Record the output here.
 
 ### 2. Removing blanket passwordless root
 
@@ -2199,7 +2255,7 @@ again.
       | Rule | `main` | `production` |
       |---|---|---|
       | Direct push blocked (PR required) | yes | yes |
-      | Required checks: `checks / check`, `checks / secrets` | yes | yes |
+      | Required checks: `checks / check`, `checks / secrets`, `closing-references` | yes | yes |
       | Branch must be up to date before merge | yes | yes |
       | Force-push blocked | yes | yes |
       | Branch deletion blocked | yes | yes |
@@ -2221,22 +2277,31 @@ again.
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
 
-- [ ] Add `closing-references` to the required checks on `main` and `production`.
-      `.github/workflows/pr-closes.yml` landed on 2026-10-08 (ADR 0009 D3) and
-      runs on every PR into either branch, but **a ruleset edit is the only thing
-      that makes a check block a merge**, and that edit is manual. Until this box
-      is ticked the gate is a **visible red and not a block**: a PR that closes a
-      second issue, or that closes its own research issue, shows a failed check
-      and can still be merged. Not ambiguous, just soft — and recorded as soft.
+- [x] `closing-references` added to the required checks on `main` and
+      `production` on 2026-10-11 under #304. `.github/workflows/pr-closes.yml`
+      landed on 2026-10-08 (ADR 0009 D3) and runs on every PR into either
+      branch, but **a ruleset edit is the only thing that makes a check block a
+      merge** — until this edit the gate was a visible red and not a block. It
+      is now a block: a PR that closes a second issue, or that closes its own
+      research issue, cannot be merged.
 
-      The two required checks today are `checks / check` and `checks / secrets`,
-      named in the table above. This one is a third, and the name is
-      `closing-references` — the job id in `pr-closes.yml`, with no reusable
-      workflow in front of it, confirmed from the run on PR #243.
+      The name is `closing-references` — the job id in `pr-closes.yml`, with no
+      reusable workflow in front of it — reported by the GitHub Actions app
+      (`integration_id` 15368), the same as the other two. It passes on a
+      promotion PR (#278, #312), so requiring it on `production` blocks nothing
+      legitimate. A PUT replaces the whole ruleset, so the body carried every
+      existing rule unchanged; the readback differed from the state read
+      beforehand by the one added check, on both rulesets:
 
       ```bash
-      gh api repos/:owner/:repo/rulesets                      # read both back first
-      gh api repos/:owner/:repo/rulesets/<id> --method PUT ...  # add the context
+      gh api repos/:owner/:repo/rulesets/21996072 --method PUT --input main.json
+      gh api repos/:owner/:repo/rulesets/21996108 --method PUT --input prod.json
+      gh api repos/:owner/:repo/rulesets/<id> \
+        --jq '.rules[] | select(.type=="required_status_checks")
+              | .parameters.required_status_checks[].context'
+      # checks / check
+      # checks / secrets
+      # closing-references
       ```
 
 - [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added
@@ -2694,6 +2759,12 @@ conditions are D2's:
 /etc/apt/apt.conf.d/52home-monitoring` undoes it. The purge removes `20auto-upgrades` as
 well.
 
+**The steps of an attended upgrade are not here.** They are
+`.claude/skills/upgrading-the-pi/SKILL.md` — read first, the `apt-get -s full-upgrade`
+mismatch, the conffile rule, the EEPROM hand step, the rollback inventory and the
+verification set. This heading keeps the **record of each run**, which is the division
+ADR 0013 D4 decided.
+
 Run on the Pi as `michi`, in the operator's own terminal. **Be near the board**, because
 `wpasupplicant` is among the packages and the console is the only fallback on a Wi-Fi-only
 host. No sleep window is set: `sleep-schedule.json` read `"sleep": null` at 23:40, so
@@ -2874,6 +2945,212 @@ nothing halts the Pi part-way through `dpkg`.
 The old kernels stay installed (`6.12.62` and `6.12.47`). `apt autoremove` offers the
 `6.12.47` ones among about 150 desktop packages, and that is left alone for the reason
 *The boot target* gives.
+
+### Widening the policy to `trixie-updates`
+
+**Decided in ADR 0013 D2, under #306, and not yet applied.** The policy #281 wrote takes
+`trixie-security` only. It gains one suite and nothing else:
+
+```
+"origin=Debian,codename=${distro_codename}-updates,label=Debian";
+```
+
+`trixie-updates` is `a=stable-updates, o=Debian, l=Debian` — Debian's own channel for fixes
+too urgent to wait for a point release. On **this** host it cannot reach the kernel or the
+firmware, because neither is Debian's: `linux-image-rpi-2712` is `+rpt` and `/boot/firmware`
+is Raspberry Pi's. The Raspberry Pi archive and Tailscale stay attended, and ADR 0013 D2 says
+why for each. `mosquitto` stays on `Package-Blacklist`, because it *is* Debian's package and
+this is the widening that would otherwise newly expose it.
+
+Rewriting the file with the one-suite heredoc of *Security updates* above undoes it; nothing
+else here has to be undone.
+
+Run on the Pi as `michi`, in the operator's own terminal. `tee` is not in the sudoers
+allowlist and a non-interactive `ssh` has no terminal to type a password into, so this is not
+a step a session can take — → *SSH and sudo on the Pi*. **Short lines that cannot wrap**, for
+the reason the ⚠️ in *Security updates* records.
+
+- [ ] Read first, and keep the readings. What `trixie-updates` currently offers is what the
+      next timer run would take, so it is read before the policy can take it:
+
+      ```bash
+      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot "
+      md5sum /etc/apt/apt.conf.d/52home-monitoring
+      apt list --upgradable 2>/dev/null | grep -c .
+      apt list --upgradable 2>/dev/null | grep stable-updates
+      systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp \
+          apt-daily-upgrade.service
+      ```
+
+      The file should still be the 278 bytes and `md5 79a22c91161d3375cc5a17517c9e1302`
+      *Security updates* recorded. A different sum means something edited it since
+      2026-10-10, and that is read before anything is written over it.
+
+- [ ] Write both suites. The whole file, so the result does not depend on where a line
+      landed:
+
+      ```bash
+      sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+      };
+      Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+      EOF
+      ```
+
+      The `EOF` line has to arrive without indentation. Record the new size and md5 here.
+
+- [ ] Verify with the tool and not by reading `/etc`:
+
+      ```bash
+      apt-config dump | grep Origins-Pattern
+      sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blacklist"
+      ```
+
+      Both suites and nothing else, and both of them in `Allowed origins`:
+
+      ```
+      Allowed origins are: origin=Debian,codename=trixie-security,label=Debian-Security, origin=Debian,codename=trixie-updates,label=Debian
+      Initial blacklist: mosquitto
+      ```
+
+      A third `Origins-Pattern` entry means `#clear` did not run and Debian's
+      `50unattended-upgrades` is still contributing the point release. Paste what it printed.
+
+- [ ] If the dry run names packages, take them attended in the same sitting, with
+      `sudo apt install <names>` and not `upgrade`. The reason is ADR 0012 D2 condition 1's:
+      the first catch-up under a widened policy is watched by a person, not handed to an
+      unwatched timer. Record what moved, and whether `mosquitto` stayed at `2.0.21-1`.
+
+- [ ] Close with the two checks this host is judged by, and paste both:
+
+      ```bash
+      cd /srv/home_monitoring
+      HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+      ```
+
+      `it enforces credentials, and this account is accepted`, and
+      `scripts/pi_preflight.py` **7/7** from the laptop afterwards.
+
+## The bootloader EEPROM
+
+**Decided in ADR 0013 D3, under #308, and not yet applied.** The EEPROM on this board is nine
+months behind its own release branch, and the service that looks like it would fix that says
+the opposite. Read on 2026-10-10 at 11:48:
+
+```
+Skipping automatic bootloader upgrade. current 1765222194 >= min 1746713597
+BOOTLOADER: up to date
+   CURRENT: Mon Dec  8 07:29:54 PM UTC 2025 (1765222194)
+    LATEST: Fri Sep 25 03:59:09 PM UTC 2026 (1790351949)
+   RELEASE: default (/usr/lib/firmware/raspberrypi/bootloader-2712/default)
+```
+
+`rpi-eeprom-update.service` is `enabled`, it ran at 00:53 that morning, and it is **a
+minimum-version floor rather than a catch-up**: it compares `current` against `min`, is
+satisfied, skips, and prints `BOOTLOADER: up to date` anyway. The unit is not at fault — a
+floor is what it is for — and ADR 0013 D3 rejects masking it for that reason. So this is a hand
+step, and `platform-updates` is what keeps it from sitting unnoticed for another nine months by
+reporting the `CURRENT`/`LATEST` pair every day. → *The 2026-10-10 update-policy readings*.
+
+**This one is the operator's at the board, and not over SSH.** `sudo rpi-eeprom-update` and
+`reboot` are both outside the allowlist, and more to the point a bootloader that does not come
+back is not reachable over SSH at all. `RELEASE` stays `default`: `latest` is the feature
+branch, and this host has no want that a newer bootloader serves.
+
+**How the tool does it**, from its own `-h` on this host, read on 2026-10-11:
+
+- `-a` writes `recovery.bin`, `pieeprom.upd` and `pieeprom.sig` to the boot partition. **It
+  does not flash anything.** At the next boot the ROM runs `recovery.bin`, which updates the
+  EEPROM, renames itself to `recovery.000` so it cannot run twice, and resets the system.
+- The `.sig` file is a SHA256 of the image, against filesystem corruption rather than against
+  an attacker — the help text says so itself.
+- The current bootloader **config** is retained (`-d` is what would replace it, and is not
+  used here), and a backup of it goes to `/var/lib/raspberrypi/bootloader/backup`.
+- `-r` removes the staged files and cancels a pending update.
+
+- [ ] Read first, and keep the readings:
+
+      ```bash
+      rpi-eeprom-update
+      cat /etc/default/rpi-eeprom-update
+      ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
+      df -h /boot/firmware
+      ```
+
+      `FIRMWARE_RELEASE_STATUS` should read `default`. Nothing should be staged yet — if
+      anything is, something is already half-applied and that gets read before anything is
+      added to it. `/boot/firmware` had 432M free of 510M on 2026-10-10.
+
+      Also read the sleep window, as `briefing`, because a `halt` from `pi-sleep` part-way
+      through this is the one interruption it cannot survive:
+
+      ```bash
+      sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json
+      ```
+
+      `"sleep": null` is what "nothing will halt the board" looks like. An absent file means
+      the same. → `.claude/skills/upgrading-the-pi/SKILL.md`, *When it runs*; ADR 0008 D4.
+
+- [ ] Stage the write:
+
+      ```bash
+      sudo rpi-eeprom-update -a
+      ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
+      ```
+
+      Record what it printed and which files appeared. **Nothing in the EEPROM has changed at
+      this point**, so this is the last moment at which stopping costs nothing:
+      `sudo rpi-eeprom-update -r` cancels it.
+
+- [ ] Reboot, standing at the board, and watch it come back:
+
+      ```bash
+      sudo reboot
+      ```
+
+      The flash happens before the kernel starts, so a monitor on HDMI is the only thing that
+      can show a failure while it is happening.
+
+- [ ] Confirm the EEPROM moved, and record all of it:
+
+      ```bash
+      rpi-eeprom-update
+      ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
+      uname -r
+      systemd-analyze
+      ```
+
+      `CURRENT` must read the 2026-09-25 release — epoch **1790351949**, the `LATEST` above —
+      and `recovery.bin` should have become `recovery.000`. If `CURRENT` still reads
+      1765222194, the write did not take: record what `rpi-eeprom-update` says about why, and
+      stop rather than repeating it.
+
+- [ ] Close with the verification set, and paste each one:
+
+      ```bash
+      systemctl is-system-running
+      systemctl --failed
+      systemctl show -p ActiveState,SubState,NRestarts \
+          briefing-agent.service platform-ui.service platform-notifier.service
+      cd /srv/home_monitoring
+      HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+      ```
+
+      `running`, nothing failed, every platform unit `active running` with `NRestarts=0`, and
+      `it enforces credentials, and this account is accepted`. Then the UI over the tailnet,
+      and `scripts/pi_preflight.py` at **7/7** from the laptop. → ADR 0013 D5 for why these
+      five and not `is-active`.
+
+⚠️ **If the board does not come back, the recovery path has never been exercised here.**
+Raspberry Pi's documented route is a bootloader recovery image written to an SD card, which the
+ROM loads instead of the installed bootloader; this host boots from `/dev/mmcblk0`, so the card
+is also where the rest of it lives. Nobody on this host has tried it, so treat it as the
+documented route and not as a tested one — which is the reason the step before it says to stop
+at the first refusal rather than retry.
 
 ## ModemManager, cups-browsed and bluetooth
 

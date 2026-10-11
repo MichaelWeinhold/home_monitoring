@@ -15,8 +15,8 @@
 They are peers. Neither imports the other, and anything they come to share moves
 into a common module rather than into one of them. The briefing agent's ports are
 what let service health reach the briefing later without either side knowing about
-the other: an `MqttSource` publishing `Signal(kind="alert")` is an adapter, not a
-change to the pipeline.
+the other: `ReadingSource` publishing `Signal(kind="alert")` off five reading topics is an
+adapter, and adding it changed no stage of the pipeline.
 
 ## The problem this shape solves
 
@@ -51,7 +51,7 @@ Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
-| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource` | `MqttSource` (Pi health) |
+| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
 | `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
@@ -221,11 +221,16 @@ all `Type=notify`: the agent sends `READY=1` once Telegram answers, the UI once 
 the notifier once the broker has accepted it and Telegram answers, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/telegram`, so until it ran nothing published there reached anyone. And one root
-oneshot, `pi-sleep.service`, fired every minute by `pi-sleep.timer`. A sixth unit,
-`journal-archive.service`, is a root oneshot that does its work in `ExecStop=`. It copies the
-volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
-(ADR 0011). All five are grouped by `home-monitoring.target`, which is the unit `install.sh`
+`home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
+oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
+because writing the RTC alarm is, and `platform-updates.service`, once a day by
+`platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
+what the host still has to install and publishes a retained status plus a Telegram alert only
+when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
+is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
+about. A seventh unit, `journal-archive.service`, is a root oneshot that does its work in
+`ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
+(ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
@@ -240,6 +245,16 @@ refuses that. So the schedule is read a minute at a time by a unit nobody can tr
 hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
 `pi-sleep.service` that has grown an `[Install]` section or a `User=`, and
 `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
+`platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
+about running the check by hand, and keeping one rule for timer-triggered units is worth more
+than the convenience. It is not the same privilege, though: it runs as `briefing`, because
+every reading it takes is one that account may take — the apt lists, `/var/log/apt/history.log`,
+the timer stamp under `/var/lib/systemd/timers/`, and `/proc/device-tree/chosen/bootloader`,
+which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
+`/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
+Its `ReadWritePaths=` is empty rather than absent: the check only reads, so ADR 0001 D10's
+"limited to its state and log directories" limits it to nothing, and saying so explicitly is
+what distinguishes that from a setting somebody forgot.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
@@ -353,14 +368,24 @@ Hardening directives are in [SECURITY.md](SECURITY.md).
 **Server monitoring.** Every service on the platform announces itself with
 `SystemStatus` on `home/system/{service}/status`, retained, with a Last Will that flips
 it to `offline` when the broker loses the connection. `platform-notifier` does this
-today; anything added later gets it from `home_platform.presence`. An `MqttSource`
+today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
-remaining work — those then flow through the same triage and briefing stages as email.
+remaining work — `type = "service_status"` beside the readings source, which is why the
+discriminator names the input and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing stages as email.
 
 There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
 journald for logs, so `home/system/{service}/status` is the only topic under that
 prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`; if it
 is not there, it does not exist.
+
+**Sensor readings.** Five reading topics exist — temperature, humidity, power, energy and
+a door contact, one topic per quantity under `home/{room}/{device}/` — and
+`briefing_agent.adapters.bus.ReadingSource` consumes all five. It is architecture rule 6
+rather than a special case in the pipeline, and it is a `Signal` only on a **threshold
+crossing**: the source keeps the last band per sensor and quantity, a quantity with no
+threshold in `config.toml` produces nothing, and a door contact needs none because its two
+states are the event. Configuration names quantities and bounds, never a topic — the
+topics are in `contracts.py` and nowhere else. → ADR 0014, D7.
 
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
@@ -368,7 +393,8 @@ adapter — additive, and it does not touch the pipeline.
 The service registry, log correlation, and starting and stopping units are platform
 work rather than agent work, decided in ADR 0010 under #7 and built. That decision did
 not settle whether the briefing consumes MQTT directly or reads from the platform's own
-store; the `MqttSource` above is where it gets settled.
+store; `ReadingSource` settles it for a reading — it subscribes to the bus directly and
+keeps its own state — and the service-status source above inherits that answer.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

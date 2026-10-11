@@ -6,6 +6,8 @@ UI_UNIT="platform-ui.service"
 NOTIFIER_UNIT="platform-notifier.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
+UPDATES_UNIT="platform-updates.service"
+UPDATES_TIMER="platform-updates.timer"
 ARCHIVE_UNIT="journal-archive.service"
 TARGET="home-monitoring.target"
 POLKIT_RULE="50-home-monitoring.rules"
@@ -20,6 +22,7 @@ ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
+UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
 ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
 STAGED_UNIT="$STAGE_DIR/$UNIT"
@@ -27,6 +30,8 @@ STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
 STAGED_NOTIFIER_UNIT="$STAGE_DIR/$NOTIFIER_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
+STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
+STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
@@ -151,17 +156,18 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_UNIT" "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_UNIT" "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" "$UPDATES_UNIT" \
+    "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_TIMER" "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -187,6 +193,18 @@ fi
 grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
     || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
+grep -qx "User=$SERVICE_USER" "$HERE/$UPDATES_UNIT" \
+    || fail "$UPDATES_UNIT does not run as $SERVICE_USER. Every reading it takes is readable
+by that account — the apt lists, /var/log/apt/history.log, the timer stamp and the device
+tree the bootloader timestamps come from — so ADR 0013 D1 gives it no root to hold."
+
+grep -qx "Unit=$UPDATES_UNIT" "$HERE/$UPDATES_TIMER" \
+    || fail "$UPDATES_TIMER does not name $UPDATES_UNIT, so the check would never run"
+grep -qx "Persistent=true" "$HERE/$UPDATES_TIMER" \
+    || fail "$UPDATES_TIMER is not Persistent=true, so a day the Pi spends powered off would
+drop the check for that day instead of catching it up at the next boot. ADR 0013 D1 exists
+because a missed window that nobody is told about is the failure being fixed."
+
 grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
     || fail "$UNIT does not start the entry point this script builds at $ENTRY_POINT"
 
@@ -198,6 +216,10 @@ $NOTIFIER_ENTRY_POINT"
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
+
+grep -q "^ExecStart=__ROOT__/.venv/bin/platform-updates " "$HERE/$UPDATES_UNIT" \
+    || fail "$UPDATES_UNIT does not start the entry point this script builds at
+$UPDATES_ENTRY_POINT"
 
 grep -q "^ExecStop=__ROOT__/.venv/bin/journal-archive " "$HERE/$ARCHIVE_UNIT" \
     || fail "$ARCHIVE_UNIT does not stop through the entry point this script builds at
@@ -232,13 +254,16 @@ halves read [briefing] send_at from $ROOT/config.toml and refuse a window that w
 per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
     check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
+    --env-file "$ROOT/.env" check-config || fail "the update check rejected its configuration.
+It carries the same broker credential as every other service and publishes nothing else. See $BROKER"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
 the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
 one without the other is refused in every profile. This check never connects, so it says the
 credential is configured and never that the broker accepts it. See $BROKER"
 
-for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT"; do
+for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
     as_service test -x "$entry" \
         || fail "$SERVICE_USER cannot execute $entry, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
@@ -269,6 +294,8 @@ stage "$UI_UNIT" "$STAGED_UI_UNIT"
 stage "$NOTIFIER_UNIT" "$STAGED_NOTIFIER_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
+stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
+stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 
@@ -287,6 +314,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system
     || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
     || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_UNIT" "/etc/systemd/system/$UPDATES_UNIT" \
+    || fail "sudo refused the install of $STAGED_UPDATES_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_TIMER" "/etc/systemd/system/$UPDATES_TIMER" \
+    || fail "sudo refused the install of $STAGED_UPDATES_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/system/$ARCHIVE_UNIT" \
     || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
@@ -294,7 +325,7 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
 that lets $SERVICE_USER start, stop and restart its own units, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -311,6 +342,9 @@ sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
 because starting it by hand is a halt. See $ALLOWLIST"
+sudo -n systemctl reenable "$UPDATES_TIMER" \
+    || fail "sudo refused systemctl reenable $UPDATES_TIMER. The timer is what gets enabled —
+$UPDATES_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
 sudo -n systemctl reenable "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
@@ -326,15 +360,17 @@ sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
+sudo -n systemctl start "$UPDATES_TIMER" \
+    || fail "sudo refused systemctl start $UPDATES_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
-for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_TIMER" "$ARCHIVE_UNIT"; do
+for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SLEEP_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

@@ -29,8 +29,9 @@ from one laptop to the next, and a guessed checkout path that *finds something*
 would validate the wrong directory. `docs/MANUAL_STEPS.md`, *Reaching the Pi from
 a laptop*, is where they are written down.
 
-Check 3 prints the absolute path of `uv` on the Pi. **Use that path when you run
-`install.sh`.** A non-interactive `ssh` command gets a minimal `PATH`, so
+Check 3 prints the absolute path of `uv` on the Pi. **Put its directory first on
+`PATH` when you run `install.sh`**, which finds `uv` with `command -v` and takes
+no path argument. A non-interactive `ssh` command gets a minimal `PATH`, so
 `ssh <alias> 'uv sync'` fails with `command not found` while the same command
 typed in an interactive shell works. `uv` is build-time only — the unit starts
 `.venv/bin/briefing-agent` directly, so nothing at runtime needs it.
@@ -117,6 +118,9 @@ list; it is not repeated here. What it changes in practice:
 
 `apt`, `rm`, `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a
 one-off `pip`. Not forbidden, and not yours to type on your own judgement either.
+The monthly `apt upgrade` is a routine rather than a command, and it is
+`.claude/skills/upgrading-the-pi/SKILL.md` — still the operator's to type, for the
+reasons that file names.
 
 1. **Name the command**, say what it changes and whether it is reversible, and
    wait for an answer. "May I work on the Pi" is not an ask. The yes is

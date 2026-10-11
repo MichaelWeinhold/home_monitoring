@@ -191,11 +191,11 @@ not close its research issue.** A research issue is an umbrella — it holds the
 follow-ups its ADR recommends, and it closes when the last of them closes, not
 on merge day. So `answers issue 77`, never `Closes #77`.
 
-`pr-closes.yml` asserts both of those on every PR, and re-runs when the body is
-edited. Still read the references back yourself: the gate reports after a runner
-has started, and until the ruleset names `closing-references` a failure is a
-visible red rather than a block — `docs/MANUAL_STEPS.md` carries that step.
-→ ADR 0009, D3.
+`pr-closes.yml` asserts both of those on every PR, re-runs when the body is
+edited, and the ruleset requires its `closing-references` check before a merge.
+Still read the references back yourself: the gate reports only after a runner
+has started, and the readback is the second it costs to know now rather than
+then. → ADR 0009, D3.
 
 ## 6. The pipeline has finished and is green
 
@@ -210,11 +210,13 @@ gh run view <id> --log
 ```
 
 Fix, commit, push, and wait again until green. If the PR is not mergeable
-because the branch is behind, rebase onto `main` and force-push — the ruleset
-protects `main` and `production`, never a feature branch:
+because the branch is behind, fetch, rebase onto `origin/main` and force-push.
+A worktree's local `main` is not updated by anything here, so rebasing onto it
+can leave the branch exactly as far behind. The ruleset protects `main` and
+`production`, never a feature branch:
 
 ```bash
-git rebase main && git push --force-with-lease
+git fetch origin && git rebase origin/main && git push --force-with-lease
 ```
 
 ## 7. It is merged

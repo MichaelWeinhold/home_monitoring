@@ -2,6 +2,16 @@
   --state-online: #1f7a3d;
   --state-degraded: #a35a00;
   --state-offline: #b3261e;
+  --level-notice: #00796b;
+  --level-info: #1d5fbf;
+  --hue-0: #1d5fbf;
+  --hue-1: #7b3fbf;
+  --hue-2: #00796b;
+  --hue-3: #b2387a;
+  --hue-4: #5b7a00;
+  --hue-5: #4338ca;
+  --hue-6: #0e7490;
+  --hue-7: #6d4c41;
   --touch: 2.75rem;
   --control: 36px;
   --control-text: 14px;
@@ -12,12 +22,31 @@
     --state-online: #5fd38a;
     --state-degraded: #f5a742;
     --state-offline: #ff8a80;
+    --level-notice: #4dd0c4;
+    --level-info: #7cb4ff;
+    --hue-0: #7cb4ff;
+    --hue-1: #c49bff;
+    --hue-2: #4dd0c4;
+    --hue-3: #f48fc4;
+    --hue-4: #b5d35c;
+    --hue-5: #a5b4fc;
+    --hue-6: #5fd0e8;
+    --hue-7: #d7ae9b;
   }
 }
 
 [data-state="online"] { --state: var(--state-online); }
 [data-state="degraded"] { --state: var(--state-degraded); }
 [data-state="offline"] { --state: var(--state-offline); }
+
+[data-hue="0"] { --hue: var(--hue-0); }
+[data-hue="1"] { --hue: var(--hue-1); }
+[data-hue="2"] { --hue: var(--hue-2); }
+[data-hue="3"] { --hue: var(--hue-3); }
+[data-hue="4"] { --hue: var(--hue-4); }
+[data-hue="5"] { --hue: var(--hue-5); }
+[data-hue="6"] { --hue: var(--hue-6); }
+[data-hue="7"] { --hue: var(--hue-7); }
 
 body > header.bar {
   position: sticky;
@@ -41,11 +70,11 @@ body > header.bar {
 
 .icon {
   flex: none;
-  width: 1.375rem;
-  height: 1.375rem;
+  width: 1rem;
+  height: 1rem;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -139,10 +168,11 @@ dialog.drawer {
 .drawer nav a {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.625rem;
   min-height: var(--touch);
   margin: 0;
   padding: 0 0.75rem;
+  font-size: 0.9375rem;
   border-radius: var(--pico-border-radius);
   color: var(--ink);
   text-decoration: none;
@@ -157,20 +187,6 @@ dialog.drawer {
   font-weight: 600;
   color: var(--pico-primary);
   background: color-mix(in srgb, var(--pico-primary) 12%, transparent);
-}
-
-.drawer > article > footer {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  font-size: 0.8em;
-  text-align: left;
-  overflow-wrap: anywhere;
-  color: var(--pico-muted-color);
-  border-top: 1px solid var(--pico-muted-border-color);
-}
-
-.drawer > article > footer p {
-  margin: 0;
 }
 
 @keyframes slide-in {
@@ -470,27 +486,44 @@ body.fill > main {
   background: var(--pico-table-row-stripped-background-color);
 }
 
-.row time,
-.row .unit {
+.row time {
   color: var(--pico-muted-color);
 }
 
 .row .unit {
+  justify-self: start;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--pico-muted-color);
+}
+
+.row .unit[data-hue] {
+  padding: 0 0.4rem;
+  border-radius: 0.25rem;
+  font-weight: 600;
+  color: var(--hue);
+  background: color-mix(in srgb, var(--hue) 12%, transparent);
 }
 
 .row .level {
-  font-weight: 600;
+  justify-self: start;
+  padding: 0 0.4rem;
+  border-radius: 0.25rem;
+  font-weight: 700;
+  font-size: 0.85em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--level, var(--pico-muted-color));
+  background: color-mix(in srgb, var(--level, var(--pico-muted-color)) 14%, transparent);
 }
 
 .row .message {
   grid-column: 1 / -1;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--level, inherit);
+  color: var(--alarm, inherit);
 }
 
 .row[data-priority="0"],
@@ -498,10 +531,30 @@ body.fill > main {
 .row[data-priority="2"],
 .row[data-priority="3"] {
   --level: var(--state-offline);
+  --alarm: var(--state-offline);
+  background: color-mix(in srgb, var(--state-offline) 7%, transparent);
+  box-shadow: inset 3px 0 var(--state-offline);
 }
 
 .row[data-priority="4"] {
   --level: var(--state-degraded);
+  --alarm: var(--state-degraded);
+}
+
+.row[data-priority="5"] {
+  --level: var(--level-notice);
+}
+
+.row[data-priority="6"] {
+  --level: var(--level-info);
+}
+
+.swatch {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--hue, var(--pico-muted-color));
 }
 
 .log-more {
@@ -747,7 +800,7 @@ body.fill > main {
   .log-head,
   .row {
     display: grid;
-    grid-template-columns: 12ch 8ch 16ch minmax(0, 1fr);
+    grid-template-columns: 12ch 10ch 20ch minmax(0, 1fr);
     column-gap: 1rem;
     padding: 0.2rem 0.75rem;
   }
@@ -757,7 +810,10 @@ body.fill > main {
     top: 0;
     z-index: 1;
     padding-block: 0.5rem;
+    font-size: 0.85em;
     font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--pico-muted-color);
     border-bottom: 1px solid var(--pico-muted-border-color);
     background: var(--pico-card-background-color);

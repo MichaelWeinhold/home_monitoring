@@ -26,6 +26,8 @@ INSTALLED = (
     "platform-notifier.service",
     "pi-sleep.service",
     "pi-sleep.timer",
+    "platform-updates.service",
+    "platform-updates.timer",
     "journal-archive.service",
     "home-monitoring.target",
 )

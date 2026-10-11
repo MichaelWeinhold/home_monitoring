@@ -14,13 +14,26 @@ UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
+UPDATES_UNIT = DEPLOY / "platform-updates.service"
+UPDATES_TIMER = DEPLOY / "platform-updates.timer"
 ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
 TARGET = DEPLOY / "home-monitoring.target"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
-TRIGGERED = (SLEEP_UNIT.name,)
+TRIGGERED = (SLEEP_UNIT.name, UPDATES_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
-INSTALLED = (UNIT, UI_UNIT, NOTIFIER_UNIT, SLEEP_UNIT, SLEEP_TIMER, ARCHIVE_UNIT, TARGET)
+INSTALLED = (
+    UNIT,
+    UI_UNIT,
+    NOTIFIER_UNIT,
+    SLEEP_UNIT,
+    SLEEP_TIMER,
+    UPDATES_UNIT,
+    UPDATES_TIMER,
+    ARCHIVE_UNIT,
+    TARGET,
+)
+PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
@@ -182,6 +195,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "UI_UNIT",
         "NOTIFIER_UNIT",
         "SLEEP_TIMER",
+        "UPDATES_TIMER",
         "ARCHIVE_UNIT",
         "TARGET",
     }
@@ -202,13 +216,38 @@ def test_the_target_wants_every_unit_and_nothing_wants_multi_user_twice(script: 
     assert "WantedBy=multi-user.target" in TARGET.read_text(encoding="utf-8").splitlines()
 
 
-def test_a_timer_triggered_unit_is_never_enabled_and_runs_as_root() -> None:
-    body = SLEEP_UNIT.read_text(encoding="utf-8")
+@pytest.mark.parametrize(("unit", "timer"), PAIRS, ids=lambda path: path.name)
+def test_a_timer_triggered_unit_is_never_enabled(unit: Path, timer: Path) -> None:
+    body = unit.read_text(encoding="utf-8")
 
-    assert f"Unit={SLEEP_UNIT.name}" in SLEEP_TIMER.read_text(encoding="utf-8").splitlines()
+    assert f"Unit={unit.name}" in timer.read_text(encoding="utf-8").splitlines()
     assert "[Install]" not in body
-    assert not any(line.startswith("User=") for line in body.splitlines())
     assert "Type=oneshot" in body.splitlines()
+
+
+def test_the_sleep_tick_is_root_and_the_update_check_is_not(script: str) -> None:
+    ticks = SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
+
+    assert not any(line.startswith("User=") for line in ticks)
+    assert "User=briefing" in UPDATES_UNIT.read_text(encoding="utf-8").splitlines()
+    assert 'grep -qx "User=$SERVICE_USER" "$HERE/$UPDATES_UNIT"' in script
+
+
+def test_the_update_check_entry_point_is_tested_as_the_service_user(script: str) -> None:
+    loop = re.search(r"for entry in ([^\n]*); do", script)
+
+    assert loop is not None
+    assert "$UPDATES_ENTRY_POINT" in loop.group(1)
+
+
+def test_the_update_check_declares_nothing_writable() -> None:
+    writable = [
+        line.removeprefix("ReadWritePaths=")
+        for line in UPDATES_UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ReadWritePaths=")
+    ]
+
+    assert writable == [""]
 
 
 def test_the_agent_may_write_exactly_the_directory_the_install_creates(script: str) -> None:

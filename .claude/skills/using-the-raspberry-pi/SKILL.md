@@ -118,6 +118,9 @@ list; it is not repeated here. What it changes in practice:
 
 `apt`, `rm`, `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a
 one-off `pip`. Not forbidden, and not yours to type on your own judgement either.
+The monthly `apt upgrade` is a routine rather than a command, and it is
+`.claude/skills/upgrading-the-pi/SKILL.md` — still the operator's to type, for the
+reasons that file names.
 
 1. **Name the command**, say what it changes and whether it is reversible, and
    wait for an answer. "May I work on the Pi" is not an ask. The yes is

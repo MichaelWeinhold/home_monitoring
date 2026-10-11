@@ -2759,6 +2759,12 @@ conditions are D2's:
 /etc/apt/apt.conf.d/52home-monitoring` undoes it. The purge removes `20auto-upgrades` as
 well.
 
+**The steps of an attended upgrade are not here.** They are
+`.claude/skills/upgrading-the-pi/SKILL.md` — read first, the `apt-get -s full-upgrade`
+mismatch, the conffile rule, the EEPROM hand step, the rollback inventory and the
+verification set. This heading keeps the **record of each run**, which is the division
+ADR 0013 D4 decided.
+
 Run on the Pi as `michi`, in the operator's own terminal. **Be near the board**, because
 `wpasupplicant` is among the packages and the console is the only fallback on a Wi-Fi-only
 host. No sleep window is set: `sleep-schedule.json` read `"sleep": null` at 23:40, so

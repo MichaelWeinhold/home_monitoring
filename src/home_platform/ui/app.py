@@ -32,6 +32,7 @@ from home_platform.ui.units import Row, UnitError, Units, rows
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
+HUES: Final = 8
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
 PAGES: Final = (
@@ -88,6 +89,10 @@ def unit(name: str) -> str:
     return name.removesuffix(".service")
 
 
+def hue(name: str) -> int | None:
+    return UNITS.index(name) % HUES if name in UNITS else None
+
+
 def minute(at: datetime) -> str:
     start = at.astimezone()
     return f"{start.day} {start:%b} {start:%H:%M}"
@@ -130,6 +135,7 @@ templates.env.filters["local"] = local
 templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
 templates.env.filters["unit"] = unit
+templates.env.filters["hue"] = hue
 templates.env.filters["minute"] = minute
 templates.env.filters["field"] = field
 templates.env.filters["stamp"] = stamp

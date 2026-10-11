@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Config{% endblock %}
+{% block main %}
+<hgroup>
+  <h1>Config</h1>
+  <p>Everything this platform is told, on one page.</p>
+</hgroup>
+<nav class="sections" aria-label="Sections">
+  <ul>
+    {% for anchor, label in sections %}
+    <li><a href="#{{ anchor }}">{{ label }}</a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{% include "config_power.html" %}
+{% include "config_notify.html" %}
+{% endblock %}

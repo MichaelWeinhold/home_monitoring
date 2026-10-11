@@ -20,12 +20,17 @@ from home_platform.audit import Result
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
+from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
 from home_platform.ui.control import ControlError, Controller, requested
+from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.identity import privileged, same_origin, viewer
 from home_platform.ui.journal import PAGE, Filter, Include, Journal
 from home_platform.ui.monitor import Gauge, Monitor, duration
-from home_platform.ui.power import LIMIT, Power, PowerError, now, refusal, submitted
+from home_platform.ui.notifications import Notifications
+from home_platform.ui.notifications import submitted as rules_submitted
+from home_platform.ui.power import Power, now, refusal
+from home_platform.ui.power import submitted as window_submitted
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import Row, UnitError, Units, rows
 
@@ -39,7 +44,12 @@ PAGES: Final = (
     ("/", "Dashboard", "dashboard"),
     ("/logs", "Logs", "logs"),
     ("/monitor", "Monitor", "monitor"),
-    ("/power", "Power", "power"),
+    ("/config", "Config", "config"),
+)
+SECTIONS: Final = (
+    ("power", "Power"),
+    ("level", "Level"),
+    ("notify", "What may notify"),
 )
 MONITOR_SECONDS: Final = 5.0
 REFUSED: Final = 422
@@ -147,6 +157,8 @@ templates.env.globals["priorities"] = tuple(Priority)
 templates.env.globals["Include"] = Include
 templates.env.globals["weekdays"] = WEEKDAYS
 templates.env.globals["Change"] = Change
+templates.env.globals["sections"] = SECTIONS
+templates.env.globals["notify_rules"] = RULES
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -238,6 +250,7 @@ def build_app(
     units: Units,
     control: Controller,
     monitor: Monitor,
+    notifications: Notifications,
 ) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
@@ -305,8 +318,13 @@ def build_app(
             headers={**HEADERS, "Cache-Control": "no-store"},
         )
 
-    def power_page(
-        request: Request, schedule: Schedule, problem: str | None, status: int = 200
+    def config_page(
+        request: Request,
+        schedule: Schedule,
+        allowed: Rules,
+        power_problem: str | None = None,
+        notify_problem: str | None = None,
+        status: int = 200,
     ) -> Response:
         briefing: time | None = None
         unreadable: str | None = None
@@ -316,37 +334,69 @@ def build_app(
             unreadable = str(error)
         return page(
             request,
-            "power.html",
+            "config.html",
             {
                 "schedule": schedule,
                 "next": schedule.next_transition(now()),
                 "briefing": briefing,
                 "unreadable": unreadable,
-                "problem": problem,
+                "allowed": allowed,
+                "power_problem": power_problem,
+                "notify_problem": notify_problem,
             },
             status,
         )
 
-    async def power_view(request: Request) -> Response:
-        return power_page(request, power.current(), None)
+    async def config_view(request: Request) -> Response:
+        return config_page(request, power.current(), notifications.current())
+
+    async def power_moved(request: Request) -> Response:
+        return RedirectResponse("/config#power", status_code=303, headers=HEADERS)
+
+    def oversized(request: Request) -> bool:
+        length = request.headers.get("content-length", "")
+        return length.isdigit() and int(length) > LIMIT
 
     async def power_set(request: Request, login: str) -> Response:
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > LIMIT:
-            return power_page(request, power.current(), "that is more than a form", REFUSED)
+        stored = notifications.current()
+        if oversized(request):
+            return config_page(
+                request, power.current(), stored, "that is more than a form", None, REFUSED
+            )
         try:
             content = request.headers.get("content-type", "")
-            schedule = submitted(content, await request.body())
-        except PowerError as error:
-            return power_page(request, power.current(), str(error), REFUSED)
+            schedule = window_submitted(content, await request.body())
+        except FormError as error:
+            return config_page(request, power.current(), stored, str(error), None, REFUSED)
         try:
             complaint = refusal(schedule, power.briefing())
         except ScheduleError as error:
-            return power_page(request, schedule, str(error), REFUSED)
+            return config_page(request, schedule, stored, str(error), None, REFUSED)
         if complaint is not None:
-            return power_page(request, schedule, complaint, REFUSED)
+            return config_page(request, schedule, stored, complaint, None, REFUSED)
         power.store(schedule)
-        return RedirectResponse("/power", status_code=303, headers=HEADERS)
+        return RedirectResponse("/config#power", status_code=303, headers=HEADERS)
+
+    async def notifications_set(request: Request, login: str) -> Response:
+        schedule = power.current()
+        if oversized(request):
+            return config_page(
+                request,
+                schedule,
+                notifications.current(),
+                None,
+                "that is more than a form",
+                REFUSED,
+            )
+        try:
+            content = request.headers.get("content-type", "")
+            allowed = rules_submitted(content, await request.body())
+        except FormError as error:
+            return config_page(
+                request, schedule, notifications.current(), None, str(error), REFUSED
+            )
+        notifications.store(allowed)
+        return RedirectResponse("/config#notify", status_code=303, headers=HEADERS)
 
     async def unit_control(request: Request) -> Response:
         length = request.headers.get("content-length", "")
@@ -424,8 +474,10 @@ def build_app(
             Route("/logs", logs),
             Route("/monitor", monitor_view),
             Route("/monitor/stream", monitor_stream),
-            Route("/power", power_view),
-            Route("/power", privileged(power_set), methods=["POST"]),
+            Route("/config", config_view),
+            Route("/config/power", privileged(power_set), methods=["POST"]),
+            Route("/config/notifications", privileged(notifications_set), methods=["POST"]),
+            Route("/power", power_moved),
             Route("/units", unit_control, methods=["POST"]),
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),

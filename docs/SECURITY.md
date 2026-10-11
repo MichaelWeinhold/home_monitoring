@@ -197,8 +197,9 @@ already root-equivalent by composition. Without SSH it is a local account — `b
 the realistic one, since it runs the agent across mail, Telegram and LLM output — and what
 a forgery gets it is exactly the set the UI is permitted to do.
 
-**That set stopped being empty with #210, and ADR 0008 D5 is where it was re-argued.** It
-holds exactly one action: writing a **future, bounded, validated** power schedule to a file.
+**That set stopped being empty with #210, and ADR 0008 D5 is where it was re-argued.** Its
+first member, and the one that was argued hardest, is writing a **future, bounded,
+validated** power schedule to a file.
 Not halting the host now, not setting an arbitrary alarm, not reaching any privileged verb —
 the UI runs as `briefing` and still has no sudo, and `pi-sleep.service` enforces every bound
 again as root from a file in `production`. What carries the acceptance is that the realistic
@@ -210,6 +211,19 @@ away. **Reopen it if the panel gains a "sleep now" action, or any action that ta
 without a schedule**, because that turns a future validated write into an immediate privileged
 one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named this as its own
 reopen condition rather than assuming it away.
+
+**Two things joined that set afterwards, and neither was re-argued from scratch.** #7 gave
+the UI start, stop and restart of the units in `home_platform.registry`, bounded by the
+polkit table above and recorded in the audit before `systemctl` runs — ADR 0010 D6, which is
+where ADR 0005 D7 was amended for it. #313 gave it the notification rules: a `Priority` floor
+and the switches that say which rules may fire, written to `notification-rules.json` under
+`layout(profile).state`. What a forgery buys there is making the Pi noisier, or silencing the
+ping it has not started sending yet. It is the smallest grant of the three — it reaches no
+root path, no unit and no host state, only a file the UI already owns the directory of — and
+it is immediate rather than scheduled, which is why it is named here instead of resting on
+the power schedule's argument. **Reopen this if a setting on that page ever changes what the
+platform may send to, rather than when it sends**, because a recipient a forged header can
+edit is a different question from a threshold it can move.
 
 **The UI process can read the whole system journal.** The log view needs
 `systemd-journal`, which grants every unit's journal and not only the platform's — `sshd`

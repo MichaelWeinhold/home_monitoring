@@ -19,6 +19,7 @@ FLAG: Final = Path("/var/run/reboot-required")
 UPGRADABLE: Final = ("apt", "list", "--upgradable")
 EEPROM: Final = ("rpi-eeprom-update",)
 QUERY: Final = ("dpkg-query", "-W", "-f=${Depends}")
+REPORTS_BY_STATUS: Final = frozenset({EEPROM})
 
 SECURITY_SUITE: Final = "-security"
 FLAVOUR: Final = "+rpt-"
@@ -46,7 +47,11 @@ class Shell:
         require(Capability.PACKAGES, self._profile)
         try:
             done = subprocess.run(
-                command, capture_output=True, check=True, text=True, timeout=TIMEOUT
+                command,
+                capture_output=True,
+                check=command not in REPORTS_BY_STATUS,
+                text=True,
+                timeout=TIMEOUT,
             )
         except (OSError, subprocess.SubprocessError) as error:
             raise UpdatesError(f"{' '.join(command)} failed: {error}") from error

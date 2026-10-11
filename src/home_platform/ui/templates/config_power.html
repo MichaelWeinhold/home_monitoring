@@ -1,11 +1,8 @@
-{% extends "base.html" %}
-{% block title %}Power{% endblock %}
-{% block main %}
-<hgroup>
-  <h1>Power</h1>
-  <p>When the Pi is allowed to switch itself off, and when it comes back.</p>
-</hgroup>
-<section class="power">
+<section id="power" class="config-section power" aria-labelledby="power-heading">
+  <hgroup>
+    <h2 id="power-heading">Power</h2>
+    <p>When the Pi is allowed to switch itself off, and when it comes back.</p>
+  </hgroup>
   <dl class="next">
     <div>
       <dt>Next</dt>
@@ -23,8 +20,8 @@
   {% if unreadable %}
   <p class="power-note">The briefing time could not be read, so nothing will be slept: {{ unreadable }}</p>
   {% endif %}
-  {% if problem %}
-  <p class="power-problem" role="alert">{{ problem }}</p>
+  {% if power_problem %}
+  <p class="power-problem" role="alert">{{ power_problem }}</p>
   {% endif %}
   {% include "power_form.html" %}
   <p class="power-note">
@@ -32,4 +29,3 @@
     does not run. The window may not cover the briefing, and the form refuses one that would.
   </p>
 </section>
-{% endblock %}

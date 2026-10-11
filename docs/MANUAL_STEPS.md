@@ -2225,7 +2225,7 @@ again.
       | Rule | `main` | `production` |
       |---|---|---|
       | Direct push blocked (PR required) | yes | yes |
-      | Required checks: `checks / check`, `checks / secrets` | yes | yes |
+      | Required checks: `checks / check`, `checks / secrets`, `closing-references` | yes | yes |
       | Branch must be up to date before merge | yes | yes |
       | Force-push blocked | yes | yes |
       | Branch deletion blocked | yes | yes |
@@ -2247,22 +2247,31 @@ again.
       its pipeline is green, so the ruleset and the required checks are what
       actually guard `main`. See the merge policy in `AGENTS.md`.
 
-- [ ] Add `closing-references` to the required checks on `main` and `production`.
-      `.github/workflows/pr-closes.yml` landed on 2026-10-08 (ADR 0009 D3) and
-      runs on every PR into either branch, but **a ruleset edit is the only thing
-      that makes a check block a merge**, and that edit is manual. Until this box
-      is ticked the gate is a **visible red and not a block**: a PR that closes a
-      second issue, or that closes its own research issue, shows a failed check
-      and can still be merged. Not ambiguous, just soft — and recorded as soft.
+- [x] `closing-references` added to the required checks on `main` and
+      `production` on 2026-10-11 under #304. `.github/workflows/pr-closes.yml`
+      landed on 2026-10-08 (ADR 0009 D3) and runs on every PR into either
+      branch, but **a ruleset edit is the only thing that makes a check block a
+      merge** — until this edit the gate was a visible red and not a block. It
+      is now a block: a PR that closes a second issue, or that closes its own
+      research issue, cannot be merged.
 
-      The two required checks today are `checks / check` and `checks / secrets`,
-      named in the table above. This one is a third, and the name is
-      `closing-references` — the job id in `pr-closes.yml`, with no reusable
-      workflow in front of it, confirmed from the run on PR #243.
+      The name is `closing-references` — the job id in `pr-closes.yml`, with no
+      reusable workflow in front of it — reported by the GitHub Actions app
+      (`integration_id` 15368), the same as the other two. It passes on a
+      promotion PR (#278, #312), so requiring it on `production` blocks nothing
+      legitimate. A PUT replaces the whole ruleset, so the body carried every
+      existing rule unchanged; the readback differed from the state read
+      beforehand by the one added check, on both rulesets:
 
       ```bash
-      gh api repos/:owner/:repo/rulesets                      # read both back first
-      gh api repos/:owner/:repo/rulesets/<id> --method PUT ...  # add the context
+      gh api repos/:owner/:repo/rulesets/21996072 --method PUT --input main.json
+      gh api repos/:owner/:repo/rulesets/21996108 --method PUT --input prod.json
+      gh api repos/:owner/:repo/rulesets/<id> \
+        --jq '.rules[] | select(.type=="required_status_checks")
+              | .parameters.required_status_checks[].context'
+      # checks / check
+      # checks / secrets
+      # closing-references
       ```
 
 - [x] ⚠️ Account SSH key `Pronux_HP` deleted on 2026-10-06. It was added

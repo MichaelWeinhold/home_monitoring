@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 
 from starlette.testclient import TestClient
+from structlog.testing import capture_logs
 
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
@@ -172,8 +173,23 @@ def test_a_file_that_cannot_be_parsed_leaves_the_working_default_in_place(
     settings.state.parent.mkdir(parents=True, exist_ok=True)
     settings.state.write_text("{not json", encoding="utf-8")
 
-    assert loaded(settings.state) == Rules()
-    assert loaded(settings.state).notifies(Priority.CRITICAL)
+    with capture_logs() as logs:
+        stored = loaded(settings.state)
+
+    assert stored == Rules()
+    assert stored.notifies(Priority.CRITICAL)
+    [entry] = [line for line in logs if line["event"].startswith("the stored notification")]
+    assert entry["log_level"] == "error"
+
+
+def test_a_file_that_is_not_there_yet_is_not_an_error(tmp_path: Path) -> None:
+    settings = place(tmp_path)
+
+    with capture_logs() as logs:
+        stored = loaded(settings.state)
+
+    assert stored == Rules()
+    assert logs == []
 
 
 def test_a_write_without_an_identity_does_not_exist(tmp_path: Path) -> None:

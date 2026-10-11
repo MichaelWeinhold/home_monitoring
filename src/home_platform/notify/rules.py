@@ -86,8 +86,10 @@ def read(file: Path) -> Rules:
 def loaded(file: Path) -> Rules:
     try:
         return read(file)
+    except RulesMissingError:
+        return Rules()
     except RulesError as error:
-        log.info("the stored notification rules are not in use", reason=str(error))
+        log.error("the stored notification rules could not be read", reason=str(error))
         return Rules()
 
 

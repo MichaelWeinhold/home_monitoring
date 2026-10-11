@@ -310,8 +310,11 @@ links each one by anchor, and a section is added there with its template. Today 
 `/config#power` — *Level*, the journal priority at or above which a Telegram message is sent,
 and *What may notify*, one switch per rule allowed to send. The two notification sections are
 one form, because they are one stored decision. Nothing reads those rules yet and the page
-says so: the journal watch that sends on them is issue 311, and what is saved here is what it
-will read. → #313.
+says so: the sentinel that follows the journal and sends on them is ADR 0015, accepted under
+issue 311 and blocked by this page, and what is saved here is what it will read — a missing
+file means on at `CRITICAL`, and one that does not parse is logged at `error` and treated as
+missing, because a Pi that has stopped pinging over a typo is the failure that page exists to
+prevent. → ADR 0015 D3; #313.
 
 **`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
 `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, the filesystem holding the state

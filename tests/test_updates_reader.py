@@ -9,6 +9,7 @@ from home_platform.profile import Profile
 from home_platform.updates.reader import (
     EEPROM,
     QUERY,
+    REPORTS_BY_STATUS,
     UPGRADABLE,
     Paths,
     Shell,
@@ -246,6 +247,51 @@ def test_the_reboot_flag_alone_is_a_pending_reboot(
 
     assert not reading.kernel.reboot_pending
     assert reading.reboot_pending
+
+
+def stub(directory: Path, name: str, script: str) -> None:
+    tool = directory / name
+    tool.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    tool.chmod(0o755)
+
+
+def test_a_bootloader_update_being_available_is_a_reading_and_not_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub(
+        tmp_path,
+        "rpi-eeprom-update",
+        "printf '%s\\n' '   CURRENT: x (1765222194)' '    LATEST: y (1790351949)'\nexit 1",
+    )
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    firmware = firmware_of(Shell(Profile.PRODUCTION).run(EEPROM))
+
+    assert firmware.behind
+
+
+def test_a_tool_that_fails_outright_is_still_refused_even_when_its_status_may_carry_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub(tmp_path, "rpi-eeprom-update", "echo '* Must be run as root' >&2\nexit 1")
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(UpdatesError, match="no CURRENT and LATEST"):
+        firmware_of(Shell(Profile.PRODUCTION).run(EEPROM))
+
+
+def test_a_tool_whose_status_carries_nothing_still_refuses_a_non_zero_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub(tmp_path, "apt", "printf 'Listing...\\n'\nexit 1")
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(UpdatesError, match="failed"):
+        Shell(Profile.PRODUCTION).run(UPGRADABLE)
+
+
+def test_only_the_bootloader_tool_reports_through_its_exit_status() -> None:
+    assert frozenset({EEPROM}) == REPORTS_BY_STATUS
 
 
 def test_the_shell_refuses_to_run_anything_off_the_pi() -> None:

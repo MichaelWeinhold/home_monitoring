@@ -3078,6 +3078,17 @@ branch, and this host has no want that a newer bootloader serves.
   used here), and a backup of it goes to `/var/lib/raspberrypi/bootloader/backup`.
 - `-r` removes the staged files and cancels a pending update.
 
+⚠️ **It reports availability through its exit status, and `1` is ambiguous.** Measured on
+2026-10-11 at 22:30: with the bootloader behind, a hand run prints `BOOTLOADER: update
+available` with the pair and **exits 1**, while the vendor unit — which passes `-s` — logged
+`Skipping automatic bootloader upgrade. current 1765222194 >= min 1746713597` and
+`BOOTLOADER: up to date` at 13:53:11 the same day. Same tool, same pair, opposite prose,
+because the unit asks whether a floor is met and a hand run asks whether a newer release
+exists. The script's own `die()` also exits `1`, so a non-zero status alone cannot tell "an
+update is available" from "the tool failed" — only the presence of the `CURRENT`/`LATEST` pair
+on stdout can. That is what #333 fixed in the reader after this exact status failed the
+check's first run on the Pi.
+
 - [ ] Read first, and keep the readings:
 
       ```bash

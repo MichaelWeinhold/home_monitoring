@@ -629,7 +629,7 @@ def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str
     drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
 
     assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/config"]
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', text) == [path]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', drawer) == [path]
     assert "<span>Dashboard</span>" in drawer
     assert "<span>Logs</span>" in drawer
     assert "<span>Monitor</span>" in drawer

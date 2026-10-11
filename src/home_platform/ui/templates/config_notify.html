@@ -1,12 +1,17 @@
+{% extends "config.html" %}
+{% block title %}Notifications{% endblock %}
+{% block pane %}
+<hgroup class="pane-head">
+  <h2>Notifications</h2>
+  <p>What this platform is allowed to send a Telegram message about.</p>
+</hgroup>
+{% if problem %}
+<p class="config-problem" role="alert">{{ problem }}</p>
+{% endif %}
 <form class="notify-form" method="post" action="/config/notifications" aria-label="Notifications">
-  <section id="level" class="config-section" aria-labelledby="level-heading">
-    <hgroup>
-      <h2 id="level-heading">Level</h2>
-      <p>A log line at this level or worse is what a message is sent about.</p>
-    </hgroup>
-    {% if notify_problem %}
-    <p class="power-problem" role="alert">{{ notify_problem }}</p>
-    {% endif %}
+  <section class="group" aria-labelledby="level-heading">
+    <h3 id="level-heading">Level</h3>
+    <p class="config-note">A log line at this level or worse is what a message is sent about.</p>
     <label class="notify-level">
       Send at
       <select name="level" aria-label="Level"{% if not viewer %} disabled{% endif %}>
@@ -17,11 +22,9 @@
       and worse
     </label>
   </section>
-  <section id="notify" class="config-section" aria-labelledby="notify-heading">
-    <hgroup>
-      <h2 id="notify-heading">What may notify</h2>
-      <p>Every rule allowed to send a Telegram message. One that is off sends nothing.</p>
-    </hgroup>
+  <section class="group" aria-labelledby="notify-heading">
+    <h3 id="notify-heading">What may notify</h3>
+    <p class="config-note">Every rule allowed to send a message. One that is off sends nothing.</p>
     <ul class="notify-switches">
       {% for rule in notify_rules %}
       <li>
@@ -32,14 +35,15 @@
       </li>
       {% endfor %}
     </ul>
-    <p class="power-note">
-      Nothing reads these yet — the sentinel that follows the journal and sends the message is
-      not installed. What is saved here is what it will read.
-    </p>
-    {% if viewer %}
-    <button type="submit">Save</button>
-    {% else %}
-    <p class="power-note">Read-only. Open through the tailnet to change this.</p>
-    {% endif %}
   </section>
+  <p class="config-note">
+    Nothing reads these yet — the sentinel that follows the journal and sends the message is
+    not installed. What is saved here is what it will read.
+  </p>
+  {% if viewer %}
+  <button type="submit">Save</button>
+  {% else %}
+  <p class="config-note">Read-only. Open through the tailnet to change this.</p>
+  {% endif %}
 </form>
+{% endblock %}

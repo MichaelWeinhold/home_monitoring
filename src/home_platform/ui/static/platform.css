@@ -830,17 +830,13 @@ body.fill > main {
   }
 }
 
-.sections {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin-bottom: 1.5rem;
-  padding-block: 0.5rem;
-  border-bottom: 1px solid var(--pico-muted-border-color);
-  background: var(--pico-background-color);
+.settings {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
 }
 
-.sections ul {
+.rail ul {
   display: flex;
   gap: 0.5rem;
   margin: 0;
@@ -849,11 +845,11 @@ body.fill > main {
   list-style: none;
 }
 
-.sections li {
+.rail li {
   margin: 0;
 }
 
-.sections a {
+.rail a {
   display: flex;
   align-items: center;
   min-height: var(--touch);
@@ -865,24 +861,51 @@ body.fill > main {
   text-decoration: none;
 }
 
-.config-section {
+.rail a[aria-current="page"] {
+  border-color: var(--pico-primary);
+  font-weight: 600;
+  color: var(--pico-primary);
+  background: var(--pico-card-sectioning-background-color);
+}
+
+.pane {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.pane-head {
+  margin: 0;
+}
+
+.pane-head h2 {
+  margin-bottom: 0.25rem;
+  font-size: 1.25rem;
+}
+
+.group {
   display: grid;
   gap: 1rem;
-  margin-bottom: 2rem;
-  scroll-margin-top: 4.5rem;
+  margin: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
 }
 
-.config-section hgroup {
-  margin-bottom: 0;
-}
-
-.config-section h2 {
-  margin-bottom: 0.25rem;
-  font-size: 1.15rem;
+.group > h3 {
+  margin: 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+  font-size: var(--control-text);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pico-muted-color);
 }
 
 .notify-form {
   display: grid;
+  gap: 1.5rem;
   margin: 0;
 }
 
@@ -928,12 +951,7 @@ body.fill > main {
   margin: 0;
 }
 
-.power {
-  display: grid;
-  gap: 1.5rem;
-}
-
-.power .next {
+.next {
   display: grid;
   gap: 1rem;
   margin: 0;
@@ -943,14 +961,14 @@ body.fill > main {
   background: var(--pico-card-background-color);
 }
 
-.power .next dt {
+.next dt {
   font-size: var(--control-text);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--pico-muted-color);
 }
 
-.power .next dd {
+.next dd {
   margin: 0;
   font-weight: 600;
 }
@@ -1018,13 +1036,13 @@ body.fill > main {
   margin: 0;
 }
 
-.power-note {
+.config-note {
   margin: 0;
   font-size: var(--control-text);
   color: var(--pico-muted-color);
 }
 
-.power-problem {
+.config-problem {
   margin: 0;
   padding: 0.75rem 1rem;
   border-left: 3px solid var(--state-offline);
@@ -1034,7 +1052,34 @@ body.fill > main {
 }
 
 @media (min-width: 40rem) {
-  .power .next {
+  .settings {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+
+  .rail {
+    position: sticky;
+    top: 4rem;
+  }
+
+  .rail ul {
+    display: grid;
+    gap: 0.125rem;
+    overflow-x: visible;
+  }
+
+  .rail a {
+    border: 0;
+    border-left: 3px solid transparent;
+    border-radius: 0;
+    font-size: 0.9375rem;
+  }
+
+  .rail a[aria-current="page"] {
+    border-left-color: var(--pico-primary);
+  }
+
+  .next {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

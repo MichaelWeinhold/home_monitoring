@@ -299,9 +299,19 @@ an empty log. → #61.
 and carded, and below it one row per registered unit with systemd's state and the bus's side
 by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
 page, in a box that fills the window and scrolls inside itself while the page does not,
-`/monitor` is the Pi's own health, and `/power` is the sleep schedule. `PAGES` in
+`/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.
+
+**`/config` is one page of sections, not a page per setting.** `SECTIONS` in
+`home_platform.ui.app` lists them in the order they are rendered, the sticky nav at the top
+links each one by anchor, and a section is added there with its template. Today they are
+*Power* — the sleep window that used to be `/power`, which still answers as a `303` to
+`/config#power` — *Level*, the journal priority at or above which a Telegram message is sent,
+and *What may notify*, one switch per rule allowed to send. The two notification sections are
+one form, because they are one stored decision. Nothing reads those rules yet and the page
+says so: the journal watch that sends on them is issue 311, and what is saved here is what it
+will read. → #313.
 
 **`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
 `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, the filesystem holding the state
@@ -313,7 +323,7 @@ standing. It refreshes over `/monitor/stream` every five seconds. Throttling sin
 not shown: `vcgencmd get_throttled` needs `/dev/vcio`, which is group `video`, and giving
 the UI that group grants it the firmware mailbox for one status flag. → #276.
 
-**Two routes act, and `/power` is the one that writes a file.** `POST /units` starts, stops or
+**Three routes act, and two of them write a file.** `POST /units` starts, stops or
 restarts a unit — `home_platform.ui.control` parses the form against the registry, writes the
 request into `home_platform.audit` **before** `systemctl --no-ask-password` runs, refuses
 anything the unit's `Control` does not offer before `systemctl` sees it, and completes the row
@@ -325,20 +335,25 @@ asked for it. → ADR 0010 D6, D7. **Every acting route refuses a request anothe
 `identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
 login header to a cross-site form post exactly as to one from this page.
 
-For `/power`, a `GET` renders the
-window and the next transition; a `POST` goes through `identity.privileged`, so without a
-valid `Tailscale-User-Login` the route does not exist at all. The body is parsed as
-`application/x-www-form-urlencoded` by hand — `urllib.parse.parse_qs` against an allowlist of
-four field names and a 4 KiB bound — rather than through `request.form()`, which would add
-`python-multipart` to a device whose state has to stay derivable from `production`. A field
-outside the four is a refusal, not a field that gets ignored. On success the file is written
-and the response is a `303` back to `/power`; on refusal the form comes back at `422` with the
-reason, and `home_platform.validation.complaints` is what formats it, so no `ValidationError`
-ever carries the submitted values into the page. The overlap with `[briefing] send_at` is
-refused here **and again** in the enactor, which is the copy that counts — ADR 0008 D4.
-No bus topic is added: the broker dies with the host, so a retained "sleeping until" message
-could not outlive the thing it explains, and the page computes the next transition from the
-schedule file instead. → ADR 0008 D5 and D7.
+`POST /config/power` and `POST /config/notifications` are the two writers, and a `GET
+/config` renders what each of them stored. Both go through `identity.privileged`, so without
+a valid `Tailscale-User-Login` neither route exists at all. Both bodies are parsed as
+`application/x-www-form-urlencoded` by hand — `home_platform.ui.forms.parsed`,
+`urllib.parse.parse_qs` against a per-form allowlist of field names and a 4 KiB bound —
+rather than through `request.form()`, which would add `python-multipart` to a device whose
+state has to stay derivable from `production`. A field outside the allowlist is a refusal,
+not a field that gets ignored. On success the file is written and the response is a `303`
+back to that section; on refusal the whole page comes back at `422` with the reason against
+the form that was refused, the other section still showing what is stored, and
+`home_platform.validation.complaints` is what formats it, so no `ValidationError` ever
+carries the submitted values into the page. The sleep window's overlap with
+`[briefing] send_at` is refused here **and again** in the enactor, which is the copy that
+counts — ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
+floor and the set of rules allowed to fire, stored by name under `layout(profile).state` as
+`notification-rules.json`, where a missing or unparseable file means the working default
+rather than silence. No bus topic is added by either: the broker dies with the host, so a
+retained "sleeping until" message could not outlive the thing it explains, and the page
+computes the next transition from the schedule file instead. → ADR 0008 D5 and D7.
 
 `platform.css` is mobile first: it is written for the
 narrowest screen and widened with `min-width` queries only, and a test refuses a

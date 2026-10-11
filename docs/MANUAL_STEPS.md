@@ -891,7 +891,7 @@ Two things follow, and only two:
 
       | What | Measured |
       |---|---|
-      | Window | Friday **20:40 → 20:47**, written through `/power` and read back from the form |
+      | Window | Friday **20:40 → 20:47**, written through `/power` — `/config` since #313 — and read back from the form |
       | Ticks before it | ten, each `{"decision": "outside every sleep window", "event": "staying up"}`, `wakealarm` empty throughout |
       | The halt | the 20:40:00 tick: `{"wakes": "2026-10-09T20:47", "event": "halting until the window ends", "level": "warning"}`, then `systemd-logind[725]: The system will halt now!` |
       | The witness | `journal-archive.service` stopped **inside** that halt sequence, so the pre-sleep boot `ff9113e0…29e6` became the third directory under `/var/lib/home-platform-journal` |
@@ -923,6 +923,12 @@ Two things follow, and only two:
       Both answered `303` to `/power`. The panel is the only writer of that file in normal use;
       these two lines are what a person clicking Save and then clearing the switch would send.
 
+      ⚠️ **The address moved under #313.** The panel is now a section of `/config`, and the
+      form posts to `/config/power`; `/power` itself answers a `303` to `/config#power` and
+      takes no `POST` at all. The two lines above are left as they were run on 2026-10-09 —
+      to repeat the test today, post to `http://127.0.0.1:8080/config/power` instead, with
+      the same body. Both answer `303` to `/config#power`.
+
       **To repeat it**, the procedure below stands unchanged — and it is worth repeating after
       any change to the enactor, the timer, or the host's boot path.
 
@@ -951,7 +957,7 @@ Two things follow, and only two:
       `config.toml`, and whether the current minute is inside a window. **Write down how many
       boot directories that `ls` listed** — the count before the test is half of the oracle.
       Then write a window that opens two minutes from now and closes five minutes after that —
-      through the `/power` panel, or by hand into
+      through the Power section of `/config`, or by hand into
       `/var/lib/briefing-agent/sleep-schedule.json` as the `briefing` user — note the clock time
       it closes at, and leave the board alone for ten minutes.
 

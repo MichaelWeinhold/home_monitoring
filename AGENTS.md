@@ -123,9 +123,10 @@ procedure before doing the thing — never reconstruct it from memory.**
 A procedure that is not read is a rule that did not run, so nothing below
 depends on one being read. These hold either way, because they are mechanisms:
 
-- The branch ruleset blocks a merge until `checks / check` and
-  `checks / secrets` are green on an up-to-date branch, and permits no direct
-  push, force push or deletion on `main` or `production`.
+- The branch ruleset blocks a merge until `checks / check`,
+  `checks / secrets` and `closing-references` are green on an up-to-date
+  branch, and permits no direct push, force push or deletion on `main` or
+  `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.
 - `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`,

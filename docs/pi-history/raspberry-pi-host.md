@@ -1,10 +1,270 @@
 # Raspberry Pi host — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *Raspberry Pi host*, under #348. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *Raspberry Pi host*, under #348 and #350. → ADR 0016 D2.
 What is still true on the host is stated there; this is the record of how it got that
 way, kept for whoever follows a pointer here. It is not required reading.
 
 ## Raspberry Pi host
+
+### What is known about halt and RTC wake, as of 2026-10-07
+
+Needed by ADR 0008. Two separate things, and an earlier version of this section ran them
+together and got the conclusion wrong.
+
+**The two commands are permitted and parse.** Run by hand by the operator, at the keyboard,
+**about three months before 2026-10-07** — `sudo halt` is in no allowlist and a non-interactive
+`ssh` has no terminal for a password, so it is the operator's command and not an agent's:
+
+```bash
+echo +900 | sudo tee /sys/class/rtc/rtc0/wakealarm
+sudo halt
+```
+
+`sudo` accepted both and the driver took the write. ⚠️ **Nobody watched for the wake**, and no
+record of that cycle survives — the journal is volatile (#196), so there is nothing left to
+read. So this establishes that the commands work in the sense of being accepted, and **nothing
+about whether the board wakes.**
+
+**The power cycle of 2026-10-06 was an operator restart, not a wake test.** No alarm was armed.
+It is recorded here only because it is the one measurement of what the RTC does across a
+power-off, read on 2026-10-07:
+
+```
+kernel: rpi-rtc soc@107c000000:rpi_rtc: setting system clock to 1970-01-01T00:00:14 UTC (14)
+systemd[1]: System time advanced to timestamp on /var/lib/systemd/timesync/clock: Tue 2026-10-06 23:22:33 CEST
+systemd-timesyncd[381]: Timed out waiting for reply from [2a03:4000:2:155:3::2]:123 (2.debian.pool.ntp.org).
+systemd-timesyncd[381]: Initial clock synchronization to Wed 2026-10-07 09:20:07 CEST.
+```
+
+`/proc/uptime` read `771.47` at 09:32:12 CEST, so the board powered on at about **09:19:21**,
+and the previous boot was alive until at least **23:22:33** — ten hours down, by hand at both
+ends. `cat /proc/driver/rtc` then showed `alarm_IRQ: no` and `alrm_date: 1970-01-01`, and
+`/sys/class/rtc/rtc0/wakealarm` was empty.
+
+Two things follow, and only two:
+
+- **The RTC came up at 14 seconds past the epoch**, so it was not counting while the board was
+  down. With no backup cell that is expected for a mains-off period, and it is consistent with
+  the board having been switched off at the wall. Whether the RTC survives a *halt with the PSU
+  live* — the case ADR 0008 D1 depends on — is still untested.
+- ⚠️ **For 46 s after boot the clock read 23:22:33 of the previous evening** before NTP corrected
+  it. That one needs no further measurement: it happens on any boot after a power-off. Anything
+  deciding whether to halt must check that the clock is synchronised first — ADR 0008 D8.
+
+- [x] **The board woke itself. Run 2026-10-07 at 21:34:34 CEST and it passed**, with the PSU
+      connected and switched on for the whole window — the condition the cycle above did not
+      control for. ADR 0008 is `Accepted` on the strength of it. To repeat it:
+
+      ```bash
+      echo +120 | sudo tee /sys/class/rtc/rtc0/wakealarm
+      cat /sys/class/rtc/rtc0/wakealarm
+      sudo halt
+      ```
+
+      ⚠️ **Interactive `sudo`, at the keyboard, with a password — not `sudo -n`.** An earlier
+      revision of this item opened with `sudo -k` and wrote the `tee` as `sudo -n`, which
+      conflated this measurement with the allowlist proof in the `BRIEFING_WAKE` item below.
+      They are separate tests and this one needs no allowlist entry at all: `sudo -n` can only
+      succeed once `BRIEFING_WAKE` is installed, so until then it answers
+      `sudo: a password is required` and no alarm is ever armed. Attempted that way first on
+      2026-10-07 and it failed exactly so, which is how the two got separated.
+
+      Confirm the second line prints a future epoch before halting — an armed alarm that did not
+      take is the one state nothing recovers from. On 2026-10-07 `+120` read back as
+      `1791401674`, so the driver resolves the relative form into an absolute epoch itself. Then
+      leave the board alone for three minutes.
+
+      What was measured on return, with `date`, `/proc/uptime`, `/proc/driver/rtc`,
+      `systemd-analyze` and `timedatectl`:
+
+      | What | Measured |
+      |---|---|
+      | Kernel start after the alarm fired | ~12.6 s — bootloader and firmware, before uptime begins |
+      | Boot | `1.710s` kernel + `12.435s` userspace = 14.146 s |
+      | `ssh` answering | 29 s after the alarm epoch |
+      | `System clock synchronized` | still `no` at uptime 27 s, `yes` at uptime 51 s |
+      | RTC across the halt | kept counting — `rtc_date: 2026-10-07`, correct on return |
+      | Alarm afterwards | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty |
+
+      So the alarm fires, the board powers itself back on, the alarm clears itself, and the RTC
+      does hold time across a halt when the PSU stays live — which is the case the mains-off
+      cycle above left untested. ⚠️ The clock is **not** reported synchronised for the first
+      ~51 s even though the RTC had kept it correctly; anything deciding whether to halt must
+      wait for that flag, per ADR 0008 D8. The journal was not the witness and could not be —
+      `journalctl --list-boots` showed one boot, as #196 describes.
+
+- [x] **The unit is deployed and ticking, confirmed 2026-10-09 at 10:59 CEST.** `production` at
+      `b9a5932`, installed by `install.sh`. `pi-sleep.timer` is `active (waiting)` with
+      `NEXT 10:59:00 / LAST 10:58:00`, and `pi-sleep.service` reports `Result=success` with
+      `ExecMainStatus=0` — so the `Group=briefing` fix from #258 holds and a capability-less
+      root does reach its own checkout. The tick's own lines:
+
+      ```
+      {"reason": "/var/lib/briefing-agent/sleep-schedule.json does not exist",
+       "event": "no sleep schedule is in effect", "level": "info"}
+      {"decision": "outside every sleep window", "event": "staying up", "level": "info"}
+      ```
+
+      So four things are now observed in production rather than reasoned: the enactor reads the
+      schedule path, an absent file means **never sleep** (ADR 0008 D6), the window evaluation
+      runs, and the minutely timer fires. `wakealarm` read back empty and nothing was armed.
+
+- [x] **What `install.sh`'s validation can and cannot say about the schedule, settled under
+      #289 on 2026-10-09.** The installer runs `pi-sleep check-config` as the **operator**, and
+      `/var/lib/briefing-agent/sleep-schedule.json` belongs to `briefing` — so that read fails
+      with `[Errno 13] Permission denied` on every deploy, not now and then. Measured at 21:19
+      on `production` `dd78f66`, hours after the window in the next item halted and woke the
+      board.
+
+      Until #289 it printed `window      none — the host never sleeps`, because the CLI rendered
+      the schedule through the same swallow the enactor uses (ADR 0008 D6's inert default) and
+      the reason went into an `info` log line instead. With a window configured that was the
+      opposite of the truth, which is the failure that matters: somebody promotes, reads it, and
+      is surprised when the board halts that night. It now says what it does not know:
+
+      ```
+      window      unknown — /var/lib/briefing-agent/sleep-schedule.json could not be read: [Errno 13] Permission denied: '/var/lib/briefing-agent/sleep-schedule.json'
+      now         unknown — the enactor reads that file as root, this reader could not
+      ```
+
+      ⚠️ **That is not a reason to stop a deploy, and `install.sh` does not stop.**
+      `check-config` still exits `0`: the enactor reads the file correctly as root, and the
+      schedule is runtime state that no release contains. What still exits `2` is what a release
+      can be wrong about — `[briefing] send_at` unreadable in `config.toml`, or a window that
+      covers the briefing. → ADR 0008 D10.
+
+      **Do not widen the file's mode, and do not put the operator in group `briefing`, to make
+      the line go away.** That trades who may read platform state for a tidier message. To see
+      the window as a person, run the check as root, which needs the operator at the keyboard
+      because no `sudo` entry pins it:
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      ```
+
+- [x] **`pi-sleep.timer` slept and woke the board on its own, end to end. Done 2026-10-09,
+      halted 20:40:00 and back at 20:47:14 CEST**, on `production` `df5adef`. What the
+      2026-10-07 item above proved by hand, the deployed unit has now done for itself: an
+      absolute epoch it computed from a window a person set in the panel, and `halt` from
+      inside its own sandbox as root with an empty `CapabilityBoundingSet`. That was the last
+      thing #209 was waiting on.
+
+      Every reading below came off the board, and the one that matters came out of the
+      **archived journal of the boot that went to sleep** — which is what #196 bought and the
+      reason the 2026-10-07 item could not do this.
+
+      | What | Measured |
+      |---|---|
+      | Window | Friday **20:40 → 20:47**, written through `/power` — `/config/power` since #313 and #337 — and read back from the form |
+      | Ticks before it | ten, each `{"decision": "outside every sleep window", "event": "staying up"}`, `wakealarm` empty throughout |
+      | The halt | the 20:40:00 tick: `{"wakes": "2026-10-09T20:47", "event": "halting until the window ends", "level": "warning"}`, then `systemd-logind[725]: The system will halt now!` |
+      | The witness | `journal-archive.service` stopped **inside** that halt sequence, so the pre-sleep boot `ff9113e0…29e6` became the third directory under `/var/lib/home-platform-journal` |
+      | The alarm | `/proc/driver/rtc` on return: `alrm_time: 18:47:00`, `alrm_date: 2026-10-09` — the UTC epoch the enactor wrote — with `alarm_IRQ: no`, `alrm_pending: no` and `wakealarm` empty, so it fired and cleared itself |
+      | Kernel start | **20:47:14** — `/proc/uptime` read `20.90` at `20:47:35`, so 14 s of firmware and bootloader after the alarm, before uptime begins |
+      | `ssh` answering | 20:47:34, **34 s** after the alarm epoch. ADR 0008 measured 29 s on 2026-10-07; this host reaches `graphical.target`, which the earlier figure did not have to wait for |
+      | Boot | `1.904s` kernel + `15.692s` userspace = `17.596s`, `graphical.target` at 15.506 s |
+      | The clock across the halt | the wall clock was **correct at uptime 21 s** while `NTPSynchronized` still read `no`, so the RTC held time across a unit-driven halt with the PSU live — ADR 0008 D1's case, now on the deployed path and not only by hand |
+      | First tick back | 20:48:01, `outside every sleep window`; `pi-sleep.service` `Result=success`, `ExecMainStatus=0`, `NRestarts=0` |
+
+      ⚠️ **The window was cleared immediately afterwards** — an empty POST to `/power`, after
+      which the form reads back unchecked at the 23:00/06:30 defaults. A window left in place
+      halts the board again on its next matching night, and **no deploy clears it**:
+      `install.sh` never touches `/var/lib/briefing-agent/sleep-schedule.json`. Clearing it is
+      part of running this test, not tidying up after it.
+
+      Both writes were `curl` against `127.0.0.1:8080` on the Pi with a hand-written
+      `Tailscale-User-Login: claude-session@home-monitoring` header — the route ADR 0005 D7
+      sanctions and the *Load the page over the SSH local forward* item already recorded, with a
+      login that names the session rather than borrowing the operator's own
+      `MichaelWeinhold@github`:
+
+      ```bash
+      curl -X POST -H "Tailscale-User-Login: <login>" \
+          --data "enabled=on&day=friday&start=20:40&end=20:47" http://127.0.0.1:8080/power
+      curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/power
+      ```
+
+      Both answered `303` to `/power`. The panel is the only writer of that file in normal use;
+      these two lines are what a person clicking Save and then clearing the switch would send.
+
+      ⚠️ **The address moved under #313, and again under #337.** The panel is now the Power
+      section of the config page, which reads and writes at `/config/power`; `/power` and
+      `/config` both answer a `303` there, and neither takes a `POST`. The two lines above are
+      left as they were run on 2026-10-09 — to repeat the test today, post to
+      `http://127.0.0.1:8080/config/power` instead, with the same body. Both answer `303` to
+      `/config/power`.
+
+      **To repeat it**, the procedure below stands unchanged — and it is worth repeating after
+      any change to the enactor, the timer, or the host's boot path.
+
+      ⚠️ **Every acceptance reading comes off the disk, and none of them off the network.** This
+      host is Wi-Fi only — Ethernet is not permitted here, so `eth0` stays `DOWN` with
+      `carrier=0` and no cable changes it — and `wlan0` drops its own association, so a `ping`
+      cannot tell a board that woke from a board that never came back. ADR 0008's "29 s to a
+      reachable host" measured a reachable host; on this link that is not the same question.
+      → *The link this host is on* below. An earlier revision of this item said to fit an
+      Ethernet cable first, which was guidance nobody could follow.
+
+      Preconditions, all of which can be met here: the PSU connected and switched on for the
+      whole window; nobody touching the board; `journal-archive.service` `active (exited)`,
+      because the boot that goes to sleep is the witness and a volatile journal loses it
+      otherwise (#196); and `timedatectl` reading `System clock synchronized: yes` before the
+      window opens, since the clock gate holds the enactor off until it does.
+
+      ```bash
+      sudo .venv/bin/pi-sleep --config config.toml check-config
+      systemctl list-timers pi-sleep.timer
+      systemctl is-active journal-archive.service
+      ls /var/lib/home-platform-journal
+      ```
+
+      `check-config` must print the window it read, the briefing time it read out of
+      `config.toml`, and whether the current minute is inside a window. **Write down how many
+      boot directories that `ls` listed** — the count before the test is half of the oracle.
+      Then write a window that opens two minutes from now and closes five minutes after that —
+      through `/config/power`, or by hand into
+      `/var/lib/briefing-agent/sleep-schedule.json` as the `briefing` user — note the clock time
+      it closes at, and leave the board alone for ten minutes.
+
+      ⚠️ Nothing will happen in the first minute after a boot: the clock gate holds the enactor
+      off until `System clock synchronized` reads `yes`, which was uptime 51 s on 2026-10-07,
+      and that is ADR 0008 D8 working rather than a fault.
+
+      On return, read these five and nothing else. Each one survives a power cycle, so none of
+      them needs the link to have come back:
+
+      | Read | What it establishes |
+      |---|---|
+      | `cat /proc/uptime` beside `date` | the real boot time, as `date` minus uptime. ⚠️ The only honest reading: journal timestamps and `ExecMainStartTimestamp` are the pre-NTP anchor for the first seconds of a boot, and were measured 8.5 minutes and then 8 hours out on 2026-10-09 (ADR 0010 D2) |
+      | `ls /var/lib/home-platform-journal` | one boot directory more than before. The archive is written at every *orderly* shutdown, and a scheduled halt is one |
+      | `journalctl --directory=/var/lib/home-platform-journal/<the new boot id> -u pi-sleep.service -n 30` | the enactor's own `{"event": "halting until the window ends", "wakes": …}`, which is the boot that went to sleep saying when it expected to be back |
+      | `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
+      | `systemctl show pi-sleep.service -p Result -p ExecMainStatus -p NRestarts` | a clean oneshot on the boot that came back |
+
+      Four outcomes. The first three are what a network oracle confuses, and the fourth is what
+      it hides:
+
+      | Outcome | What the disk says | What it is |
+      |---|---|---|
+      | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of the `wakes` value in it — the firmware and bootloader take about 12.6 s before uptime begins | **a pass** |
+      | **Woke on time, `wlan0` did not reassociate** | identical to the row above, once anybody can read it | **also a pass.** ⚠️ A `ping` calls this a failure and sends somebody to the room for nothing |
+      | **Did not wake** | nothing readable until the board is powered on by hand; after that, the new archive directory **is** there with the `wakes` value in it, and the real boot time is the moment the button was pressed, well past it | the one genuinely unrecoverable state. ⚠️ **The recovery is the power button, in that room** — which is why `halt` is in no allowlist |
+      | **Never halted** | **no** new archive directory, and the board never went down. Read the live `journalctl -u pi-sleep.service`: one of `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | not a hardware result at all. The test did not run; fix the schedule or the clock and run it again |
+
+      Rows two and three are the pair that matters, because guessing between them is wrong in
+      both directions: calling a dead board a pass hides the only failure this test exists to
+      catch, and calling a live board dead costs a trip to the power button. They are
+      distinguished by one reading — the real boot time against the `wakes` value in the archived
+      journal — and that reading is available on the board itself whether or not the network ever
+      came back.
+
+      The 2026-10-09 run landed in the first row, and it was read in that order: the third
+      archive directory and the 20:47:14 boot time were the verdict, and `ssh` answering was
+      only how they were reached. Had `wlan0` not come back, the same two readings would have
+      been waiting on the board.
+
+      ⚠️ A deploy on this host can fail for the link's reasons rather than the release's, and the
+      response is not the usual rollback. → *Before every promotion to `production`*.
 
 ### The link this host is on, measured 2026-10-09
 

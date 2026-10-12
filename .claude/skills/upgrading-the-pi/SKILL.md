@@ -9,10 +9,10 @@ Decided in `docs/adr/0013-keeping-the-pi-up-to-date.md`, D3 to D5. The timer tak
 security and `-updates` suites by itself; **everything else moves only here** — the Raspberry
 Pi archive, the kernel, the firmware, Tailscale, and anything `full-upgrade` would remove.
 
-This file holds the steps. **`docs/MANUAL_STEPS.md`, *Security updates*, holds what each run
-did** — the commands as they were run and their output. Both, every time: a run that is not
-written down leaves the host underivable from the tip of `production` plus that file, which is
-the property ADR 0004 D2 exists to protect.
+This file holds the steps. **`docs/MANUAL_STEPS.md`, *Security updates*, holds the state each
+run leaves**, and `docs/pi-history/security-updates.md` holds what the run printed. Both, every
+time: a run that is not written down leaves the host underivable from the tip of `production`
+plus that file, which is the property ADR 0004 D2 exists to protect. → ADR 0016 D2.
 
 ## When it runs, and who runs it
 
@@ -144,9 +144,14 @@ between attempts. → `using-the-raspberry-pi`, *Observe*; ADR 0013 D5.
 
 ## 8. Write the run down
 
-Under *Security updates* in `docs/MANUAL_STEPS.md`, in the shape the #281 record uses: the
-read-first table, what actually moved, every surprise, every conffile prompt, and the
-verification table with real values in it. `platform-updates` reads
+In one change, in two places:
+
+- **`docs/MANUAL_STEPS.md`, *Security updates*** — what is now true: the versions a later
+  step depends on, every conffile kept, any hold, and each surprise as one ⚠️ line beside the
+  command it constrains.
+- **`docs/pi-history/security-updates.md`** — the run, in the shape the #281 record uses: the
+  read-first table, what actually moved, every conffile prompt, and the verification table
+  with real values in it. `platform-updates` reads
 `/var/log/apt/history.log` for the attended date, so a run that happened is a run the check
 stops warning about — which is the other reason the record is not paperwork.
 

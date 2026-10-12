@@ -101,7 +101,7 @@ On `production` a failed install is an **error**: the release is broken. Roll
 back to the previous `production` commit rather than leaving it half-applied.
 **First read why it failed.** A unit that did not report ready because the Pi's
 Wi-Fi dropped DNS or Telegram is the link failing, not the release, and the answer
-is to re-run `install.sh` — it is idempotent. → `docs/MANUAL_STEPS.md`, *When the
-Pi went silent, 2026-10-09*.
+is to re-run `install.sh` — it is idempotent. →
+`docs/pi-history/2026-10-09-pi-went-silent.md`.
 The running systemd unit always corresponds to the tip of `production`. On
 `main` no such guarantee exists and none is expected.

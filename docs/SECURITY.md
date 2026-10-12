@@ -156,7 +156,8 @@ a kill, and a start runs fixed code from the checkout under the same uid and san
 account does not run is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
 held equal to `home_platform.registry` by `tests/test_polkit_rule.py`, so a unit becomes
 controllable in one place and the test refuses the other two drifting from it. Measured on the Pi
-before it was accepted: `docs/MANUAL_STEPS.md`, *polkit, measured under #7 on 2026-10-09*.
+before it was accepted: `docs/pi-history/ssh-and-sudo.md`, *polkit, measured under #7 on
+2026-10-09*.
 
 **One grant was already there.** Three Raspberry Pi OS packages ship rules that let any local
 subject stop `systemd-timesyncd.service`. It fails safe — the sleep gate stays shut on an
@@ -249,8 +250,8 @@ exposure than anything in this document, and is not about the agent at all. Sinc
 the Pi installs Debian's security updates itself, `mosquitto` excepted (#281), and drops every
 inbound connection it was not told to accept (#287). The full listener
 table, the verdict on each finding and the condition that would reopen it are in
-`docs/adr/0012-host-security-posture.md`; the readings themselves are `docs/MANUAL_STEPS.md`,
-*The 2026-10-09 audit readings*. Nothing in this section is restated there.
+`docs/adr/0012-host-security-posture.md`; the readings themselves are
+`docs/pi-history/2026-10-09-audit.md`. Nothing in this section is restated there.
 
 ## Data leaving the Pi
 

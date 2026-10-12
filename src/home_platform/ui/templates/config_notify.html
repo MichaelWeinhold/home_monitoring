@@ -37,8 +37,8 @@
     </ul>
   </section>
   <p class="config-note">
-    Nothing reads these yet — the sentinel that follows the journal and sends the message is
-    not installed. What is saved here is what it will read.
+    <code>platform-sentinel</code> reads this while it runs, so a save takes effect within
+    half a minute — no restart. It watches the whole journal, not only this platform's units.
   </p>
   {% if viewer %}
   <button type="submit">Save</button>

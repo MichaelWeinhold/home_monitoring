@@ -215,10 +215,11 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Three long-running services, `briefing-agent.service`,
-`platform-ui.service` and `platform-notifier.service`, all `After=network-online.target` and
-all `Type=notify`: the agent sends `READY=1` once Telegram answers, the UI once it listens, and
-the notifier once the broker has accepted it and Telegram answers, through
+the running unit will. Four long-running services, `briefing-agent.service`,
+`platform-ui.service`, `platform-notifier.service` and `platform-sentinel.service`, all
+`After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once Telegram
+answers, the UI once it listens, the notifier once the broker has accepted it and Telegram
+answers, and the sentinel once the broker has accepted it and `journalctl` has started, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 `home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
@@ -228,14 +229,14 @@ because writing the RTC alarm is, and `platform-updates.service`, once a day by
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. A seventh unit, `journal-archive.service`, is a root oneshot that does its work in
+about. An eighth unit, `journal-archive.service`, is a root oneshot that does its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
-nothing. Only `platform-notifier.service` orders itself `After=mosquitto.service`; when the
-MQTT signal source lands, the agent will too.
+nothing. `platform-notifier.service` and `platform-sentinel.service` order themselves
+`After=mosquitto.service`; when the MQTT signal source lands, the agent will too.
 
 **The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
 carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
@@ -274,13 +275,17 @@ in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agen
 `WorkingDirectory=`, exec its interpreter, or read the sleep schedule. → #258.
 `tests/test_install_script.py` asserts the line on every `.service` file.
 
-**The UI reads the journal, and it is the only unit that may.** Its log view runs
+**Two units read the journal: the UI and the sentinel, and no others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
 registry is held equal to the files in `deploy/systemd/` by a test. A page
 read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
-The live tail follows this boot alone, because nothing else is still being written. `briefing` is not in `systemd-journal`, so `platform-ui.service` carries
-`SupplementaryGroups=systemd-journal` and the agent's unit does not. Records are projected
+The live tail follows this boot alone, because nothing else is still being written. The
+spawning, batching and teardown of a live follow are `home_platform.journal.follow`, which both
+units use; what each one asks for differs and is its own `flags()`. `briefing` is not in
+`systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each carry
+`SupplementaryGroups=systemd-journal` and the agent's unit does not — a test asserts that
+those two are the only units with the line. → ADR 0015 D1 and D6. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
 SSE with the last cursor of each batch as the event id (D4), paged backwards with
 `--reverse --after-cursor`, and capped at 2000 rendered rows by `static/logview.js` (D2).
@@ -313,11 +318,11 @@ Telegram message is sent, and *What may notify*, one switch per rule allowed to 
 /config` is a `303` to the first entry, so the bare address stays a link worth keeping. One
 section renders at a time, which is what makes a refusal re-render its own form and nothing
 else; the two notification groups are one form inside one section, because they are one
-stored decision. Nothing reads those rules yet and the page says so: the sentinel that follows
-the journal and sends on them is ADR 0015, accepted under issue 311 and blocked by this page,
-and what is saved here is what it will read — a missing file means on at `CRITICAL`, and one
-that does not parse is logged at `error` and treated as missing, because a Pi that has stopped
-pinging over a typo is the failure that page exists to prevent. → ADR 0015 D3; #313, #337.
+stored decision. What the page stores is what `platform-sentinel` reads while it runs, within
+half a minute of the save and without a restart — a missing file means on at `CRITICAL`, and
+one that does not parse is logged at `error` and treated as missing, because a Pi that has
+stopped pinging over a typo is the failure that page exists to prevent.
+→ ADR 0015 D3; #313, #337, #311.
 
 **`/monitor` reads the host, not the bus.** `home_platform.host` reads the SoC temperature,
 `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, the filesystem holding the state
@@ -382,6 +387,35 @@ particular — and names the directory that blocks it instead. A first install i
 a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:
 the first copy of the code, the credential that fetches it, and the values a person
 decides. → #95.
+
+**`platform-sentinel` is what makes the config page's notification rules act.** It follows
+`journalctl --follow --output=json` for the **whole host** — no `-u` filter, because the
+faults that mean the Pi is in trouble are written by the kernel and by daemons, not by the
+platform's own units, which log at `error` at worst. It reads the level and the on/off switch
+out of `notification-rules.json` on a 30-second tick, follows `-p 0..<level>`, and restarts
+the `journalctl` child when either changes, so a save on `/config/notifications` takes effect
+without a `systemctl restart`. A record becomes a `Notification` on `home/notify/telegram`,
+which `platform-notifier` already delivers; no topic was added. → ADR 0015 D1 and D3.
+
+**It resumes from a cursor, and a fault at boot is still sent.** The cursor of the last record
+handed to the bus goes to `sentinel-cursor.json` under `layout(profile).state`, validated
+against `journal.records.CURSOR` on the way in and on the way out. A cursor whose `b=` matches
+this boot resumes with `--after-cursor`; one from an earlier boot, or none, reads the boot from
+its first record — which matters because ADR 0008 cold-boots the Pi nightly, so "a fault before
+the sentinel started" is a daily case, not an edge one. The cursor advances only after the
+publish succeeded, so a broker that is away holds records back rather than dropping them.
+→ ADR 0015 D2.
+
+**Repeats collapse and a storm is capped, because an alert nobody can read is not an alert.**
+The key is the unit — or `kernel` — plus the message with its digits replaced, so
+`Killed process 1234` and `Killed process 5678` are one fault. The first goes out at once,
+repeats within 15 minutes are counted into one follow-up, and across all keys at most 10
+messages leave per 10 minutes, after which one message says how many were held back and points
+at `/logs`. Those four numbers are constants in `home_platform.sentinel.watch`, not settings,
+and ADR 0015 calls them placeholders until a real week of the Pi's crit lines has been counted.
+Below `CRITICAL` the sentinel drops records from itself and from `platform-notifier.service`,
+which is what stops "the alert could not be delivered" from becoming an alert that cannot be
+delivered. → ADR 0015 D4 and D5.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 

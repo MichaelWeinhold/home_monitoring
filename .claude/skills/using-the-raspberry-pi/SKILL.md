@@ -127,7 +127,8 @@ reasons that file names.
    per-command: it does not carry to the next one and it is not a licence for the
    session.
 2. **Write what it did into `docs/MANUAL_STEPS.md` in the same change** — the
-   command as it was run, and the output that shows what happened.
+   command as it was run and the state it left — and the output that shows what
+   happened into `docs/pi-history/<section>.md`. → ADR 0016 D2.
 
 The reason is not that the commands are dangerous. It is that **the Pi's state
 must stay derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.** A

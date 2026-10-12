@@ -38,6 +38,7 @@ The design is in `docs/`:
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
 | [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, broker, host |
+| [docs/pi-history/](docs/pi-history/) | The record behind those steps — what each run printed, and when; not required reading |
 | [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
 
 The **rules** are in [AGENTS.md](AGENTS.md), and the split between the two files

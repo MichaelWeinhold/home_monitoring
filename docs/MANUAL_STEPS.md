@@ -5,6 +5,14 @@ console action to go with it, the step is added here in the same PR.
 
 Status legend: `[ ]` open, `[x]` done.
 
+This file holds the Pi's hand-made **state** and how to **reproduce** it on a new card: the
+commands, one check each, the undo, each lesson as one ⚠️ line beside the command it
+constrains, and the open work. A run's output, timestamps and first attempts go to
+`docs/pi-history/<section>.md` in the same change, and the section ends with a pointer there.
+When a step is done, delete its box and say in the section what is now true; `[x]` stays only
+on checklists that repeat. A procedure meant to be repeated goes in a skill. Nothing needed
+to rebuild the Pi may exist only in `docs/pi-history/`. → ADR 0016.
+
 ## Google — Gmail + Calendar
 
 - [ ] Create a Google Cloud project.
@@ -40,8 +48,8 @@ only path.
 - [x] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
       Use a **separate bot** from the platform notifier's — see below. Evidenced rather
       than recorded at the time: the agent sends `READY=1` only once Telegram answers
-      (#248), and it has been ready on every deploy since — *When the Pi went silent* has
-      one that waited on it.
+      (#248), and it has been ready on every deploy since —
+      `docs/pi-history/2026-10-09-pi-went-silent.md` has one that waited on it.
 - [x] Send the new bot a message, then read your numeric chat ID from
       `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`. Confirmed
       correct by the operator on 2026-10-10 (#303).
@@ -61,9 +69,10 @@ them cannot depend on this repo's Python being up. See #21.
 
 - [x] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
 - [x] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes. Both done by 2026-10-09,
-      when the dashboard's start and stop reached the platform chat — *SSH and sudo on the
-      Pi*, section 1.
+      chat ID; a publisher says what happened, never where it goes. Both live in the Pi's
+      `.env` beside `MQTT_USERNAME` and `MQTT_PASSWORD`, edited by hand and never printed.
+      Done by 2026-10-09, when the dashboard's start and stop reached the platform chat —
+      `docs/pi-history/ssh-and-sudo.md`.
 - [x] BotFather → `/setprivacy` → **Enable**. Enabled is the wanted state — no group
       chat is planned (operator, 2026-10-10, #303). New bots start enabled; the status was not read back,
       and BotFather → `/setprivacy` → the bot prints it.
@@ -1000,151 +1009,24 @@ Two things follow, and only two:
       been waiting on the board.
 
       ⚠️ A deploy on this host can fail for the link's reasons rather than the release's, and the
-      response is not the usual rollback. → *When the Pi went silent, 2026-10-09* below.
+      response is not the usual rollback. → *Before every promotion to `production`*.
 
+### The link this host is on
 
-### The link this host is on, measured 2026-10-09
+- **Wi-Fi only.** Ethernet is not permitted on this network, so `eth0` stays `DOWN` with
+  `carrier=0`, and no cable changes that.
+- **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
+  and it drops its own association. Anything that has to know whether the board is alive
+  reads the disk, not the network.
+- **Improving the link is not this platform's business.** A watchdog, roaming or turning
+  `power_save` off is each a change to the host's network behaviour, and its own issue.
 
-⚠️ **Ethernet is not permitted on this network, so the Pi is Wi-Fi only and stays that way.**
-`eth0` is `DOWN` with `carrier=0`, and no cable changes that. Anything here that needs to know
-whether the board is alive reads the disk rather than the network, which is what the end-to-end
-sleep item above is built on.
+⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
+eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never
+the wall-clock start time. → ADR 0008 D8, ADR 0010 D2.
 
-`wlan0` associates on 5 GHz and the margin is thin. Four readings on 2026-10-09, CEST:
-
-| When | Signal | Quality | Retry discards |
-|---|---|---|---|
-| 10:42 | −71 dBm | 39/70 | 8 |
-| 10:58 | −81 dBm | 29/70 | 0 |
-| 11:41 | −76 dBm | 34/70 | 15 |
-| 20:05 | −83 dBm | 27/70 | 13, after three minutes of uptime |
-
-At 20:05 the link carried `rx 43.3 / tx 45.0 MBit/s` on channel 36, and
-`iw dev wlan0 get power_save` read `on`. On the 11:28 boot `wpa_supplicant` logged two
-`CTRL-EVENT-DISCONNECTED` in twelve minutes, both `locally_generated=1` — `reason=0`, then
-`reason=3` — so the board gave up the association itself rather than being deauthenticated by
-the access point.
-
-⚠️ **This has already cost two real failures.** It left the host unreachable for twenty minutes
-on the morning of 2026-10-09, and it failed an `install.sh` run outright on name resolution.
-Both are in *When the Pi went silent, 2026-10-09* below.
-
-**Improving the link is deliberately not this platform's business.** A watchdog that restarts
-networking, roaming between access points, and turning that `power_save` off are each a change
-to the host's network behaviour, each wants its own measurement, and none of them is needed to
-make the sleep test answerable. If the link is to be fixed rather than worked around, that is
-its own issue. Nothing above assumes the board or the access point can be moved, because
-nothing says they can.
-
-### When the Pi went silent, 2026-10-09
-
-Kept because ADR 0004 D2 wants the Pi's state derivable from `production` plus this file, and
-because it changed two things: how the sleep test above decides whether a wake worked, and what
-a failed `install.sh` can mean here.
-
-**What happened, in CEST.** The board was down overnight from about 01:14, booted at about
-09:47:37, was healthy at 10:07 with `restarts=0`, and **stopped answering at about 10:21**. It
-was powered and its LED was green throughout. It came back at about 10:40:08.
-
-**It was not a halt and not an address change.** `arp -an` had `192.168.178.25 at (incomplete)`
-and `ndp -an` had its global IPv6 `(incomplete)`, so nothing on the segment held either
-address — a DHCP lease change would have left the IPv6 SLAAC address answering, and it did not.
-`tailscale status` from the laptop read `rasperypi5 … offline, last seen 10m ago`, which
-Tailscale learns from the Pi's **own outbound** connection to its coordination server and which
-never touches the local network. So the board had lost *all* networking, not merely LAN
-reachability. Nothing had been deployed at that point: `pi-sleep.service` and `pi-sleep.timer`
-both read `not-found`, no schedule file existed, and `install.sh` had never run — so no code in
-this repository could have powered it off or closed a port.
-
-**Probable cause, and why it stays probable.** The only path is `wlan0`, which was reading
-**-71 dBm** and **-81 dBm** that morning with retry discards already accumulating.
-→ *The link this host is on*, above. The current boot's kernel log carries **no** undervoltage,
-no throttling, no I/O error, no hung task, no OOM and no hardware error — the four warnings
-present are ordinary Pi 5 boot noise — so a failing PSU or SD card is not supported. A
-`brcmfmac` dropout on a marginal link fits every symptom. It cannot be proven, because the
-previous boot's journal is gone: `journalctl --list-boots` lists **one** boot under
-`Storage=volatile`.
-
-⚠️ **`journal-archive.service` would not have caught this either.** It archives on an
-*orderly* shutdown through `ExecStop=`, and a wedge followed by a power cut has no orderly
-shutdown. The incident that most needed a record is in the class that fix misses.
-→ `docs/adr/0011-journal-archive-at-shutdown.md`.
-
-**The pre-NTP clock skew was observed again, and it is exactly what ADR 0008 D8 guards.** On the
-10:40:08 boot, `briefing-agent` and `platform-ui` both recorded
-`ExecMainStartTimestamp=10:31:40` at `ExecMainStartTimestampMonotonic=14.5 s` — a wall clock
-**8.5 minutes earlier than the boot itself**, because systemd advances the clock to the previous
-anchor before NTP corrects it. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`,
-never the wall-clock value, exactly as ADR 0010 D2 says. A minutely enactor tick inside that
-window would have evaluated the schedule against 10:31 instead of 10:40, which is why the clock
-gate exists and why it must never gain a plausible-clock fallback.
-
-**The first `install.sh` failed on it, and the second succeeded.** Both units are `Type=notify`
-since #248, so the agent sends `READY=1` only once Telegram answers. On the first run it did
-not:
-
-```
-{"error": "ConnectError: [Errno -3] Temporary failure in name resolution", "event": "poll failed"}
-{"error": "ConnectError", "event": "telegram did not answer, so the agent is not ready"}
-```
-
-`install.sh` stopped at `restart briefing-agent.service`, after every unit file was installed
-and the target started but **before** `platform-ui.service` was restarted — so the Pi sat with
-new unit files and one old running process. `Restart=on-failure` recovered the agent by itself
-on the next attempt (`restart counter is at 1`), and a re-run of `install.sh` with DNS working
-completed and reported all five units installed and running, with `NRestarts=0` and
-`Result=success` on every one.
-
-⚠️ **So on this host a deploy now depends on name resolution and on Telegram answering.** That
-is `Type=notify` working as designed — a unit that cannot reach its conversation adapter is not
-ready — but on a `-81 dBm` link it makes `install.sh` fail for reasons that have nothing to do
-with the release. Re-running it is the first thing to try, and it is safe: the script is
-idempotent. Rolling `production` back, which is what a failed install normally calls for, would
-have been the wrong response here.
-
-**Two operator power cycles later the same day, so the archive is accounted for.** Neither was
-a fault. The **11:28:15** reboot was `sudo` at the keyboard — `sudo[6019]: session opened for
-user root(uid=0) by michi(uid=1000)`, then `systemd-logind[728]: The system will reboot now!` —
-and the **11:58:50** power-off was the power key, logged `Power key pressed short` twice and
-`The system will power off now!`. The board stayed off until **20:02:26**. Both shutdowns were
-orderly, so `journal-archive.service` captured both boots: `/var/lib/home-platform-journal`
-holds `0a80…bec0` (10:31:30 → 11:28:16) and `30be…d033` (11:28:45 → 11:58:50), 8 MB each,
-owned `root:systemd-journal` at `2750`, and `journalctl --directory=… --list-boots` reads
-either as the operator. `/var/log/journal` is still empty. `journal-archive check-config` in
-the production profile reported `archived 2 boots, 16777216 bytes` with retention
-`14 boots, 256 MB`. That is four of the readings the archive item under *journald settings for
-the log views* asks for, on two boots rather than one; its box stays open for the one left —
-the Logs page's own count, which needs somebody to look at the UI.
-
-⚠️ **The 20:02 boot showed the skew again, and by eight hours this time.** On the live boot
-`journalctl --list-boots` reports a first entry of **11:58:54** — the anchor in
-`/var/lib/systemd/timesync/clock`, which is where the previous boot stopped — while
-`/proc/uptime` read `156.92` at `20:05:03`, so the kernel started at **20:02:26**. `date` minus
-`/proc/uptime` was right, and every wall clock from the first seconds of that boot was wrong by
-8 h 3 min. By 20:05 `timedatectl` read `System clock synchronized: yes`, and `pi-sleep.service`
-recorded `ExecMainStartTimestamp=20:05:00` against
-`ExecMainStartTimestampMonotonic=153.7 s`, which agrees with the uptime arithmetic. Read the
-monotonic value, as ADR 0010 D2 says.
-
-### Hand-applied on 2026-09-30, and undone on 2026-10-01
-
-The first install needed three console changes that were in no git history. They are kept
-here because ADR 0004 D2 requires the Pi's state to stay derivable from the tip of
-`production` plus this file, and the record of a workaround that has been removed is part
-of that. **Nothing here needs doing again.**
-
-- [x] `sudo chmod 711 /home/michi` — made the home directory traversable by every account
-      on the Pi so `briefing` could reach the checkout inside it. Reverted to `700` on
-      2026-10-01 once the checkout moved to `/srv/home_monitoring`;
-      `sudo -n -u briefing test -x /home/michi` is false again, which is the condition
-      `install.sh` and the preflight now both refuse on.
-- [x] `sudo install -d -o briefing -g briefing -m 700 /home/briefing` — `ExecStart` was
-      `uv run`, and `uv` wants a cache under `$HOME`; the account is `--no-create-home`,
-      so the unit crash-looped on
-      `Failed to initialize cache at /home/briefing/.cache/uv`. Directory removed on
-      2026-10-01 — the unit starts `.venv/bin/briefing-agent` and needs no `$HOME`.
-- [x] `.env` as `michi:briefing` 640 — the one of the three that stays, and it is no
-      longer hand-applied: `install.sh` sets it on every run (#95).
+→ `docs/pi-history/raspberry-pi-host.md` and `docs/pi-history/2026-10-09-pi-went-silent.md`
+for the record.
 
 ## SSH and sudo on the Pi
 
@@ -1282,417 +1164,82 @@ account and repairs the checkout itself rather than asking a person to — #95 a
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
-Nine things about that file are deliberate:
+Deliberate, and kept that way:
 
-- **The colon in `chown michi\:briefing` is escaped, because sudoers reserves `:`.** Without
-  the backslash `visudo -c -f` refuses the file — `syntax error` at that line and column,
-  measured on 2026-10-06 and not predicted — and a file in `/etc/sudoers.d` that does not parse
-  takes `sudo` down with it. That is the whole reason the box below validates before installing
-  rather than after. The escape is sudoers' own convention and not a quirk of this file: `sudo
-  -l` prints `secure_path` with every separator escaped the same way. In `install.sh` the colon
-  is a plain one, because a shell argument reserves nothing.
-- **The paths are the ones `secure_path` resolves** — `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
-  — so `/usr/bin/install` and `/usr/bin/systemctl`, confirmed present on the Pi.
-- **`BRIEFING_PROBE` takes no argument restriction and does not need one.** It runs as
-  `briefing`, prints nothing and changes nothing: it is how `install.sh` and
-  `scripts/pi_preflight.py` ask the kernel what the service user may reach. ADR 0004 D2 says
-  this entry must survive the allowlist, or checks 5 and 6 become unaskable.
-- **No wildcard on a `systemctl` verb, and none on a unit name.** `systemctl edit` opens an
-  editor as root, so the verbs are listed one by one, and each unit name is written out
-  beside each verb rather than globbed. `start`, `stop` and `disable` are there
-  because the **Change** set in `.claude/skills/using-the-raspberry-pi/SKILL.md` lets an agent
-  run them outside `install.sh`. `reenable` is there because `enable` alone cannot move a unit
-  between targets: `briefing-agent.service` was `WantedBy=multi-user.target` and is now
-  `WantedBy=home-monitoring.target`, and `enable` adds the new symlink without removing the old
-  one, which would leave the agent started twice over at boot. → #60.
-- **`BRIEFING_UNIT`'s source path is a directory only the operator can write.** `install.sh`
-  stages every substituted file in `$HOME/.cache/briefing-agent-deploy` at mode 700, *not*
-  in `/tmp`, which is `drwxrwxrwt`. The race is real and not only theoretical: an account that
-  creates `/tmp/briefing-agent.service` first can rewrite it between the `sed` that fills it in
-  and the `sudo install` that copies it, and root then installs that unit. That the staged path
-  is writable by `michi` grants nothing new — anything running as `michi` can already use every
-  verb in this file — and what the move buys is that no *other* account can win that race.
-- **`BRIEFING_WAKE` is the only entry no deploy uses, and `halt` is deliberately not beside
-  it.** Added 2026-10-07 under #18. It arms and clears the RTC wake alarm so that the
-  measurement ADR 0008 is waiting on can be repeated without a person at the keyboard; the
-  driver takes an integer on that one path and rejects everything else, and a `0` clears it, so
-  the whole blast radius is one sysfs file. `halt` is the other half of the documented wake
-  recipe and is **not** granted to anybody, because it is the one verb in reach here whose
-  failure cannot be undone over the network — the board sits in the low-power state until
-  somebody presses the button. ADR 0008 D9 holds the reasoning, and
-  `tests/test_install_allowlist.py` asserts that no power-off verb ever appears in this block,
-  so the decision does not depend on the next agent having read the ADR.
-- **`pi-sleep.timer` has the six verbs and `pi-sleep.service` has none.** The timer is what
-  `install.sh` reenables and starts; the unit it triggers is never enabled and never named in this
-  file, because `systemctl start pi-sleep.service` arms the alarm and halts the board whenever the
-  window is open — a passwordless `halt` by another route, which is exactly what ADR 0008 D9
-  refuses. `tests/test_install_allowlist.py` asserts that no `systemctl` verb in this block names
-  `pi-sleep.service`, for the same reason the power-off assertion exists: the next agent to edit
-  the allowlist is not guaranteed to have read the ADR. To run a tick by hand, stop the timer and
-  run the entry point: `sudo .venv/bin/pi-sleep --config config.toml check-config` reports what it
-  would do and halts nothing.
-- **`BRIEFING_REPAIR` pins the deployment checkout by name**, because sudoers matches a literal
-  argument vector and `chmod` with a free argument is root. The cost is a coupling worth
-  knowing: **moving the deployment checkout means editing this file too**, or the next deploy
-  stops at the first repair verb. `/srv/home_monitoring` is where it is, in the section above.
+- **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
+  `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
+- **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
+- **`BRIEFING_PROBE` takes no argument restriction**, runs as `briefing` and changes nothing.
+  It is how `install.sh` and the preflight ask what the service user may reach, so it survives
+  any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
+- **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
+  editor as root. `start`, `stop` and `disable` serve the skill's **Change** set; `reenable`
+  moves a unit between targets, which `enable` cannot. → #60.
+- **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
+  `/tmp`, so no other account can swap a staged unit before root installs it.
+- **`BRIEFING_WAKE` is the one entry no deploy uses, and no power-off verb is granted.**
+  `tests/test_install_allowlist.py` asserts the second. → ADR 0008 D9.
+- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`
+  and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
+  the window is open. To run a sleep tick by hand, stop the timer and run
+  `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
+- **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
+  checkout means editing this block too.
 
-⚠️ **What this does not buy.** Installing any unit file as root is root-equivalent by nature, so
-the allowlist does not stop `michi` escalating — nor is it meant to. It stops a *second* account
-doing it, it makes the privileged surface enumerable, and it means an agent holding the SSH key
-can no longer run an arbitrary root command. ADR 0004 D10 calls D2 "a sentence, not a lock"; it
-is now a sentence plus a lock on these verbs.
+⚠️ Installing a unit file as root is root-equivalent, so the allowlist does not stop `michi`
+escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
+agent holding the SSH key off arbitrary root commands. → ADR 0004 D10.
 
-⚠️ **And it does not hold while a sudo timestamp is warm.** `010_global-tty` sets
-`timestamp_type=global`, so one password typed in any session satisfies `sudo -n` for
-*everything* `%sudo`'s `(ALL:ALL) ALL` covers until the timestamp expires — the allowlist is not
-consulted at all. Measured on 2026-10-06 at 19:00: `sudo -n /usr/bin/true` as root succeeded,
-which no entry above grants, off a password typed minutes earlier in an interactive session. The
-consequence is about evidence, not about privilege: **`install.sh` completing proves nothing
-about the allowlist unless `sudo -k` ran first**, and the deploy at 18:24 that carried
-`platform-ui.service` succeeded that way against a file that did not permit it. Run `sudo -k`
-before any install whose point is to prove an entry matches. → #162.
+⚠️ `010_global-tty` sets `timestamp_type=global`, so one typed password satisfies `sudo -n`
+for everything until it expires, and the allowlist is not consulted. `install.sh` completing
+proves nothing about an entry unless `sudo -k` ran first. → #162.
 
-- [x] Draft the file somewhere only you can write — `~/020_briefing-deploy`, **not** `/tmp` —
-      then validate it *before* it is in place and install it `root:root` mode `0440`:
+**State.** `/etc/sudoers.d/020_briefing-deploy` holds the block above, byte for byte,
+`-r--r----- root root`. Last re-installed on 2026-10-11 under #302.
 
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      ```
+**Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
+**before** the promotion whose `install.sh` needs a changed entry, because a deploy against
+the older file stops at the first command it lacks. Copy the block above, unedited, to
+`~/020_briefing-deploy`, then:
 
-      Done on 2026-10-06. The first draft was this file's own block copied verbatim, and
-      `visudo -c -f` **refused it** — `syntax error` at the `chown michi:briefing` line, column
-      26. Escaping that one colon was the only change; the second draft parsed, and after
-      installing it `visudo -c` read all eight files in the set, every one `parsed OK`. The
-      installed file is `-r--r----- root root`, 1476 bytes. **The validate-before-install order
-      is what turned a bad file into a refused file instead of a Pi with no working `sudo`.**
-- [x] Re-install it with the `platform-ui.service` and `home-monitoring.target` entries added
-      under #60, by the same validate-before-install route. The deploy stops at the first
-      `install` of a unit file otherwise, and `install.sh` and this block change **together** or
-      neither is right:
+```bash
+sudo visudo -c -f ~/020_briefing-deploy
+sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+sudo visudo -c
+sudo -k
+sudo -n -l
+```
 
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      ```
+⚠️ Produce the draft from the block in this file every time, never reuse one already in
+`$HOME`: on 2026-10-06 a stale draft parsed, was installed twice, and lacked three entries this
+file claimed. → #165.
 
-      Done on 2026-10-06, before the promotion that carried the new units. This time the block
-      was copied with the colon already escaped and `visudo -c -f` answered
-      `/home/michi/020_briefing-deploy: parsed OK` on the first draft; after installing it
-      `visudo -c` read seven files, every one `parsed OK`. The deploy that followed used
-      `reenable` and the two new `install` targets, and sudo refused none of them.
-- [x] Re-install it with the `BRIEFING_WAKE` entry added under #18, by the same
-      validate-before-install route. No deploy needs this entry, so nothing broke while it was
-      missing, and the wake measurement above did not need it either — that one ran with an
-      interactive password. What this entry buys is arming the alarm **without a person at the
-      keyboard**, which is what makes the measurement repeatable and what ADR 0008 D9 grants it
-      for:
+⚠️ Validate before installing. A file in `/etc/sudoers.d` that does not parse takes `sudo`
+down with it. Draft under `$HOME`, never in `/tmp`.
 
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      sudo -k
-      sudo -n /usr/bin/tee /sys/class/rtc/rtc0/wakealarm </dev/null
-      ```
+**Verify.** After `sudo -k`, `sudo -n -l` resolves the block command for command. No
+`systemctl` verb names `pi-sleep.service` or `platform-updates.service`, and there is no
+`halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
+staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
+`platform-ui.service`'s own process:
 
-      **Done 2026-10-07 at 21:53.** `visudo -c -f` parsed the draft, `visudo -c` then read seven
-      files and every one answered `parsed OK`, and the live file is 2577 bytes,
-      `-r--r----- root:root`. The draft was diffed against the block above before installing and
-      differed by exactly the two `BRIEFING_WAKE` lines, so nothing else moved with it.
+```bash
+PID=$(systemctl show -p MainPID --value platform-ui.service)
+for pair in "briefing-agent.service start" "briefing-agent.service stop" \
+            "briefing-agent.service restart" "platform-ui.service restart" \
+            "platform-ui.service stop" "mosquitto.service stop"; do
+    set -- $pair
+    sudo pkcheck --action-id org.freedesktop.systemd1.manage-units --process "$PID" \
+        --detail unit "$1" --detail verb "$2" >/dev/null 2>&1
+    echo "$1 $2 $?"
+done
+```
 
-      ⚠️ The last two lines are the proof, not decoration: `sudo -k` first, or `010_global-tty`'s
-      warm timestamp satisfies `sudo -n` for everything and the allowlist is never consulted.
-      → #162, and the paragraph above. Proven twice here — the `sudo -n` returned silently where
-      it had answered `sudo: a password is required` before the install, and `sudo -n -l` resolves
-      `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm` in the NOPASSWD set. The `</dev/null` arms
-      nothing; `/sys/class/rtc/rtc0/wakealarm` was read back empty and `alarm_IRQ: no`
-      afterwards.
+Exit `0` for the first four and `2` for the last two is the pass. polkit answers about another
+account's process only to root, so that `sudo` is the operator's password.
 
-      ⚠️ **This did not happen, and `sudo -n -l` is what says so.** Read on 2026-10-06 at
-      19:00, the live file is 1476 bytes with mtime `18:22:54` — the first draft's byte count —
-      and the resolved list carries no `platform-ui.service`, no `home-monitoring.target` and
-      no `reenable` verb. The deploy recorded above succeeded on a warm sudo timestamp, not on
-      these entries, which is the warning two paragraphs up. The re-install is **owed**, and
-      #162 is the pass that pays it: its block is this one with `/var/log/briefing-agent`
-      dropped, so one validate-before-install reaches the right state rather than two.
-- [x] Re-install it with the #60 entries this file already claims **and**
-      `/var/log/briefing-agent` dropped from `BRIEFING_DIRS`, in that one pass. **Produce the
-      draft from the block above rather than by hand** — the paragraph below is what
-      hand-copying cost — and never from a draft already sitting in `$HOME`:
-
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      sudo -n -l
-      ```
-
-      `sudo -n -l` last, because it is the only step that reports what the kernel resolved
-      rather than what was written. `visudo -c -f` does **not** stand in for it: it checks
-      syntax, and nothing in this sequence checks staleness.
-
-      **The sudoers file and `install.sh` are one change in two places, and sudoers matching is
-      exact in both directions.** The narrowed `BRIEFING_DIRS` does not permit the longer
-      `install -d … "$STATE_DIR" "$LOG_DIR"` the pre-#162 script sends, and the narrowed script
-      matches no entry in the pre-#162 file. So **no deploy succeeds between this pass and the
-      pull that brings the narrowed script**, in either order, and nothing runs `install.sh` in
-      that window. What makes the window acceptable rather than absent is where it breaks:
-      `install -d` runs before any unit is staged or installed, so a refusal there leaves
-      systemd untouched. Both promotions — #158's and #162's — land after this pass; until
-      #158's does, the unit still carries
-      `StandardOutput=append:/var/log/briefing-agent/agent.log`.
-
-      Done on 2026-10-06, and `sudo -n -l` is the evidence rather than the install completing.
-      The installed file is `-r--r----- root root`, **2492 bytes**, mtime `19:34` — not the
-      1476 of the first draft, and that byte count is the measurement the warning above was
-      missing. The draft was generated from this file's own block, `visudo -c -f` answered
-      `/home/michi/020_briefing-deploy: parsed OK`, and after installing it `visudo -c` read
-      seven files, every one `parsed OK`.
-
-      The resolved list matches the block above command-for-command: **31** `(root)` entries in
-      the same order, `platform-ui.service` and `home-monitoring.target` each carrying its
-      `install` plus all six `systemctl` verbs, `reenable` present for all three units, and
-      `BRIEFING_DIRS` naming `/var/lib/briefing-agent` **alone**. `(briefing) NOPASSWD:
-      /usr/bin/true, /usr/bin/test` is unchanged. The deploy in the box below then ran on a
-      cleared timestamp, which is the other half of the proof.
-- [x] Remove the directory itself, **after** the promotion that carries #162 and a deploy that
-      completed, with `sudo -k` run first. It is outside the allowlist and takes a password:
-
-      ```bash
-      sudo -k
-      /srv/home_monitoring/deploy/systemd/install.sh
-      sudo rm -rf /var/log/briefing-agent
-      ls -d /var/log/briefing-agent
-      ```
-
-      `rm -rf` on a directory the agent no longer opens, so nothing is lost but the stale
-      `agent.log`; `ls` is the evidence it is absent. Record the output here. **`after` is the
-      load-bearing word**, and the paragraph below is what it cost the one time these two boxes
-      were read as a single block to paste.
-
-      ⚠️ **First attempt, 2026-10-06 19:20 — stale draft, refused install, early `rm`.** Both
-      boxes above were run in one sitting, neither completed, and nothing in a tracked file
-      would have said so:
-
-      - `~/020_briefing-deploy` was **the first draft**, 1476 bytes, mtime `11:44` that day,
-        with no `platform-ui`, no `home-monitoring.target`, no `reenable`, and
-        `/var/log/briefing-agent` still in `BRIEFING_DIRS`. `visudo -c -f` answered `parsed OK`
-        and `sudo install` copied the old file over the old file — same 1476 bytes, mtime
-        `19:20:39`. **The 18:22 re-install recorded in the box above copied this same file**,
-        which is how the device came to lack entries this document said it had. The command ran
-        every time; the content was never updated.
-      - `install.sh` then failed with `sudo: a password is required` on the
-        `home-monitoring.target` install — the first entry the stale file lacks, now that
-        `sudo -k` had cleared the warm timestamp that had been covering for it. It failed
-        before any unit file was replaced, so systemd's state was untouched.
-      - `sudo rm -rf /var/log/briefing-agent` ran anyway, **before** that failed deploy rather
-        than after a completed one. The deployed unit at `932b665` still appends to
-        `agent.log`, so from that moment the next start of `briefing-agent.service` could not
-        create its output file. Nothing had restarted yet — both units `active`,
-        `NRestarts=0`, `ExecMainStartTimestamp=18:24:53` — so the running process still held
-        the unlinked inode and the breakage was latent rather than visible.
-
-      The draft was replaced at 19:23 with one generated from this file's own block — 2492
-      bytes, `platform-ui` and `home-monitoring.target` eight times each, three `reenable`
-      verbs, the colon escaped, no `/var/log` — which is why the box above now says to produce
-      it that way. → #165.
-
-      Done on 2026-10-06 — in the wrong order, with the intended end state. `production` took
-      #162 as merge commit `5593614`, `/srv/home_monitoring` pulled clean to that tip, and
-      `install.sh` ran to completion after `sudo -k`, ending `home-monitoring.target,
-      briefing-agent.service and platform-ui.service installed from /srv/home_monitoring and
-      running`. Both units came up at `22:20:04 CEST` with `NRestarts=0`, `ActiveState=active`,
-      `SubState=running` and `enabled`, and `home-monitoring.target` `active` and `enabled`.
-      That install is also the first on this Pi whose success means something: the timestamp
-      was cleared first, so the allowlist entries carried it rather than a warm password.
-
-      `ls -d /var/log/briefing-agent` answers `ls: cannot access '/var/log/briefing-agent': No
-      such file or directory`, and `systemctl cat briefing-agent.service` carries
-      `ReadWritePaths=/var/lib/briefing-agent` and **no** `StandardOutput=append:` line. The
-      journal carries the structlog JSON directly. → #173 for the one warning it did show.
-
-      **No `rm` was run in this pass; the directory was already gone.** The early `rm -rf` in
-      the warning above took effect at 19:20 even though the install it was paired with was
-      refused, so the removal came before the promotion and the deploy instead of after them.
-      The latent breakage that warning describes never surfaced — the unit that would have
-      failed to create `agent.log` was replaced by the one that never opens it, in the same
-      `install.sh` run that restarted it. **The order was wrong and the outcome is right,
-      which is not the same as the order not having mattered**: between 19:20 and 22:20 any
-      restart of the old unit would have failed, and nothing was holding one back.
-- [x] **Done 2026-10-09 at 10:56.** Re-installed with the two `pi-sleep` unit installs and the
-      six `pi-sleep.timer` verbs added under #209, by the validate-before-install route below,
-      and **before** the deploy that carries them. `install.sh` installs two unit files and reenables and starts
-      the timer, so a deploy against the current file stops at the first `install` of
-      `pi-sleep.service` — after the units have been staged and before any of them is in place.
-      Produce the draft from the block above rather than by hand:
-
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      sudo -k
-      sudo -n -l | grep pi-sleep
-      ```
-
-      The last two lines are the proof and not decoration, for the reason two paragraphs up: a
-      warm timestamp satisfies `sudo -n` whatever the file says. The resolved list must carry the
-      two `install` targets and the six `pi-sleep.timer` verbs, and **no** line naming
-      `pi-sleep.service` after a `systemctl` verb.
-
-      **What was measured.** The draft was produced from the block above rather than by hand,
-      and it is byte-identical to that block at both `87b3421` and `b9a5932`: **3780 bytes**,
-      `sha256` beginning `c6a2e89429292c6a`. `visudo -c -f` parsed the draft, `visudo -c` then
-      read every file in the set as `parsed OK`, and the live file is
-      `-r--r----- root root 3780`. After `sudo -k` — so the allowlist and not a warm timestamp
-      is what answers — `sudo -n -l` resolved all six unit installs, the
-      `install -d -o root -g systemd-journal -m 2750 /var/lib/home-platform-journal`, six verbs
-      each for `pi-sleep.timer` and `journal-archive.service`,
-      `/usr/bin/tee /sys/class/rtc/rtc0/wakealarm`, and **no** `systemctl` verb naming
-      `pi-sleep.service` and **no** `halt`, `poweroff`, `reboot` or `shutdown` anywhere.
-      `%sudo`'s `(ALL : ALL) ALL` is still in the resolved list and carries no `NOPASSWD`, so
-      `sudo -n` remains gated by this file — which is the state section 2 below left on
-      purpose.
-- [x] **Settled by the same 2026-10-09 10:56 reinstall as the item above**, which is what that
-      item's last paragraph says should happen. Re-installed with what #196 added, by the same
-      route and **before** the deploy that carries it. #196 added the `install -d` of `/var/lib/home-platform-journal` in
-      `BRIEFING_DIRS`, the `journal-archive.service` install in `BRIEFING_UNIT`, and its six
-      verbs in `BRIEFING_CTL`. A deploy against the older file stops at that `install -d`,
-      before any unit is staged. If both this item and the one above are still open, one
-      reinstall from the current block settles both. `sudo -n -l | grep journal` must then show
-      the directory, the unit install and the six verbs. Unlike `pi-sleep.service`, this unit
-      may be started and stopped by hand. A stop runs one archive and nothing worse, which
-      `docs/adr/0011-journal-archive-at-shutdown.md` D2 relies on.
-
-      Confirmed in the same `sudo -n -l` read: the directory, the unit install and the six
-      verbs are all resolved. After the deploy, `journal-archive check-config` reports
-      `archive /var/lib/home-platform-journal`, `retention 14 boots, 256 MB` and
-      `archived 0 boots, 0 bytes`, and the unit is `active (exited)` with `Result=success` —
-      which is `RemainAfterExit=yes` doing its job, because the work is in `ExecStop=`.
-- [x] Re-install it with `BRIEFING_POLKIT`, added under #249, by the same route and **before**
-      the promotion that carries it. A deploy against the older file stops at that `install`,
-      after every unit is in place and before `daemon-reload`. `sudo -n -l | grep polkit` must
-      then show exactly one entry: the staged `50-home-monitoring.rules` into
-      `/etc/polkit-1/rules.d/`, mode `644`, owner root. Then, after the deploy, the proof that the
-      file installed is the one ADR 0010 D4 measured — the same `pkcheck` matrix, asked for a
-      process in `platform-ui.service` itself rather than a probe:
-
-      ```bash
-      PID=$(systemctl show -p MainPID --value platform-ui.service)
-      for pair in "briefing-agent.service start" "briefing-agent.service stop" \
-                  "briefing-agent.service restart" "platform-ui.service restart" \
-                  "platform-ui.service stop" "mosquitto.service stop"; do
-          set -- $pair
-          sudo pkcheck --action-id org.freedesktop.systemd1.manage-units --process "$PID" \
-              --detail unit "$1" --detail verb "$2" >/dev/null 2>&1
-          echo "$1 $2 $?"
-      done
-      ```
-
-      Exit `0` for the first four and `2` (a challenge) for the last two is the pass — #249's
-      *Done when*. polkit answers a question about another account's process only to root, so
-      the `sudo` is the operator's own password and not an allowlist entry.
-
-      **Done on 2026-10-09**, by one reinstall from the block at the tip of `main`, which also
-      settles the item below. `visudo -c -f` on the draft and `visudo -c` on the set both read
-      `parsed OK`, and the resolved list showed the polkit `install` and the notifier's seven
-      entries. A diff of the live file against the block afterwards matched all 56 entries, with
-      none missing and none extra. Then promotion `df5adef` was deployed, and the matrix was run
-      as written above against `platform-ui.service`'s own `MainPID`:
-
-      ```
-      briefing-agent.service start 0
-      briefing-agent.service stop 0
-      briefing-agent.service restart 0
-      platform-ui.service restart 0
-      platform-ui.service stop 2
-      mosquitto.service stop 2
-      ```
-- [x] Re-install it with the `platform-notifier.service` install and its six verbs, added under
-      #251, by the same route and **before** the promotion that carries them. If the item above
-      is still open, one reinstall from the current block settles both. `sudo -n -l | grep
-      notifier` must then show the unit install and the six verbs. Settled by the reinstall in
-      the item above.
-- [x] **Before that promotion, `PLATFORM_BOT_TOKEN` and `PLATFORM_CHAT_ID` are in the Pi's
-      `.env`**, beside `MQTT_USERNAME` and `MQTT_PASSWORD`. `install.sh` runs `platform-notifier
-      check-config` under the production profile and stops there if either is missing, so a
-      missing one is found before any unit is staged rather than as a unit that cannot start.
-      Edit the file by hand on the Pi, never print it, and confirm with the check itself:
-      `HOME_PLATFORM_PROFILE=production uv run --frozen platform-notifier --env-file .env
-      check-config` prints the chat ID and the token's **length** only. After the deploy,
-      #251's *Done when*: `systemctl show -p ActiveState,SubState,NRestarts
-      platform-notifier.service` reads `active`, `running`, `0`, and a notification published on
-      `home/notify/telegram` arrives in the platform chat.
-
-      **Done on 2026-10-09.** Both keys were added by hand. The deploy of `df5adef` went past
-      `install.sh`'s `check-config` and ended with `home-monitoring.target, briefing-agent.service,
-      platform-ui.service, platform-notifier.service, pi-sleep.timer and journal-archive.service
-      installed … and running`. Read back afterwards: `briefing-agent`, `platform-ui` and
-      `platform-notifier` were all `Type=notify`, `active`, `running`, `NRestarts=0`;
-      `pi-sleep.timer` was `active (waiting)` and `journal-archive` `active (exited)`. The two
-      dashboard messages in the item below reached the platform chat through the notifier.
-- [x] After the promotion that carries #250, and with both boxes above done: **stop** and then
-      **start** `briefing-agent.service` from the dashboard, over the tunnel. Each appears under
-      *Recent actions* as `done` with the state read back, each arrives in the platform chat —
-      which is also #251's message — and `systemctl show -p ActiveState,NRestarts
-      briefing-agent.service` reads `active` again afterwards. That is #250's *Done when* for
-      the stop. For the forged request: the UI refuses a `mosquitto.service` stop itself and
-      audits it as `refused` before `systemctl` sees it, which `tests/test_ui_control.py` holds;
-      that polkit refuses it as well is the `mosquitto.service stop` line of the `pkcheck`
-      matrix above, so it is read from there rather than provoked through the page.
-
-      **Done on 2026-10-09.** Two actions from the dashboard reached the platform chat, each
-      one `Asked by MichaelWeinhold@github from the platform UI`: `🔵 start
-      briefing-agent.service: done … systemd now reads active` at 09:45, then `🟠 stop
-      briefing-agent.service: done … systemd now reads inactive` at 09:46. The times are the
-      ones the messages carry. They came in the opposite order to the one asked for, so the stop
-      came last. The Pi then went offline on both the LAN and the tailnet. The current boot's
-      first journal entry carries `11:58:54`, a wall-clock time from before NTP. At 20:05, three
-      minutes after it was back up, `briefing-agent`, `platform-ui` and `platform-notifier` all
-      read `active`, `running`, `NRestarts=0`. briefing-agent was `active` again because it is
-      enabled and started at boot, not because of a third press on the dashboard. A start and
-      a stop from the page had each already been shown to work.
-
-- [x] Re-install it with the two `platform-updates` entries added under #302, by the same
-      validate-before-install route, **before** the promotion that carries the new units.
-      `install.sh` stops at the first `install` of a unit file otherwise, and the block above
-      and the script change **together** or neither is right. The new entries are two
-      `BRIEFING_UNIT` sources — `platform-updates.service` and `platform-updates.timer` — and
-      the six `BRIEFING_CTL` verbs for `platform-updates.timer`. As with `pi-sleep`, the
-      **timer** carries the verbs and the service carries none: it is triggered, never enabled.
-
-      ```bash
-      sudo visudo -c -f ~/020_briefing-deploy
-      sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
-      sudo visudo -c
-      sudo -k
-      ```
-
-      Run `sudo -k` last, so the deploy that follows proves the entries match rather than
-      riding a warm timestamp — the ⚠️ above is why that matters. Record the output here.
-
-      **Applied on 2026-10-11 at 13:44.** The staged copy was written from the authoritative
-      block above rather than pasted — 5191 bytes, `md5 f1cda139f42975dc95975b83c8293f12`, and
-      its diff against the pre-#321 block is exactly the two `BRIEFING_UNIT` sources and the
-      six `BRIEFING_CTL` verbs, nothing else. All four commands, in order:
-
-      ```
-      /home/michi/020_briefing-deploy: parsed OK
-      /etc/sudoers: parsed OK
-      /etc/sudoers.d/010_at-export: parsed OK
-      /etc/sudoers.d/010_dpkg-threads: parsed OK
-      /etc/sudoers.d/010_global-tty: parsed OK
-      /etc/sudoers.d/010_proxy: parsed OK
-      /etc/sudoers.d/020_briefing-deploy: parsed OK
-      /etc/sudoers.d/README: parsed OK
-      ```
-
-      The installed file is `-r--r----- 1 root root 5191`, and `sudo -n ls` afterwards answered
-      "a password is required", so the timestamp was cold for the deploy that followed. The two
-      `install.sh` runs that evening both got past the unit-file installs, which is the entries
-      being right rather than being present.
+**Undo.** `sudo rm /etc/sudoers.d/020_briefing-deploy`. `install.sh` then stops at its first
+`sudo -n`.
 
 ### 2. Removing blanket passwordless root
 
@@ -1864,414 +1411,14 @@ which is the intended effect of the order these three sections are in and not a 
 - **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
   the deploy path. Every unit since `platform-ui.service` has needed one.
 
-### polkit, measured under #7 on 2026-10-09
-
-ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.
-This is the measurement it was accepted on. **Nothing was left installed**: the rule file was in
-place for the length of one script run and removed by the same script. It was installed for
-real under #249, through `install.sh` — the `BRIEFING_POLKIT` item in section 1 above.
-
-**Read-only, run over the non-interactive `ssh`:**
-
-```bash
-dpkg-query -W polkitd pkexec libpolkit-gobject-1-0
-pkaction --version
-systemctl is-active polkit.service
-pkaction --action-id org.freedesktop.systemd1.manage-units --verbose | grep implicit
-grep -h -A1 addAdminRule /usr/share/polkit-1/rules.d/50-default.rules
-getent group sudo
-id briefing
-```
-
-```
-libpolkit-gobject-1-0:arm64	126-2
-pkexec	126-2
-polkitd	126-2
-pkaction version 126
-active
-  implicit any:      auth_admin
-  implicit inactive: auth_admin
-  implicit active:   auth_admin_keep
-polkit.addAdminRule(function(action, subject) {
-    return ["unix-group:sudo"];
-sudo:x:27:michi
-uid=997(briefing) gid=984(briefing) groups=984(briefing)
-```
-
-**As root, on an explicit yes, typed by the operator in an interactive session** — the script
-and the rule were copied to `/tmp/hm-polkit/` with `scp`, and the script deleted that directory
-when it finished:
-
-```bash
-sudo bash /tmp/hm-polkit/measure.sh
-```
-
-What the script did, in order:
-
-1. Refused to run if `/etc/polkit-1/rules.d/50-home-monitoring.rules` already existed.
-2. Started a transient probe, `systemd-run --unit=hm-polkit-probe -p User=briefing -p
-   Group=briefing -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p
-   PrivateTmp=yes -p CapabilityBoundingSet= /bin/sleep 300` — `platform-ui.service`'s sandbox.
-3. Asked `pkcheck --action-id org.freedesktop.systemd1.manage-units --process <probe pid>
-   --detail unit <unit> --detail verb <verb>` for each pair below, without the rule.
-4. `install -o root -g root -m 0644` the rule from ADR 0010 D4 into `/etc/polkit-1/rules.d/`,
-   and asked again.
-5. From a second transient unit with the same properties, ran `systemctl --no-ask-password
-   restart briefing-agent.service` for real, then `stop mosquitto.service` for real — the
-   second only because `pkcheck` had already refused it.
-6. `rm -f` the rule, asked once more, stopped the probe and removed `/tmp/hm-polkit`.
-
-```
-probe pid=2208 user=briefing
-== 1. without the rule
-  briefing-agent.service       start    challenge
-  briefing-agent.service       stop     challenge
-  briefing-agent.service       restart  challenge
-  briefing-agent.service       reload   challenge
-  briefing-agent.service       kill     challenge
-  platform-ui.service          start    challenge
-  platform-ui.service          stop     challenge
-  platform-ui.service          restart  challenge
-  mosquitto.service            stop     challenge
-  mosquitto.service            restart  challenge
-  pi-sleep.timer               stop     challenge
-  ssh.service                  stop     challenge
-  systemd-timesyncd.service    stop     YES
-== 2. with /etc/polkit-1/rules.d/50-home-monitoring.rules
-  briefing-agent.service       start    YES
-  briefing-agent.service       stop     YES
-  briefing-agent.service       restart  YES
-  briefing-agent.service       reload   challenge
-  briefing-agent.service       kill     challenge
-  platform-ui.service          start    challenge
-  platform-ui.service          stop     challenge
-  platform-ui.service          restart  YES
-  mosquitto.service            stop     challenge
-  mosquitto.service            restart  challenge
-  pi-sleep.timer               stop     challenge
-  ssh.service                  stop     challenge
-  systemd-timesyncd.service    stop     YES
-== 3. real call from inside platform-ui's sandbox: restart briefing-agent.service
-NRestarts=0
-ExecMainStartTimestamp=Fri 2026-10-09 01:14:42 CEST
-exit=0
-ExecMainStartTimestamp=Fri 2026-10-09 09:50:58 CEST
-ActiveState=active
-SubState=running
-== 4. real call refused: stop mosquitto.service
-Failed to stop mosquitto.service: Interactive authentication required.
-See system logs and 'systemctl status mosquitto.service' for details.
-exit=1
-ActiveState=active
-SubState=running
-== 5. rule removed
-  briefing-agent.service       restart  challenge
-```
-
-Read back afterwards over the non-interactive `ssh`: the rule file absent, `hm-polkit-probe`
-`inactive`, `briefing-agent`, `platform-ui` and `mosquitto` all `active (running)` with
-`NRestarts=0`. The one side effect is that `briefing-agent.service` was restarted once, at
-09:50:58.
-
-⚠️ **`systemd-timesyncd.service stop` is `YES` for any local account, without our rule.** Three
-vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subject — from the
-`gui-pkinst`, `gui-updater` and `rp-prefapps` packages; `piwiz`'s fourth is scoped to
-`rpi-first-boot-wizard`. It is recorded, not overridden; ADR 0010, *Consequences*, has why.
-
-**The `01:14:42` above is not a start time.** The Pi had booted at about 09:48, after the night's
-halt; the units started before NTP corrected the clock, so their wall-clock start time is the
-previous halt's. → ADR 0008 D8, ADR 0010 D2.
-
-## The 2026-10-09 audit readings
-
-Taken under #195 between 20:25 and 20:40 CEST, from one laptop on the home network, with
-`scripts/pi_preflight.py` **7/7** immediately beforehand. **Nothing was changed.** The
-decisions these readings carry are `docs/adr/0012-host-security-posture.md`; what is here
-is the record, so a later session can re-run a command rather than believe this file.
-
-⚠️ **The baseline was a stopped one.** Check 7 reported `restarts=0` on all six units,
-which reads as six healthy units: `briefing-agent.service` was `enabled inactive/dead`,
-stopped from the UI's unit control at 20:20:13 by the operator. No reading below depends on
-the agent running.
-
-- [x] **One Ask, run on an explicit yes.** `apt` is in ADR 0004 D2's Ask set by name; this
-      form is read-only, installs nothing and prints no secret. Asked and answered on
-      2026-10-09, and recorded here because D2's second condition is the record and not
-      the permission:
-
-      ```bash
-      ssh rp5 'apt list --upgradable'
-      ```
-
-      **494 upgradable packages, 143 of them from a `*-security` suite** — `xz-utils`,
-      `wpasupplicant`, `xserver-xorg-core`, `xsltproc` and `zip` among them. This is the
-      single largest finding in the audit. → ADR 0012 D2.
-
-- [x] **The listening set**, read with plain `/usr/bin/ss -tulnH` (no `sudo`, so no process
-      names). The identifications are from the unit list beside it, not from `ss`:
-
-      | Socket | What it is | Reachable from |
-      |---|---|---|
-      | `0.0.0.0:22`, `[::]:22` | `sshd` | the LAN and the tailnet |
-      | `0.0.0.0:111`, `[::]:111`, `:111/udp` ×2 | `rpcbind` — **removed**, #282 | **the LAN** |
-      | `0.0.0.0:5353/udp`, `*:5353/udp` | `avahi-daemon` | **the LAN** |
-      | `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
-      | `127.0.0.1:8080` | `platform-ui` | loopback only |
-      | `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
-      | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
-      | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
-      | `0.0.0.0:43599/udp`, `*:38369/udp` | `avahi-daemon` — identified under #282 | the LAN |
-      | `[fe80::…]:546/udp` | DHCPv6 client | link-local |
-
-      ⚠️ Compare this table at every promotion. A row nobody can account for is the
-      finding — `rpcbind` and Cockpit were both exactly that. → ADR 0012 D10.
-
-- [x] **Name the two unidentified UDP ports.** They are **`avahi-daemon`'s**, read on
-      2026-10-09 at 22:20 without `sudo`. ⚠️ **D4's group one was not the owner**: at 21:35,
-      after `cups-browsed`, `bluetooth` and `ModemManager` were purged, the two sockets were
-      still bound, renumbered by then to `0.0.0.0:56783` and `*:37276` (#283). **Nor was
-      `rpcbind`**: both survived its removal under #282. `/proc/net/udp` carries each
-      socket's owning uid, which `ss` without `-p` does not need root to report:
-
-      ```bash
-      ssh rp5 'grep -E ":(DDCF|919C|14E9) " /proc/net/udp /proc/net/udp6'   # 56783, 37276, 5353 in hex
-      ```
-
-      All four rows are uid **`101`**, which `getent passwd avahi` names, and their inodes
-      run `8836`–`8839` consecutively — the two `5353` sockets and these two were opened
-      together by the same process. So they are avahi's, they are expected, and
-      `avahi-daemon` stays (ADR 0012 D4). The port numbers move on every boot; the uid is
-      the reading to repeat.
-
-- [x] **`sshd` offers `publickey` and nothing else**, asked of the server rather than read
-      out of a file. All three refused with `Permission denied (publickey).`, exit 255:
-
-      ```bash
-      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
-      ssh -o BatchMode=yes -o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no rp5 true
-      ssh -o BatchMode=yes root@rasperypi5.local true
-      ```
-
-      `/etc/ssh/sshd_config.d/10-hardening.conf` is present, 77 bytes. ⚠️ `PermitRootLogin
-      no` as `sshd` parsed it was **not** re-measured — `sudo sshd -T` is outside the
-      allowlist — so it still rests on the 2026-10-06 reading in *3. `PasswordAuthentication
-      no`, and `PermitRootLogin no`*.
-
-- [x] **The broker enforces credentials.** `check-broker` in the production profile:
-
-      ```
-      profile     production
-      broker      localhost:1883
-      credential  platform, with a password of 8 characters
-      as platform accepted
-      anonymous   refused — MqttConnectError: [code:135] Not authorized
-      verdict     it enforces credentials, and this account is accepted
-      ```
-
-      `/etc/mosquitto/conf.d/` holds only `auth.conf` (`allow_anonymous false`,
-      `password_file /etc/mosquitto/passwd`) and the packaged `README`; `passwd` is
-      `root:mosquitto 0640`; **`/etc/mosquitto/acl` is absent** and no `listener` line
-      exists, so 1883 is loopback only. ⚠️ **The password is 8 characters**, which is a
-      precondition to fix before the LAN listener opens — see the box added to *Opening the
-      listener to the LAN*. → ADR 0012 D6.
-
-- [x] **No firewall, and nothing had ever decided against one.** `ufw` **not installed**;
-      `nftables` installed with `nftables.service` `disabled`/`inactive` and
-      `/etc/nftables.conf` present but unused; `fail2ban` not installed. ⚠️ The kernel
-      ruleset itself was **not** read — `sudo nft list ruleset` needs a password — so this
-      is a statement about the unit, not about the packet path. → ADR 0012 D9.
-
-- [x] **`rpcbind` is on the LAN because an NFS *client* package is installed.**
-      `apt-cache rdepends --installed rpcbind` names exactly one reverse dependency,
-      `nfs-common`; `findmnt -t nfs,nfs4` prints **nothing**; `nfs-kernel-server` is not
-      installed; `nfs-blkmap.service` is running. → ADR 0012 D3. ⚠️ True and incomplete:
-      `nfs-common` is itself a hard dependency of the desktop metapackage `rpd-common`,
-      which this reading did not look at. *nfs-common and rpcbind* below has what removing
-      it actually took.
-
-- [x] **The inherited desktop and peripheral stack.** `systemctl get-default` is
-      `graphical.target`. Running: `lightdm`, `cups`, `cups-browsed`, `bluetooth`,
-      `ModemManager`, `avahi-daemon`, `rpcbind`, `nfs-blkmap`, `udisks2`,
-      `accounts-daemon`, `wpa_supplicant`. Bluetooth adapter `hci0` is present; there is
-      **no** `ttyUSB*` device at all, so `ModemManager` manages nothing. ⚠️ `avahi-daemon`
-      is **load-bearing** — `rasperypi5.local` is mDNS, so the preflight's check 1 and
-      every `ssh rp5` at home go through it. → ADR 0012 D4. `cups-browsed`, `bluetooth`
-      and `ModemManager` were removed the same evening — *ModemManager, cups-browsed and
-      bluetooth* below. → #283.
-
-- [x] **The tailnet is single-owner**, which is the reading ADR 0004 D9 was owed. Three
-      nodes — `rasperypi5`, `macbook-pro-von-michi`, `iphone-13-mini` — **all**
-      `MichaelWeinhold@` with the same `UserID`, **no** `Tags` and **no** `ShareeNode` on
-      any of them. Peer keys expire 2027-04-04; **the Pi's `Self.KeyExpiry` is `None`**, so
-      key expiry is disabled for it. `tailscale serve status` publishes
-      `https://rasperypi5.taila0f772.ts.net` → `127.0.0.1:8080` and nothing else.
-      → ADR 0012 D8.
-
-- [x] **The 2026-09-30 credential backup is still there.**
-      `~/rasperypi-backup-20260930/`, mode `700`, four files at mode `600`: `env` (632
-      bytes), `deploy.env`, `radio-listener.env`, `radio-listener-q`. **Contents were not
-      read.** The matching box in *Retired from the Pi* below is still open nine days on.
-      → ADR 0012 D5. Deleted on 2026-10-09 under #286 — that box, ticked.
-
-- [x] **Host**: Debian 13 (trixie), `mosquitto` 2.0.21-1, `openssh-server` 1:10.0p1-7+deb13u1,
-      `tailscale` 1.102.5, `uv` 0.10.8. `/` at 22% of 58 GB. `/var/log/apt/history.log` is
-      **0 bytes**; `history.log.1.gz` is 2026-10-06 (the Cockpit purge) and
-      `history.log.2.gz` 2026-03-15. `/etc/apt/apt.conf.d/` holds `01autoremove`,
-      `20listchanges`, `20packagekit`, `70debconf` — **no** `20auto-upgrades`, and
-      `unattended-upgrades` is **not installed**, while `apt-daily.timer` and
-      `apt-daily-upgrade.timer` are both `enabled`. → ADR 0012 D2.
-
-## The 2026-10-10 update-policy readings
-
-Taken under #298 between 11:47 and 11:53 CEST, from one laptop on the home network, with
-`scripts/pi_preflight.py` **7/7** immediately beforehand. **Nothing was changed.** The
-decisions these readings carry are `docs/adr/0013-keeping-the-pi-up-to-date.md`; what is
-here is the record, so a later session can re-run a command rather than believe this file.
-
-- [x] **One Ask, run on an explicit yes.** `apt` and the file reads are in ADR 0004 D2's
-      Ask set; every form below is read-only, installs nothing and prints no secret. Asked
-      and answered on 2026-10-10, and recorded here because D2's second condition is the
-      record and not the permission. The package lists were the ones `sudo apt update` left
-      at 00:12, **eleven hours old** — `sudo apt update` is not in the sudoers allowlist
-      and a non-interactive `ssh` has no terminal for the password, so this session could
-      not refresh them.
-
-      ```bash
-      ssh rp5 'apt list --upgradable'
-      ssh rp5 'apt-get -s upgrade'
-      ssh rp5 'apt-get -s full-upgrade'
-      ssh rp5 'apt-cache policy'
-      ssh rp5 'apt-cache policy mosquitto'
-      ssh rp5 'apt-mark showhold'
-      ssh rp5 'cat /etc/apt/sources.list.d/raspi.sources'
-      ssh rp5 'cat /etc/apt/apt.conf.d/52home-monitoring'
-      ssh rp5 'cat /etc/default/rpi-eeprom-update'
-      ssh rp5 'cat /var/log/unattended-upgrades/unattended-upgrades.log'
-      ssh rp5 'zcat -f /var/log/apt/history.log*'
-      ssh rp5 'ls -l /var/lib/systemd/timers/*apt*'
-      ```
-
-- [x] **Pending**, as the lists stood:
-
-      | Reading | Value |
-      |---|---|
-      | `apt list --upgradable` | **18**, of which **0** security and 12 `+rpt` — all `libcamera`, `pipewire` and `rpicam-apps` |
-      | `apt-get -s upgrade` | `0 upgraded, 0 newly installed, 0 to remove and 18 not upgraded` |
-      | `apt-get -s full-upgrade` | takes all 18, brings in `awb-nn` and others, removes `libcamera0.6` |
-      | `apt-mark showhold` | empty |
-      | `mosquitto` | `2.0.21-1` from `deb.debian.org trixie/main`, candidate the same, so it does not move |
-
-- [x] **The archives, which is the reading ADR 0013 D2 turns on.** The Raspberry Pi archive
-      publishes **one** suite, with no security label and no security codename:
-
-      ```
-      500 http://archive.raspberrypi.com/debian trixie/main arm64 Packages
-          release o=Raspberry Pi Foundation,a=stable,n=trixie,l=Raspberry Pi Foundation,c=main
-      ```
-
-      Debian publishes three — `trixie` (`v=13.7`, `l=Debian`), `trixie-updates`
-      (`a=stable-updates`, `l=Debian`) and `trixie-security` (`a=stable-security`,
-      `l=Debian-Security`) — and `trixie-backports` and `pkgs.tailscale.com`
-      (`o=Tailscale`) are configured as well. **So `security only` cannot be expressed
-      against the Raspberry Pi archive at all.** → ADR 0013 D2.
-
-- [x] **The policy and the timer.** `52home-monitoring` is as #281 wrote it. Two
-      `unattended-upgrades` runs have ever happened — 00:26:12 and 11:51:27 on 2026-10-10,
-      both `No packages found that can be upgraded unattended`.
-      `apt-daily-upgrade.timer`: `LAST Sat 2026-10-10 11:51:25`,
-      `NEXT Sun 2026-10-11 06:13:56`.
-
-- [x] **The attended cadence, from `/var/log/apt/history.log*`** — every `apt` invocation
-      since 2025-12-12. `apt upgrade` ran on **2026-03-15 10:59** and then not again until
-      **2026-10-10 00:12**: **209 days**. The only other upgrade of any kind is
-      `packagekit role='update-packages'` on 2025-12-12 17:50. → ADR 0013 D1, the
-      measurement the whole decision rests on.
-
-- [x] **Firmware.** `rpi-eeprom` is `28.33-1` and the EEPROM is not:
-
-      ```
-      Skipping automatic bootloader upgrade. current 1765222194 >= min 1746713597
-      BOOTLOADER: up to date
-         CURRENT: Mon Dec  8 07:29:54 PM UTC 2025 (1765222194)
-          LATEST: Fri Sep 25 03:59:09 PM UTC 2026 (1790351949)
-         RELEASE: default
-      ```
-
-      ⚠️ **`rpi-eeprom-update.service` is a minimum-version floor, not a catch-up.** It is
-      `enabled` and it did run at 00:53 on 2026-10-10, after the reboot onto 6.18.50. It
-      compares against `min`, skips, and then prints `BOOTLOADER: up to date` while the
-      EEPROM is nine months behind its own `default` branch. Nothing on this host will
-      close that gap on its own. → ADR 0013 D3.
-
-- [x] **Rollback surface.** `/` is `ext4` on `/dev/mmcblk0p2`, 43G free of 58G;
-      `/boot/firmware` 432M free of 510M. No LVM and no btrfs, so **there is no snapshot to
-      take**. Three kernels are installed — `6.12.47`, `6.12.62` and `6.18.50`, all
-      `+rpt1` — with `linux-image-rpi-2712` pointing at `6.18.50` and `uname -r` reading
-      `6.18.50+rpt-rpi-2712`. → ADR 0013 D5.
-
-- [x] **A window was missed, and nothing said so.** The operator powered the Pi off by hand
-      this morning, so the 06:26 `apt-daily-upgrade` run did not happen; systemd's
-      `Persistent` catch-up fired it at **11:51:25**, eighteen minutes after the host came
-      back. Nothing was pending, so nothing was lost — but no reading anywhere says the
-      window was missed, which is ADR 0013 D1's argument in one observation.
-
-      ⚠️ `uptime -s` read `2026-10-10 11:33:32` while every platform unit and
-      `multi-user.target` reported starting at **00:53**, inside a single boot ID whose
-      journal has a ten-hour gap. **Unresolved, and nothing rests on it** — the operator's
-      account is the fact used.
+→ `docs/pi-history/ssh-and-sudo.md` for the record: every sudoers re-install, and the polkit
+measurement ADR 0010 D4 was accepted on.
 
 ## Retired from the Pi
 
-Done on 2026-09-30 under #52. It is recorded because ADR 0004 D2 requires the Pi's state
-to stay derivable from the tip of `production` plus this file. Nothing here needs doing
-again.
+No `RasperyPi` unit, checkout or credential backup remains on the Pi. → #52, #286.
 
-- [x] `radio-listener.service`, `telegram.service` and `grafito.service` stopped and
-      disabled, their unit files deleted from `/etc/systemd/system/`, `daemon-reload`
-      after. `grafito` had been failing on every boot since its binary was deleted, and
-      it wanted to bind `0.0.0.0:1111`.
-- [x] `/home/michi/Develop/RasperyPi` and the 337 MB `/home/michi/go` module cache
-      removed. 741 MB reclaimed; the card sits at 20%.
-- [x] The three files those services needed that exist in **no** git history — `.env`,
-      `.deploy.env` and `radio-listener/.env`, all gitignored or untracked — copied to
-      `~/rasperypi-backup-20260930/` (mode 700) before the delete.
-- [x] Reissue or confirm unused the Telegram token in that backup, then delete the
-      directory. `AGENTS.md` requires the platform notifier to use its own bot, so
-      nothing here should be reused as-is. **Done on 2026-10-09 under #286**, three Asks
-      run from the laptop on an explicit yes each. No command printed a token, a bot id or
-      a value:
-
-      1. **Which bot it was.** A script read the live `/srv/home_monitoring/.env` and the
-         backup and printed key names and `same`/`different` only. `env` and
-         `radio-listener.env` each held one Telegram token, the **same** bot, and it was
-         `different` from both `TELEGRAM_BOT_TOKEN` and `PLATFORM_BOT_TOKEN`, so revoking
-         it could not touch either live bot. The operator named it as the retired lottery
-         bot and **deleted it in BotFather**.
-      2. **That it is dead.** `getMe` with the backup token, printing the HTTP status only:
-         **`401`** for both files at 22:37. ⚠️ It took retries: about one TLS connection in
-         three from the Pi to `api.telegram.org` was reset, and IPv6 to it did not answer at
-         all, while `curl -4` answered in 0.09 s.
-      3. **The deletion**, by name, with `rmdir` to fail loudly on anything unaccounted for:
-
-         ```bash
-         ssh rp5 'cd ~/rasperypi-backup-20260930 && rm deploy.env env radio-listener.env radio-listener-q && cd ~ && rmdir rasperypi-backup-20260930'
-         ```
-
-         Exit `0`, and `ls` answers `No such file or directory`. At 22:58
-         `platform-notifier.service` and `briefing-agent.service` were both `active` with
-         `NRestarts=0` — the check that the wrong bot was not revoked.
-
-      ⚠️ **`deploy.env` held a second credential the audit did not know about:
-      `BSR_USERNAME` and `BSR_TOKEN`**, a Buf Schema Registry token. The operator confirms
-      only the retired `RasperyPi` stack used it. It is **not revoked** at buf.build, which
-      is the operator's call; deleting the file ended the copy on the Pi, not the token.
-- [x] `mosquitto` left running — the platform bus needs it (ADR 0002).
-- [x] `rpcbind` on `0.0.0.0:111` left enabled, rather than swept up with the rest. It was
-      examined under #195 and **removed on 2026-10-09 under #282** — *nfs-common and
-      rpcbind* below.
-- [x] `cockpit.socket` on `[::]:9090` was left enabled here, and that decision was
-      reversed on 2026-10-06 — Cockpit is **removed**, packages and all, under the
-      **Cockpit** section below. → #64.
+→ `docs/pi-history/retired-from-the-pi.md` for the record.
 
 ## GitHub
 
@@ -2402,6 +1549,11 @@ again.
       merged. Enforcing it means a job in `pr.yml` that fails when the base is
       `production` and the head is not `main`. Convention only, until then.
 
+- [ ] Revoke the Buf Schema Registry token, `BSR_TOKEN`, at buf.build. Only the retired
+      `RasperyPi` stack used it, and deleting `deploy.env` from the Pi on 2026-10-09 ended
+      the copy, not the token. The operator's call. → #286,
+      `docs/pi-history/retired-from-the-pi.md`.
+
 Not available on this plan: **secret scanning** and **push protection** are
 public-repos-only unless the account has Advanced Security, and the API refuses
 to enable them here. The `secrets` job in `checks.yml` is the substitute — it
@@ -2441,6 +1593,14 @@ stop.** `install.sh` runs `pi-sleep check-config` as the operator, who cannot re
 → *What `install.sh`'s validation can and cannot say about the schedule*, above, for
 the readings, and `docs/adr/0008-scheduled-sleep-and-wake.md`, D10, for why it does not
 stop a deploy.
+
+⚠️ **A failed `install.sh` on this host may be the Wi-Fi link or Telegram, not the release.**
+A unit that did not report ready because DNS or Telegram did not answer means re-run it, which
+is idempotent, before rolling back. → `docs/pi-history/2026-10-09-pi-went-silent.md`.
+
+⚠️ On the deploy that introduces a new entry point, the preflight's check 6 fails **before**
+`install.sh` runs, because the install builds the console script. That is expected and not a
+reason to stop. → `docs/pi-history/update-check.md`.
 
 ## Reaching the platform UI
 
@@ -2669,108 +1829,16 @@ to add a check: whoever is on that forward is `michi`. → ADR 0005 D7, as amend
 
 ## Cockpit
 
-**Decided on 2026-10-06 under #64: removed, not bound to loopback.** Cockpit 356 was
-installed, enabled and listening on **every interface** on port 9090 — a privileged host
-console on the LAN that predates every rule in this repository, and a stricter exposure
-than anything ADR 0005 adds. Keeping it behind a `ListenStream=127.0.0.1:9090` drop-in was
-the alternative; it was rejected because a tunnel plus an `ssh` session already reaches
-everything Cockpit does for this host, so loopback would keep a web stack and a PAM login
-path running to duplicate what SSH gives for free.
+Not installed, decided on 2026-10-06 under #64. The seven `cockpit` packages are purged,
+`/etc/cockpit`, which `apt` does not take and which held a private key, was removed by hand,
+and nothing listens on 9090. `sudo apt install cockpit` restores it, if ADR 0005's reopen
+condition is ever met.
 
-What is given up, so it is not a surprise later: `cockpit-storaged` and
-`cockpit-networkmanager` were a disk and network GUI, and `cockpit-packagekit` was a
-visible "updates available" surface. All three become console work. Accepted — a GUI that
-changes the host outside this file is a way to break ADR 0004 D2, not only a convenience.
-`sudo apt install cockpit` puts it all back if ADR 0005's reopen condition is ever met.
+⚠️ Read `sudo apt-get -s autoremove` before any autoremove and purge **by name**, never by a
+glob such as `cockpit*`. `libwlroots-0.18`, an orphan of a `labwc` upgrade, is left installed on
+purpose: removing something else is not the operation that should decide the desktop stack.
 
-Run on the Pi, as `michi`. ⚠️ **Do this before *SSH and sudo on the Pi*** — that section
-takes away passwordless `sudo`, after which every command here needs a password. Nothing
-breaks in the other order; it is only the typing.
-
-**Applied on 2026-10-06.** Verified on the Pi: `dpkg -l | grep -i cockpit` lists nothing,
-`/usr/share/cockpit` is gone, `systemctl cat cockpit.socket` says `No files found for
-cockpit.socket.`, and `ss -tln` shows nothing on 9090. The remaining listeners are `22`,
-`111`, `631` (loopback) and `1883` (loopback) — the set ADR 0005 measured, minus 9090.
-
-- [x] Stop it listening **before** removing anything, so there is no half-removed state
-      still bound to `*:9090`:
-
-      ```bash
-      sudo systemctl disable --now cockpit.socket cockpit.service
-      ss -ltn | grep ':9090' || echo 'nothing on 9090'
-      ```
-
-- [x] Purge the seven packages **by name**. ⚠️ Not `cockpit*` — a glob hands `apt` whatever
-      else the archive happens to call `cockpit-…`, and this is running as root:
-
-      ```bash
-      sudo apt purge cockpit cockpit-bridge cockpit-ws cockpit-system \
-          cockpit-storaged cockpit-networkmanager cockpit-packagekit
-      ```
-
-- [x] ⚠️ **Read the list before confirming** `autoremove`. ⚠️ Read it with `-s` first, and
-      purge what you want **by name** — on this host a blanket `autoremove` would have taken
-      a package that has nothing to do with Cockpit:
-
-      ```bash
-      sudo apt-get -s autoremove                      # read it
-      sudo apt purge <the ones you mean>              # then take them by name
-      ```
-
-      **What it offered on 2026-10-06**, once the seven were gone — three packages, and the
-      third is the one this box is written for:
-
-      | Package | Outcome |
-      |---|---|
-      | `libevent-pthreads-2.1-7t64` | purged by name |
-      | `libpwquality-tools` | purged by name |
-      | `libwlroots-0.18` | ⚠️ **left installed**, and still queued — see below |
-
-      ⚠️ **`libwlroots-0.18` is not Cockpit's, and is still pending.** It is an orphan of a
-      `labwc` upgrade: installed `labwc` 0.9.2 depends on `libwlroots-0.19 (>= 0.19.0~)` and
-      `libwlroots-0.19` is installed alongside it, so removing 0.18 breaks nothing — the
-      desktop compositor does not use it. It was left anyway, because a Cockpit removal is
-      not the operation that should quietly decide the fate of the desktop stack. Take it by
-      name whenever that is actually the intent; what must not happen is a blanket
-      `autoremove` deciding it. Recorded here because ADR 0004 D2 wants the Pi derivable
-      from the tip of `production` plus this file, and a package pending removal that
-      appears in neither is not.
-
-      **`packagekit` and `polkit` did *not* go, and could not have.** An earlier draft of
-      this box predicted them as typical pull-ins. `pi-package-session` (0.19),
-      `rp-prefapps` (1.10) and `piwiz` (1.6) are all `ii` and each carries a hard
-      `packagekit` dependency, so it was never a candidate — `apt-mark showauto packagekit`
-      prints it, which means the *dependency* retains it, not the mark. `polkitd`, `pkexec`,
-      `lxpolkit` and `mate-polkit` stay for the desktop. Only `cockpit-packagekit`, the
-      Cockpit page, went. → #141.
-
-- [x] ⚠️ **Remove `/etc/cockpit`, which `apt` does not take.** `cockpit-ws` generates a
-      self-signed TLS certificate and its **private key** at runtime, into
-      `/etc/cockpit/ws-certs.d/`. No package owns them — `dpkg -S /etc/cockpit` finds
-      nothing — so they survive both `purge` and `autoremove` and sit there as a root-owned
-      private key for a service that no longer exists. Found on 2026-10-06, after the
-      packages were already gone. By name and with `rmdir`, never `rm -rf` as root:
-
-      ```bash
-      sudo rm -f /etc/cockpit/ws-certs.d/0-self-signed.cert \
-          /etc/cockpit/ws-certs.d/0-self-signed.key
-      sudo rmdir /etc/cockpit/ws-certs.d /etc/cockpit
-      ```
-
-      `rmdir` refuses a directory that still holds something, which is the point: it fails
-      loudly if there is more in there than this box accounts for.
-
-- [x] Confirm it is gone, which is the evidence and also #64's *Done when*:
-
-      ```bash
-      ss -ltn
-      systemctl cat cockpit.socket 2>&1 | head -1
-      ```
-
-      Nothing on `9090`, and `No files found for cockpit.socket.` The remaining listeners
-      should be `22`, `111` (rpcbind, above), `631` (cups, loopback) and `1883`
-      (mosquitto, loopback) — the set ADR 0005 recorded, minus 9090. Confirmed 2026-10-06.
-      `111` went too on 2026-10-09 — *nfs-common and rpcbind* below.
+→ `docs/pi-history/cockpit.md` for the record.
 
 ## Security updates
 
@@ -2885,7 +1953,7 @@ nothing halts the Pi part-way through `dpkg`.
       run.** The timer's `LAST` was still `2026-10-09 10:57` when it was read at 11:48, so
       no unattended run happened at 06:26 at all — the host was off. The conclusion holds
       and is stronger than it was: nothing ran on Debian's defaults because nothing ran.
-      → *The 2026-10-10 update-policy readings*; ADR 0013 D1.
+      → `docs/pi-history/2026-10-10-update-policy.md`; ADR 0013 D1.
 
       What fixed it, at 00:25, is short lines that cannot wrap:
 
@@ -3063,95 +2131,6 @@ the reason the ⚠️ in *Security updates* records.
       `it enforces credentials, and this account is accepted`, and
       `scripts/pi_preflight.py` **7/7** from the laptop afterwards.
 
-## The update check's first runs
-
-**ADR 0013 D1, built under #302, and on the Pi since 2026-10-11.** `platform-updates` is a
-`Type=oneshot` running as `briefing`, fired by `platform-updates.timer` at 06:40 with
-`RandomizedDelaySec=300` and `Persistent=true`. It reads what the host still has to install and
-publishes a retained `SystemStatus` on `home/system/updates/status` every run, plus a
-`Notification` on `home/notify/telegram` **only when something is due**. It installs nothing.
-
-It took **two deploys and two runs**, and both runs are kept: the first one failed, and that
-failure is the evidence that this section's own acceptance line was worth having.
-
-- [x] **Promoted and deployed at 22:21.** `production` fb8a183 → **2f49f3f**, ten commits,
-      merge commit. The allowlist entries went in first — → *SSH and sudo on the Pi*, item 1 —
-      and `install.sh` reported `home-monitoring.target, briefing-agent.service,
-      platform-ui.service, platform-notifier.service, pi-sleep.timer, platform-updates.timer
-      and journal-archive.service installed from /srv/home_monitoring and running`.
-      `platform-updates check-config` ran inside that install and printed
-      `host pi_hardware yes, systemd yes, packages yes`, `status home/system/updates/status,
-      retained`, `alerts home/notify/telegram, only when something is due`,
-      `stale after 35 days`.
-
-      The preflight was **7/7** afterwards, with check 6 naming
-      `/srv/home_monitoring/.venv/bin/platform-updates` among the entry points `briefing` can
-      execute. ⚠️ **Before** that first install it read `6 FAIL … holds no
-      /srv/home_monitoring/.venv/bin/platform-updates`, because the console script is what the
-      install builds. A failing check 6 on the deploy that introduces a new entry point is
-      expected and is not a reason to stop; a second session reading the Pi independently saw
-      the same line.
-
-- [x] **First run, 22:26:11 — it failed**, started by hand with
-      `sudo systemctl start platform-updates.service`:
-
-      ```
-      {"error": "rpi-eeprom-update failed: Command '('rpi-eeprom-update',)' returned non-zero
-       exit status 1.", "event": "the host could not be read", "level": "error"}
-      ```
-
-      `rpi-eeprom-update` **exits 1 when a bootloader update is available** — the very condition
-      the check exists to report — and the reader treated any non-zero status as an unreadable
-      host. → *The bootloader EEPROM*, the ⚠️ on exit statuses, and #333 for the fix.
-
-      What it proved on the way down is worth as much as the fix: the failure was **loud**. A
-      retained `DEGRADED` status carrying the error, an `error` log line, exit 1, and the unit
-      left in `failed` — no comfortable zero invented, which is architecture rule 8 holding
-      under a real fault.
-
-- [x] **Promoted again and deployed at 22:33.** `production` 2f49f3f → **2f7af51**, carrying
-      #334 (the fix) and #330 (the config page, which only came along because `production` moves
-      forward from `main`). The preflight was 7/7 at 2f7af51, and the UI answered `GET /config`
-      **200** and `GET /power` **303**, which is #313 live on the host.
-
-- [x] **Second run, 22:39:56 — it worked.** `ExecMainStatus=0`, `ActiveState=inactive`,
-      `systemctl --failed` empty and `is-system-running` back to `running`:
-
-      ```
-      {"reasons": ["the bootloader is behind its release"], "detail": "18 pending, 0 security,
-       attended 1 days ago, bootloader 2025-12-08 of 2026-09-25", "event": "something is due",
-       "level": "warning"}
-      ```
-
-      And the message arrived on the phone, which is the only place that can be checked — the
-      notifier logs nothing on a successful send, so a silent success and a message that never
-      arrived look identical in the journal:
-
-      ```
-      🟠 The Pi: the bootloader is behind its release
-      updates · 20:39
-
-      the bootloader is behind its release
-      18 pending, 0 security, attended 1 days ago, bootloader 2025-12-08 of 2026-09-25
-      ```
-
-      One reason, one message. The 18 pending packages carry **0** security updates, so they
-      ride in the retained status and generate no message of their own — the split ADR 0013 D1
-      chose, working as intended on the first real reading.
-
-- [x] **The timer's first firing is Mon 2026-10-12 06:44:53** — 06:40 plus a 293-second
-      randomized delay — and `apt-daily-upgrade.timer` is at 06:43:48, so the check reads the
-      lists shortly after the unattended run has had its chance at them.
-
-Two readings that belong with this, taken the same evening:
-
-| Reading | Value |
-|---|---|
-| the UI's unit list | holds `platform-updates.timer` and `platform-updates.service` |
-| `platform-updates run` on a laptop | exits **1**, and ⚠️ **not where #302 predicted** — with no broker on the laptop it fails at the bus (`MqttError: [Errno 61] Connection refused`) **before** the capability check. The capability refusal itself is pinned by `tests/test_updates_reader.py` and `tests/test_updates_service.py`, and by `check-config` printing `packages no`; it was not observed in this run |
-| `apt list --upgradable` | 18 pending, 0 with a security candidate |
-| the bootloader | `CURRENT` 2025-12-08, `LATEST` 2026-09-25 — still issue 308's to close |
-
 ## The bootloader EEPROM
 
 **Decided in ADR 0013 D3, under #308, and not yet applied.** The EEPROM on this board is nine
@@ -3171,7 +2150,7 @@ minimum-version floor rather than a catch-up**: it compares `current` against `m
 satisfied, skips, and prints `BOOTLOADER: up to date` anyway. The unit is not at fault — a
 floor is what it is for — and ADR 0013 D3 rejects masking it for that reason. So this is a hand
 step, and `platform-updates` is what keeps it from sitting unnoticed for another nine months by
-reporting the `CURRENT`/`LATEST` pair every day. → *The 2026-10-10 update-policy readings*.
+reporting the `CURRENT`/`LATEST` pair every day. → `docs/pi-history/2026-10-10-update-policy.md`.
 
 **This one is the operator's at the board, and not over SSH.** `sudo rpi-eeprom-update` and
 `reboot` are both outside the allowlist, and more to the point a bootloader that does not come
@@ -3437,7 +2416,7 @@ Run on the Pi as `michi`, in the operator's own terminal. `scripts/pi_preflight.
       none; `dpkg -l` no longer knows `rpcbind` or `libnfsidmap1`. The preflight is **7/7**,
       `avahi-daemon`, `NetworkManager` and `ssh` are `active`, and `systemctl get-default`
       is still `graphical.target` — the boot target is #285's change, not this one. The two
-      UDP sockets that survived were named under *The 2026-10-09 audit readings*: avahi's.
+      UDP sockets that survived were named in `docs/pi-history/2026-10-09-audit.md`: avahi's.
 
 ## The boot target
 
@@ -3545,6 +2524,21 @@ opens a port on every interface is blocked rather than invisible. It accepts:
 
 `sudo systemctl disable --now nftables.service` undoes it, and with the drop-in below that
 removes only this table.
+
+**The expected listening set**, as read on 2026-10-10 after the reboot onto 6.18.50.
+⚠️ Compare `ss -tulnH` with it at every promotion: a row nobody can account for is the
+finding, as `rpcbind` and Cockpit both were. → ADR 0012 D10.
+
+| Socket | What it is | Reachable from |
+|---|---|---|
+| `0.0.0.0:22`, `[::]:22` | `sshd` | the LAN and the tailnet |
+| `0.0.0.0:5353/udp`, `*:5353/udp`, and two ephemeral UDP ports that move every boot | `avahi-daemon`, uid `101` | the LAN |
+| `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
+| `127.0.0.1:8080` | `platform-ui` | loopback only |
+| `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
+| `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
+| `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
+| `[fe80::…]:546/udp` | `NetworkManager`, DHCPv6 | link-local |
 
 ⚠️ **This section is the operator's.** `sudo nft` is not in the allowlist, so an agent can
 prepare it but not apply it. **Apply it only after the *Security updates* section is
@@ -3736,19 +2730,3 @@ protects against that.
         `iptables-nft`'s tables.
       - Port 22 was `succeeded` and port 111 `Operation timed out`. The UI answered 200,
         `tailscale ping` went direct via `:41641` in 9 ms, and the preflight was **7/7**.
-
-## Automatic deployment to the Pi
-
-**Nothing to do here, and nothing pending.** ADR 0001 D1 rejects anything whose
-purpose is to execute code on the Pi from the pipeline, so `production.yml` carries
-no install job rather than a gated one: `production` shows only the checks, and a red
-`production` still means something is actually wrong. Deploying is
-`.claude/skills/promoting-to-production/SKILL.md`, by hand, against the deployment
-checkout created above under *Raspberry Pi host* and reached as described under
-*Reaching the Pi from a laptop*.
-
-The sketch that used to stand here — a self-hosted runner, and a repository
-variable `PI_DEPLOY_ROOT` naming the deployment checkout — was deleted under #58.
-It named the same directory as `HOME_MONITORING_PI_ROOT` under a second name, and
-ADR 0001 D1 had already rejected the runner it assumed.
-

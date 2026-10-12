@@ -84,262 +84,143 @@ them cannot depend on this repo's Python being up. See #21.
 
 ## MQTT broker
 
-The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in
-#23. A broker already runs on the Pi, **it is bound to loopback**, and since 2026-10-07 it
-**enforces credentials** — see *Authentication, applied by hand on 2026-10-07*. The rest of
-this section is about the sensor nodes, which cannot reach the broker until a LAN listener
-is opened.
-They are **ESP32 / ESPHome / Zigbee class**, confirmed 2026-10-06 under #183, so they
-cannot join the tailnet and a listener on the LAN is the only way they reach the broker —
-binding `tailscale0` instead was considered and does not fit the hardware. They have
-nothing to publish to yet either: issue 187. The one step that is not about them is the
-credential `.env` carries — it is a precondition of an install rather than of the
-listener, so it has its own subsection.
+The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in #23.
 
-- [x] Confirm the broker is the only thing from the old setup still expected on the
-      Pi. Done on 2026-09-30 under #52: the `RasperyPi` units were removed, so nothing
-      else publishes under `home/system/` or `telegram/`. See *Retired from the Pi*.
-- [x] Measure what the broker listens on, rather than assuming. Done on 2026-09-30
-      under #52: `127.0.0.1:1883` and `[::1]:1883`, `/etc/mosquitto/conf.d/` holding
-      only the packaged `README`, no password file, and `mosquitto.conf` the Debian
-      default. That is the mosquitto 2.x default — no listener configured means loopback
-      only, with anonymous connections permitted, so `allow_anonymous` is in fact **on**.
-      The old `radio-listener` reached the broker from the same host, which is why
-      nobody noticed. → ADR 0002's amendment, #57.
-- [x] Re-measure it rather than citing the box above, which is what #183 asked for.
-      Done on 2026-10-06, and nothing has moved: the same two loopback listeners,
-      `conf.d` still holding only the packaged `README`, and only the package's
-      `.example` files where a `passwd` and an `acl` would be. mosquitto is 2.0.21-1 and
-      `dpkg -V mosquitto` is **silent**, so `mosquitto.conf` is the Debian default and
-      provably unedited — conffiles included, which is the part `ls` cannot tell you.
-      `ss -tnp | grep 1883` shows a client connected over `[::1]` while no password file
-      exists: the platform's own services, connecting anonymously. That is the
-      measurement the inference above was standing in for.
-- [x] Read it with the command rather than from `/etc`, which is what #183 built.
-      `check-broker` is not on the Pi until the next promotion, so this run is from the
-      laptop through an SSH local forward — the Pi's broker is loopback-bound and that is
-      the whole point. Done on 2026-10-06:
-      ```
-      $ ssh -f -N -L 18830:127.0.0.1:1883 rp5
-      $ MQTT_PORT=18830 uv run python -m home_platform.bus check-broker
-      profile     development
-      broker      localhost:18830
-      credential  none, and this profile allows an anonymous broker
-      anonymous   accepted
-      verdict     it accepts anonymous clients, so it enforces nothing
-      $ echo $?
-      0
-      ```
-      The forward changed nothing on the Pi: one anonymous CONNECT and DISCONNECT, no
-      publish and no subscribe. `credential none` is the laptop having no `.env`, not the
-      Pi having none — and it did not need one, because an **accepted anonymous
-      connection settles the verdict by itself**. That is the state the listener section
-      below starts from, and after it the same command has to print `it enforces
-      credentials, and this account is accepted`.
+**State.** mosquitto `2.0.21-1` from `trixie/main`, `mosquitto.conf` the Debian default and
+unedited (`dpkg -V mosquitto` is silent). It **enforces credentials** and is **bound to
+loopback**: `127.0.0.1:1883` and `[::1]:1883`, no `listener` line, no `/etc/mosquitto/acl`.
+Nothing but this platform publishes to it. The sensor nodes are ESP32 / ESPHome / Zigbee
+class (#183), cannot join the tailnet, and reach the broker only once the LAN listener below
+is opened.
+
+**Verify.** On the Pi, `check-broker` asks the broker rather than `/etc`, and needs no
+`mosquitto-clients`:
+
+```bash
+cd /srv/home_monitoring
+HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+```
+
+`as platform accepted`, `anonymous refused`, `verdict it enforces credentials, and this account
+is accepted`, exit `0`. **Only the anonymous refusal proves enforcement**: a broker with
+`allow_anonymous true` accepts a credential and ignores it. Exit `1` is the account refused,
+which is every platform service locked out, loopback included.
+
+→ `docs/pi-history/mqtt-broker.md` for the record.
 
 ### The credential every platform service carries
 
-**Before the next promotion, not with the listener.** Under the production profile
-`deploy/systemd/install.sh` refuses to install while `MQTT_USERNAME` / `MQTT_PASSWORD` are
-missing from `.env`, and refuses one without the other in every profile (#103). The check
-is offline: it reads `.env` and never connects, so it says the credential is *configured*,
-never that the broker would accept it.
+**State.** `/srv/home_monitoring/.env` holds `MQTT_USERNAME=platform` and its `MQTT_PASSWORD`,
+the same account `mosquitto_passwd` created below. Under the production profile `install.sh`
+refuses to install while either is missing, and refuses one without the other in every
+profile (#103). That check is offline: it says the credential is *configured*, never that the
+broker accepts it. `check-broker` above is what says that.
 
-- [x] Put the platform account in `.env` as `MQTT_USERNAME` / `MQTT_PASSWORD`. Done on
-      2026-10-01: account `platform` in `/srv/home_monitoring/.env`, accepted by the install
-      that promoted 8118395. ⚠️ **This box read `[x]` for an hour while it was false.** The
-      evidence was "both keys are present", measured by key name — and both were present with
-      nothing after the `=`, copied from `.env.example` and never filled. `broker_settings()`
-      reads values with `if value:` after `dotenv_values()`, which strips quotes, so an empty
-      value and a missing key are the same thing to it and `MQTT_USERNAME=""` is empty too.
-      A key-name check cannot answer this; **this** can, and prints a count rather than a
-      value:
-      ```bash
-      /srv/home_monitoring/.venv/bin/python -c 'from dotenv import dotenv_values as d; v=d("/srv/home_monitoring/.env"); print(sum(1 for k in ("MQTT_USERNAME","MQTT_PASSWORD") if v.get(k)))'
-      ```
-      `2` is the pass. It printed `0` before the first deploy of 8118395, which is how the
-      false `[x]` was caught — by the install refusing, exactly as #103 intended. A matching
-      broker account exists since 2026-10-07; the next subsection is how it was made.
-- [x] Use that same account name when `mosquitto_passwd` creates it below, and change
-      `.env` in the same sitting if the password chosen there differs. The two halves of
-      one account live in two files, and nothing reconciles them automatically. Done on
-      2026-10-07 by reading the password out of `.env` rather than choosing one, so the two
-      halves cannot disagree — the next subsection has the command.
-- [x] Keep both keys in `.env` through *SSH and sudo on the Pi* — that section deploys
-      three times while blanket passwordless `sudo` is being removed, and an install that
-      stops here fails for a missing credential rather than for the allowlist being wrong,
-      which is a confusing way to find out either one. That section was applied on
-      2026-10-06 with all three deploys completing, and `check-broker` accepted the account
-      on 2026-10-07 and again on 2026-10-09.
+⚠️ An empty value is a missing value: `MQTT_USERNAME=""` copied from `.env.example` passes a
+key-name check. Count filled values, never print them:
 
-Setting the credential this far ahead was free, which is the whole reason it went first:
-with `allow_anonymous true` and no password file, mosquitto accepted a client that offered
-credentials and ignored them. The pair sat unused in `.env` from 2026-10-01 until the
-account existed on 2026-10-07, so the platform never had to gain a credential and lose the
-broker in the same minute.
-`uv run python -m home_platform.bus check-config` prints what is configured, and never a
-password. `check-broker` is the one that asks the broker instead of `.env`, and it is how
-the verification step below is read — it needs no `mosquitto-clients`, which this Pi does
-not have.
+```bash
+/srv/home_monitoring/.venv/bin/python -c 'from dotenv import dotenv_values as d; v=d("/srv/home_monitoring/.env"); print(sum(1 for k in ("MQTT_USERNAME","MQTT_PASSWORD") if v.get(k)))'
+```
 
-### Authentication, applied by hand on 2026-10-07
+`2` is the pass.
 
-The broker **enforces credentials**, and **the listener is still closed** — it remains bound
-to `127.0.0.1:1883` and `[::1]:1883`. ADR 0002 D8 bundles the credential, the ACL and the
-listener into "one console change"; this sitting deliberately took the first half alone,
-which is the direction D8 exists to protect. It forbids a broker that listens before it
-authenticates, not one that authenticates before it listens. → ADR 0002 D8, *Split under
-issue 205*.
+⚠️ The two halves of the account live in two files and nothing reconciles them. Change the
+broker's password and `.env` in the same sitting, or every platform service is locked out.
 
-- [x] Create the `platform` account. `-b` takes the password as an argument, which is how it
-      comes out of `.env` without being retyped:
-      ```
-      PW=$(grep -m1 '^MQTT_PASSWORD=' /srv/home_monitoring/.env | cut -d= -f2-)
-      echo ${#PW}
-      sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "$PW"
-      unset PW
-      ```
-      ⚠️ **Read that length before running `mosquitto_passwd`, and stop if it is not what
-      `check-config` reports.** `-b` accepts an empty password without complaint and writes
-      a valid-looking 122-byte entry, so a command substitution that fails silently creates
-      an account that refuses every client. That is what happened on the first attempt: a
-      long `python -c` one-liner broke on a line wrap with `IndentationError`, its stdout
-      was empty, and `mosquitto_passwd` took `""` without a word. Nothing in `/etc` looked
-      wrong afterwards. `check-broker` is what found it, and keeping each command on one
-      short line is what avoids it.
-- [x] Let the broker read the file, which `mosquitto_passwd` creates `0600 root:root`:
-      ```
-      sudo chown root:mosquitto /etc/mosquitto/passwd
-      sudo chmod 640 /etc/mosquitto/passwd
-      ```
-      ⚠️ The next `sudo mosquitto_passwd` then warns `File /etc/mosquitto/passwd group is not
-      root. Future versions will refuse to load this file`. **Do not answer it with
-      `chown root:root`** — that takes the read away from the broker and it stops loading the
-      file. `root:mosquitto 0640` is correct for 2.0.21; *The password file's ownership* below
-      is why, and what changes when a mosquitto that enforces the check arrives.
-- [x] Turn authentication on **without a listener**. The file is `auth.conf`, not the
-      `lan.conf` below — that name belongs to the step that opens the port:
-      ```
-      sudo sh -c 'printf "allow_anonymous false\npassword_file /etc/mosquitto/passwd\n" > /etc/mosquitto/conf.d/auth.conf'
-      sudo systemctl restart mosquitto
-      ```
-      Two lines and no `listener`, so mosquitto keeps its default loopback binding while
-      `allow_anonymous false` now applies to it. Deliberately no `acl_file`: an ACL with no
-      `platform` rule in it denies this platform's own services everything, so it waits for
-      the sensor accounts below. A heredoc was what failed here on the first attempt — it
-      left a 0-byte `auth.conf`, which is a silent no-op — so this is a `printf` on one line.
-- [x] Verify with the command rather than by reading `/etc`:
-      ```
-      $ cd /srv/home_monitoring
-      $ HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
-      profile     production
-      broker      localhost:1883
-      credential  platform, with a password of 8 characters
-      as platform accepted
-      anonymous   refused — MqttConnectError: [code:135] Not authorized
-      verdict     it enforces credentials, and this account is accepted
-      $ echo $?
-      0
-      ```
-      The same command before the sitting printed `anonymous accepted` and `it accepts
-      anonymous clients, so it enforces nothing`, and in between — with the empty-password
-      account — `as platform refused` and exit `1`.
-- [x] Confirm the services kept the bus, because `is-active` is not health.
-      `briefing-agent` never restarted. `platform-ui` restarted **six** times while the
-      account was wrong, reconnected at 21:18:47 and has logged nothing above `warning`
-      since. Its journal named the real cause every time —
-      `MqttConnectError: [code:135] Not authorized`, which is #181's fix working — and then
-      `MqttBus.start()` reported `broker at localhost:1883 did not answer`, which is wrong
-      about a broker that answered four times. That is issue 206, not a broker problem.
+`uv run python -m home_platform.bus check-config` prints what is configured, never a password.
 
-### The password file's ownership, settled under #213
+### Authentication
 
-**`/etc/mosquitto/passwd` is `root:mosquitto 0640`, and stays so while the Pi runs 2.0.x.**
-Owner `root`, so the broker cannot rewrite its own credentials; group `mosquitto`, so it can
-read them. Read from the source on 2026-10-08 rather than from the warning's wording:
+The operator's, with a password. ADR 0002 D8 bundles credential, ACL and listener into one
+change; authentication went first on its own on 2026-10-07, which D8 permits — it forbids
+listening before authenticating, not the reverse. → ADR 0002 D8, *Split under issue 205*.
 
-| Fact | Where it is |
-|---|---|
-| The check compares the file with the **calling process's** `getuid()` and `getgid()`, not with root | `mosquitto__fopen` in `lib/misc_mosq.c` at `v2.0.21`; `mosquitto_fopen` in `libcommon/file_common.c` at `v2.1.2` and on `develop` |
-| So `group is not root` came from `mosquitto_passwd` running under `sudo` — it says nothing about what the broker needs | the same function; `mosquitto_passwd` opens the file through it |
-| The broker drops to `mosquitto:mosquitto` **before** it loads `password_file`, at startup as well as on a SIGHUP reload | `src/mosquitto.c` at `v2.0.21`: `drop_privileges` at line 521, `mosquitto_security_init` at 551 |
-| `root:root` is the broken answer, and upstream has it reported under that title | eclipse-mosquitto/mosquitto#2925 |
-| Every refusal is still `#if 0` — a warning, nowhere enforced | `v2.0.21`, `v2.1.2` and `develop`, all read on 2026-10-08 |
-| The rule that will be enforced: owner **and** group equal to the user and group the broker runs as, and no world bits | 2.1.0's `ChangeLog.txt`: *"In future versions the broker will refuse to open these files"* |
-
-The arrangement that works today therefore **cannot satisfy** the enforced rule: the broker
-runs as `mosquitto`, and the rule wants a file it owns. That is the migration below, owed
-when — and only when — a mosquitto that enforces it is about to be installed.
-
-Measured on the Pi on 2026-10-08, which is why none of this is urgent:
-
-- `mosquitto` is `2.0.21-1` from `trixie/main`, and `apt-cache policy` shows the candidate
-  equal to it. `trixie-backports` carries no mosquitto, and Debian testing carries 2.1.2,
-  which still only warns.
-- `unattended-upgrades` is not installed. `apt-daily-upgrade.timer` is enabled, but without
-  that package it installs nothing, so a new mosquitto arrives only through an `apt upgrade`
-  typed by the operator. ⚠️ **Since 2026-10-10 the package is installed** (*Security
-  updates*, below), and that conclusion still holds only because its policy blacklists
-  `mosquitto`. Taking the blacklist out puts the broker back on the timer.
-- `id mosquitto` is `uid=110(mosquitto) gid=116(mosquitto) groups=116(mosquitto)`, and
-  `/etc/mosquitto` is `root:root 0755`.
-- The broker logs to `/var/log/mosquitto/mosquitto.log`, `0600 mosquitto`. Read from the
-  source, its own warning there is `owner is not mosquitto` on every start. This has not been
-  read on the Pi, because that file needs a password.
-
-- [ ] **Before every `apt upgrade` that moves `mosquitto`**, read `apt-cache policy
-      mosquitto`. If the candidate is not `2.0.x`, read that version's `ChangeLog.txt` for
-      *refuse* before installing. If the refusal is enforced there, do the migration in the
-      same sitting as the upgrade, never after it: `allow_anonymous false` means a broker
-      that cannot load the file locks every platform client out at once, loopback included.
-- [ ] **After every one**, run `check-broker` as in the box above. `as platform accepted`
-      and exit `0` is the only proof that the file still loaded. A broker that cannot open
-      it logs `Unable to open pwfile` and exits, and `Restart=on-failure` in the packaged unit
-      brings it back to the same refusal, so a moment's `is-active` proves nothing either.
-
-The migration is **not to be applied before then**: until then it only gives up the root
-ownership that stops the broker from writing to the file, and gets nothing back.
-`mosquitto_passwd` writes `passwd.backup.XXXXXX` into the file's own directory, which is
-`root:root` here, so a mosquitto-owned file needs a mosquitto-owned directory to be editable
-as `mosquitto`:
+**State.** `/etc/mosquitto/passwd` holds the `platform` account, `root:mosquitto 0640`.
+`/etc/mosquitto/conf.d/auth.conf` holds exactly:
 
 ```
+allow_anonymous false
+password_file /etc/mosquitto/passwd
+```
+
+**Reproduce.**
+
+```bash
+PW=$(grep -m1 '^MQTT_PASSWORD=' /srv/home_monitoring/.env | cut -d= -f2-)
+echo ${#PW}
+sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "$PW"
+unset PW
+sudo chown root:mosquitto /etc/mosquitto/passwd
+sudo chmod 640 /etc/mosquitto/passwd
+sudo sh -c 'printf "allow_anonymous false\npassword_file /etc/mosquitto/passwd\n" > /etc/mosquitto/conf.d/auth.conf'
+sudo systemctl restart mosquitto
+```
+
+⚠️ Read the printed length before `mosquitto_passwd`, and stop if it is not what `check-config`
+reports. `-b` takes an empty password silently and writes a valid-looking entry that refuses
+every client.
+
+⚠️ Short lines only, never a heredoc or a long one-liner: a wrapped paste once fed `-b` an
+empty string, and a heredoc once left a 0-byte `auth.conf`.
+
+⚠️ `mosquitto_passwd` then warns `group is not root`. **Never answer it with
+`chown root:root`**: that takes the read away from the broker. → *The password file's
+ownership* below.
+
+⚠️ No `acl_file` here: an ACL with no `platform` rule denies the platform's own services
+everything. It goes on with the listener.
+
+**Verify.** `check-broker`, as above, then `systemctl show -p NRestarts` on the platform units:
+`is-active` is not health.
+
+**Undo.** `sudo rm /etc/mosquitto/conf.d/auth.conf && sudo systemctl restart mosquitto`.
+
+### The password file's ownership
+
+**State.** `root:mosquitto 0640` is correct while the Pi runs 2.0.x, settled under #213 from
+the source rather than the warning's wording. The broker drops to `mosquitto` before it loads
+`password_file`, so it needs the group read; owner `root` keeps it from rewriting its own
+credentials. Every refusal upstream is still `#if 0`, a warning only, through 2.1.2.
+`root:root` is the known broken answer (eclipse-mosquitto/mosquitto#2925).
+
+The rule a future mosquitto will enforce — owner **and** group equal to the broker's user, no
+world bits — cannot be met by this arrangement. The `unattended-upgrades` policy blacklists
+`mosquitto` (*Security updates*), so a new one arrives only through an attended upgrade.
+
+- [ ] **Before every `apt upgrade` that moves `mosquitto`**, read `apt-cache policy
+      mosquitto`. If the candidate is not `2.0.x`, read its `ChangeLog.txt` for *refuse*. If the
+      refusal is enforced, do the migration below in the same sitting as the upgrade, never
+      after: `allow_anonymous false` means a broker that cannot load the file locks out every
+      client, loopback included.
+- [ ] **After every one**, run `check-broker`. `as platform accepted` and exit `0` is the only
+      proof the file loaded; `Restart=on-failure` makes a moment's `is-active` meaningless.
+
+**The migration**, owed only then — before it, it gives up the root ownership and gains nothing:
+
+```bash
 sudo install -d -o mosquitto -g mosquitto -m 0700 /etc/mosquitto/auth
 sudo install -o mosquitto -g mosquitto -m 0600 /etc/mosquitto/passwd /etc/mosquitto/auth/passwd
 sudo -u mosquitto mosquitto_passwd -b /etc/mosquitto/auth/passwd <user> "<password>"
 ```
 
-followed by `password_file /etc/mosquitto/auth/passwd` in `auth.conf`, a restart and
-`check-broker`. **Copy the file. Do not symlink it**: 2.1 opens it with `O_NOFOLLOW`. 2.1
-also deprecates `password_file` in favour of the password-file plugin, so the same sitting
-reads whether that option still exists. `/etc/mosquitto/acl` falls under the same check and
+Then `password_file /etc/mosquitto/auth/passwd` in `auth.conf`, a restart and `check-broker`.
+⚠️ Copy the file, never symlink it: 2.1 opens it with `O_NOFOLLOW`. 2.1 also deprecates
+`password_file` for a plugin, so read whether the option still exists. `/etc/mosquitto/acl`
 takes the same ownership.
 
 ### Opening the listener to the LAN
 
-Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (decided
-2026-10-01 under #57). ⚠️ **The listener is what makes `home/notify/telegram` reachable
-from anything on the LAN**, so every step here goes on *before* it, in one sitting. A
-broker that listens before it authenticates is an unauthenticated remote trigger for the
-one component whose entire job is to be trusted.
+Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (#57). Nothing to
+publish to yet: issue 187. ⚠️ **The listener makes `home/notify/telegram` reachable from the
+LAN**, so every step here goes on before it, in one sitting.
 
-- [ ] Create a broker user per sensor node —
-      `sudo mosquitto_passwd -b /etc/mosquitto/passwd sensor-<name> "<password>"`, without
-      `-c`, which would truncate the file and take the `platform` account with it. That
-      account itself is **done**: see *Authentication, applied by hand on 2026-10-07* above,
-      which is also where the empty-password trap and the file's ownership are written down.
-- [ ] Write `/etc/mosquitto/acl` so accounts are confined to their own subtrees. One
-      `platform` account covers every platform service, so a new one — `platform-ui` under
-      #60 — needs no account and no rule of its own: it connects as `platform` and its two
-      topics, `home/system/platform-ui/status` and the `home/system/+/status` it subscribes
-      to, are inside `home/system/#` already. The client identifier is per service; the
-      broker account is not.
-
-      A sensor account is confined to the **exact topics its node publishes**, one
-      `topic write` line each, never to a subtree: a node carrying a thermometer has no
-      business publishing energy. One reading is one topic, so a device that measures two
-      quantities gets two lines. The five topics that exist are the ones `contracts.py`
-      defines, and nothing else is on the bus:
+- [ ] Create a broker user per sensor node, **without `-c`**, which truncates the file and the
+      `platform` account with it:
+      `sudo mosquitto_passwd -b /etc/mosquitto/passwd sensor-<name> "<password>"`
+- [ ] Write `/etc/mosquitto/acl`. The one `platform` account covers every platform service; a
+      sensor account gets one `topic write` line per topic its node publishes, never a subtree.
+      The five reading topics are the ones `contracts.py` defines:
       ```
       home/<room>/<device>/temperature
       home/<room>/<device>/humidity
@@ -357,56 +238,23 @@ one component whose entire job is to be trusted.
       topic write home/kitchen/dht22/temperature
       topic write home/kitchen/dht22/humidity
       ```
-      `topic read home/#` is what lets a platform subscriber hear a node at all: a reading
-      is outside both `home/system/#` and `home/notify/#`, so without that line the platform
-      would be authorised to send alerts and not to read a thermometer. The platform writes
-      only its own two subtrees and reads everything; a node writes its own topics and reads
-      nothing. ⚠️ **A sensor account that gains a `read` rule changes the threat model** —
-      it could subscribe to `home/notify/telegram` and learn what the Pi reports — so an
-      actuated node, a relay or a valve, is a decision rather than a line to add here.
-      → ADR 0014, D1 and D5.
-      Then give it the password file's ownership, `root:mosquitto 0640` — the broker opens it
-      through the same check. → *The password file's ownership, settled under #213*.
-- [ ] **Lengthen the `platform` password, in this same sitting.** Measured on 2026-10-09
-      under #195: it is **8 characters**. On loopback that is unreachable by anything not
-      already on the host; the `listener` line is what turns it into a LAN-guessable
-      secret, which is why it belongs here and not in its own issue.
-      `sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "<new password>"` — without
-      `-c`, which would truncate the file — then update `MQTT_USERNAME` / `MQTT_PASSWORD`
-      in `.env` and confirm with `check-broker` **before** `lan.conf` goes on. ⚠️ Changing
-      it without updating `.env` locks every platform service out, loopback included.
-      → ADR 0012 D6.
-- [ ] Write `/etc/mosquitto/conf.d/lan.conf`. Only this step takes the broker off
-      loopback, and it is deliberately the last one. `allow_anonymous false` and
-      `password_file` are already in `auth.conf`, so this file adds the two that are not:
+      `topic read home/#` is what lets the platform hear a reading at all. ⚠️ A sensor account
+      that gains a `read` rule could subscribe to `home/notify/telegram`, so an actuated node is
+      a decision, not a line. → ADR 0014, D1 and D5. The file takes the password file's
+      ownership, `root:mosquitto 0640`.
+- [ ] **Lengthen the `platform` password**, in this sitting: it is 8 characters, harmless on
+      loopback and LAN-guessable behind a listener. `mosquitto_passwd -b` without `-c`, then
+      `.env`, then `check-broker` **before** `lan.conf`. → ADR 0012 D6.
+- [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last:
       ```
       listener 1883
       acl_file /etc/mosquitto/acl
       ```
-      ⚠️ `listener 1883` with no address binds every interface, loopback included. Do
-      **not** narrow it to the LAN address alone — the platform services connect to
-      `localhost`, which would then need a second `listener 1883 127.0.0.1` beside it.
-- [ ] Restart mosquitto and verify all three, because a rule nobody tested is a rule
-      that is not there: `ss -tln | grep 1883` shows the LAN address, an anonymous
-      connection is **refused**, and a sensor account is **refused** on
-      `home/notify/telegram`. The middle one is
-      `/srv/home_monitoring/.venv/bin/python -m home_platform.bus check-broker`, which
-      has to print **it enforces credentials, and this account is accepted** and exit
-      `0`. Read it before the other two: it connects twice, as the account in `.env` and
-      anonymously, and **only the anonymous refusal proves anything** — a broker with
-      `allow_anonymous true` accepts the credential and ignores it, so a working
-      connection is not evidence. Exit `1` is this account refused, which is every
-      platform service locked out, loopback included. Plain `ss -tlnp` asks for a
-      password now that `sudo` is an allowlist; `ss -tln` lists the ports and omits the
-      process names. The third check is the one that still needs
-      `sudo apt install mosquitto-clients` — an *Ask*, recorded here when it is run.
-- [x] Confirm `MQTT_USERNAME` / `MQTT_PASSWORD` in `.env` are the account
-      `mosquitto_passwd` created. Done on 2026-10-07, in the sitting above rather than in
-      this one: `allow_anonymous false` applies to loopback clients too, so the services
-      stopped connecting the moment that file landed, and a credential that was merely
-      *present* stopped being enough — from there on it had to be *right*. The install-time
-      check cannot tell the difference, because it never connects; `check-broker` is what
-      can, and it reported `as platform refused` until the account was fixed.
+      ⚠️ `listener 1883` with no address binds every interface, loopback included. Do not
+      narrow it to the LAN address: the platform connects to `localhost`.
+- [ ] Restart mosquitto and verify all three: `ss -tln | grep 1883` shows the LAN address,
+      `check-broker` passes as above, and a sensor account is **refused** on
+      `home/notify/telegram`. The last needs `sudo apt install mosquitto-clients`, an Ask.
 
 ## journald settings for the log views
 

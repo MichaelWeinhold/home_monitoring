@@ -1,0 +1,129 @@
+import asyncio
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Final
+
+from home_platform.bus.contracts import (
+    Notification,
+    ServiceState,
+    telegram_notification,
+)
+from home_platform.bus.port import Bus
+from home_platform.bus.topics import BusError
+from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.journal.follow import following
+from home_platform.journal.records import Entry, JournalError
+from home_platform.logging import get_logger
+from home_platform.notify.rules import Rules, loaded
+from home_platform.presence import announce
+from home_platform.profile import Profile
+from home_platform.sentinel.state import ResumeError, booted, resumed, write
+from home_platform.sentinel.watch import SERVICE, Levels, Watcher
+
+INTERVAL: Final = 30.0
+
+log: Final = get_logger("home_platform.sentinel")
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def detail_of(rules: Rules) -> str:
+    if not rules.allowed:
+        return "nothing is allowed to notify"
+    return f"watching the journal at {rules.level.name.lower()} and worse"
+
+
+@dataclass(slots=True)
+class Sentinel:
+    bus: Bus
+    profile: Profile
+    rules: Path
+    resume: Path
+    watcher: Watcher = field(default_factory=Watcher)
+    clock: Callable[[], datetime] = now_utc
+    interval: float = INTERVAL
+
+    async def run(self, stop: asyncio.Event, started: Callable[[], None] = lambda: None) -> None:
+        require(Capability.SYSTEMD, self.profile)
+        boot = booted()
+        while not stop.is_set():
+            current = loaded(self.rules)
+            await self._announce(ServiceState.ONLINE, detail_of(current))
+            try:
+                await self._watch(current, boot, stop, started)
+            except (BusError, JournalError, CapabilityError, ResumeError) as error:
+                log.error("the journal watch stopped", reason=str(error))
+                await self._announce(ServiceState.DEGRADED, str(error))
+                await self._pause(stop)
+
+    async def _watch(
+        self,
+        current: Rules,
+        boot: str,
+        stop: asyncio.Event,
+        started: Callable[[], None],
+    ) -> None:
+        batches: asyncio.Queue[list[Entry] | None] = asyncio.Queue()
+        reading = asyncio.create_task(self._pump(current, boot, batches, started))
+        try:
+            while not stop.is_set():
+                batch = await self._next(batches)
+                if batch is None:
+                    await reading
+                    log.info("journalctl ended, so the watch starts again")
+                    await self._pause(stop)
+                    return
+                for record in batch:
+                    await self._record(record, current)
+                await self._publish(self.watcher.due(self.clock()))
+                if loaded(self.rules) != current:
+                    log.info("the notification rules changed, so the watch restarts")
+                    return
+        finally:
+            reading.cancel()
+            with suppress(asyncio.CancelledError):
+                await reading
+
+    async def _pump(
+        self,
+        current: Rules,
+        boot: str,
+        batches: asyncio.Queue[list[Entry] | None],
+        started: Callable[[], None],
+    ) -> None:
+        after = resumed(self.resume, boot)
+        extra = (f"--after-cursor={after}",) if after else ()
+        try:
+            async for batch in following(Levels(current.level), *extra, started=started):
+                await batches.put(batch)
+        finally:
+            batches.put_nowait(None)
+
+    async def _next(self, batches: asyncio.Queue[list[Entry] | None]) -> list[Entry] | None:
+        try:
+            return await asyncio.wait_for(batches.get(), self.interval)
+        except TimeoutError:
+            return []
+
+    async def _record(self, record: Entry, current: Rules) -> None:
+        if current.notifies(record.priority):
+            await self._publish(self.watcher.observe(record, self.clock()))
+        write(self.resume, record.cursor)
+
+    async def _publish(self, messages: list[Notification]) -> None:
+        for message in messages:
+            await self.bus.publish(telegram_notification(), message)
+            log.warning("the journal reported a fault", title=message.title)
+
+    async def _announce(self, state: ServiceState, detail: str) -> None:
+        with suppress(BusError):
+            await announce(self.bus, SERVICE, state, detail)
+
+    async def _pause(self, stop: asyncio.Event) -> None:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), self.interval)

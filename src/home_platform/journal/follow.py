@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import suppress
 from typing import Final, Protocol
 
@@ -46,9 +46,13 @@ async def spawn(
 
 
 async def following(
-    chosen: Selection, *extra: str, files: tuple[str, ...] = BOOT
+    chosen: Selection,
+    *extra: str,
+    files: tuple[str, ...] = BOOT,
+    started: Callable[[], None] = lambda: None,
 ) -> AsyncGenerator[list[Entry], None]:
     process = await spawn(chosen, "--follow", *extra, files=files)
+    started()
     queue: asyncio.Queue[Entry | None] = asyncio.Queue(BACKLOG)
     reading = asyncio.create_task(pump(process, queue))
     try:

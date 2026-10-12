@@ -24,6 +24,7 @@ INSTALLED = (
     "briefing-agent.service",
     "platform-ui.service",
     "platform-notifier.service",
+    "platform-sentinel.service",
     "pi-sleep.service",
     "pi-sleep.timer",
     "platform-updates.service",

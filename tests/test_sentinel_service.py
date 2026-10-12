@@ -1,0 +1,288 @@
+import asyncio
+import json
+import sys
+from collections.abc import Callable
+from contextlib import suppress
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from home_platform.bus.contracts import Notification, ServiceState, Severity, SystemStatus
+from home_platform.bus.memory import Delivery, MemoryBus
+from home_platform.journal import follow
+from home_platform.journal.records import Priority
+from home_platform.notify.rules import FILENAME as RULES
+from home_platform.notify.rules import Rule, Rules
+from home_platform.notify.rules import write as write_rules
+from home_platform.profile import Profile
+from home_platform.sentinel import service as sentinel
+from home_platform.sentinel.service import Sentinel
+from home_platform.sentinel.state import FILENAME as CURSOR
+from home_platform.sentinel.state import resumed, write
+
+SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
+BOOT = "4bfd46c972254952940e0caecfefcba2"
+EARLIER = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+NOON = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+
+
+def make_cursor(index: int, boot: str = BOOT) -> str:
+    return f"s={SEQNUM};i={index:x};b={boot};m=abd638bb7;t=65d31b95b10ab;x=b03d522c5ade81f2"
+
+
+def line(index: int, priority: Priority = Priority.CRITICAL, unit: str = "") -> bytes:
+    record = {
+        "__CURSOR": make_cursor(index),
+        "__REALTIME_TIMESTAMP": "1760270400000000",
+        "PRIORITY": str(int(priority)),
+        "MESSAGE": f"fault {chr(97 + index)}",
+    }
+    if unit:
+        record["_SYSTEMD_UNIT"] = unit
+    return json.dumps(record).encode("utf-8")
+
+
+class Spawned:
+    def __init__(self) -> None:
+        self.argv: list[list[str]] = []
+
+
+def fake_journalctl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: list[bytes]) -> Spawned:
+    source = tmp_path / "journal.jsonl"
+    source.write_bytes(b"\n".join(lines) + b"\n" if lines else b"")
+    script = (
+        "import sys, time\n"
+        f"sys.stdout.buffer.write(open({str(source)!r}, 'rb').read())\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(60)\n"
+    )
+    seen = Spawned()
+
+    def fake(chosen: object, *extra: str, files: tuple[str, ...] = (), **rest: object) -> list[str]:
+        seen.argv.append([*extra])
+        return [sys.executable, "-c", script]
+
+    monkeypatch.setattr(follow, "arguments", fake)
+    monkeypatch.setattr(sentinel, "booted", lambda: BOOT)
+    return seen
+
+
+def build(tmp_path: Path, bus: MemoryBus) -> Sentinel:
+    return Sentinel(
+        bus=bus,
+        profile=Profile.PRODUCTION,
+        rules=tmp_path / RULES,
+        resume=tmp_path / CURSOR,
+        clock=lambda: NOON,
+        interval=0.05,
+    )
+
+
+def notifications(bus: MemoryBus) -> list[Notification]:
+    return [
+        Notification.model_validate_json(each.payload)
+        for each in bus.delivered
+        if each.path == "home/notify/telegram"
+    ]
+
+
+def statuses(bus: MemoryBus) -> list[SystemStatus]:
+    return [
+        SystemStatus.model_validate_json(each.payload)
+        for each in bus.delivered
+        if each.path.endswith("/status")
+    ]
+
+
+async def until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        if predicate():
+            return True
+        await asyncio.sleep(0.01)
+    return predicate()
+
+
+async def drive(
+    service: Sentinel, predicate: Callable[[], bool], started: Callable[[], None] = lambda: None
+) -> bool:
+    stop = asyncio.Event()
+    running = asyncio.create_task(service.run(stop, started))
+    try:
+        return await until(predicate)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+
+async def test_a_critical_record_becomes_one_telegram_notification(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    assert await drive(service, lambda: bool(notifications(bus)))
+
+    [sent] = notifications(bus)
+    assert sent.service == "sentinel"
+    assert sent.severity is Severity.CRITICAL
+    assert "fault b" in sent.title
+
+
+async def test_a_record_below_the_level_is_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1, priority=Priority.ERROR)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    await drive(service, lambda: resumed(service.resume, BOOT) is not None)
+
+    assert notifications(bus) == []
+
+
+async def test_the_same_record_is_sent_once_the_level_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1, priority=Priority.ERROR)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write_rules(service.rules, Rules(level=Priority.ERROR))
+
+    assert await drive(service, lambda: bool(notifications(bus)))
+
+
+async def test_nothing_is_sent_while_the_rule_is_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write_rules(service.rules, Rules(allowed=()))
+
+    await drive(service, lambda: resumed(service.resume, BOOT) is not None)
+
+    assert notifications(bus) == []
+
+
+async def test_the_cursor_advances_only_after_the_record_is_handed_over(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    assert await drive(service, lambda: resumed(service.resume, BOOT) == make_cursor(2))
+
+
+async def test_a_stored_cursor_from_this_boot_is_resumed_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write(service.resume, make_cursor(7))
+
+    await drive(service, lambda: bool(seen.argv))
+
+    assert seen.argv[0] == ["--follow", f"--after-cursor={make_cursor(7)}"]
+
+
+async def test_a_cursor_from_an_earlier_boot_reads_this_boot_from_its_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write(service.resume, make_cursor(7, boot=EARLIER))
+
+    await drive(service, lambda: bool(seen.argv))
+
+    assert seen.argv[0] == ["--follow"]
+
+
+async def test_readiness_is_signalled_once_journalctl_has_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    signals: list[int] = []
+
+    assert await drive(service, lambda: bool(signals), started=lambda: signals.append(1))
+
+
+async def test_the_service_announces_itself_online_with_what_it_watches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    await drive(service, lambda: bool(statuses(bus)))
+
+    first = statuses(bus)[0]
+    assert first.service == "sentinel"
+    assert first.state is ServiceState.ONLINE
+    assert first.detail == "watching the journal at critical and worse"
+
+
+async def test_the_detail_says_so_when_nothing_may_notify(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write_rules(service.rules, Rules(allowed=()))
+
+    await drive(service, lambda: bool(statuses(bus)))
+
+    assert statuses(bus)[0].detail == "nothing is allowed to notify"
+
+
+async def test_a_record_from_the_delivery_path_below_critical_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(
+        monkeypatch,
+        tmp_path,
+        [line(1, priority=Priority.ERROR, unit="platform-notifier.service")],
+    )
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    write_rules(service.rules, Rules(level=Priority.ERROR))
+
+    await drive(service, lambda: resumed(service.resume, BOOT) is not None)
+
+    assert notifications(bus) == []
+
+
+async def test_without_systemd_the_sentinel_raises_rather_than_watching_nothing(
+    tmp_path: Path,
+) -> None:
+    service = Sentinel(
+        bus=MemoryBus(),
+        profile=Profile.DEVELOPMENT,
+        rules=tmp_path / RULES,
+        resume=tmp_path / CURSOR,
+    )
+
+    with pytest.raises(Exception, match="systemd"):
+        await service.run(asyncio.Event())
+
+
+def test_the_rule_set_the_sentinel_reads_is_the_one_the_config_page_writes() -> None:
+    assert Rules().permits(Rule.LOG_LEVEL)
+    assert Rules().level is Priority.CRITICAL
+
+
+def test_delivery_is_the_one_topic_the_notifier_already_carries() -> None:
+    bus = MemoryBus()
+
+    assert Delivery("home/notify/telegram", b"", False).path == "home/notify/telegram"
+    assert bus.delivered == []

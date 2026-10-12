@@ -621,6 +621,9 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-notifier.service \
     /etc/systemd/system/platform-notifier.service, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-sentinel.service \
+    /etc/systemd/system/platform-sentinel.service, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -657,6 +660,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-notifier.service, \
     /usr/bin/systemctl stop platform-notifier.service, \
     /usr/bin/systemctl restart platform-notifier.service, \
+    /usr/bin/systemctl enable platform-sentinel.service, \
+    /usr/bin/systemctl reenable platform-sentinel.service, \
+    /usr/bin/systemctl disable platform-sentinel.service, \
+    /usr/bin/systemctl start platform-sentinel.service, \
+    /usr/bin/systemctl stop platform-sentinel.service, \
+    /usr/bin/systemctl restart platform-sentinel.service, \
     /usr/bin/systemctl enable pi-sleep.timer, \
     /usr/bin/systemctl reenable pi-sleep.timer, \
     /usr/bin/systemctl disable pi-sleep.timer, \

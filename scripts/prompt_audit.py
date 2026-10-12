@@ -132,7 +132,16 @@ def bundled_skills_off(root: Path) -> None:
 
 def report(run: Runner, root: Path) -> str:
     result = run(
-        [CLAUDE, "-p", PROMPT, "--allowed-tools", ",".join(ALLOWED_TOOLS)],
+        [
+            CLAUDE,
+            "-p",
+            PROMPT,
+            "--tools",
+            ",".join(ALLOWED_TOOLS),
+            "--allowed-tools",
+            ",".join(ALLOWED_TOOLS),
+            "--strict-mcp-config",
+        ],
         AUDIT_TIMEOUT,
         root,
     )

@@ -46,7 +46,9 @@ directly; it only ever moves forward from `main`.
 
    Exit `0` means the audit ran: the report proposes edits and applies none, and
    the tools it was given can only read, so nothing it suggested has already
-   happened. Taking a proposal is an ordinary issue and branch, not part of the
+   happened — `--tools` makes `Read`, `Glob`, `Grep` and `Skill` the only ones
+   that exist and `--strict-mcp-config` loads no connector, where
+   `--allowed-tools` alone approves those four and restricts nothing. Taking a proposal is an ordinary issue and branch, not part of the
    promotion. Exit `3` means it could not run at all — `claude` absent, below
    v2.1.283, the bundled `claude-api` skill disabled, or an answer under ten
    lines, which is the command describing its own absence rather than a report —

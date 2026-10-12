@@ -23,7 +23,7 @@ from prompt_audit import (
 
 VERSION = "2.1.285 (Claude Code)\n"
 REPORT = "# Prompt audit\n\n" + "\n".join(f"| {n} | a finding |" for n in range(SHORTEST_REPORT))
-WRITERS = ("Edit", "Write", "Bash", "NotebookEdit", "Task")
+WRITERS = ("Edit", "Write", "Bash", "NotebookEdit", "Task", "Agent", "SendMessage")
 
 
 class Claude:
@@ -53,14 +53,16 @@ def test_the_report_is_printed_and_findings_are_not_graded(
     assert REPORT in capsys.readouterr().out
 
 
-def test_the_audit_is_given_tools_that_cannot_write(tmp_path: Path) -> None:
+def test_the_audit_has_only_read_tools_and_no_mcp_servers(tmp_path: Path) -> None:
     run = Claude(VERSION, REPORT)
     main(["prompt_audit.py", str(tmp_path)], run)
     argv = run.calls[-1]
     assert argv[:3] == [CLAUDE, "-p", "/doctor prompt-audit"]
+    assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep,Skill"
     assert argv[argv.index("--allowed-tools") + 1] == "Read,Glob,Grep,Skill"
+    assert "--strict-mcp-config" in argv
+    assert "--mcp-config" not in argv
     assert set(ALLOWED_TOOLS).isdisjoint(WRITERS)
-    assert not any(writer in argv for writer in WRITERS)
 
 
 def test_it_runs_where_the_instruction_files_are(tmp_path: Path) -> None:

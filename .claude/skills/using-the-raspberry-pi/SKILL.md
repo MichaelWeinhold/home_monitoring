@@ -1,6 +1,6 @@
 ---
 name: using-the-raspberry-pi
-description: How an agent reaches the Raspberry Pi over SSH — run scripts/pi_preflight.py first, observe freely, change only through the deploy path, never print a secret, reach it over the tailnet when mDNS does not resolve, and say plainly when it cannot be reached at all. Use whenever something on the Pi needs looking at or changing.
+description: How an agent reaches the Raspberry Pi over SSH — run scripts/pi_preflight.py first, observe freely, change only through the deploy path, never print a secret, reach it over the tailnet when mDNS does not resolve, say plainly when it cannot be reached at all, and run the end-to-end sleep test. Use whenever something on the Pi needs looking at or changing.
 ---
 
 # Reaching the Pi
@@ -185,6 +185,73 @@ Two preconditions, neither of which this session may assume:
 
 So off the home network the answer is **turn the tunnel on first**, never *it
 already works*. When a precondition is unmet, name which one and stop.
+
+## The end-to-end sleep test
+
+Run it after any change to the enactor, `pi-sleep.timer`, or the host's boot path. It
+halts the board, so it is an **Ask**: name it, wait for the yes, and write the run into
+`docs/pi-history/raspberry-pi-host.md`. → ADR 0008.
+
+**Every reading comes off the disk, none off the network.** The Pi is Wi-Fi only and
+`wlan0` drops its own association, so a `ping` cannot tell a board that woke from one
+that never came back. → `docs/MANUAL_STEPS.md`, *The link this host is on*.
+
+**1. Preconditions.** The PSU connected and switched on for the whole window; nobody
+touching the board; `journal-archive.service` `active (exited)`, because the boot that
+goes to sleep is the witness; and `timedatectl` reading `System clock synchronized: yes`.
+
+```bash
+sudo .venv/bin/pi-sleep --config config.toml check-config
+systemctl list-timers pi-sleep.timer
+systemctl is-active journal-archive.service
+ls /var/lib/home-platform-journal
+```
+
+`check-config` prints the window it read, the briefing time from `config.toml`, and
+whether this minute is inside a window. **Write down how many boot directories `ls`
+listed** — the count before the test is half of the oracle.
+
+**2. Write a window** that opens two minutes from now and closes five minutes after
+that, note when it closes, and leave the board alone for ten minutes. Through the panel,
+or over the loopback route ADR 0005 D7 sanctions, with a login that names the session:
+
+```bash
+curl -X POST -H "Tailscale-User-Login: <login>" \
+    --data "enabled=on&day=<weekday>&start=<HH:MM>&end=<HH:MM>" \
+    http://127.0.0.1:8080/config/power
+```
+
+`303` to `/config/power` is the answer. ⚠️ Nothing happens in a boot's first minute: the
+clock gate holds the enactor off until the clock is synchronised. → ADR 0008 D8.
+
+**3. On return, read these five and nothing else.** Each survives a power cycle:
+
+| Read | What it establishes |
+|---|---|
+| `cat /proc/uptime` beside `date` | the real boot time, as `date` minus uptime. Journal timestamps and `ExecMainStartTimestamp` are the pre-NTP anchor early in a boot → ADR 0010 D2 |
+| `ls /var/lib/home-platform-journal` | one boot directory more than before. A scheduled halt is an orderly shutdown, so it is archived |
+| `journalctl --directory=/var/lib/home-platform-journal/<new boot id> -u pi-sleep.service -n 30` | `{"event": "halting until the window ends", "wakes": …}` — when the boot that went to sleep expected to be back |
+| `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
+| `systemctl show pi-sleep.service -p Result -p ExecMainStatus -p NRestarts` | a clean oneshot on the boot that came back |
+
+**4. Decide which of four outcomes it was:**
+
+| Outcome | What the disk says | What it is |
+|---|---|---|
+| **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of its `wakes` value | **a pass** |
+| **Woke on time, `wlan0` did not reassociate** | the same, once anybody can read it | **also a pass.** ⚠️ A `ping` calls it a failure |
+| **Did not wake** | nothing readable until the board is powered on by hand; then the archive directory **is** there, and the boot time is the button press, well past `wakes` | the one unrecoverable state. ⚠️ The recovery is the power button, which is why `halt` is in no allowlist |
+| **Never halted** | **no** new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
+
+Rows two and three are the pair a guess gets wrong in both directions. One reading tells
+them apart: the real boot time against the `wakes` value in the archived journal.
+
+**5. Clear the window**, as part of the test and not as tidying up. A window left in place
+halts the board again on its next matching night, and no deploy touches the file:
+
+```bash
+curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/config/power
+```
 
 ## When the Pi cannot be reached
 

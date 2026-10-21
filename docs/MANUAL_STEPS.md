@@ -1095,12 +1095,14 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 - `unattended-upgrades 2.12` is installed. It wrote `/etc/apt/apt.conf.d/20auto-upgrades`
   itself, with `Update-Package-Lists "1"` and `Unattended-Upgrade "1"`.
-- `/etc/apt/apt.conf.d/52home-monitoring`, 278 bytes, `md5 79a22c91161d3375cc5a17517c9e1302`:
+- `/etc/apt/apt.conf.d/52home-monitoring`, 333 bytes,
+  `md5 3b146597ee3caae1aad4919756b12b54`:
 
   ```
   #clear Unattended-Upgrade::Origins-Pattern;
   Unattended-Upgrade::Origins-Pattern {
     "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+    "origin=Debian,codename=${distro_codename}-updates,label=Debian";
   };
   Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
   Unattended-Upgrade::Automatic-Reboot "false";
@@ -1154,46 +1156,34 @@ One `Origins-Pattern` entry, `-security`; `Initial blacklist: mosquitto`;
 
 ### Widening the policy to `trixie-updates`
 
-**Decided in ADR 0013 D2, under #306, and not yet applied.** The policy gains one suite:
+Decided in ADR 0013 D2, applied on 2026-10-12 at 11:55 under #306. The second origin in
+**State** above is this: Debian's `-updates` suite, its channel for fixes too urgent to wait
+for a point release. On this host it reaches neither the kernel nor the firmware, which are
+Raspberry Pi's. The Raspberry Pi archive and Tailscale stay attended, and `mosquitto` stays
+blacklisted — this is the widening that would otherwise newly expose it.
 
+**Reproduce.** The session stages the file into the operator's home; the operator parses and
+installs it, because `sudo install` into `/etc/apt` is not in the allowlist and a
+non-interactive `ssh` has no terminal to type a password into.
+
+```bash
+ssh rp5 'cat > ~/52home-monitoring'
+apt-config --config-file ~/52home-monitoring dump | grep Origins-Pattern
+sudo install -o root -g root -m 644 ~/52home-monitoring /etc/apt/apt.conf.d/52home-monitoring
 ```
-"origin=Debian,codename=${distro_codename}-updates,label=Debian";
-```
 
-`trixie-updates` is Debian's channel for fixes too urgent for a point release. On this host it
-cannot reach the kernel or the firmware, which are Raspberry Pi's. `mosquitto` stays
-blacklisted, because this is the widening that would otherwise expose it. The operator's, for
-the same reasons as above; rewriting the one-suite file undoes it.
+⚠️ Parse the staged file before installing it: a file in `/etc/apt/apt.conf.d/` that does not
+parse breaks every `apt` invocation on the host.
+⚠️ That parse **layers** the staged file on the installed one, so `Package-Blacklist` appears
+twice in its output while `Origins-Pattern` does not — `#clear` empties that list first.
+⚠️ Staging it beats handing the operator a heredoc, for the reason the ⚠️ above gives: an
+indented `EOF` closes nothing, and this is the file that was left at 0 bytes by it.
 
-- [ ] Read first, and keep the readings:
-
-      ```bash
-      apt-config dump | grep -E "Origins-Pattern|Package-Blacklist|Automatic-Reboot "
-      md5sum /etc/apt/apt.conf.d/52home-monitoring
-      apt list --upgradable 2>/dev/null | grep stable-updates
-      ```
-
-      The sum must be the one under **State**. A different one means something edited the
-      file, and that is read before anything is written over it.
-- [ ] Write the whole file, with both suites:
-
-      ```bash
-      sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
-      #clear Unattended-Upgrade::Origins-Pattern;
-      Unattended-Upgrade::Origins-Pattern {
-        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
-        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
-      };
-      Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
-      Unattended-Upgrade::Automatic-Reboot "false";
-      EOF
-      ```
-- [ ] Verify as above: `Allowed origins` names both suites and nothing else. A third entry
-      means `#clear` did not run.
-- [ ] If the dry run names packages, take them attended in the same sitting with
-      `sudo apt install <names>`, not `upgrade`: the first catch-up under a widened policy is
-      watched (ADR 0012 D2, condition 1). Then `check-broker` and the preflight.
-- [ ] Update **State** above with the new size and md5, and the run in the record.
+**Verify.** `sudo unattended-upgrade --dry-run --debug` → `Allowed origins are:
+origin=Debian,codename=trixie-security,label=Debian-Security,
+origin=Debian,codename=trixie-updates,label=Debian` and `Initial blacklist: mosquitto`. A
+third origin means `#clear` did not run.
+**Undo.** Install the one-suite file over it; nothing else has to be undone.
 
 ## The bootloader EEPROM
 

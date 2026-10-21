@@ -85,8 +85,9 @@ another feature branch runs nothing. Stacked work targets `main`.
 
 ## Deployment
 
-Deployment belongs to `production.yml` alone. That is what makes `main` safe to
-merge into while the Pi keeps running the previous release.
+Only `production` is ever deployed, and by hand; nothing deploys `main`. That is
+what makes `main` safe to merge into while the Pi keeps running the previous
+release.
 
 There is no install job and none is pending. ADR 0001 D1 rejects anything whose
 purpose is to execute code on the Pi from the pipeline, so the install is run by

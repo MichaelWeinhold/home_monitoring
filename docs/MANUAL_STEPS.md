@@ -563,23 +563,18 @@ for the record.
 
 ## SSH and sudo on the Pi
 
-ADR 0004 D8 recommended this and #59 applies it. Three changes, and **the order is part of
-the change** — each one is a console step on a live host with a lockout failure mode.
+ADR 0004 D8 recommended this and #59 applied it on 2026-10-06. Three changes, and **the order
+is part of the change**: each is a console step on a live host with a lockout failure mode.
 
-**All three applied on 2026-10-06.** Nothing below needs doing again; it stays because the Pi's
-privilege configuration has to be derivable from this file, and because the order is the part
-worth keeping for the next host.
+**State.** `michi` has a password (`passwd -S` → `P`) and is in `%sudo` and `systemd-journal`,
+so `journalctl -u` needs no `sudo`. Root's password is locked and `/root/.ssh/authorized_keys`
+is empty. `/etc/sudoers.d/010_pi-nopasswd` is gone: passwordless `sudo` covers exactly section
+1's allowlist, and `%sudo`'s `(ALL:ALL) ALL` stays behind the password. `sshd` takes public keys
+only, and `~/.ssh/authorized_keys` holds one key,
+`SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8`, the laptop's `id_ed25519_rpi`.
 
-What makes the order safe was measured on 2026-10-01, before anything was applied:
-
-| Measured | Why it matters |
-|---|---|
-| `passwd -S michi` → `P` | a password exists, so removing passwordless `sudo` leaves `%sudo`'s password-gated `(ALL:ALL) ALL` behind it rather than no `sudo` at all |
-| `/etc/sudoers.d/010_pi-nopasswd` holds exactly `michi ALL=(ALL) NOPASSWD: ALL` | one file is the whole of passwordless root, so removing that file is the whole removal |
-| `/etc/ssh/sshd_config.d/` is empty, `Include` is line 12, and nothing is uncommented in `sshd_config` | a drop-in wins, and `apt` never has to merge a hand-edited file |
-| `passwd -S root` → `L`, and `/root/.ssh/authorized_keys` is 0 bytes | root SSH login is already impossible, so item 3 costs nothing |
-| the unit is **`ssh.service`** | not `sshd.service`. A reload aimed at the wrong name succeeds and does nothing |
-| `michi` is in `systemd-journal` | `journalctl -u` keeps working without `sudo`, so it needs no allowlist entry |
+⚠️ The unit is **`ssh.service`**, not `sshd.service`. A reload aimed at the wrong name succeeds
+and does nothing.
 
 ### 1. The sudoers allowlist
 
@@ -785,78 +780,38 @@ account's process only to root, so that `sudo` is the operator's password.
 
 ### 2. Removing blanket passwordless root
 
-This is the half that can lock the deploy path out, so each step ends in evidence.
+The half that can lock the deploy path out, so each step ends in evidence. **Healthy** means
+`systemctl show -p ActiveState,SubState,NRestarts <unit>` reads `active`, `running` and an
+`NRestarts` that has **not moved**, read before and after: `Type=notify` proves the unit got
+ready, not that it stayed up.
 
-**What counts as a healthy deploy here, because `install.sh`'s own gate was not enough.** When
-this section was applied, that gate was `sleep 3` and then `systemctl is-active --quiet`, which
-samples once: a unit that reaches `active` and dies at second four passes it. Since #248 every
-long-running unit is `Type=notify` and `install.sh`'s `systemctl restart` waits for `READY=1`,
-which is readiness rather than liveness. A unit can still fail after it was ready, so the
-evidence for every deploy below is `NRestarts`, read before and after:
+**Reproduce**, on a new card, in this order:
 
-```bash
-systemctl show -p ActiveState,SubState,NRestarts briefing-agent.service
-```
+1. The units healthy, and the `sudo -n` `install.sh` on `production`, before anything else.
+2. Deploy once with `010_pi-nopasswd` still in place, so the staging path is proved while
+   blanket `sudo` is there to fall back on.
+3. Install section 1's allowlist and deploy again: a failure now is the allowlist being wrong,
+   not missing.
+4. `sudo rm /etc/sudoers.d/010_pi-nopasswd`, deploy a third time, and run the preflight.
 
-`ActiveState=active`, `SubState=running`, and an `NRestarts` that has **not moved** is the pass.
-A climbing number is a crash loop whatever `is-active` says a moment later.
+⚠️ Keep a session with working `sudo` open until step 4 is green.
 
-- [x] **The unit has to be healthy before any of this starts.** `NRestarts` steady and
-      `active/running` — hardening applied to a crash-looping unit removes the fallback at the
-      moment the deploy path's output stops being interpretable, because a failed deploy could
-      then be the allowlist, the unit's own fault, or both. On 2026-10-01 this was #107, and the
-      first attempt at these steps waited on it.
-      Read on 2026-10-06 before anything was touched: `NRestarts=0`, `ActiveState=active`,
-      `SubState=running`, `ExecMainStartTimestamp=Tue 2026-10-06 11:07:36 CEST`. The host had
-      been up 2:08 at the time, so that timestamp is the boot and not a restart.
-- [x] **Promote first.** The new `install.sh` has to be on the Pi before the allowlist is the
-      only privilege, so this section cannot be applied until #59 is on `production`.
-      Already satisfied on 2026-10-06, checked rather than assumed: `production` was at
-      `c7cb0ef`, the Pi's checkout was clean at `c7cb0ef`, and
-      `git diff production..main -- deploy/ src/ scripts/` was empty — the `sudo -n` script and
-      the `$HOME/.cache` staging path had landed on `production` in an earlier promotion. The
-      only thing `main` held ahead of `production` was documentation, so nothing had to be
-      promoted *for this section*.
-- [x] Deploy once with `010_pi-nopasswd` still in place, and take the `NRestarts` reading above.
-      This proves the new staging path works while blanket `sudo` is still there to fall back on.
-      Run on 2026-10-06: the install ended `briefing-agent.service installed from
-      /srv/home_monitoring and running`, with `NRestarts=0` both before and after and the start
-      timestamp moving to `11:45:16 CEST`.
-- [x] Deploy again with `020_briefing-deploy` installed. Nothing has been taken away yet, so a
-      failure here is the allowlist being wrong rather than missing.
-      ⚠️ **Satisfied by the same deploy, and the reason belongs here.** On 2026-10-06 the
-      allowlist was installed *before* the first deploy, which collapses these two boxes into
-      one: while `010_pi-nopasswd` grants `NOPASSWD: ALL`, an added entry can permit something
-      and can deny nothing, so the two configurations cannot produce different outcomes.
-      `sudo -l` printed all three entries side by side and the deploy under them passed. The
-      box below is what actually distinguishes them, because it is the only one where something
-      is taken away. **Keep the original order anyway** — it costs one deploy and it is what
-      tells a staging-path failure apart from an allowlist failure on a host where the deploy
-      does not pass first time.
-- [x] `sudo rm /etc/sudoers.d/010_pi-nopasswd`, then deploy a third time **and** run
-      `uv run python scripts/pi_preflight.py`. Both green, with `NRestarts` unmoved, is what
-      "applied" means.
-      ⚠️ Keep a session with working `sudo` open until both are green. Undoing it is
-      `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd` and typing the password — `michi` is in
-      `%sudo`, so password-gated `sudo` survives this step by design.
+⚠️ Keep the order even where steps 2 and 3 collapse into one deploy: it is what tells a
+staging-path failure from an allowlist failure.
 
-      Done on 2026-10-06, and this is what "applied" rests on. `sudo -l` afterwards printed
-      three things: `(ALL : ALL) ALL` from `%sudo`, the `(root) NOPASSWD:` allowlist, and
-      `(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`. `(ALL) NOPASSWD: ALL` was gone. The
-      third deploy then completed with `NRestarts=0` unmoved and the start timestamp at
-      `11:45:46 CEST`, and `scripts/pi_preflight.py` came back **7/7 green** — which is the
-      check that 2b landed, because its gate is `sudo -n -u briefing true` and that verb is in
-      the allowlist. Checks 5 and 6 would read `unaskable sudo` under the old gate.
+**Verify.** `sudo -l` lists `(ALL : ALL) ALL`, the `(root) NOPASSWD:` allowlist and
+`(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`, and no `(ALL) NOPASSWD: ALL`. The
+preflight is **7/7**: its gate, `sudo -n -u briefing true`, is in the allowlist.
+
+**Undo.** `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd`, with the password.
 
 ### 3. `PasswordAuthentication no`, and `PermitRootLogin no`
 
-Item 3 of ADR 0004 D8 was a question about the household rather than about this repository.
-**Decided `no` on 2026-10-01 under #59**, on the evidence in the table above: root's password is
-locked, its `authorized_keys` is empty, and there is one human account, so it is free today and
-it stops a key dropped into `/root/.ssh` later from becoming a login. Cockpit is unaffected —
-it authenticates through PAM, not `sshd`. → #64.
+Decided `no` on 2026-10-01 under #59: root's password is locked, its `authorized_keys` is empty,
+and there is one human account.
 
-`/etc/ssh/sshd_config.d/10-hardening.conf`:
+**State.** `/etc/ssh/sshd_config.d/10-hardening.conf`, `root:root 644`, 77 bytes,
+`md5 8899386d4501e0ac547a53a84f5a33b8`:
 
 ```
 PasswordAuthentication no
@@ -864,97 +819,48 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 ```
 
-`KbdInteractiveAuthentication no` is already the effective value and is written down anyway:
-with `UsePAM yes`, keyboard-interactive is the second route a password can take into `sshd`, and
-turning off only `PasswordAuthentication` is the usual way to leave it open.
+`KbdInteractiveAuthentication no` is already effective and is written anyway: with `UsePAM yes`
+it is the second route a password takes into `sshd`.
 
-⚠️ **This section is the operator's, and section 2 is what makes it so.** None of `install`,
-`sshd -t` or `systemctl reload ssh` on `ssh.service` is in the allowlist — nor should any of
-them be, since `ssh.service` is not a platform unit — so once `010_pi-nopasswd` is gone they
-need the password, and a non-interactive `ssh` command has no terminal to type one into.
-Measured on 2026-10-06 rather than assumed: `sudo -n sshd -t` returns
-`sudo: a password is required`, exit 1. So an agent can prepare this step and cannot run it,
-which is the intended effect of the order these three sections are in and not a snag in it.
+**Reproduce.** The operator's: none of these commands is in the allowlist, nor should be.
+Stage the file from the block above, then:
 
-- [x] ⚠️ Confirm key login works from **every** machine that needs it, before applying.
-      **Answered by the operator on 2026-10-06: no other machine has access to the Pi, or is
-      meant to, yet.** That is a statement about the household and not an observation, which is
-      the only form an answer to this box can take — and it agrees with what the host shows.
-      Measured on 2026-10-06, as far as one laptop can measure it: the Pi's
-      `~/.ssh/authorized_keys` holds **exactly one key**, fingerprint
-      `SHA256:Bgh3DlG5HTqwkE62X2dsg/eUeu9VhH46QXXkLZXKNf8` commented `michi@raspberrypi`, and
-      it is the same fingerprint as this laptop's `~/.ssh/id_ed25519_rpi.pub`. `/home` holds
-      one directory, so no second account has keys either. **That makes this box the opposite
-      of a formality:** any other machine reaching the Pi over SSH today is authenticating with
-      a password, and it stops working the moment the drop-in is installed. Whether such a
-      machine exists is the operator's knowledge and cannot be read off the host — which is why
-      this box could not be closed from here. If the answer ever turns out to be wrong the
-      fallback is the physical console, which `sshd` does not gate: `who` showed `seat0` and
-      `tty1` sessions alongside the `sshd` one.
-- [x] Install the drop-in, `sudo sshd -t` to validate the whole configuration, then
-      `sudo systemctl reload ssh` — the unit is `ssh.service`. ⚠️ Keep the current session open
-      and log in from a **second** one before closing the first.
+```bash
+sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
+sudo sshd -t
+sudo systemctl reload ssh
+```
 
-      The file is **staged and ready** at `~/10-hardening.conf` on the Pi, 77 bytes,
-      `md5 8899386d4501e0ac547a53a84f5a33b8`, extracted from the block above rather than
-      retyped. So the remaining step is three commands with the password:
+⚠️ First confirm key login from **every** machine that needs it: any other reaches the Pi with
+a password today and stops the moment this lands. The fallback is the physical console.
 
-      ```bash
-      sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
-      sudo sshd -t
-      sudo systemctl reload ssh
-      ```
+⚠️ `sshd -t` before the reload: a reload on a rejected configuration leaves the old one
+running, which looks like success until the next restart.
 
-      ⚠️ **`sshd -t` before the reload, not after.** It validates the whole configuration
-      including the new drop-in, and a `reload` on a configuration `sshd` rejects leaves the
-      running daemon on the old one — which looks like success until the next restart. Validate
-      first and the bad file is refused while every route in is still open.
+⚠️ Keep the current session open, and log in from a second one before closing it.
 
-      Run by the operator on 2026-10-06. The installed file is `root:root` mode `644`, 77
-      bytes, `md5 8899386d4501e0ac547a53a84f5a33b8` — the same digest as the staged copy, so
-      what `sshd` reads is byte-identical to the block above and not a retyping of it.
-- [x] Confirm, which is also the evidence:
-      ```bash
-      sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
-      ```
+**Verify.** `sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '`
+reads `no` three times. Then ask the server, which is worth more than the parsed configuration:
 
-      ```
-      permitrootlogin no
-      passwordauthentication no
-      kbdinteractiveauthentication no
-      ```
+```bash
+ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
+```
 
-      All three on 2026-10-06. **And one check the procedure did not ask for, which is worth
-      more than the three above:** `sshd -T` reports the configuration the daemon parsed, not
-      the authentications it will accept. Asking the server directly settles that —
+`Permission denied (publickey).`, exit 255.
 
-      ```bash
-      ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
-      # michi@rasperypi5.local: Permission denied (publickey).
-      # exit 255
-      ```
-
-      `publickey` is the only method the server names, so password authentication is refused
-      rather than merely switched off in a file. Key login was proved by the same connection
-      that read all of this, and `scripts/pi_preflight.py` was **7/7** immediately afterwards
-      with `NRestarts=0` — the reload cost the running unit nothing.
+**Undo.** `sudo rm /etc/ssh/sshd_config.d/10-hardening.conf && sudo systemctl reload ssh`.
 
 ### What stops being passwordless, and is accepted rather than fixed
 
-- `sudo ss -tlnp` is in the observe set and starts asking for a password. Plain `ss -tln` still
-  lists the ports and silently omits the process names; the person types a password when the
-  names matter. No allowlist entry for it.
-- Cockpit may begin prompting where it did not. → #64.
-- Every remaining console step in this file — `chmod 700 /home/michi`, the `/srv` clone,
-  removing `/home/briefing`, `mosquitto_passwd` and the broker's `conf.d` listener file —
-  needs the password now. None of them is **denied**: `michi` is in `%sudo`, so
-  `(ALL:ALL) ALL` survives behind a password and only the deploy path is passwordless. That
-  is the intended effect.
-- **A new platform unit needs a new line in `BRIEFING_CTL`**, or it cannot be started through
-  the deploy path. Every unit since `platform-ui.service` has needed one.
+- `sudo ss -tlnp` asks for a password. Plain `ss -tln` lists the ports and omits the process
+  names. No allowlist entry for it.
+- Every other console step in this file needs the password. None is **denied**: `michi` is in
+  `%sudo`, so `(ALL:ALL) ALL` survives behind it, and only the deploy path is passwordless.
+- **A new platform unit needs new lines in `BRIEFING_UNIT` and `BRIEFING_CTL`**, or the deploy
+  path cannot install or start it.
 
-→ `docs/pi-history/ssh-and-sudo.md` for the record: every sudoers re-install, and the polkit
-measurement ADR 0010 D4 was accepted on.
+→ `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
+re-install, and the polkit measurement ADR 0010 D4 was accepted on.
 
 ## Retired from the Pi
 

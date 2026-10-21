@@ -1,6 +1,4 @@
-import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import suppress
 from datetime import datetime
 from enum import StrEnum
 from typing import Final, Protocol, Self
@@ -8,10 +6,10 @@ from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.capabilities import Capability, require
 from home_platform.journal.archive import boots, sources
+from home_platform.journal.follow import following, spawn
 from home_platform.journal.records import (
-    FIELDS,
     UNITS,
     Entry,
     JournalError,
@@ -23,10 +21,6 @@ from home_platform.journal.records import (
 from home_platform.profile import Profile, layout
 
 PAGE: Final = 200
-BATCH: Final = 500
-WINDOW: Final = 0.25
-BACKLOG: Final = 2000
-LINE_LIMIT: Final = 1 << 20
 
 
 class Include(StrEnum):
@@ -138,19 +132,6 @@ class Journal(Protocol):
     def archived(self) -> int: ...
 
 
-def arguments(chosen: Filter, *extra: str, files: tuple[str, ...] = ("--boot",)) -> list[str]:
-    return [
-        "journalctl",
-        *files,
-        "--output=json",
-        "--all",
-        "--no-pager",
-        f"--output-fields={','.join(FIELDS)}",
-        *chosen.flags(),
-        *extra,
-    ]
-
-
 class Journalctl:
     def __init__(self, profile: Profile) -> None:
         self._profile = profile
@@ -178,83 +159,12 @@ class Journalctl:
     def follow(self, after: str | None, chosen: Filter) -> AsyncGenerator[list[Entry], None]:
         require(Capability.SYSTEMD, self._profile)
         start = f"--after-cursor={cursor(after)}" if after else "--lines=0"
-        return self._follow(chosen, start)
-
-    async def _follow(self, chosen: Filter, start: str) -> AsyncGenerator[list[Entry], None]:
-        process = await self._spawn(chosen, "--follow", start)
-        queue: asyncio.Queue[Entry | None] = asyncio.Queue(BACKLOG)
-        reading = asyncio.create_task(pump(process, queue))
-        try:
-            async for batch in drain(queue):
-                yield batch
-            await reading
-        finally:
-            reading.cancel()
-            with suppress(asyncio.CancelledError):
-                await reading
-            await stop(process)
+        return following(chosen, start)
 
     async def _read(self, chosen: Filter, *extra: str) -> list[Entry]:
         require(Capability.SYSTEMD, self._profile)
-        process = await self._spawn(chosen, *extra, files=sources(self._archive))
+        process = await spawn(chosen, *extra, files=sources(self._archive))
         output, _ = await process.communicate()
         if process.returncode != 0:
             raise JournalError(f"journalctl exited with {process.returncode}")
         return [entry(line) for line in output.splitlines() if line]
-
-    async def _spawn(
-        self, chosen: Filter, *extra: str, files: tuple[str, ...] = ("--boot",)
-    ) -> asyncio.subprocess.Process:
-        require(Capability.SYSTEMD, self._profile)
-        try:
-            return await asyncio.create_subprocess_exec(
-                *arguments(chosen, *extra, files=files),
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                limit=LINE_LIMIT,
-            )
-        except OSError as error:
-            raise CapabilityError(f"journalctl could not be started: {error}") from error
-
-
-async def pump(process: asyncio.subprocess.Process, queue: asyncio.Queue[Entry | None]) -> None:
-    try:
-        if process.stdout is None:
-            raise JournalError("journalctl has no output")
-        async for line in process.stdout:
-            await queue.put(entry(line))
-    except JournalError:
-        await queue.put(None)
-        raise
-    await queue.put(None)
-
-
-async def drain(
-    queue: asyncio.Queue[Entry | None], window: float = WINDOW
-) -> AsyncGenerator[list[Entry], None]:
-    loop = asyncio.get_running_loop()
-    ended = False
-    while not ended:
-        item = await queue.get()
-        deadline = loop.time() + window
-        batch: list[Entry] = []
-        while item is not None:
-            batch.append(item)
-            remaining = deadline - loop.time()
-            if len(batch) >= BATCH or remaining <= 0:
-                break
-            try:
-                item = await asyncio.wait_for(queue.get(), remaining)
-            except TimeoutError:
-                break
-        ended = item is None
-        if batch:
-            yield batch
-
-
-async def stop(process: asyncio.subprocess.Process) -> None:
-    if process.returncode is None:
-        with suppress(ProcessLookupError):
-            process.kill()
-    await process.wait()

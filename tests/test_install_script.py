@@ -12,6 +12,7 @@ SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
+SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
@@ -26,6 +27,7 @@ INSTALLED = (
     UNIT,
     UI_UNIT,
     NOTIFIER_UNIT,
+    SENTINEL_UNIT,
     SLEEP_UNIT,
     SLEEP_TIMER,
     UPDATES_UNIT,
@@ -194,6 +196,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "UNIT",
         "UI_UNIT",
         "NOTIFIER_UNIT",
+        "SENTINEL_UNIT",
         "SLEEP_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",
@@ -293,15 +296,19 @@ def test_every_unit_logs_to_the_journal_and_not_to_a_file(unit: Path) -> None:
     assert "LogRateLimitIntervalSec=0" in body.splitlines(), unit.name
 
 
-def test_only_the_ui_may_read_the_journal(services: dict[str, str]) -> None:
+def test_the_ui_and_the_sentinel_are_the_only_units_that_read_the_journal(
+    services: dict[str, str],
+) -> None:
     readers = {
         name
         for name, body in services.items()
         if any(line.startswith("SupplementaryGroups=") for line in body.splitlines())
     }
 
-    assert readers == {UI_UNIT.name}
-    assert "SupplementaryGroups=systemd-journal" in UI_UNIT.read_text(encoding="utf-8").splitlines()
+    assert readers == {UI_UNIT.name, SENTINEL_UNIT.name}
+    for unit in (UI_UNIT, SENTINEL_UNIT):
+        granted = unit.read_text(encoding="utf-8").splitlines()
+        assert "SupplementaryGroups=systemd-journal" in granted, unit.name
 
 
 def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -> None:

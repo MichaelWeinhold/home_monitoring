@@ -621,6 +621,9 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-notifier.service \
     /etc/systemd/system/platform-notifier.service, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/platform-sentinel.service \
+    /etc/systemd/system/platform-sentinel.service, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -657,6 +660,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-notifier.service, \
     /usr/bin/systemctl stop platform-notifier.service, \
     /usr/bin/systemctl restart platform-notifier.service, \
+    /usr/bin/systemctl enable platform-sentinel.service, \
+    /usr/bin/systemctl reenable platform-sentinel.service, \
+    /usr/bin/systemctl disable platform-sentinel.service, \
+    /usr/bin/systemctl start platform-sentinel.service, \
+    /usr/bin/systemctl stop platform-sentinel.service, \
+    /usr/bin/systemctl restart platform-sentinel.service, \
     /usr/bin/systemctl enable pi-sleep.timer, \
     /usr/bin/systemctl reenable pi-sleep.timer, \
     /usr/bin/systemctl disable pi-sleep.timer, \
@@ -1024,6 +1033,52 @@ the only thing that makes a check **block** a merge; a workflow on its own is a 
       `docs/pi-history/retired-from-the-pi.md`.
 
 → `docs/pi-history/github.md` for the record.
+
+## The sentinel's sudoers entries and its first alert
+
+`platform-sentinel.service` is a new unit, so it needs seven new allowlist lines — its
+unit install plus the six `systemctl` verbs — before the promotion that carries it.
+ADR 0015 D6 and the install script both depend on them; without the reinstall
+`install.sh` stops at `sudo refused systemctl reenable platform-sentinel.service`.
+
+- [ ] **Re-install the sudoers file before the promotion that carries #311.** The lines
+      are already in *SSH and sudo on the Pi* above, under `BRIEFING_UNIT` and
+      `BRIEFING_CTL`. Use the same route as every other change to that file —
+      `visudo -c -f` on the staged copy first, then install it — and read it back with:
+
+      ```bash
+      sudo -n -l | grep sentinel
+      ```
+
+      That must show the unit install into `/etc/systemd/system/platform-sentinel.service`
+      and the six verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each
+      pinned to `platform-sentinel.service` by name.
+
+- [ ] **After the deploy, #311's *Done when*: one `logger` line produces one Telegram
+      message.** The sentinel follows the whole journal, so the test does not need a real
+      fault:
+
+      ```bash
+      systemctl show -p ActiveState,SubState,NRestarts platform-sentinel.service
+      logger -p user.crit "sentinel test"
+      ```
+
+      `show` must read `active`, `running`, `0` before the `logger` line is sent. One
+      message then arrives in the platform chat, titled with the unit that wrote it and
+      carrying `sentinel test`. Send the same line a second time within fifteen minutes
+      and **no** second message arrives — that is the collapsing in ADR 0015 D4, and the
+      follow-up saying `1 more` arrives when the window closes.
+
+      Write the times and the message text back into this file. Do not paste journal
+      output that has not been read first: ADR 0015 accepted that journal text leaves the
+      host, which is exactly why the text is worth reading before it is copied anywhere.
+
+- [ ] **The rules file is the config page's, and needs no hand edit.** A missing
+      `notification-rules.json` means on at `CRITICAL`, so a first deploy alerts without
+      anything being configured. Change the level or the switch on `/config/notifications`
+      and the running sentinel picks it up within half a minute — no restart, which is
+      worth confirming once by watching `journalctl -u platform-sentinel.service` for
+      `the notification rules changed, so the watch restarts`.
 
 ## Before every promotion to `production`
 

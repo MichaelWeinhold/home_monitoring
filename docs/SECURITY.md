@@ -226,17 +226,33 @@ the power schedule's argument. **Reopen this if a setting on that page ever chan
 platform may send to, rather than when it sends**, because a recipient a forged header can
 edit is a different question from a threshold it can move.
 
-**The UI process can read the whole system journal.** The log view needs
+**Two processes can read the whole system journal.** The log view needs
 `systemd-journal`, which grants every unit's journal and not only the platform's — `sshd`
-and `sudo` included. `SupplementaryGroups=` puts it on `platform-ui.service` alone rather
-than on the `briefing` account, so the agent's process does not hold it. That is a narrower
-grant than it looks and not a boundary: both units run as the same uid, so a compromised
-agent that can attach to the UI process reaches what it reads. It is accepted on the same
-ground as the forged header above — `briefing` is already the realistic compromise, and
-what the UI exposes over HTTP is bounded to the platform units by the `journalctl`
-arguments it builds itself. A cursor from the browser — `Last-Event-ID`, `?after=`,
-`?before=` — is matched against journald's cursor format before it reaches `argv`, and
-anything else is a 400. → #61.
+and `sudo` included. `SupplementaryGroups=` puts it on `platform-ui.service` and
+`platform-sentinel.service` rather than on the `briefing` account, so the agent's process
+does not hold it, and a test asserts those two are the only units carrying the line. That is
+a narrower grant than it looks and not a boundary: all three units run as the same uid, so a
+compromised agent that can attach to either process reaches what it reads. It is accepted on
+the same ground as the forged header above — `briefing` is already the realistic compromise —
+and the second holder does not widen it, because it is a second process at the same uid rather
+than a new one. What the UI exposes over HTTP is bounded to the platform units by the
+`journalctl` arguments it builds itself. A cursor from the browser — `Last-Event-ID`,
+`?after=`, `?before=` — is matched against journald's cursor format before it reaches `argv`,
+and anything else is a 400. The sentinel's own `argv` is built from constants, a `Priority`
+and a cursor it validates against the same format on the way out of its state file.
+→ #61; ADR 0015 D6.
+
+**Journal text from any unit now leaves the host.** The UI only ever showed it over the
+tunnel, to someone already inside the tailnet. `platform-sentinel` puts the matching record's
+message into a `Notification` that `platform-notifier` sends to Telegram's servers and the
+operator's chat — so a crit line written by `sshd`, `sudo` or the kernel is a line that can
+be forwarded off the Pi. It is bounded by `Notification`'s own limits, 200 characters of title
+and 3000 of body, and crit-level lines rarely carry a secret; the exposure was accepted in
+ADR 0015 rather than inherited. **Reopen this if the configurable level is ever lowered by
+default below `CRITICAL`**, because `ERROR` and below is where this platform's own logs live,
+and those are the ones that have already printed a token once — #116. The level is the
+operator's to lower deliberately on `/config/notifications`, which is a different thing from
+shipping it lowered.
 
 **What else was listening, measured under #195 on 2026-10-09.** The paragraphs above
 describe the platform's own sockets and they still hold. What they never covered is the rest

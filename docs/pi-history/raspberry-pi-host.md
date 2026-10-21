@@ -318,3 +318,72 @@ of that. **Nothing here needs doing again.**
       2026-10-01 — the unit starts `.venv/bin/briefing-agent` and needs no `$HOME`.
 - [x] `.env` as `michi:briefing` 640 — the one of the three that stays, and it is no
       longer hand-applied: `install.sh` sets it on every run (#95).
+
+## Raspberry Pi host, the opening, before #349 reshaped it
+
+The section's opening and its boxes, verbatim.
+
+The deployment checkout is **`/srv/home_monitoring`**, owner `michi`, group `briefing`,
+mode 750 — the operator pulls and runs `install.sh`, the service user reads, nobody else
+gets in. It is deliberately **not** under a home directory: the unit runs as `briefing`,
+`/home/michi` is `drwx------`, and a checkout below it is a unit that enables cleanly and
+can never start. → #86, and ADR 0004 D3 for the check that now catches it.
+
+**`install.sh` provisions the rest of it**, so this section is short on purpose (#95). It
+creates the service account, lets it into the checkout, sets `.env` to
+`<owner>:briefing` 640, makes `config.toml` group-readable, creates the state and journal
+archive directories with the right owner, and keeps the Python interpreter out of a home directory
+by pointing `UV_PYTHON_INSTALL_DIR` at `/opt/uv/python`. ⚠️ That last one is not
+cosmetic: this project pins Python 3.12 and Debian 13 ships 3.13, so `uv` downloads its own
+interpreter — by default under `~/.local/share/uv/`, where the service account cannot reach
+it. The unit then dies with `203/EXEC` at the next restart, which is what happened on
+2026-10-01 (#107). What it will **not** do is widen a home directory: given
+a checkout it cannot let the service account into, it names the directory that blocks it
+and stops. So the boxes below are the two things a script cannot do — put the first copy
+of the code and a credential on the machine — and the values only a person can decide.
+
+- [x] `uv` installed for the login user. 0.10.8 at `/home/michi/.local/bin/uv`,
+      confirmed on 2026-09-30 under #52. ⚠️ It is **not** on the `PATH` a
+      non-interactive `ssh` command gets, so `ssh <alias> 'uv sync'` fails with
+      `command not found` while the same line typed into an interactive shell works.
+      Use the absolute path `scripts/pi_preflight.py` prints. `install.sh` needs it;
+      the running unit does not, because `ExecStart` is `.venv/bin/briefing-agent`.
+- [x] Create the deployment checkout and check out `production`. It holds the real
+      `config.toml` and `.env` — both gitignored, so `git pull` leaves them alone.
+      Done 2026-10-01 under #86:
+      ```bash
+      sudo install -d -o michi -g michi /srv/home_monitoring
+      git clone -b production <this repository> /srv/home_monitoring
+      ```
+      That path is what `HOME_MONITORING_PI_ROOT` names. The group and the mode did not
+      have to be right — `install.sh` set them to `briefing` and 750, and
+      `/srv/home_monitoring` is `michi:briefing 750` today. `nobody` cannot traverse it;
+      `briefing` can.
+- [x] Carry `config.toml` and `.env` over from the old checkout. Done 2026-10-01. `cp -p`
+      left `.env` as `michi:michi` 640, which `briefing` could not read, and `install.sh`
+      repaired it to `michi:briefing` 640 on the same run — the modes genuinely did not
+      have to be right.
+- [x] Remove the old checkout at `/home/michi/home_monitoring`. Done 2026-10-01, with
+      `HOME_MONITORING_PI_ROOT` repointed at `/srv/home_monitoring`. It is replaced, not
+      kept beside the new one — a second checkout on the Pi is exactly what ADR 0004 D4
+      refuses to let a default guess at.
+- [x] Generate the at-rest key and put it in `.env` as `TOKEN_ENCRYPTION_KEY`. Done
+      2026-09-30 with `openssl rand -base64 32` on the Pi, which is what is installed
+      there; the value was never displayed.
+- [x] Set `latitude` / `longitude` in `config.toml`. Munich, `48.1372, 11.5756`, stands as
+      the home location by the operator's choice on 2026-10-10 (#303) — the value already
+      on the Pi. Real home coordinates, if they ever replace it, stay out of every tracked
+      file.
+- [x] Confirm the Pi's timezone matches `[general] timezone` (`Europe/Berlin`). The agent
+      logs the timezone it resolved at startup; `timedatectl` is what confirms the host's.
+      Confirmed 2026-10-07: `Time zone: Europe/Berlin (CEST, +0200)`, `RTC in local TZ: no`,
+      `System clock synchronized: yes`, `NTP service: active`. The RTC running UTC is what
+      ADR 0008 D3 writes the wake alarm against.
+- [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
+      `/boot/firmware/config.txt`. `/sys/class/power_supply/` is empty and no charge voltage is
+      set, so there is no cell today, and on 2026-10-07 the RTC was measured coming up at
+      `1970-01-01T00:00:14` after an overnight power-off — expected without a cell, and the
+      reason this is worth doing. ⚠️ Needed by ADR 0008 only for a schedule to survive a **mains
+      cut** — not for the wake itself, which was observed working without a cell on 2026-10-07,
+      the RTC having kept correct time across a halt with the PSU live. → *Halt and RTC
+      wake* below.

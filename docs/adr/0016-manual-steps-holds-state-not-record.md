@@ -8,6 +8,9 @@
   for each step lives. It **amends ADR 0013 D4**, whose division gave `docs/MANUAL_STEPS.md`
   "what the last run did, with its commands and their output". The commands stay; the output
   moves (D2 below).
+- **Amended:** 2026-10-21 under #349. **D5's target of 1,200 lines was not reached: the trim
+  measured 1,470**, and the cap of 1,200 on the ceiling is lifted. The note below D5 is the
+  arithmetic; #351 sets the ceiling from the measurement.
 
 ## Context
 
@@ -259,6 +262,29 @@ number quietly.
 3. **The rule for new entries** is D2's last paragraph and D3's three rules, stated in
    `docs/MANUAL_STEPS.md`'s own preamble and in the skills that send a reader there. It is a
    sentence, so the gauge is what notices when the sentence is ignored.
+
+**Amended under #349: the trim measured 1,470 lines, not 1,200.** D4's moves and D3's reshape
+took the file from 3,754 to 1,470, across issues 348 to 350 and fourteen pull requests. The
+estimate of about 1,050 missed three things, and none of them is record:
+
+- **State that is a file's contents.** D1 keeps a file's contents where the state is a file, and
+  those blocks cannot be shortened: the sudoers block, the nftables ruleset and its drop-in,
+  `auth.conf`, the apt policy, the ACL sketch `tests/test_bus_readings.py` reads, and the
+  `pkcheck` matrix. With their reproduce and verify commands they come to about 300 lines.
+  *SSH and sudo on the Pi* alone is 301, of which the block is 102.
+- **Open work arrived during the trim.** *The sentinel's sudoers entries and its first alert*
+  (46 lines, from #311) was added while the trim ran. The file carries 51 open boxes; the
+  widening, the EEPROM catch-up, the LAN listener and the sentinel are about 190 lines that
+  shrink to a few state lines each as they close.
+- **Sections kept as they are** under D4 — *Google*, *Microsoft*, the two *Telegram*
+  sections, *LLM providers* and *Reaching the Pi from a laptop* — are 133 lines, as estimated.
+
+Cutting further would mean dropping a file's contents or an open step's commands, which D1's
+invariant forbids. So the 1,200 cap on the ceiling is lifted, and the rule that sets the
+ceiling is unchanged: **the line count measured once the trim has landed, rounded up to the
+next hundred**, which today is 1,500. #351 records the number it measures. The file should go
+down from here as the open work closes, and a change that hits the ceiling moves record out
+rather than raising it.
 
 ## Consequences
 

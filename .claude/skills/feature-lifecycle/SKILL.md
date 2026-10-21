@@ -37,6 +37,10 @@ own worktree instead. Another agent uses `git worktree add` and
 | `.claude/worktrees/` | where both of them land, one directory per worktree |
 | `SendMessage` | reaches a peer session, for the repair in step 4 |
 
+In the shared checkout — a worktree skips this block, since its branch already
+exists, cut from `origin/main`, and `git checkout main` is refused there while
+the shared checkout has `main`:
+
 ```bash
 git checkout main && git pull
 git checkout -b <type>/<shortname>

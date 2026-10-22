@@ -297,3 +297,84 @@ the reason the ⚠️ in *Security updates* records.
 
       `it enforces credentials, and this account is accepted`, and
       `scripts/pi_preflight.py` **7/7** from the laptop afterwards.
+
+## The widening applied, 2026-10-12 — #306
+
+This is the run of the plan above. The state it left is `docs/MANUAL_STEPS.md`,
+*Security updates*, whose **State** now carries the 333-byte two-suite file; the boxes above
+are the plan as it stood before, and are superseded by what follows.
+
+Applied at 11:55 by the operator at the keyboard, with the session staging the file.
+
+**Read first, 11:4x.** The policy file was still exactly what #281 wrote — 278 bytes,
+`md5 79a22c91161d3375cc5a17517c9e1302` — so nothing had edited it in the two days since:
+
+```
+Unattended-Upgrade::Origins-Pattern "";
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+Unattended-Upgrade::Package-Blacklist "";
+Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+Unattended-Upgrade::Automatic-Reboot "false";
+```
+
+One `Origins-Pattern` entry, so `#clear` was doing its job and Debian's
+`50unattended-upgrades` was contributing nothing.
+
+`apt list --upgradable | grep stable-updates` printed **nothing**: no package from
+`trixie-updates` was pending, so the widening took nothing at the moment it was applied, and
+the "take it attended in the same sitting" step was a no-op rather than a judgement call.
+`apt-daily-upgrade.service` was `inactive/dead` with an empty `ExecMainStartTimestamp`, not
+having run since that morning's boot.
+
+**Staged, not pasted.** The session wrote `~/52home-monitoring` over SSH from the block in
+`docs/MANUAL_STEPS.md` — 333 bytes, `md5 3b146597ee3caae1aad4919756b12b54`, byte-identical to
+the copy on the laptop. This is the route the sudoers re-install had used an hour earlier,
+chosen because a pasted heredoc is what left this same file 0 bytes on 2026-10-10.
+
+The pre-install parse, with the staged file layered on the installed one:
+
+```
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+```
+
+The doubled blacklist is the layering, not the file; `Origins-Pattern` is not doubled because
+`#clear` empties the list before the staged file adds its two.
+
+**Installed at 11:55**, `sudo install -o root -g root -m 644`. Afterwards:
+
+```
+Unattended-Upgrade::Origins-Pattern "";
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+Unattended-Upgrade::Package-Blacklist "";
+Unattended-Upgrade::Package-Blacklist:: "mosquitto";
+Unattended-Upgrade::Automatic-Reboot "false";
+```
+
+```
+Allowed origins are: origin=Debian,codename=trixie-security,label=Debian-Security, origin=Debian,codename=trixie-updates,label=Debian
+Initial blacklist: mosquitto
+Packages blacklist due to conffile prompts: []
+```
+
+Both suites resolved against the real host: `${distro_codename}` became `trixie` in each,
+which is the half of ADR 0013 D6 that could be checked without waiting for 2028.
+
+**Closing checks.** `check-broker` → `as platform accepted`, `anonymous refused —
+MqttConnectError: [code:135] Not authorized`, `verdict it enforces credentials, and this
+account is accepted`, exit 0. `scripts/pi_preflight.py` → checks 1–6 `ok` at `053ba97`.
+
+The file survived the reboot that followed at 11:57 — same size and same md5 on the next
+boot, which is the only thing that would have shown a write that never reached the card.
+
+⚠️ **Check 7 of that preflight was not clean, and it was nothing to do with this.**
+`briefing-agent.service` read `deactivating/stop-sigterm restarts=2`. The two restarts were
+`{"error": "ConnectError", "event": "telegram did not answer, so the agent is not ready"}`
+seconds after a boot, and the third attempt started cleanly on the same binary — reachability,
+not a release fault. The stop that followed was the operator's through the dashboard, and the
+UI's audit row is what named it rather than any inference:
+`{"login": "MichaelWeinhold@github", "unit": "briefing-agent.service", "verb": "stop",
+"result": "done", "status": 0, "state": "inactive", "event": "unit control"}`.

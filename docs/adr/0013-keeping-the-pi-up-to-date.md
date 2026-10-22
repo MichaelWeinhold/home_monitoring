@@ -125,7 +125,9 @@ at 06:26" was a `NEXT` reading, not a run; the timer's `LAST` shows it never hap
 - **Whether the EEPROM would have updated itself after the 00:26 reboot.** The boot service
   logged its skip at 00:53, after that reboot, so the answer is no and it is measured. What
   is not measured is whether `rpi-eeprom-update -a` on this board succeeds, which is D3's
-  follow-up to find out rather than this ADR's to assume.
+  follow-up to find out rather than this ADR's to assume. It did, on 2026-10-22: it flashes
+  the SPI EEPROM in place rather than staging a `recovery.bin`, so there is no checkpoint and
+  no undo. → `docs/pi-history/bootloader-eeprom.md`, #308.
 - **Debian LTS's architecture and package coverage for trixie.** D6 uses the dates; the
   limits are flagged there as the condition that reopens it.
 

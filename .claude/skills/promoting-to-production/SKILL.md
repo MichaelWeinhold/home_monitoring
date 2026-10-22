@@ -80,8 +80,12 @@ it.
 Deployment is mandatory on `production` alone, and is run by hand:
 
 ```bash
-git checkout production && git pull && PATH=<uv dir>:$PATH ./deploy/systemd/install.sh
+git pull && PATH=<uv dir>:$PATH ./deploy/systemd/install.sh
 ```
+
+The line switches no branch: the preflight's check 4 has already refused
+anything but a clean `production` checkout, and `using-the-raspberry-pi` lists no `git checkout`
+among the commands a session may run unasked.
 
 Run it on the Pi, with `<uv dir>` the directory of the **`uv` the preflight
 printed** — check 3 prints the whole `PATH=` form. `install.sh` finds `uv` with

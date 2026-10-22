@@ -8,6 +8,8 @@ from pathlib import Path
 LIMIT = 200
 COMBINED_LIMIT = 270
 ALWAYS_ON = ("AGENTS.md", "CLAUDE.md")
+MANUAL_STEPS = Path("docs/MANUAL_STEPS.md")
+MANUAL_STEPS_CEILING = 1500
 RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
 SETTINGS = Path(".claude/settings.json")
@@ -140,6 +142,13 @@ def gauge(root: Path) -> list[str]:
     ]
     total = sum(count for _, count in measured)
     reported.append(f"always-on total {total}/{COMBINED_LIMIT} ({headroom(total, COMBINED_LIMIT)})")
+    manual = root / MANUAL_STEPS
+    if manual.is_file():
+        count = line_count(manual)
+        reported.append(
+            f"{MANUAL_STEPS.as_posix()} {count}/{MANUAL_STEPS_CEILING} "
+            f"({headroom(count, MANUAL_STEPS_CEILING)})"
+        )
     return reported
 
 
@@ -171,6 +180,20 @@ def combined_problems(root: Path) -> list[str]:
         f"{COMBINED_LIMIT} — {names}. The per-file limit of {LIMIT} is satisfied by "
         f"splitting one file in two, so this is the number that catches regrowth. "
         f"{RELOCATE} → ADR 0009, D6."
+    ]
+
+
+def manual_steps_problems(root: Path) -> list[str]:
+    manual = root / MANUAL_STEPS
+    if not manual.is_file():
+        return []
+    count = line_count(manual)
+    if count <= MANUAL_STEPS_CEILING:
+        return []
+    return [
+        f"{MANUAL_STEPS.as_posix()} is {count} lines and the ceiling is "
+        f"{MANUAL_STEPS_CEILING}. It holds the Pi's state; move the record — the runs, "
+        f"the reasoning, the lessons — into docs/pi-history/. → ADR 0016, D2 and D5."
     ]
 
 
@@ -337,6 +360,7 @@ def problems(root: Path) -> list[str]:
     return (
         length_problems(root)
         + combined_problems(root)
+        + manual_steps_problems(root)
         + numbering_problems(root)
         + settings_problems(root)
         + parity_problems(root)

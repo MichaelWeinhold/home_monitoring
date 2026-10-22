@@ -11,6 +11,9 @@
   make the blast radius of a blanket upgrade much smaller". That condition **has** been
   met; D4 group two was applied on 2026-10-09. So this ADR is the reopening D2 asked
   for, and not a second opinion on it.
+- **Amended:** 2026-10-12 under #348, by ADR 0016 D2. **D4's "with their output" now means
+  with the output in `docs/pi-history/security-updates.md`**; `docs/MANUAL_STEPS.md` keeps
+  the state the last run left.
 
 ## Context
 

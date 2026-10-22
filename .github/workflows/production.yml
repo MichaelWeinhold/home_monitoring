@@ -20,7 +20,7 @@ jobs:
 # whose purpose is to execute code on the Pi from the pipeline. `production` is
 # deployed by hand:
 #
-#     git checkout production && git pull && ./deploy/systemd/install.sh
+#     git pull && ./deploy/systemd/install.sh
 #
 # No install job is sketched here any more. The one removed under #58 assumed a
 # self-hosted runner, which ADR 0001 D1 rejected, and a repository variable

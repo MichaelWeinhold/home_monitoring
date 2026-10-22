@@ -9,10 +9,10 @@ Decided in `docs/adr/0013-keeping-the-pi-up-to-date.md`, D3 to D5. The timer tak
 security and `-updates` suites by itself; **everything else moves only here** — the Raspberry
 Pi archive, the kernel, the firmware, Tailscale, and anything `full-upgrade` would remove.
 
-This file holds the steps. **`docs/MANUAL_STEPS.md`, *Security updates*, holds what each run
-did** — the commands as they were run and their output. Both, every time: a run that is not
-written down leaves the host underivable from the tip of `production` plus that file, which is
-the property ADR 0004 D2 exists to protect.
+This file holds the steps. **`docs/MANUAL_STEPS.md`, *Security updates*, holds the state each
+run leaves**, and `docs/pi-history/security-updates.md` holds what the run printed. Both, every
+time: a run that is not written down leaves the host underivable from the tip of `production`
+plus that file, which is the property ADR 0004 D2 exists to protect. → ADR 0016 D2.
 
 ## When it runs, and who runs it
 
@@ -33,8 +33,8 @@ reasons, and none of them is optional:
 
 **Check the sleep window before starting.** `pi-sleep` halts this host on a schedule, and a
 `halt` part-way through `dpkg` is the one failure this routine can cause by itself. Read
-`sleep-schedule.json` — the 2026-10-10 run read `"sleep": null`, which is what "nothing will
-halt the board" looks like. → ADR 0008 D4.
+`sleep-schedule.json` — `"sleep": null` is what "nothing will halt the board" looks like.
+→ ADR 0008 D4.
 
 ## 1. Read first, and keep the readings
 
@@ -118,8 +118,8 @@ bootloader serves. → ADR 0013 D3.
 `-a` stages rather than flashes: `recovery.bin`, `pieeprom.upd` and `pieeprom.sig` land on
 `/boot/firmware` and the ROM applies them at the next boot, which is why the reboot is not
 optional and why `sudo rpi-eeprom-update -r` is the way to change your mind.
-`docs/MANUAL_STEPS.md`, *The bootloader EEPROM*, has that step in full, for the catch-up this
-host still owes — #308.
+`docs/MANUAL_STEPS.md`, *The bootloader EEPROM*, has that step in full, and its record says
+whether a catch-up is still owed.
 
 ## 6. The reboot
 
@@ -144,9 +144,14 @@ between attempts. → `using-the-raspberry-pi`, *Observe*; ADR 0013 D5.
 
 ## 8. Write the run down
 
-Under *Security updates* in `docs/MANUAL_STEPS.md`, in the shape the #281 record uses: the
-read-first table, what actually moved, every surprise, every conffile prompt, and the
-verification table with real values in it. `platform-updates` reads
+In one change, in two places:
+
+- **`docs/MANUAL_STEPS.md`, *Security updates*** — what is now true: the versions a later
+  step depends on, every conffile kept, any hold, and each surprise as one ⚠️ line beside the
+  command it constrains.
+- **`docs/pi-history/security-updates.md`** — the run, in the shape the #281 record uses: the
+  read-first table, what actually moved, every conffile prompt, and the verification table
+  with real values in it. `platform-updates` reads
 `/var/log/apt/history.log` for the attended date, so a run that happened is a run the check
 stops warning about — which is the other reason the record is not paperwork.
 
@@ -158,8 +163,8 @@ host. What exists instead:
 
 | "It broke after an upgrade" | What gets us back |
 |---|---|
-| a package misbehaves | `/var/log/apt/history.log` names every version that moved in that run. `sudo apt install <pkg>=<version>` puts one back, `sudo apt-mark hold <pkg>` keeps it there, and `apt-mark showhold` is empty today so a hold is visible |
-| the kernel misbehaves | `6.12.47` and `6.12.62` are still installed beside `6.18.50`. `apt autoremove` offers the `6.12.47` pair and is **left alone** for exactly this reason |
+| a package misbehaves | `/var/log/apt/history.log` names every version that moved in that run. `sudo apt install <pkg>=<version>` puts one back and `sudo apt-mark hold <pkg>` keeps it there. Read `apt-mark showhold` first, so the hold you add is the only one you did not expect |
+| the kernel misbehaves | older kernels stay installed beside the running one — `dpkg -l 'linux-image-*'` lists them, and the last run's record in `docs/MANUAL_STEPS.md`, *Security updates*, says which were kept. `apt autoremove` offers to remove them and is **left alone** for exactly this reason |
 | the host does not come back at all | the physical console, and the SD card in another machine |
 
 ⚠️ **The kernel rollback path is present and has never been exercised.** The `+rpt` packaging

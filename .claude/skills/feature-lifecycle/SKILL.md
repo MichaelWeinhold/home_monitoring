@@ -16,9 +16,10 @@ Every change starts from one.
 - An issue number was handed over → groom it first with the `grooming-an-issue`
   skill, report the grooming back, then follow it.
 - A description was handed over → open the issue first with `gh issue create`,
-  then follow it. A description of something behaving wrongly opens as
-  `gh issue create --label bug`, titled `Fix:` — the label is what step 3 below
-  reads. `grooming-an-issue` has which `Fix:` is a bug and which is not.
+  written in the shape `grooming-an-issue` gives — the description verbatim as
+  the original request — report it back, then follow it. A description of
+  something behaving wrongly opens as `gh issue create --label bug`, titled
+  `Fix:` — the label is what step 3 below reads. `grooming-an-issue` has which `Fix:` is a bug and which is not.
 
 Cut no branch before the issue exists and reads correctly.
 
@@ -36,6 +37,10 @@ own worktree instead. Another agent uses `git worktree add` and
 | `EnterWorktree` / `ExitWorktree` | the same mid-session, and the way back out |
 | `.claude/worktrees/` | where both of them land, one directory per worktree |
 | `SendMessage` | reaches a peer session, for the repair in step 4 |
+
+In the shared checkout — a worktree skips this block, since its branch already
+exists, cut from `origin/main`, and `git checkout main` is refused there while
+the shared checkout has `main`:
 
 ```bash
 git checkout main && git pull

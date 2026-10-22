@@ -46,7 +46,9 @@ directly; it only ever moves forward from `main`.
 
    Exit `0` means the audit ran: the report proposes edits and applies none, and
    the tools it was given can only read, so nothing it suggested has already
-   happened. Taking a proposal is an ordinary issue and branch, not part of the
+   happened — `--tools` makes `Read`, `Glob`, `Grep` and `Skill` the only ones
+   that exist and `--strict-mcp-config` loads no connector, where
+   `--allowed-tools` alone approves those four and restricts nothing. Taking a proposal is an ordinary issue and branch, not part of the
    promotion. Exit `3` means it could not run at all — `claude` absent, below
    v2.1.283, the bundled `claude-api` skill disabled, or an answer under ten
    lines, which is the command describing its own absence rather than a report —
@@ -78,8 +80,12 @@ it.
 Deployment is mandatory on `production` alone, and is run by hand:
 
 ```bash
-git checkout production && git pull && PATH=<uv dir>:$PATH ./deploy/systemd/install.sh
+git pull && PATH=<uv dir>:$PATH ./deploy/systemd/install.sh
 ```
+
+The line switches no branch: the preflight's check 4 has already refused
+anything but a clean `production` checkout, and `using-the-raspberry-pi` lists no `git checkout`
+among the commands a session may run unasked.
 
 Run it on the Pi, with `<uv dir>` the directory of the **`uv` the preflight
 printed** — check 3 prints the whole `PATH=` form. `install.sh` finds `uv` with
@@ -99,7 +105,7 @@ On `production` a failed install is an **error**: the release is broken. Roll
 back to the previous `production` commit rather than leaving it half-applied.
 **First read why it failed.** A unit that did not report ready because the Pi's
 Wi-Fi dropped DNS or Telegram is the link failing, not the release, and the answer
-is to re-run `install.sh` — it is idempotent. → `docs/MANUAL_STEPS.md`, *When the
-Pi went silent, 2026-10-09*.
+is to re-run `install.sh` — it is idempotent. →
+`docs/pi-history/2026-10-09-pi-went-silent.md`.
 The running systemd unit always corresponds to the tip of `production`. On
 `main` no such guarantee exists and none is expected.

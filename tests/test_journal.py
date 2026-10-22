@@ -9,6 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 from home_platform.capabilities import CapabilityError
+from home_platform.journal import follow
+from home_platform.journal.follow import BACKLOG, BATCH, arguments, drain
 from home_platform.journal.records import (
     MESSAGE_LIMIT,
     UNITS,
@@ -19,16 +21,7 @@ from home_platform.journal.records import (
     entry,
 )
 from home_platform.profile import Profile
-from home_platform.ui import journal
-from home_platform.ui.journal import (
-    BACKLOG,
-    BATCH,
-    Filter,
-    Include,
-    Journalctl,
-    arguments,
-    drain,
-)
+from home_platform.ui.journal import Filter, Include, Journalctl
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -243,7 +236,7 @@ def fake_journalctl(
     def fake(chosen: Filter, *extra: str, files: tuple[str, ...] = ()) -> list[str]:
         return [sys.executable, "-c", script]
 
-    monkeypatch.setattr(journal, "arguments", fake)
+    monkeypatch.setattr(follow, "arguments", fake)
 
 
 async def test_the_newest_page_is_returned_oldest_first(

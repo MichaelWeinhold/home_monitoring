@@ -33,7 +33,7 @@ SubState=waiting
 
 NRestarts=0
 ExecMainStartTimestampMonotonic=0
-Id=ollama.service
+Id=mosquitto.service
 LoadState=not-found
 ActiveState=inactive
 SubState=dead
@@ -85,7 +85,7 @@ def test_each_block_is_read_by_its_id_and_uptime_comes_from_the_monotonic_clock(
         "loaded", "active", "running", 0, timedelta(seconds=600)
     )
     assert observed["pi-sleep.timer"] == Observed("loaded", "active", "waiting", None, None)
-    assert observed["ollama.service"].uptime is None
+    assert observed["mosquitto.service"].uptime is None
     assert observed["platform-ui.service"].restarts == 4
     assert observed["platform-ui.service"].uptime is None
 

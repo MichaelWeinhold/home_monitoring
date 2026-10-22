@@ -11,7 +11,7 @@ not share a sentence, so neither can be mistaken for the other.
 ## Where a new rule goes
 
 Classify it before writing it. Nothing is stated in full in two places; the
-second place gets a pointer.
+second place gets a pointer. How it is worded → `.claude/rules/instruction-files.md`.
 
 | It is… | It goes in |
 |---|---|

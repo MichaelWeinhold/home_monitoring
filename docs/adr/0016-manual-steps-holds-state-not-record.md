@@ -11,6 +11,9 @@
 - **Amended:** 2026-10-21 under #349. **D5's target of 1,200 lines was not reached: the trim
   measured 1,470**, and the cap of 1,200 on the ceiling is lifted. The note below D5 is the
   arithmetic; #351 sets the ceiling from the measurement.
+- **Amended:** 2026-10-22 under #351. **D5's ceiling is `MANUAL_STEPS_CEILING = 1500`**,
+  in `scripts/check_instructions.py`: 1,470 lines measured on `main` after the last trim
+  merged, rounded up to the next hundred, which leaves 30 lines of headroom.
 
 ## Context
 
@@ -285,6 +288,11 @@ ceiling is unchanged: **the line count measured once the trim has landed, rounde
 next hundred**, which today is 1,500. #351 records the number it measures. The file should go
 down from here as the open work closes, and a change that hits the ceiling moves record out
 rather than raising it.
+
+> **Set on 2026-10-22 under #351: `MANUAL_STEPS_CEILING = 1500`.** Measured on `main` at
+> 642f5c8, the merge of the last trim: **1,470** lines, so the next hundred is 1,500 and the
+> file keeps 30 lines of headroom. The gauge prints the count on every run of
+> `check_instructions.py`, and above the ceiling it fails and names `docs/pi-history/`.
 
 ## Consequences
 

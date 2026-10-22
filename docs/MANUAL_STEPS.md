@@ -690,7 +690,8 @@ for everything until it expires, and the allowlist is not consulted. `install.sh
 proves nothing about an entry unless `sudo -k` ran first. → #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds the block above, byte for byte,
-`-r--r----- root root`. Last re-installed on 2026-10-11 under #302.
+`-r--r----- root root`. Last re-installed on 2026-10-22 under #388, the promotion that
+needed the sentinel's lines from #359; `sha256 50f6e001`, read off the host, not off this page.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -712,7 +713,28 @@ file claimed. → #165.
 ⚠️ Validate before installing. A file in `/etc/sudoers.d` that does not parse takes `sudo`
 down with it. Draft under `$HOME`, never in `/tmp`.
 
-**Verify.** After `sudo -k`, `sudo -n -l` resolves the block command for command. No
+**When the block is not in the Pi's checkout yet.** A new unit's lines reach `main` while the
+Pi is on `production`, so the draft cannot be produced there until after the pull — and the
+order above wants it installed before. Produce it on the laptop from a named revision and send
+it over, which also keeps a 100-line paste out of a terminal:
+
+````bash
+git show origin/main:docs/MANUAL_STEPS.md \
+    | awk '/^`\/etc\/sudoers.d\/020_briefing-deploy`:$/{f=1} f&&/^```/{n++; next} f&&n==1' \
+    > 020_briefing-deploy
+shasum -a 256 020_briefing-deploy
+scp 020_briefing-deploy "$HOME_MONITORING_PI_HOST":~/020_briefing-deploy
+````
+
+Compare the `sha256` at both ends before installing, and `rm ~/020_briefing-deploy` after — the
+draft is what #165 is about. On 2026-10-22 it was `50f6e001`, 102 lines.
+
+**Verify.** `sudo -n -l` resolves the block command for command, and answers with no live
+timestamp — the `sudo -k` above guards a later `sudo -n <command>`, not this listing. It prints
+each `NOPASSWD:` set as **one line**, so `grep -c` returns 1 and reads as a missing entry:
+count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `install` plus six
+verbs. `sudo -n -l <command>` answers for a single exact argument vector without running it,
+which is how a promotion's calls are checked before the deploy. No
 `systemctl` verb names `pi-sleep.service` or `platform-updates.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
 staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
@@ -905,7 +927,7 @@ unit install plus the six `systemctl` verbs — before the promotion that carrie
 ADR 0015 D6 and the install script both depend on them; without the reinstall
 `install.sh` stops at `sudo refused systemctl reenable platform-sentinel.service`.
 
-- [ ] **Re-install the sudoers file before the promotion that carries #311.** The lines
+- [x] **Re-install the sudoers file before the promotion that carries #311.** The lines
       are already in *SSH and sudo on the Pi* above, under `BRIEFING_UNIT` and
       `BRIEFING_CTL`. Use the same route as every other change to that file —
       `visudo -c -f` on the staged copy first, then install it — and read it back with:
@@ -917,6 +939,12 @@ ADR 0015 D6 and the install script both depend on them; without the reinstall
       That must show the unit install into `/etc/systemd/system/platform-sentinel.service`
       and the six verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each
       pinned to `platform-sentinel.service` by name.
+
+      Done 2026-10-22 14:51 +0200 under #388, from a draft produced on the laptop and sent
+      over — see *When the block is not in the Pi's checkout yet* above. All eight
+      occurrences are present, `sudo -n -l <command>` answers permitted for each of the
+      three sentinel calls `install.sh` makes, and `sudo visudo -c` parsed all seven files
+      afterwards.
 
 - [ ] **After the deploy, #311's *Done when*: one `logger` line produces one Telegram
       message.** The sentinel follows the whole journal, so the test does not need a real

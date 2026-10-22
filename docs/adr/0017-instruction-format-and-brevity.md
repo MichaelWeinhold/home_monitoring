@@ -1,6 +1,6 @@
 # 17. Agent instructions stay markdown, a path-scoped rule sets how they are written, and the gauge covers every instruction file
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-22
 - **Issue:** #380
 - **Supersedes:** nothing. **ADR 0003 D1–D5 and D8 are unchanged**: where a rule lives and
@@ -155,14 +155,14 @@ file directly, as `AGENTS.md` already tells them to for `.claude/rules/`.
 The ADR's own pull request rewrites nothing. Each change is filed with `--parent 380`, and they
 land in this order:
 
-1. **The writing rule.** Add `.claude/rules/instruction-files.md` (D2) and the pointer line in
+1. **The writing rule** (#391). Add `.claude/rules/instruction-files.md` (D2) and the pointer line in
    `AGENTS.md`, making room inside the 270-line ceiling rather than raising it.
-2. **The always-on trim.** Apply D2 to `AGENTS.md` and `CLAUDE.md`. Move rationale such as
+2. **The always-on trim** (#392). Apply D2 to `AGENTS.md` and `CLAUDE.md`. Move rationale such as
    `CLAUDE.md`'s symlink argument to ADR 0003 or `README.md`, and leave a pointer.
-3. **The skills trim.** Apply D2 to the five `SKILL.md` files and rewrap to 90 columns.
+3. **The skills trim** (#393). Apply D2 to the five `SKILL.md` files and rewrap to 90 columns.
    `upgrading-the-pi` holds 46 of the 50 overlong prose lines.
-4. **The rules trim.** Apply D2 to the four path-scoped rules.
-5. **The gauge.** D3 lands last, once 2–4 have measured what the combined ceiling should be.
+4. **The rules trim** (#394). Apply D2 to the four path-scoped rules.
+5. **The gauge** (#395). D3 lands last, once 2–4 have measured what the combined ceiling should be.
 
 #380 closes when the last of these closes.
 

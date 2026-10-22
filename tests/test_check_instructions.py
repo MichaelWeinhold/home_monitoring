@@ -9,6 +9,8 @@ from check_instructions import (
     COMBINED_LIMIT,
     GATE_PERMISSIONS,
     LIMIT,
+    MANUAL_STEPS,
+    MANUAL_STEPS_CEILING,
     always_on_files,
     line_count,
     main,
@@ -493,5 +495,47 @@ def test_the_real_repository_is_inside_the_combined_ceiling(
     assert main(["check_instructions.py", str(root)]) == 0
     reported = capsys.readouterr().out.splitlines()
     assert reported[0].startswith("AGENTS.md ")
-    assert reported[-1].startswith("always-on total ")
-    assert "over by" not in reported[-1]
+    assert reported[-2].startswith("always-on total ")
+    assert "over by" not in reported[-2]
+    assert reported[-1].startswith(f"docs/MANUAL_STEPS.md {line_count(root / MANUAL_STEPS)}/")
+    assert reported[-1].endswith("of headroom)")
+
+
+def write_manual_steps(root: Path, count: int) -> None:
+    path = root / MANUAL_STEPS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x\n" * count, encoding="utf-8")
+
+
+def test_the_gauge_reports_manual_steps_against_its_ceiling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    write_manual_steps(root, MANUAL_STEPS_CEILING - 30)
+    assert main(["check_instructions.py", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"docs/MANUAL_STEPS.md {MANUAL_STEPS_CEILING - 30}/{MANUAL_STEPS_CEILING} "
+        "(30 lines of headroom)"
+    )
+
+
+def test_manual_steps_exactly_at_the_ceiling_passes(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_manual_steps(root, MANUAL_STEPS_CEILING)
+    assert problems(root) == []
+
+
+def test_manual_steps_one_line_over_the_ceiling_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    write_manual_steps(root, MANUAL_STEPS_CEILING + 1)
+    assert main(["check_instructions.py", str(root)]) == 1
+    captured = capsys.readouterr()
+    assert "docs/MANUAL_STEPS.md" in captured.out
+    assert "over by 1 line)" in captured.out
+    assert (
+        f"docs/MANUAL_STEPS.md is {MANUAL_STEPS_CEILING + 1} lines and the ceiling is "
+        f"{MANUAL_STEPS_CEILING}"
+    ) in captured.err
+    assert "docs/pi-history/" in captured.err

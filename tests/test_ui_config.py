@@ -100,6 +100,15 @@ def test_every_section_carries_the_rail_and_marks_its_own_entry(tmp_path: Path, 
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', rows) == [path]
 
 
+@pytest.mark.parametrize("path", [path for path, _ in SECTIONS])
+def test_every_section_holds_the_page_still_and_scrolls_only_the_pane(
+    tmp_path: Path, path: str
+) -> None:
+    text = client(place(tmp_path)).get(path).text
+
+    assert '<body class="page fill">' in text
+
+
 def test_only_one_section_is_rendered_at_a_time(tmp_path: Path) -> None:
     settings = place(tmp_path)
 

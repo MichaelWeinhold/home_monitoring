@@ -557,6 +557,62 @@ vendor rules in `/usr/share/polkit-1/rules.d` grant it with no test on the subje
 halt; the units started before NTP corrected the clock, so their wall-clock start time is the
 previous halt's. → ADR 0008 D8, ADR 0010 D2.
 
+### The vendor drop-ins, measured under #412 on 2026-10-24
+
+ADR 0018 D6 left `/etc/sudoers.d`'s other files unrecorded and said recording their effect was
+worth doing. This is that reading. **Nothing was changed, and nothing needed a password** — all
+four commands are the operator's own, over the non-interactive `ssh`.
+
+```
+$ ls -l /etc/sudoers.d/
+total 28
+-r--r----- 1 root root   36 Apr 29  2019 010_at-export
+-r--r----- 1 root root   44 Jun 19  2024 010_dpkg-threads
+-r--r----- 1 root root   31 Jul 25  2023 010_global-tty
+-r--r----- 1 root root  211 Mar 18  2022 010_proxy
+-r--r----- 1 root root 5718 Oct 22 14:51 020_briefing-deploy
+-r--r----- 1 root root 1068 Jun 30  2025 README
+
+$ dpkg -S /etc/sudoers.d/<each>
+raspberrypi-sys-mods: /etc/sudoers.d/010_at-export
+raspberrypi-sys-mods: /etc/sudoers.d/010_dpkg-threads
+raspberrypi-sys-mods: /etc/sudoers.d/010_global-tty
+raspi-config: /etc/sudoers.d/010_proxy
+sudo: /etc/sudoers.d/README
+dpkg-query: no path found matching pattern /etc/sudoers.d/020_briefing-deploy
+
+$ dpkg-query -W -f='${Package} ${Version}\n' raspberrypi-sys-mods raspi-config sudo
+raspberrypi-sys-mods 1:20260914
+raspi-config 20261026
+sudo 1.9.16p2-3+deb13u2
+```
+
+All five vendor files are listed in their package's `.conffiles`, so each is a conffile an
+upgrade can replace, and `/var/lib/dpkg/status` records the shipped `md5` of each.
+`020_briefing-deploy` belongs to no package, which is the expected answer for a file this
+repository installs.
+
+**`sudo -n -l`, the same day, first two lines:**
+
+```
+Matching Defaults entries for michi on rasperypi5:
+    env_reset, mail_badpass, secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin, use_pty, env_keep+=NO_AT_BRIDGE, env_keep+=DPKG_DEB_THREADS_MAX, timestamp_type=global, env_keep+="http_proxy HTTP_PROXY", env_keep+="https_proxy HTTPS_PROXY", env_keep+="ftp_proxy FTP_PROXY", env_keep+=RSYNC_PROXY, env_keep+="no_proxy NO_PROXY"
+```
+
+The `\:` escapes are `sudo -l`'s own output convention, the same one the allowlist's
+`chown michi\:briefing` uses.
+
+⚠️ **Which file sets which `Defaults` entry was not established, and is not inferable from
+here.** The four are `-r--r----- root root`, so reading one is an attended `sudo` at the board.
+`dpkg --verify raspberrypi-sys-mods` and `dpkg --verify raspi-config` run as `michi` return
+`????????? c` for each of the four for exactly that reason — dpkg cannot read them either, so
+they are also not *verified* as unmodified from the vendor's copy. The file names say the
+obvious thing; the merged `Defaults` line is the only part that was read.
+
+⚠️ The two cached debs in `/var/cache/apt/archives` are older than what is installed —
+`raspberrypi-sys-mods 1:20251028+1` against `1:20260914`, `raspi-config 20251202` against
+`20261026` — so extracting a conffile from one would answer about a version this host is past.
+
 ## SSH and sudo on the Pi, before #349 reshaped it
 
 The section's opening, sections 2 and 3, and the passwordless list, verbatim. Section 1's

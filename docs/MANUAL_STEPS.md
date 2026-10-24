@@ -921,8 +921,9 @@ page's and needs no hand edit.
 ⚠️ **The only thing this host has ever logged at `0..2` is `sudo: a password is
 required`** — ADR 0018's allowlist refusing a command, five times in the fifteen days to
 2026-10-24 and no hardware or kernel fault at all, so an arriving alert is likelier to be a
-session reaching past the allowlist than a Pi in trouble. That one line does not collapse
-on a repeat, because its unit is a per-login `session-#.scope`. → #360, #422.
+session reaching past the allowlist than a Pi in trouble. It **does** collapse on a repeat
+from a second login since #422: the collapse key masks the digits in the unit as well, so a
+per-login `session-8.scope` and `session-24.scope` are one fault. → #360, #422.
 
 **Verify.** `logger -p user.crit "sentinel test"` → one message titled
 `kernel: sentinel test`, `kernel` because `logger` writes with no unit. A repeat of the

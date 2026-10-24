@@ -32,7 +32,7 @@ def source(record: Entry) -> str:
 
 
 def key(record: Entry) -> Key:
-    return source(record), DIGITS.sub("#", record.message)
+    return DIGITS.sub("#", source(record)), DIGITS.sub("#", record.message)
 
 
 def severity_of(priority: Priority) -> Severity:

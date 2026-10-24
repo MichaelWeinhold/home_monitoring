@@ -46,7 +46,7 @@ A check that cannot be performed — `sudo -n` refuses — **fails** rather than
 
 ```
 systemctl status|is-active|is-enabled|cat|list-units
-systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp <unit>
+systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,Result,ExecMainStatus <unit>
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
@@ -112,7 +112,7 @@ claims it succeeded.
 The Pi holds `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`.
 
 - **Never** `cat .env`, **never** `env`, **never** a bare `systemctl show` — it prints
-  `Environment=` lines, so ask only for the four properties the observe set names.
+  `Environment=` lines, so ask only for the properties the observe set names.
 - The preflight checks that `config.toml` and `.env` exist **and that `briefing` may read
   them** — `test -e` and `test -r`, never the contents.
 - **Treat journal output as secret-bearing.** Read it before pasting any of it into an

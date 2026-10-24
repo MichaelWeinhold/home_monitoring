@@ -110,3 +110,76 @@ afternoon.
 
 One `bus disconnected` in the two days after the deploy, a
 `MqttCodeError [code:128]` at 08:02:13 UTC on 2026-10-24, reconnected one second later.
+
+## The crit lines fifteen days of journal held
+
+**ADR 0015 D4's open question, counted on 2026-10-24 under #360.** The ADR shipped
+D4's four thresholds as placeholders "until a real week of the Pi's crit lines has
+been counted", and #360 waited on the sentinel having run for a week. It never needed
+to. ADR 0011's archive under `/var/lib/home-platform-journal` holds thirteen boots
+reaching back to 2026-10-09, and `journalctl -p 0..2` reads a crit line out of a boot
+whether a sentinel watched it or not. Fifteen days were already on the disk, so the
+count was a quarter of an hour rather than a week of waiting.
+
+**What was run**, after `scripts/pi_preflight.py` 7/7 at 11:12 CEST:
+
+```bash
+for d in /var/lib/home-platform-journal/*/; do
+    journalctl --directory=$d -p 0..2 --no-pager
+done
+journalctl -p 0..2 --no-pager
+```
+
+**Coverage.** The thirteen archived boots and the two live ones run from 2026-10-09
+10:31:30 CEST to the reading, continuous but for a seven-minute gap between 20:40 and
+20:47 on 2026-10-09. They hold **61,993 records** at every priority. Five are at `0..2`:
+
+| When (CEST) | Boot | Priority | The line |
+|---|---|---|---|
+| 2026-10-09 20:05:03 | `ff9113e0` | alert | `michi : a password is required ; COMMAND=/usr/bin/ls -ln /var/lib/home-platform-journal/…` |
+| 2026-10-10 11:52:08 | `998e0d45` | alert | `michi : a password is required ; COMMAND=/usr/bin/ls -l /var/log/unattended-upgrades/` |
+| 2026-10-11 13:44:18 | `38a954f9` | alert | `michi : a password is required ; COMMAND=/usr/bin/ls` |
+| 2026-10-22 15:00:57 | `b586e04f` | alert | `michi : a password is required ; USER=briefing ; COMMAND=.venv/bin/check-broker` |
+| 2026-10-22 15:02:45 | `b586e04f` | alert | `michi : a password is required ; COMMAND=/usr/bin/systemctl start platform-updates.service` |
+
+The live journal holds two more, both `michi[…]: sentinel test` from the verification
+above on 2026-10-24. Every line here was read before being copied, as ADR 0015
+requires of journal text that leaves the host.
+
+**All five are the same fault, and it is not a fault.** `sudo: a password is required`
+is ADR 0018's allowlist refusing a command outside it — a session reaching for `ls`, or
+for a `systemctl` verb it does not hold. In fifteen days the kernel wrote no
+undervoltage, no OOM kill and no filesystem error, and no daemon wrote anything at
+`0..2` at all. Not one of the faults D4's thresholds were sized for occurred. All five
+are also at priority **1**, alert, and not 2.
+
+### The four numbers stand, uncounted rather than confirmed
+
+- **`REPEAT` = 15 minutes.** No key repeated inside fifteen minutes anywhere in the
+  window. The five lines are days apart but for the 2026-10-22 pair, and those are two
+  different commands. Nothing in fifteen days argues for a different window; what the
+  window does is established by the synthetic test above, not by this count.
+- **`CAP` = 10 per `CAP_WINDOW` = 10 minutes.** The busiest ten minutes in fifteen days
+  held **two** messages, and only because two different denials fell 1 min 48 s apart.
+  The cap sits five times above the observed peak and was never approached. As #360 put
+  it, that argues the cap is irrelevant rather than that it is right — and irrelevant is
+  what a backstop should be. Moving it down toward the observed traffic would only risk
+  clipping the storm nobody has seen yet.
+
+So the constants in `home_platform.sentinel.watch` are unchanged, and the honest reading
+is not "the placeholders are correct" but "fifteen days produced nothing that can size
+them". A second count is worth taking only once a real fault has arrived.
+
+### What the count did find: the collapse key cannot collapse a sudo denial
+
+`key()` is `(source(record), DIGITS.sub("#", record.message))`, and the digit mask
+reaches the message but **not** the unit. These five records carry `_SYSTEMD_UNIT` of
+`session-8.scope` and `session-24.scope` — every ssh login gets a fresh scope, so the
+unit half of the key changes on every login even when the message is identical.
+
+The one thing this host logs at `0..2` is therefore the one thing D4's collapse cannot
+collapse. Two identical denials from two sessions are two keys and two messages, and
+`— n more` can only ever fire for a repeat inside a single login. It has not bitten
+yet: no sudo denial has occurred since the sentinel started at 16:36:03 on 2026-10-22,
+so the path has never run against real traffic in production, and the cap bounds it at
+ten either way. → #422.

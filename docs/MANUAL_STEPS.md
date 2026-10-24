@@ -917,6 +917,12 @@ page's and needs no hand edit.
 ⚠️ **Telegram renders a notification's times in UTC with no zone marker**, so a fault at
 10:04 CEST reads `08:04` in the message and `10:04` on `/logs`. → #407.
 
+⚠️ **The only thing this host has ever logged at `0..2` is `sudo: a password is
+required`** — ADR 0018's allowlist refusing a command, five times in the fifteen days to
+2026-10-24 and no hardware or kernel fault at all, so an arriving alert is likelier to be a
+session reaching past the allowlist than a Pi in trouble. That one line does not collapse
+on a repeat, because its unit is a per-login `session-#.scope`. → #360, #422.
+
 **Verify.** `logger -p user.crit "sentinel test"` → one message titled
 `kernel: sentinel test`, `kernel` because `logger` writes with no unit. A repeat of the
 same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from

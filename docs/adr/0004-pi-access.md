@@ -43,6 +43,11 @@
   `command -v` and stops at `uv is not on PATH`. What the skills and the preflight now say is
   to put that `uv`'s directory first on `PATH`, which is how the 2026-10-10 deploy ran. The
   decision — installation stays in `promoting-to-production`, preflight first — is unchanged.
+- **Amended:** 2026-10-24 under #435. **D2's `systemctl show` entry gains `Result` and
+  `ExecMainStatus`**, which the sleep test in `using-the-raspberry-pi` reads to tell a clean
+  oneshot from a failed one. The entry stays an allowlist of named properties rather than
+  any `-p`, so D7 still holds by enumeration; neither property can carry an `Environment=`
+  value.
 
 ## Context
 
@@ -130,7 +135,7 @@ comes from**.
 
 ```
 systemctl status|is-active|is-enabled|cat|list-units
-systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp
+systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,Result,ExecMainStatus
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
@@ -330,8 +335,7 @@ the web app exactly what that keeps away from it.
 The Pi will hold `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`. So:
 
 - **Never** `cat .env`, `env`, or a bare `systemctl show` — the last one prints
-  `Environment=` lines, which is why D2 lists the four properties it may ask for by
-  name.
+  `Environment=` lines, which is why D2 lists the properties it may ask for by name.
 - The preflight prints paths and booleans. `platform-notifier check-config` is the
   precedent: it prints the broker, the chat and the topic, and never the token.
 - **Journal output is treated as secret-bearing.** A `structlog` exception can carry a

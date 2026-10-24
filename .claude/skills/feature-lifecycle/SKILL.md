@@ -196,6 +196,9 @@ commit. → #73.
 
 Only now is the change done, and only now is it reported as finished.
 
+**Once the merge is reported, ask the operator for `/clear` before starting another
+issue.** → ADR 0019, D3.
+
 ## A research issue is different
 
 A research issue ends in an **accepted ADR** under `docs/adr/`, and no implementation

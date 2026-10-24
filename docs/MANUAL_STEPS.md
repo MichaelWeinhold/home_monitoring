@@ -590,6 +590,20 @@ Deliberate, and kept that way:
   and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
   the window is open. To run a sleep tick by hand, stop the timer and run
   `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
+  `platform-updates.service` is refused for the other reason — nothing non-interactive starts
+  it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
+
+  ```bash
+  cd /srv/home_monitoring
+  HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates --env-file .env run
+  ```
+
+  ⚠️ It publishes to the bus exactly as the timer's run does, so the notifier relays anything
+  due to Telegram. Running it as the operator rather than `briefing` changes nothing else: it
+  reads `apt list --upgradable`, `dpkg-query` and `rpi-eeprom-update`, writes no state, and
+  `.env` is the operator's own file. Its output is the journal's, so each line carries a
+  `<6>` priority prefix. `check-config` in place of `run` prints what it would read and
+  publishes nothing.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
   checkout means editing that file too.
 
@@ -1146,7 +1160,7 @@ sudo reboot
 Nothing staged, `"sleep": null` and room on `/boot/firmware` are what the reads establish — a
 `halt` from `pi-sleep` part-way through the write is the one interruption it cannot survive
 (ADR 0008 D4). `sudo -u briefing cat` is not in the allowlist, so it prompts: fine at the board,
-and it fails over SSH.
+and it fails over SSH. → ADR 0018 D3.
 
 **Verify.** `rpi-eeprom-update` reads `CURRENT` at the release above, then the set in
 `.claude/skills/upgrading-the-pi/SKILL.md`, *Verify*. If `CURRENT` has not moved, record what the

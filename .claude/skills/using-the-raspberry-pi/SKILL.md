@@ -68,6 +68,12 @@ git -C <checkout> pull
 systemctl start|stop|restart|enable|disable <platform unit>
 ```
 
+**`pi-sleep.service` and `platform-updates.service` are not covered, and the refusal is
+deliberate.** Starting the first halts the board when the window is open, so its timer
+carries the verbs. Nothing non-interactive starts the second, so run the binary directly
+— it needs no `sudo` at all. → ADR 0008, D2; ADR 0018, D2;
+`docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*, for both by-hand runs.
+
 → `.claude/skills/promoting-to-production/SKILL.md` for installation.
 
 ## `sudo` on the Pi is an allowlist, not a blanket

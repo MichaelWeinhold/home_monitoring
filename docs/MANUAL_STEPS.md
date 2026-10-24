@@ -830,7 +830,7 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Rule | `main` | `production` |
 |---|---|---|
 | Direct push blocked (PR required) | yes | yes |
-| Required checks: `checks / check`, `checks / secrets`, `closing-references` | yes | yes |
+| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references` | yes | yes |
 | Branch must be up to date before merge | yes | yes |
 | Force-push blocked | yes | yes |
 | Branch deletion blocked | yes | yes |
@@ -847,8 +847,9 @@ and `21996108`). Nobody bypasses either, the owner included.
   one-person repository any higher number is a lock with no key. The ruleset and the
   required checks are the gate. The same reasoning keeps the unattributed-changes rule off;
   reopen both if a second person gets push access. → #137.
-- All three required checks are reported by the GitHub Actions app (`integration_id`
-  15368); `closing-references` is the job id in `pr-closes.yml` (#304).
+- All four required checks are reported by the GitHub Actions app (`integration_id`
+  15368); `closing-references` is the job id in `pr-closes.yml` (#304), and `checks / sudoers`
+  is a job of its own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
@@ -873,8 +874,9 @@ gh api repos/:owner/:repo/rulesets/<id> \
         | .parameters.required_status_checks[].context'
 ```
 
-`checks / check`, `checks / secrets`, `closing-references`, on both ids. ⚠️ A ruleset edit is
-the only thing that makes a check **block** a merge; a workflow on its own is a visible red.
+`checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`, on both ids.
+⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
+is a visible red.
 
 - [ ] Confirm in *Settings → Emails* that neither retired work address is still on the account
       in any role, and in *Settings → SSH and GPG keys* that no GPG key carries one. Taken as
@@ -883,9 +885,6 @@ the only thing that makes a check **block** a merge; a workflow on its own is a 
       `security find-internet-password -a <address>` and its `find-generic-password`
       equivalent — and delete what is found. The sandbox refused both, so this is unknown
       rather than clean. → #137.
-- [ ] Add `checks / sudoers` to the required checks on both rulesets. It validates
-      `deploy/sudoers/020_briefing-deploy` with `visudo -c -f`, and until the ruleset names
-      it a failure is a visible red rather than a block. → #409.
 - [ ] Decide whether `production` should refuse merges from anywhere but `main`. No ruleset
       expresses it; enforcing it means a job in `pr.yml` that fails when the base is
       `production` and the head is not `main`. Convention only, until then.

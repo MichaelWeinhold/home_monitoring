@@ -138,6 +138,31 @@ way, kept for whoever follows a pointer here. It is not required reading.
       the copy, not the token. The operator's call. → #286,
       `docs/pi-history/retired-from-the-pi.md`.
 
+### `checks / sudoers` became required, under #427 on 2026-10-24
+
+#409 added the job and left the ruleset edit as a box, so for two days a `visudo` failure was
+a visible red rather than a block. Both rulesets were read to a file first, one rule changed,
+and the readback diffed rule by rule against that file — the documented ⚠️ is that a PUT
+replaces the whole ruleset, so the diff is the evidence that `required_linear_history`,
+`allowed_merge_methods` and the `pull_request` parameters came back unchanged.
+
+```
+gh api repos/:owner/:repo/rulesets/21996072 > ruleset-main-before.json
+gh api repos/:owner/:repo/rulesets/21996108 > ruleset-production-before.json
+#   … insert {"context": "checks / sudoers", "integration_id": 15368} …
+gh api repos/:owner/:repo/rulesets/<id> --method PUT --input ruleset-<name>-put.json
+```
+
+Afterwards both ids list four contexts: `checks / check`, `checks / secrets`,
+`checks / sudoers`, `closing-references`. The rule-by-rule diff reported
+`required_status_checks` as the only difference on either ruleset, with the inserted context
+as its only change.
+
+⚠️ The read-only fields a GET returns — `id`, `node_id`, `created_at`, `updated_at`, `source`,
+`source_type`, `_links`, `current_user_can_bypass` — were stripped before the PUT. The API
+ignores them, and leaving them in a body that is meant to be the whole ruleset invites the
+next person to believe they were set.
+
 Not available on this plan: **secret scanning** and **push protection** are
 public-repos-only unless the account has Advanced Security, and the API refuses
 to enable them here. The `secrets` job in `checks.yml` is the substitute — it

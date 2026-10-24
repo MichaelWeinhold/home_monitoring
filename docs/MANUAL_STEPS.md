@@ -536,123 +536,34 @@ and does nothing.
 
 ### 1. The sudoers allowlist
 
-`deploy/systemd/install.sh` and this section change **together** or the deploy breaks. sudoers
-matches the exact argument vector, so argument order in the script is load-bearing, every unit
-has to be spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout
-path has to be the real one.
+**The file is `deploy/sudoers/020_briefing-deploy`**, tracked here and installed byte for byte.
+It and `deploy/systemd/install.sh` change **together** or the deploy breaks. sudoers matches the
+exact argument vector, so argument order in the script is load-bearing, every unit has to be
+spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout path has
+to be the real one.
+
 `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
-literal token in a `sudo -n` call has to match an entry below in the same position, and only a
-token the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It also pins
-the escaped colon below and strips the escape before comparing, because sudoers syntax is not
-content. It cannot see the Pi, so the file here is still the only copy that matters, and it
-cannot check a target *under* `$ROOT` for the same reason.
+literal token in a `sudo -n` call has to match an entry in the same position, and only a token
+the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips the
+escaped colon before comparing, because sudoers syntax is not content, and it checks the
+`sha256` below against the tracked file. It cannot see the Pi, so that hash is the whole of
+what ties this repository to the host, and it cannot check a target *under* `$ROOT`.
 
-`/etc/sudoers.d/020_briefing-deploy`:
+CI runs `visudo -c -f` on the file as the `checks / sudoers` job. A file in `/etc/sudoers.d`
+that does not parse takes `sudo` down with it, on a host whose recovery path is a physical
+console.
 
-```
-Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-home \
-    --shell /usr/sbin/nologin briefing
-Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
-    /usr/bin/chmod 750 /srv/home_monitoring, \
-    /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
-    /usr/bin/chmod 640 /srv/home_monitoring/.env, \
-    /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
-    /usr/bin/chmod g+r /srv/home_monitoring/config.toml
-Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent, \
-    /usr/bin/install -d -o root -g systemd-journal -m 2750 \
-    /var/lib/home-platform-journal
-Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
-    /opt/uv /opt/uv/python
-Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
-    /etc/systemd/system/briefing-agent.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
-    /etc/systemd/system/platform-ui.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-notifier.service \
-    /etc/systemd/system/platform-notifier.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-sentinel.service \
-    /etc/systemd/system/platform-sentinel.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
-    /etc/systemd/system/pi-sleep.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
-    /etc/systemd/system/pi-sleep.timer, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
-    /etc/systemd/system/platform-updates.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-updates.timer \
-    /etc/systemd/system/platform-updates.timer, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
-    /etc/systemd/system/journal-archive.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
-    /etc/systemd/system/home-monitoring.target
-Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
-    /usr/bin/systemctl enable briefing-agent.service, \
-    /usr/bin/systemctl reenable briefing-agent.service, \
-    /usr/bin/systemctl disable briefing-agent.service, \
-    /usr/bin/systemctl start briefing-agent.service, \
-    /usr/bin/systemctl stop briefing-agent.service, \
-    /usr/bin/systemctl restart briefing-agent.service, \
-    /usr/bin/systemctl enable platform-ui.service, \
-    /usr/bin/systemctl reenable platform-ui.service, \
-    /usr/bin/systemctl disable platform-ui.service, \
-    /usr/bin/systemctl start platform-ui.service, \
-    /usr/bin/systemctl stop platform-ui.service, \
-    /usr/bin/systemctl restart platform-ui.service, \
-    /usr/bin/systemctl enable platform-notifier.service, \
-    /usr/bin/systemctl reenable platform-notifier.service, \
-    /usr/bin/systemctl disable platform-notifier.service, \
-    /usr/bin/systemctl start platform-notifier.service, \
-    /usr/bin/systemctl stop platform-notifier.service, \
-    /usr/bin/systemctl restart platform-notifier.service, \
-    /usr/bin/systemctl enable platform-sentinel.service, \
-    /usr/bin/systemctl reenable platform-sentinel.service, \
-    /usr/bin/systemctl disable platform-sentinel.service, \
-    /usr/bin/systemctl start platform-sentinel.service, \
-    /usr/bin/systemctl stop platform-sentinel.service, \
-    /usr/bin/systemctl restart platform-sentinel.service, \
-    /usr/bin/systemctl enable pi-sleep.timer, \
-    /usr/bin/systemctl reenable pi-sleep.timer, \
-    /usr/bin/systemctl disable pi-sleep.timer, \
-    /usr/bin/systemctl start pi-sleep.timer, \
-    /usr/bin/systemctl stop pi-sleep.timer, \
-    /usr/bin/systemctl restart pi-sleep.timer, \
-    /usr/bin/systemctl enable platform-updates.timer, \
-    /usr/bin/systemctl reenable platform-updates.timer, \
-    /usr/bin/systemctl disable platform-updates.timer, \
-    /usr/bin/systemctl start platform-updates.timer, \
-    /usr/bin/systemctl stop platform-updates.timer, \
-    /usr/bin/systemctl restart platform-updates.timer, \
-    /usr/bin/systemctl enable journal-archive.service, \
-    /usr/bin/systemctl reenable journal-archive.service, \
-    /usr/bin/systemctl disable journal-archive.service, \
-    /usr/bin/systemctl start journal-archive.service, \
-    /usr/bin/systemctl stop journal-archive.service, \
-    /usr/bin/systemctl restart journal-archive.service, \
-    /usr/bin/systemctl enable home-monitoring.target, \
-    /usr/bin/systemctl reenable home-monitoring.target, \
-    /usr/bin/systemctl disable home-monitoring.target, \
-    /usr/bin/systemctl start home-monitoring.target, \
-    /usr/bin/systemctl stop home-monitoring.target, \
-    /usr/bin/systemctl restart home-monitoring.target
-Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/50-home-monitoring.rules \
-    /etc/polkit-1/rules.d/50-home-monitoring.rules
-Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
-Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
+**Why each entry is there**, under ADR 0018 D1 — a tracked non-interactive caller, the Pi
+skill's **Change** set, or an ADR's open measurement. An entry citing none of the three comes
+off, and **an attended command is not a reason**: a password prompt at the board is correct.
 
-michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE
-michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
-```
+| Entry | Source |
+|---|---|
+| `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | `install.sh` |
+| `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
+| `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
+| `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
+| `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
 
 `BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the service
 account and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
@@ -668,18 +579,19 @@ Deliberate, and kept that way:
   It is how `install.sh` and the preflight ask what the service user may reach, so it survives
   any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
 - **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
-  editor as root. `start`, `stop` and `disable` serve the skill's **Change** set; `reenable`
-  moves a unit between targets, which `enable` cannot. → #60.
+  editor as root. `reenable` moves a unit between targets, which `enable` cannot.
+  → #60, ADR 0018 D1.
 - **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
   `/tmp`, so no other account can swap a staged unit before root installs it.
-- **`BRIEFING_WAKE` is the one entry no deploy uses, and no power-off verb is granted.**
-  `tests/test_install_allowlist.py` asserts the second. → ADR 0008 D9.
+- **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
+  unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
+  person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
 - **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`
   and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
   the window is open. To run a sleep tick by hand, stop the timer and run
   `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
-  checkout means editing this block too.
+  checkout means editing that file too.
 
 ⚠️ Installing a unit file as root is root-equivalent, so the allowlist does not stop `michi`
 escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
@@ -689,14 +601,22 @@ agent holding the SSH key off arbitrary root commands. → ADR 0004 D10.
 for everything until it expires, and the allowlist is not consulted. `install.sh` completing
 proves nothing about an entry unless `sudo -k` ran first. → #162.
 
-**State.** `/etc/sudoers.d/020_briefing-deploy` holds the block above, byte for byte,
+**State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
+byte for byte,
 `-r--r----- root root`. Last re-installed on 2026-10-22 under #388, the promotion that
 needed the sentinel's lines from #359; `sha256 50f6e001`, read off the host, not off this page.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
-the older file stops at the first command it lacks. Copy the block above, unedited, to
-`~/020_briefing-deploy`, then:
+the older file stops at the first command it lacks. On the laptop, from a named revision:
+
+```bash
+git show origin/main:deploy/sudoers/020_briefing-deploy > 020_briefing-deploy
+shasum -a 256 020_briefing-deploy
+scp 020_briefing-deploy "$HOME_MONITORING_PI_HOST":~/020_briefing-deploy
+```
+
+Then on the Pi:
 
 ```bash
 sudo visudo -c -f ~/020_briefing-deploy
@@ -706,30 +626,18 @@ sudo -k
 sudo -n -l
 ```
 
-⚠️ Produce the draft from the block in this file every time, never reuse one already in
-`$HOME`: on 2026-10-06 a stale draft parsed, was installed twice, and lacked three entries this
-file claimed. → #165.
+⚠️ Name a revision, and never reuse a draft already in `$HOME`: on 2026-10-06 a stale one
+parsed, was installed twice, and lacked three entries. Compare the `sha256` at both ends
+before installing and `rm ~/020_briefing-deploy` after. → #165.
 
 ⚠️ Validate before installing. A file in `/etc/sudoers.d` that does not parse takes `sudo`
 down with it. Draft under `$HOME`, never in `/tmp`.
 
-**When the block is not in the Pi's checkout yet.** A new unit's lines reach `main` while the
-Pi is on `production`, so the draft cannot be produced there until after the pull — and the
-order above wants it installed before. Produce it on the laptop from a named revision and send
-it over, which also keeps a 100-line paste out of a terminal:
+⚠️ A new unit's lines reach `main` while the Pi is on `production`, which is why the `git show`
+above is the laptop's: the Pi's checkout being behind does not block the install, and the
+install has to come first.
 
-````bash
-git show origin/main:docs/MANUAL_STEPS.md \
-    | awk '/^`\/etc\/sudoers.d\/020_briefing-deploy`:$/{f=1} f&&/^```/{n++; next} f&&n==1' \
-    > 020_briefing-deploy
-shasum -a 256 020_briefing-deploy
-scp 020_briefing-deploy "$HOME_MONITORING_PI_HOST":~/020_briefing-deploy
-````
-
-Compare the `sha256` at both ends before installing, and `rm ~/020_briefing-deploy` after — the
-draft is what #165 is about. On 2026-10-22 it was `50f6e001`, 102 lines.
-
-**Verify.** `sudo -n -l` resolves the block command for command, and answers with no live
+**Verify.** `sudo -n -l` resolves the file command for command, and answers with no live
 timestamp — the `sudo -k` above guards a later `sudo -n <command>`, not this listing. It prints
 each `NOPASSWD:` set as **one line**, so `grep -c` returns 1 and reads as a missing entry:
 count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `install` plus six
@@ -910,6 +818,9 @@ the only thing that makes a check **block** a merge; a workflow on its own is a 
       `security find-internet-password -a <address>` and its `find-generic-password`
       equivalent — and delete what is found. The sandbox refused both, so this is unknown
       rather than clean. → #137.
+- [ ] Add `checks / sudoers` to the required checks on both rulesets. It validates
+      `deploy/sudoers/020_briefing-deploy` with `visudo -c -f`, and until the ruleset names
+      it a failure is a visible red rather than a block. → #409.
 - [ ] Decide whether `production` should refuse merges from anywhere but `main`. No ruleset
       expresses it; enforcing it means a job in `pr.yml` that fails when the base is
       `production` and the head is not `main`. Convention only, until then.

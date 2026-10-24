@@ -41,6 +41,21 @@ jobs:
       - name: Instruction files
         run: uv run python scripts/check_instructions.py
 
+  # Its own job rather than a sixth step in `check`: scripts/check_instructions.py
+  # compares that job's run steps to AGENTS.md's Tooling block for equality, and
+  # this is not one of the five a session runs locally.
+  sudoers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # A file in /etc/sudoers.d that does not parse takes sudo down with it, on a
+      # host whose recovery path is a physical console. visudo does not need the
+      # users to exist, so the runner can answer this.
+      - name: Validate the Pi's sudoers allowlist
+        run: visudo -c -f deploy/sudoers/020_briefing-deploy
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

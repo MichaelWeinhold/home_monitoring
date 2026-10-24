@@ -24,6 +24,10 @@ changed paths.**
 The `secrets` job pipes `git ls-files` through `git check-ignore`. **Never give it a list
 of its own**; `.gitignore` is the single statement of what must never be tracked.
 
+The `sudoers` job runs `visudo -c -f` on `deploy/sudoers/020_briefing-deploy`. **Keep it
+out of the `check` job**: that job's steps are compared to `AGENTS.md` for equality, and
+this is not one of the five. → ADR 0018, D5.
+
 ## One file, three entry points
 
 The five checks live in **one** `workflow_call` workflow, `checks.yml`, which the three

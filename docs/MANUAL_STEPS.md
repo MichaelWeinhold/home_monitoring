@@ -611,9 +611,10 @@ Deliberate, and kept that way:
 escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
 agent holding the SSH key off arbitrary root commands. → ADR 0004 D10.
 
-⚠️ `010_global-tty` sets `timestamp_type=global`, so one typed password satisfies `sudo -n`
-for everything until it expires, and the allowlist is not consulted. `install.sh` completing
-proves nothing about an entry unless `sudo -k` ran first. → #162.
+⚠️ `timestamp_type=global` is in effect, so one typed password satisfies `sudo -n` for
+everything until it expires, and the allowlist is not consulted. `install.sh` completing proves
+nothing about an entry unless `sudo -k` ran first. → *The other five files in
+`/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
@@ -760,6 +761,56 @@ ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthenticatio
   `%sudo`, so `(ALL:ALL) ALL` survives behind it, and only the deploy path is passwordless.
 - **A new platform unit needs new lines in `BRIEFING_UNIT` and `BRIEFING_CTL`**, or the deploy
   path cannot install or start it.
+
+### The other five files in `/etc/sudoers.d`
+
+**Recorded under #412, not adopted.** None is this platform's, nothing here manages one, and
+ADR 0018 D6 says recording their effect is worth doing and changing them is not.
+
+**State**, read on 2026-10-24 with `ls -l` and `dpkg -S`:
+
+| File | Size | Shipped by | Conffile |
+|---|---|---|---|
+| `010_at-export` | 36 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_dpkg-threads` | 44 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_global-tty` | 31 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_proxy` | 211 | `raspi-config 20261026` | yes |
+| `README` | 1068 | `sudo 1.9.16p2-3+deb13u2` | yes |
+| `020_briefing-deploy` | 5718 | no package — section 1 above | — |
+
+All six are `-r--r----- root root`. The five vendor files are conffiles of packages the
+**attended** upgrade moves, so one can arrive as a conffile prompt.
+→ `.claude/skills/upgrading-the-pi/SKILL.md`.
+
+Their merged effect is the `Defaults` line of `sudo -n -l`, read the same day (the `\:`
+escapes `sudo -l` prints are plain colons here):
+
+```
+env_reset, mail_badpass,
+secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin, use_pty,
+env_keep+=NO_AT_BRIDGE, env_keep+=DPKG_DEB_THREADS_MAX, timestamp_type=global,
+env_keep+="http_proxy HTTP_PROXY", env_keep+="https_proxy HTTPS_PROXY",
+env_keep+="ftp_proxy FTP_PROXY", env_keep+=RSYNC_PROXY, env_keep+="no_proxy NO_PROXY"
+```
+
+Two of those the deploy path depends on:
+
+- **`secure_path`** decides the binaries the allowlist spells. The entries say `/usr/bin/install`
+  and `/usr/bin/systemctl` because that is what it resolves, so a changed `secure_path` breaks
+  every entry at once rather than one.
+- **`timestamp_type=global`** is the ⚠️ in section 1: one typed password satisfies `sudo -n`
+  until it expires. → #162.
+
+⚠️ **Which file sets which entry is not established.** The four are `-r--r-----`, so reading one
+is an attended `sudo` at the board, and `dpkg --verify` answers `????????? c` for each because
+it cannot read them either — they are not verified unmodified, only recorded as shipped. The
+names say the obvious thing; the `Defaults` line above is the part that was read.
+
+⚠️ The proxy `env_keep` entries carry into a root command. This host sets no proxy, so there is
+nothing to do here — it is worth knowing rather than discovering.
+
+**Verify.** `ls -l /etc/sudoers.d/` and `sudo -n -l`, both the operator's own and neither
+needing a password. **Undo.** Nothing was changed.
 
 → `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
 re-install, and the polkit measurement ADR 0010 D4 was accepted on.

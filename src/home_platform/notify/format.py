@@ -27,7 +27,7 @@ def clip(text: str, limit: int) -> str:
 def render(notification: Notification) -> str:
     head = (
         f"{MARKERS[notification.severity]} <b>{escape(notification.title)}</b>\n"
-        f"<i>{escape(notification.service)} · {notification.at:%H:%M}</i>"
+        f"<i>{escape(notification.service)} · {notification.at.astimezone():%H:%M}</i>"
     )
     if not notification.body:
         return clip(head, LIMIT)

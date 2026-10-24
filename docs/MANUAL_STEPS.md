@@ -922,55 +922,36 @@ the only thing that makes a check **block** a merge; a workflow on its own is a 
 
 ## The sentinel's sudoers entries and its first alert
 
-`platform-sentinel.service` is a new unit, so it needs seven new allowlist lines — its
-unit install plus the six `systemctl` verbs — before the promotion that carries it.
-ADR 0015 D6 and the install script both depend on them; without the reinstall
-`install.sh` stops at `sudo refused systemctl reenable platform-sentinel.service`.
+Decided in ADR 0015 D4 and D6, applied on 2026-10-22 under #388, verified on 2026-10-24
+under #405. `platform-sentinel.service` was the first new platform unit since the allowlist
+was written, so it needed seven new sudoers lines before the promotion that carried it.
 
-- [x] **Re-install the sudoers file before the promotion that carries #311.** The lines
-      are already in *SSH and sudo on the Pi* above, under `BRIEFING_UNIT` and
-      `BRIEFING_CTL`. Use the same route as every other change to that file —
-      `visudo -c -f` on the staged copy first, then install it — and read it back with:
+**State.** The seven lines are in the block under *SSH and sudo on the Pi*, where they are
+state: the unit install into `/etc/systemd/system/platform-sentinel.service` plus the six
+verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each pinned to
+`platform-sentinel.service` by name. The unit itself is installed by `install.sh`, so
+nothing here is hand-made any more. The alert path is proven end to end: one
+`logger -p user.crit` line produced one Telegram message, the identical line ten minutes
+later produced none, and `— 1 more` followed when the fifteen-minute window closed.
 
-      ```bash
-      sudo -n -l | grep sentinel
-      ```
+⚠️ **`notification-rules.json` is absent until the config page writes it, and absent means
+on at `CRITICAL`** — a first deploy alerts with nothing configured. The file is the config
+page's and needs no hand edit.
 
-      That must show the unit install into `/etc/systemd/system/platform-sentinel.service`
-      and the six verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each
-      pinned to `platform-sentinel.service` by name.
+⚠️ **Telegram renders a notification's times in UTC with no zone marker**, so a fault at
+10:04 CEST reads `08:04` in the message and `10:04` on `/logs`. → #407.
 
-      Done 2026-10-22 14:51 +0200 under #388, from a draft produced on the laptop and sent
-      over — see *When the block is not in the Pi's checkout yet* above. All eight
-      occurrences are present, `sudo -n -l <command>` answers permitted for each of the
-      three sentinel calls `install.sh` makes, and `sudo visudo -c` parsed all seven files
-      afterwards.
+**Verify.** `logger -p user.crit "sentinel test"` → one message titled
+`kernel: sentinel test`, `kernel` because `logger` writes with no unit. A repeat of the
+same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from
+`journalctl -p crit`, never from the chat it did not reach.
 
-- [ ] **After the deploy, #311's *Done when*: one `logger` line produces one Telegram
-      message.** The sentinel follows the whole journal, so the test does not need a real
-      fault:
+- [ ] **Confirm the running sentinel picks up a rules change without a restart.** Change
+      the level or the switch on `/config/notifications` and watch
+      `journalctl -u platform-sentinel.service` for `the notification rules changed, so the
+      watch restarts` within half a minute.
 
-      ```bash
-      systemctl show -p ActiveState,SubState,NRestarts platform-sentinel.service
-      logger -p user.crit "sentinel test"
-      ```
-
-      `show` must read `active`, `running`, `0` before the `logger` line is sent. One
-      message then arrives in the platform chat, titled with the unit that wrote it and
-      carrying `sentinel test`. Send the same line a second time within fifteen minutes
-      and **no** second message arrives — that is the collapsing in ADR 0015 D4, and the
-      follow-up saying `1 more` arrives when the window closes.
-
-      Write the times and the message text back into this file. Do not paste journal
-      output that has not been read first: ADR 0015 accepted that journal text leaves the
-      host, which is exactly why the text is worth reading before it is copied anywhere.
-
-- [ ] **The rules file is the config page's, and needs no hand edit.** A missing
-      `notification-rules.json` means on at `CRITICAL`, so a first deploy alerts without
-      anything being configured. Change the level or the switch on `/config/notifications`
-      and the running sentinel picks it up within half a minute — no restart, which is
-      worth confirming once by watching `journalctl -u platform-sentinel.service` for
-      `the notification rules changed, so the watch restarts`.
+→ `docs/pi-history/sentinel.md` for the record.
 
 ## Before every promotion to `production`
 

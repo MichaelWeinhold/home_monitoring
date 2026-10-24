@@ -4,6 +4,11 @@
 - **Date:** 2026-10-09
 - **Issue:** #196
 - **Supersedes:** nothing. Settles the open item ADR 0008 *Consequences* handed to #196.
+- **Amended:** 2026-10-24 under #431, when the archive was first sized on the host.
+  **D5's two numbers are measured, and both stand.** Thirteen boots held 128 MiB exactly,
+  because journald preallocates a volatile journal file at 8 MiB and a boot costs one of
+  them — two if it fills the first. The **count** is the limit that binds; the byte ceiling
+  is a backstop.
 
 ## Context
 
@@ -75,6 +80,13 @@ on the previous day has to say that case out loud rather than show an empty list
 The newest **14** boots are kept, then the oldest are dropped until the archive fits in
 **256 MB**. The newest boot is always kept, even if it alone is over the ceiling.
 
+> **Amended 2026-10-24 under #431.** Both numbers were placeholders, and the host has now
+> been read: `archived 13 boots, 134217728 bytes`, which is 128 MiB exactly — ten boots of
+> 8388608 bytes and three of 16777216. The quantum is journald's preallocated 8 MiB file
+> rather than the volume logged, so 14 boots costs 112 MiB at one file each and 224 MiB at
+> two, both inside the ceiling. **Neither constant changed**, and the ceiling engages only
+> for a boot long enough to open a third file. → `docs/pi-history/journald.md`.
+
 These are constants in `home_platform.journal.archive` and not `config.toml` keys. The
 briefing agent parses `config.toml` with `extra="forbid"` at the root. A platform section there
 would either fail the agent's `check-config` or make the agent know about platform settings, and
@@ -114,6 +126,10 @@ the first one rejected below.
 **The SD card is written once per orderly shutdown**: one copy of the rotated journal, bounded by
 D5. Measured volume per boot is still open, and so the D5 numbers are placeholders until a real
 day's journal has been sized on the Pi.
+
+> **Amended 2026-10-24 under #431.** It has been sized, and the per-boot volume is not a
+> volume at all: 8 MiB, the preallocated file, or 16 for a boot that filled the first one.
+> The numbers in D5 are no longer placeholders, and neither of them moved.
 
 **`install.sh`, the sudoers allowlist and `docs/MANUAL_STEPS.md` change together again**, as they
 did for ADR 0008. The allowlist gains one `install -d`, one unit install and six `systemctl` verbs

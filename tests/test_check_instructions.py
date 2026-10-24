@@ -11,6 +11,10 @@ from check_instructions import (
     LIMIT,
     MANUAL_STEPS,
     MANUAL_STEPS_CEILING,
+    ON_DEMAND_LIMIT,
+    PROSE_WIDTH,
+    RULE_LIMIT,
+    SKILL_LIMIT,
     always_on_files,
     line_count,
     main,
@@ -31,6 +35,7 @@ CHECKS = (
 SETTINGS: dict[str, object] = {
     "includeGitInstructions": False,
     "attribution": {"commit": "", "pr": "", "sessionUrl": False},
+    "autoCompactWindow": 200_000,
 }
 
 
@@ -148,7 +153,7 @@ def test_an_unscoped_rule_counts_as_always_on(tmp_path: Path) -> None:
     rules = root / ".claude" / "rules"
     rules.mkdir(parents=True)
     (rules / "scoped.md").write_text(
-        '---\npaths:\n  - "tests/**"\n---\n\n' + "x\n" * (LIMIT + 5), encoding="utf-8"
+        '---\npaths:\n  - "tests/**"\n---\n\n' + "x\n" * (LIMIT - 50), encoding="utf-8"
     )
     (rules / "unscoped.md").write_text("# Loaded always\n" + "x\n" * (LIMIT + 5), encoding="utf-8")
 
@@ -198,6 +203,7 @@ def test_an_attribution_key_of_the_wrong_type_fails(tmp_path: Path) -> None:
         {
             "includeGitInstructions": False,
             "attribution": {"commit": False, "pr": "", "sessionUrl": False},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -213,6 +219,7 @@ def test_a_setting_with_the_wrong_value_fails(tmp_path: Path) -> None:
         {
             "includeGitInstructions": True,
             "attribution": {"commit": "", "pr": "", "sessionUrl": False},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -227,6 +234,7 @@ def test_a_false_for_a_string_key_is_not_read_as_empty(tmp_path: Path) -> None:
         {
             "includeGitInstructions": 0,
             "attribution": {"commit": "", "pr": "", "sessionUrl": 0},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -236,10 +244,36 @@ def test_a_false_for_a_string_key_is_not_read_as_empty(tmp_path: Path) -> None:
 
 def test_a_missing_settings_key_fails(tmp_path: Path) -> None:
     root = instruction_tree(tmp_path)
-    write_settings(root, {"includeGitInstructions": False, "attribution": {"commit": ""}})
+    write_settings(
+        root,
+        {
+            "includeGitInstructions": False,
+            "attribution": {"commit": ""},
+            "autoCompactWindow": 200_000,
+        },
+    )
     found = problems(root)
     assert len(found) == 2
     assert all("has no attribution." in problem for problem in found)
+
+
+def test_a_missing_compaction_window_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_settings(
+        root, {key: value for key, value in SETTINGS.items() if key != "autoCompactWindow"}
+    )
+    found = problems(root)
+    assert len(found) == 1
+    assert "has no autoCompactWindow" in found[0]
+
+
+@pytest.mark.parametrize("window", [967_000, "200000", 200_000.0])
+def test_a_changed_compaction_window_fails(tmp_path: Path, window: object) -> None:
+    root = instruction_tree(tmp_path)
+    write_settings(root, {**SETTINGS, "autoCompactWindow": window})
+    found = problems(root)
+    assert len(found) == 1
+    assert "autoCompactWindow" in found[0]
 
 
 def test_a_missing_settings_file_fails(tmp_path: Path) -> None:
@@ -398,6 +432,9 @@ def test_the_gauge_reports_every_always_on_file_and_the_combined_total(
         f"AGENTS.md 120/{LIMIT} (80 lines of headroom)",
         f"CLAUDE.md 30/{LIMIT} (170 lines of headroom)",
         f"always-on total 150/{COMBINED_LIMIT} ({COMBINED_LIMIT - 150} lines of headroom)",
+        f".claude/skills/feature-lifecycle/SKILL.md 2/{SKILL_LIMIT} "
+        f"({SKILL_LIMIT - 2} lines of headroom)",
+        f"on-demand total 2/{ON_DEMAND_LIMIT} ({ON_DEMAND_LIMIT - 2} lines of headroom)",
     ]
     assert captured.err == ""
 
@@ -414,7 +451,7 @@ def test_the_gauge_counts_an_unscoped_rule_into_the_total(
     assert main(["check_instructions.py", str(root)]) == 0
     reported = capsys.readouterr().out.splitlines()
     assert f".claude/rules/unscoped.md 40/{LIMIT} (160 lines of headroom)" in reported
-    assert reported[-1] == f"always-on total 160/{COMBINED_LIMIT} (110 lines of headroom)"
+    assert f"always-on total 160/{COMBINED_LIMIT} (110 lines of headroom)" in reported
 
 
 def test_a_file_with_no_headroom_reports_zero_rather_than_passing_silently(
@@ -495,8 +532,9 @@ def test_the_real_repository_is_inside_the_combined_ceiling(
     assert main(["check_instructions.py", str(root)]) == 0
     reported = capsys.readouterr().out.splitlines()
     assert reported[0].startswith("AGENTS.md ")
-    assert reported[-2].startswith("always-on total ")
-    assert "over by" not in reported[-2]
+    assert "over by" not in "\n".join(reported)
+    assert any(line.startswith("always-on total ") for line in reported)
+    assert any(line.startswith("on-demand total ") for line in reported)
     assert reported[-1].startswith(f"docs/MANUAL_STEPS.md {line_count(root / MANUAL_STEPS)}/")
     assert reported[-1].endswith("of headroom)")
 
@@ -539,3 +577,112 @@ def test_manual_steps_one_line_over_the_ceiling_fails(
         f"{MANUAL_STEPS_CEILING}"
     ) in captured.err
     assert "docs/pi-history/" in captured.err
+
+
+def write_long_skill(root: Path, directory: str, body: int) -> Path:
+    path = root / ".claude" / "skills" / directory / "SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"---\nname: {directory}\ndescription: a procedure\n---\n" + "x\n" * body,
+        encoding="utf-8",
+    )
+    return path
+
+
+def write_scoped_rule(root: Path, count: int, text: str = "") -> Path:
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "tests" / "test_thing.py").write_text("", encoding="utf-8")
+    path = root / ".claude" / "rules" / "testing.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = '---\npaths:\n  - "tests/**"\n---\n' + text
+    path.write_text(head + "x\n" * (count - len(head.splitlines())), encoding="utf-8")
+    return path
+
+
+def test_the_gauge_reports_every_skill_and_scoped_rule_with_its_headroom(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    write_long_skill(root, "upgrading-the-pi", 100)
+    write_scoped_rule(root, 40)
+    assert main(["check_instructions.py", str(root)]) == 0
+    reported = capsys.readouterr().out.splitlines()
+    assert (
+        f".claude/skills/upgrading-the-pi/SKILL.md 100/{SKILL_LIMIT} (400 lines of headroom)"
+        in (reported)
+    )
+    assert f".claude/rules/testing.md 40/{RULE_LIMIT} (160 lines of headroom)" in reported
+    assert f"on-demand total 142/{ON_DEMAND_LIMIT} (858 lines of headroom)" in reported
+
+
+def test_a_skill_body_exactly_at_the_limit_passes_and_its_frontmatter_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    root = instruction_tree(tmp_path)
+    path = write_long_skill(root, "upgrading-the-pi", SKILL_LIMIT)
+    assert line_count(path) > SKILL_LIMIT
+    assert problems(root) == []
+
+
+def test_a_skill_body_over_the_limit_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_long_skill(root, "upgrading-the-pi", SKILL_LIMIT + 1)
+    found = problems(root)
+    assert len(found) == 1
+    assert f"upgrading-the-pi/SKILL.md is {SKILL_LIMIT + 1} lines" in found[0]
+    assert f"the limit is {SKILL_LIMIT}" in found[0]
+
+
+def test_a_scoped_rule_over_the_limit_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_scoped_rule(root, RULE_LIMIT + 1)
+    found = problems(root)
+    assert len(found) == 1
+    assert f".claude/rules/testing.md is {RULE_LIMIT + 1} lines" in found[0]
+
+
+def test_the_on_demand_ceiling_fails_while_every_skill_is_under_its_limit(
+    tmp_path: Path,
+) -> None:
+    root = instruction_tree(tmp_path)
+    share = ON_DEMAND_LIMIT // 3 + 1
+    assert share <= SKILL_LIMIT
+    for directory in ("grooming-an-issue", "upgrading-the-pi", "using-the-raspberry-pi"):
+        write_long_skill(root, directory, share)
+    found = problems(root)
+    assert len(found) == 1
+    assert f"the on-demand ceiling is {ON_DEMAND_LIMIT}" in found[0]
+
+
+def test_a_prose_line_over_the_width_fails_and_names_its_line(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    (root / "CLAUDE.md").write_text(
+        "@AGENTS.md\n\n" + "w" * PROSE_WIDTH + "\n" + "w" * (PROSE_WIDTH + 1) + "\n",
+        encoding="utf-8",
+    )
+    found = problems(root)
+    assert len(found) == 1
+    assert f"CLAUDE.md:4 is {PROSE_WIDTH + 1} characters" in found[0]
+
+
+def test_a_wide_line_in_a_skill_or_rule_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_scoped_rule(root, 10, "w" * (PROSE_WIDTH + 1) + "\n")
+    path = write_long_skill(root, "upgrading-the-pi", 1)
+    path.write_text(path.read_text(encoding="utf-8") + "w" * (PROSE_WIDTH + 1) + "\n", "utf-8")
+    found = problems(root)
+    assert len(found) == 2
+    assert ".claude/rules/testing.md:5 is" in found[0]
+    assert ".claude/skills/upgrading-the-pi/SKILL.md:6 is" in found[1]
+
+
+def test_fences_tables_and_frontmatter_are_exempt_from_the_width(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    wide = "w" * (PROSE_WIDTH + 30)
+    path = root / ".claude" / "skills" / "feature-lifecycle" / "SKILL.md"
+    path.write_text(
+        f"---\nname: feature-lifecycle\ndescription: {wide}\n---\n\n"
+        f"```bash\n{wide}\n```\n\n| a | b |\n|---|---|\n| {wide} | x |\n",
+        encoding="utf-8",
+    )
+    assert problems(root) == []

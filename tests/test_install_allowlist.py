@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import shlex
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
+SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_briefing-deploy"
 STEPS = REPO_ROOT / "docs" / "MANUAL_STEPS.md"
 
-FENCE = re.compile(r"^```\n(Cmnd_Alias BRIEFING_.*?)^```", re.DOTALL | re.MULTILINE)
 CONTINUATION = re.compile(r"\\\n\s*")
 ESCAPE = re.compile(r"\\(?=[:,=\\])")
 ALIAS = re.compile(r"^Cmnd_Alias\s+(\w+)\s*=\s*(.+)$", re.MULTILINE)
@@ -18,6 +19,7 @@ AS_SERVICE = re.compile(r"^as_service (\S+)", re.MULTILINE)
 UNGUARDED = re.compile(r"^[ \t]*sudo (?!-n\b)", re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
+RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 UNIT = "briefing-agent.service"
 TRIGGERED = "pi-sleep.service"
 INSTALLED = (
@@ -50,9 +52,7 @@ POWER = frozenset(
 
 
 def block() -> str:
-    found = FENCE.search(STEPS.read_text(encoding="utf-8"))
-    assert found is not None, f"{STEPS.name} has no sudoers block to compare against"
-    return CONTINUATION.sub(" ", found.group(1))
+    return CONTINUATION.sub(" ", SUDOERS.read_text(encoding="utf-8"))
 
 
 def allowlist() -> str:
@@ -172,7 +172,7 @@ def test_every_staged_file_is_the_path_the_allowlist_pins() -> None:
         assert not staged.startswith("/tmp/")
 
 
-def test_the_colon_sudoers_reserves_is_escaped_in_the_documented_file() -> None:
+def test_the_colon_sudoers_reserves_is_escaped_in_the_tracked_file() -> None:
     raw = block()
 
     assert "/usr/bin/chown michi\\:briefing" in raw
@@ -209,3 +209,22 @@ def test_no_power_off_verb_is_in_the_allowlist() -> None:
         for command in granted(text, runas):
             offending = POWER & set(command)
             assert not offending, f"granted to {runas}: {shlex.join(command)}"
+
+
+def test_manual_steps_records_the_sha256_of_the_tracked_file() -> None:
+    recorded = RECORDED_SHA.search(STEPS.read_text(encoding="utf-8"))
+    digest = hashlib.sha256(SUDOERS.read_bytes()).hexdigest()
+
+    assert recorded is not None, f"{STEPS.name} records no sha256 for {SUDOERS.name}"
+    assert digest.startswith(recorded.group(1)), (
+        f"{SUDOERS.name} hashes to {digest} and {STEPS.name} records "
+        f"{recorded.group(1)} as installed — re-install it on the Pi, or the file here "
+        "is not the file the host runs"
+    )
+
+
+def test_manual_steps_points_at_the_file_and_does_not_carry_it() -> None:
+    text = STEPS.read_text(encoding="utf-8")
+
+    assert "Cmnd_Alias BRIEFING_" not in text
+    assert SUDOERS.relative_to(REPO_ROOT).as_posix() in text

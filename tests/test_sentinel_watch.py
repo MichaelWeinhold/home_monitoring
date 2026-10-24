@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -24,15 +24,21 @@ def make_cursor(index: int) -> str:
     return f"s={SEQNUM};i={index:x};b={BOOT};m=abd638bb7;t=65d31b95b10ab;x=b03d522c5ade81f2"
 
 
+def elsewhere(at: datetime) -> datetime:
+    offset = at.astimezone().utcoffset() or timedelta()
+    return at.astimezone(timezone(offset + timedelta(hours=3)))
+
+
 def record(
     message: str = "the board browned out",
     unit: str = "",
     priority: Priority = Priority.CRITICAL,
     index: int = 1,
+    at: datetime | None = None,
 ) -> Entry:
     return Entry(
         cursor=make_cursor(index),
-        at=NOON,
+        at=at or NOON,
         unit=unit,
         priority=priority,
         message=message,
@@ -72,6 +78,29 @@ def test_a_record_with_no_unit_is_the_kernel() -> None:
 def test_two_records_differing_only_in_numbers_are_one_fault() -> None:
     assert key(record("Killed process 1234")) == key(record("Killed process 5678"))
     assert key(record("Killed process 1234")) != key(record("Started process 1234"))
+
+
+def test_the_same_denial_from_two_logins_is_one_fault() -> None:
+    denial = "sudo: a password is required"
+
+    assert key(record(denial, unit="session-8.scope")) == key(
+        record(denial, unit="session-24.scope")
+    )
+    assert key(record(denial, unit="session-8.scope")) != key(
+        record(denial, unit="briefing-agent.service")
+    )
+
+
+def test_a_second_login_denied_inside_the_window_is_counted_rather_than_sent() -> None:
+    denial = "sudo: a password is required"
+    watcher = Watcher()
+    watcher.observe(record(denial, unit="session-8.scope"), NOON)
+
+    quiet = watcher.observe(record(denial, unit="session-24.scope", index=2), NOON)
+
+    assert quiet == []
+    [again] = watcher.due(NOON + timedelta(minutes=16))
+    assert again.title == "session-8.scope: sudo: a password is required — 1 more"
 
 
 def test_the_delivery_path_is_not_alerted_on_below_critical() -> None:
@@ -172,3 +201,12 @@ def test_a_muted_record_does_not_open_a_window_either() -> None:
     watcher.observe(record(unit="platform-notifier.service", priority=Priority.ERROR), NOON)
 
     assert watcher.open == {}
+
+
+def test_the_body_time_is_local_whatever_zone_the_record_arrives_in() -> None:
+    at = elsewhere(NOON)
+
+    [sent] = Watcher().observe(record(at=at), at)
+
+    assert f"critical · {at.astimezone():%H:%M:%S}" in sent.body
+    assert f"critical · {at:%H:%M:%S}" not in sent.body

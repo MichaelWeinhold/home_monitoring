@@ -340,9 +340,9 @@ request into `home_platform.audit` **before** `systemctl --no-ask-password` runs
 anything the unit's `Control` does not offer before `systemctl` sees it, and completes the row
 with the exit status and the `ActiveState` read back; polkit is the second refusal behind it.
 Each action is also one structlog line and one `Notification`. The dashboard offers the buttons
-only to a viewer with a login, lists the last ten audit rows under *Recent actions*, and a
-restart of `platform-ui` is `--no-block`, because a blocking one would kill the request that
-asked for it. → ADR 0010 D6, D7. **Every acting route refuses a request another page sent**:
+only to a viewer with a login and shows no audit rows, and a restart of `platform-ui` is
+`--no-block`, because a blocking one would kill the request that asked for it. → ADR 0010 D6,
+D7. **Every acting route refuses a request another page sent**:
 `identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
 login header to a cross-site form post exactly as to one from this page.
 

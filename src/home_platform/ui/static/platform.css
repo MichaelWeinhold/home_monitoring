@@ -387,41 +387,6 @@ main h1 {
   font-size: 0.85em;
 }
 
-.actions {
-  margin-top: 1.5rem;
-}
-
-.actions h2 {
-  margin-bottom: 0.5rem;
-  font-size: 1.15rem;
-}
-
-.actions ol {
-  margin: 0;
-  padding: 0;
-}
-
-.actions li {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--pico-muted-border-color);
-  font-size: 0.9em;
-}
-
-.actions li[data-result="refused"],
-.actions li[data-result="failed"],
-.actions li[data-result="pending"] {
-  color: var(--state-degraded);
-}
-
-.actions time,
-.actions .who {
-  color: var(--pico-muted-color);
-}
-
 .units-unread {
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.8rem;
@@ -833,7 +798,10 @@ body.fill > main {
 }
 
 .settings {
+  flex: 1;
+  min-height: 0;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
 }
@@ -871,9 +839,14 @@ body.fill > main {
 }
 
 .pane {
+  align-self: stretch;
   display: grid;
+  align-content: start;
   gap: 1.5rem;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 1.5rem;
 }
 
 .pane-head {
@@ -1055,13 +1028,9 @@ body.fill > main {
 
 @media (min-width: 40rem) {
   .settings {
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
     gap: 2.5rem;
-  }
-
-  .rail {
-    position: sticky;
-    top: 4rem;
   }
 
   .rail ul {

@@ -266,14 +266,11 @@ def test_the_dashboard_offers_each_unit_only_its_own_verbs_and_only_to_a_viewer(
     assert 'value="stop"' in viewer
 
 
-def test_the_dashboard_lists_recent_actions_and_a_request_that_never_returned(
-    tmp_path: Path,
-) -> None:
+def test_the_dashboard_shows_no_audit_rows(tmp_path: Path) -> None:
     client = page(tmp_path, Units())
     Audit(tmp_path / FILENAME).request(ME, AGENT.name, "restart")
 
-    text = client.get("/").text
+    text = client.get("/", headers={HEADER: ME}).text
 
-    assert "Recent actions" in text
-    assert "restart briefing-agent.service" in text
-    assert "never returned" in text
+    assert "Recent actions" not in text
+    assert "never returned" not in text

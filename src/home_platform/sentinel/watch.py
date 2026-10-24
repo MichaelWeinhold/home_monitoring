@@ -32,7 +32,7 @@ def source(record: Entry) -> str:
 
 
 def key(record: Entry) -> Key:
-    return source(record), DIGITS.sub("#", record.message)
+    return DIGITS.sub("#", source(record)), DIGITS.sub("#", record.message)
 
 
 def severity_of(priority: Priority) -> Severity:
@@ -54,11 +54,12 @@ def headline(record: Entry) -> str:
 
 
 def alert(record: Entry, at: datetime) -> Notification:
+    when = f"{record.priority.name.lower()} · {record.at.astimezone():%H:%M:%S}"
     return Notification(
         service=SERVICE,
         severity=severity_of(record.priority),
         title=headline(record),
-        body=f"{record.message}\n\n{record.priority.name.lower()} · {record.at:%H:%M:%S}",
+        body=f"{record.message}\n\n{when}",
         at=at,
     )
 

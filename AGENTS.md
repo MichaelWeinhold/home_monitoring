@@ -1,17 +1,12 @@
 # AGENTS.md
 
-Rules for any coding agent working in this repository. Claude Code reads this
-through the `@AGENTS.md` import in `CLAUDE.md`; every other agent reads it
-directly.
-
-**Every line here is an instruction.** The reasoning behind the instructions is
-in `README.md` and `docs/adr/`, deliberately: a rule and the argument for it do
-not share a sentence, so neither can be mistaken for the other.
+Rules for any coding agent working in this repository. Every line is an
+instruction; the reasoning is in `README.md` and `docs/adr/`.
 
 ## Where a new rule goes
 
 Classify it before writing it. Nothing is stated in full in two places; the
-second place gets a pointer.
+second place gets a pointer. How it is worded → `.claude/rules/instruction-files.md`.
 
 | It is… | It goes in |
 |---|---|
@@ -78,8 +73,8 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where the state and journal
-   archive directories come from. Never write a POSIX path into code or config. Never put state
-   under `/var/log`. Use `platform.system()`, never `sys.platform`.
+   archive directories come from. Never write a POSIX path into code or config.
+   Never put state under `/var/log`. Use `platform.system()`, never `sys.platform`.
    → README, *Profiles* and *Development*.
 6. **Add a new `SignalSource` for a new input type.** Never special-case a
    source inside the pipeline.
@@ -109,9 +104,7 @@ uv run python scripts/check_instructions.py
 
 ## How work happens here
 
-Five procedures live as skills under `.claude/skills/`. Claude Code loads a
-skill's body when it is invoked; another agent opens the file. **Read the
-procedure before doing the thing — never reconstruct it from memory.**
+**Read the procedure before doing the thing — never reconstruct it from memory.**
 
 | Procedure | Read it |
 |---|---|
@@ -121,13 +114,12 @@ procedure before doing the thing — never reconstruct it from memory.**
 | `.claude/skills/using-the-raspberry-pi/SKILL.md` | when anything on the Pi is to be looked at or changed, before the first command |
 | `.claude/skills/upgrading-the-pi/SKILL.md` | when the Pi's monthly attended upgrade is due, before the first `apt` command |
 
-A procedure that is not read is a rule that did not run, so nothing below
-depends on one being read. These hold either way, because they are mechanisms:
+These are mechanisms, and hold whether or not a procedure is read:
 
 - The branch ruleset blocks a merge until `checks / check`,
-  `checks / secrets` and `closing-references` are green on an up-to-date
-  branch, and permits no direct push, force push or deletion on `main` or
-  `production`.
+  `checks / secrets`, `checks / sudoers` and `closing-references` are green on
+  an up-to-date branch, and permits no direct push, force push or deletion on
+  `main` or `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.
 - `.claude/hooks/git_commit_guard.py` refuses a commit on `main`, `production`,
@@ -138,8 +130,8 @@ depends on one being read. These hold either way, because they are mechanisms:
 **Work in a tree no other session is holding.** Another session already in this
 checkout means a `git worktree` instead. → ADR 0006, D1.
 
-**Run the five checks above locally before every push.** CI is where a green
-result is confirmed, never where it is discovered. **Never merge a PR whose
+**Run the five checks above locally before every push**; CI confirms a green
+result, never discovers it. **Never merge a PR whose
 pipeline has not finished, and never bypass the ruleset.** There is no human
 review gate here: green means merge, not green means fix it.
 
@@ -171,26 +163,21 @@ unexpected field**. **Check the Telegram chat ID before parsing an update.**
 **Extend a domain type and its boundary schema in the same commit.**
 
 **Never interpolate a `ValidationError` into a message anyone reads** — use
-`home_platform.validation.complaints`. A missing field and a `model_validator` both
-attach the model's whole input to the error, so `f"...: {error}"` on anything parsed
-from `.env` prints the secrets. → README, *Design commitments*; #116.
-
-Unscoped on purpose, as *Where a new rule goes* requires.
-→ `.claude/rules/security-boundary.md`, `docs/SECURITY.md`.
+`home_platform.validation.complaints`; the error carries the model's whole input,
+secrets included. → README, *Design commitments*; #116;
+`.claude/rules/security-boundary.md`; `docs/SECURITY.md`.
 
 ## Testing
 
 **Never let a test touch production data.** No test authenticates against the
 real Gmail, Outlook or Telegram account, and none calls a paid LLM provider.
 
-Not path-scoped either: a new test file can be written before any existing one
-is read. → `.claude/rules/testing.md`.
+→ `.claude/rules/testing.md`.
 
 ## Secrets
 
-`.env`, `config.toml` and the credential files are in `.gitignore`, and the
-`checks / secrets` job fails the build if one is ever tracked — a mechanism, so
-not restated here as a sentence to remember.
+**Never commit `.env`, `config.toml` or a credential file.** `checks / secrets`
+fails the build if one is tracked.
 
 **Add a new config key to `config.example.toml` (behaviour) or `.env.example`
 (secrets) in the same commit.** → `docs/SECURITY.md`, *Secrets*.

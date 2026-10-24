@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -8,20 +8,30 @@ from home_platform.notify.format import LIMIT, TRUNCATED, render
 AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)
 
 
+def elsewhere(at: datetime) -> datetime:
+    offset = at.astimezone().utcoffset() or timedelta()
+    return at.astimezone(timezone(offset + timedelta(hours=3)))
+
+
 def alert(
-    title: str = "readiness timed out", body: str = "", severity: Severity | None = None
+    title: str = "readiness timed out",
+    body: str = "",
+    severity: Severity | None = None,
+    at: datetime | None = None,
 ) -> Notification:
     return Notification(
         service="briefing-agent",
         severity=severity or Severity.CRITICAL,
         title=title,
         body=body,
-        at=AT,
+        at=at or AT,
     )
 
 
 def test_the_header_carries_service_and_time() -> None:
-    assert render(alert()) == "🔴 <b>readiness timed out</b>\n<i>briefing-agent · 06:45</i>"
+    assert render(alert()) == (
+        f"🔴 <b>readiness timed out</b>\n<i>briefing-agent · {AT.astimezone():%H:%M}</i>"
+    )
 
 
 @pytest.mark.parametrize(
@@ -61,3 +71,12 @@ def test_truncation_never_cuts_an_escape_sequence_in_half() -> None:
     assert len(rendered) <= LIMIT
     assert not body.endswith(("&", "&a", "&am", "&amp"))
     assert body.endswith("&amp;")
+
+
+def test_the_header_time_is_local_whatever_zone_it_arrives_in() -> None:
+    at = elsewhere(AT)
+
+    rendered = render(alert(at=at))
+
+    assert f"· {at.astimezone():%H:%M}</i>" in rendered
+    assert f"· {at:%H:%M}</i>" not in rendered

@@ -387,41 +387,6 @@ main h1 {
   font-size: 0.85em;
 }
 
-.actions {
-  margin-top: 1.5rem;
-}
-
-.actions h2 {
-  margin-bottom: 0.5rem;
-  font-size: 1.15rem;
-}
-
-.actions ol {
-  margin: 0;
-  padding: 0;
-}
-
-.actions li {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--pico-muted-border-color);
-  font-size: 0.9em;
-}
-
-.actions li[data-result="refused"],
-.actions li[data-result="failed"],
-.actions li[data-result="pending"] {
-  color: var(--state-degraded);
-}
-
-.actions time,
-.actions .who {
-  color: var(--pico-muted-color);
-}
-
 .units-unread {
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.8rem;
@@ -838,6 +803,14 @@ body.fill > main {
   align-items: start;
 }
 
+.rail {
+  position: sticky;
+  top: calc(var(--touch) + 0.5rem);
+  z-index: 4;
+  padding-block: 0.5rem;
+  background: var(--pico-background-color);
+}
+
 .rail ul {
   display: flex;
   gap: 0.5rem;
@@ -1060,8 +1033,8 @@ body.fill > main {
   }
 
   .rail {
-    position: sticky;
     top: 4rem;
+    padding-block: 0;
   }
 
   .rail ul {

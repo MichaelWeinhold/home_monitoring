@@ -281,7 +281,6 @@ def build_app(
                 "units": table,
                 "unread": unread,
                 "controls": viewer(request) is not None,
-                "actions": control.audit.recent(),
             },
         )
 

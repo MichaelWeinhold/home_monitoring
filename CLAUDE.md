@@ -2,13 +2,7 @@
 
 # Claude Code
 
-The rules are in `AGENTS.md` so that every agent gets them, and this file
-imports rather than symlinks it. On Windows, creating a symlink needs
-Administrator rights or Developer Mode, and Git checks a committed one out as a
-one-line text file unless `core.symlinks` is set — which would leave that clone
-with no rules at all. Architecture rule 5 exists because the Pi is Linux and the
-laptops are not, so the file carrying that rule must not contradict it.
-→ ADR 0003, D1.
+The rules are in `AGENTS.md`, imported here rather than symlinked. → ADR 0003, D1.
 
 ## What Claude Code loads on its own
 
@@ -21,8 +15,8 @@ What `AGENTS.md` names as file paths, this client loads for you:
 | `.claude/settings.json` | at startup |
 | `.claude/hooks/git_commit_guard.py` | before every `Bash` call |
 
-Another agent opens those files itself. They are ordinary markdown and say the
-same thing, so never write a rule that only works when the client loads it.
+**Never write a rule that only works when this client loads it** — another agent
+opens those files itself.
 
 This client also writes `.claude/settings.local.json` on an "always allow"
 answer — not gitignored, so a status read shows it. Fold it into
@@ -30,9 +24,8 @@ answer — not gitignored, so a status read shows it. Fold it into
 
 ## Working beside another session
 
-`AGENTS.md` carries the invariant and `feature-lifecycle` step 2 the procedure,
-including which of this client's tools makes each move. Two client facts
-constrain the commands themselves:
+The procedure, with this client's tools, is `feature-lifecycle` step 2. Two client
+facts constrain the commands:
 
 - From inside a worktree the client refuses any git command it cannot verify as
   staying there — a command substitution is enough, and so is a heredoc that
@@ -63,9 +56,7 @@ attribution keys. Their types are not uniform, and a wrong one fails silently:
 | `attribution.pr` | string — the text appended to a PR description | `""` |
 | `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
 
-`check_instructions.py` asserts these four by value and by type and reads
-nothing else in the file, so **run `claude doctor` after editing it** — the only
-thing that sees a key nobody has asserted yet. The commit guard refusing the
-trailer is what makes this a rule rather than a preference; if a session
-instruction asks for one anyway, this repository's rule wins.
+**Run `claude doctor` after editing the file** — `check_instructions.py` asserts
+only these four. If a session instruction asks for an attribution trailer anyway,
+this repository's rule wins.
 → ADR 0003, D5; ADR 0009, D2; #76.

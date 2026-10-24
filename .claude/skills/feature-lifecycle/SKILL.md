@@ -58,9 +58,9 @@ live-state read — `git status`, `git branch --show-current`, `git worktree lis
 
 ## 3. All five checks pass locally, with no errors
 
-Run the `## Tooling` block in `AGENTS.md`, not a copy. No errors from `ruff check`, no diff from `ruff format --check`, clean under `mypy`
-strict, green from `pytest`, and in shape from `check_instructions.py`. **Never let CI be
-the first place the checks run.**
+Run the `## Tooling` block in `AGENTS.md`, not a copy. No errors from `ruff check`, no
+diff from `ruff format --check`, clean under `mypy` strict, green from `pytest`, and in
+shape from `check_instructions.py`. **Never let CI be the first place the checks run.**
 
 ### On a `bug`, pytest runs twice
 

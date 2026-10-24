@@ -10,6 +10,10 @@ COMBINED_LIMIT = 270
 ALWAYS_ON = ("AGENTS.md", "CLAUDE.md")
 MANUAL_STEPS = Path("docs/MANUAL_STEPS.md")
 MANUAL_STEPS_CEILING = 1500
+SKILL_LIMIT = 500
+RULE_LIMIT = 200
+ON_DEMAND_LIMIT = 1000
+PROSE_WIDTH = 90
 RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
 SETTINGS = Path(".claude/settings.json")
@@ -43,6 +47,11 @@ RUN_STEP = re.compile(r"^\s+run:[ \t]*(\S.*?)\s*$", re.MULTILINE)
 def frontmatter(text: str) -> str | None:
     match = FRONTMATTER.match(text)
     return match.group(1) if match is not None else None
+
+
+def body_start(text: str) -> int:
+    match = FRONTMATTER.match(text)
+    return match.end() if match is not None else 0
 
 
 def is_path_scoped(text: str) -> bool:
@@ -101,20 +110,59 @@ def matches_a_file(root: Path, pattern: str) -> bool:
     return False
 
 
+def rule_files(root: Path) -> list[Path]:
+    rules = root / RULES
+    return sorted(rules.rglob("*.md")) if rules.is_dir() else []
+
+
+def skill_files(root: Path) -> list[Path]:
+    skills = root / SKILLS
+    return sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+
+
 def always_on_files(root: Path) -> list[Path]:
     found = [root / name for name in ALWAYS_ON]
-    rules = root / RULES
-    if rules.is_dir():
-        found += [
-            rule
-            for rule in sorted(rules.rglob("*.md"))
-            if not is_path_scoped(rule.read_text(encoding="utf-8"))
-        ]
+    found += [
+        rule for rule in rule_files(root) if not is_path_scoped(rule.read_text(encoding="utf-8"))
+    ]
     return [path for path in found if path.is_file()]
+
+
+def instruction_files(root: Path) -> list[Path]:
+    found = [root / name for name in ALWAYS_ON if (root / name).is_file()]
+    return found + rule_files(root) + skill_files(root)
 
 
 def line_count(path: Path) -> int:
     return len(path.read_text(encoding="utf-8").splitlines())
+
+
+def body_line_count(path: Path) -> int:
+    text = path.read_text(encoding="utf-8")
+    return len(text[body_start(text) :].splitlines())
+
+
+def on_demand(root: Path) -> list[tuple[Path, int, int]]:
+    skills = [(skill, body_line_count(skill), SKILL_LIMIT) for skill in skill_files(root)]
+    rules = [
+        (rule, line_count(rule), RULE_LIMIT)
+        for rule in rule_files(root)
+        if is_path_scoped(rule.read_text(encoding="utf-8"))
+    ]
+    return skills + rules
+
+
+def prose_lines(text: str) -> list[tuple[int, str]]:
+    start = body_start(text)
+    found: list[tuple[int, str]] = []
+    fenced = False
+    for number, line in enumerate(text[start:].splitlines(), text[:start].count("\n") + 1):
+        stripped = line.lstrip()
+        if stripped.startswith("```"):
+            fenced = not fenced
+        elif not fenced and not stripped.startswith("|"):
+            found.append((number, line))
+    return found
 
 
 def lines(count: int) -> str:
@@ -142,6 +190,15 @@ def gauge(root: Path) -> list[str]:
     ]
     total = sum(count for _, count in measured)
     reported.append(f"always-on total {total}/{COMBINED_LIMIT} ({headroom(total, COMBINED_LIMIT)})")
+    loaded = on_demand(root)
+    reported += [
+        f"{path.relative_to(root).as_posix()} {count}/{limit} ({headroom(count, limit)})"
+        for path, count, limit in loaded
+    ]
+    total = sum(count for _, count, _ in loaded)
+    reported.append(
+        f"on-demand total {total}/{ON_DEMAND_LIMIT} ({headroom(total, ON_DEMAND_LIMIT)})"
+    )
     manual = root / MANUAL_STEPS
     if manual.is_file():
         count = line_count(manual)
@@ -181,6 +238,37 @@ def combined_problems(root: Path) -> list[str]:
         f"splitting one file in two, so this is the number that catches regrowth. "
         f"{RELOCATE} → ADR 0009, D6."
     ]
+
+
+def on_demand_problems(root: Path) -> list[str]:
+    loaded = on_demand(root)
+    found = [
+        f"{path.relative_to(root).as_posix()} is {count} lines and the limit is {limit}. "
+        "Split the procedure or move its rationale into an ADR. → ADR 0017, D3."
+        for path, count, limit in loaded
+        if count > limit
+    ]
+    total = sum(count for _, count, _ in loaded)
+    if total > ON_DEMAND_LIMIT:
+        found.append(
+            f"the skills and path-scoped rules are {total} lines and the on-demand ceiling is "
+            f"{ON_DEMAND_LIMIT}. Trim them to .claude/rules/instruction-files.md. "
+            "→ ADR 0017, D3."
+        )
+    return found
+
+
+def width_problems(root: Path) -> list[str]:
+    found: list[str] = []
+    for path in instruction_files(root):
+        name = path.relative_to(root).as_posix()
+        found += [
+            f"{name}:{number} is {len(line)} characters of prose and the limit is "
+            f"{PROSE_WIDTH}. Rewrap it; fenced code and tables are exempt. → ADR 0017, D3."
+            for number, line in prose_lines(path.read_text(encoding="utf-8"))
+            if len(line) > PROSE_WIDTH
+        ]
+    return found
 
 
 def manual_steps_problems(root: Path) -> list[str]:
@@ -307,11 +395,8 @@ def gate_problems(root: Path) -> list[str]:
 
 
 def glob_problems(root: Path) -> list[str]:
-    directory = root / RULES
-    if not directory.is_dir():
-        return []
     found: list[str] = []
-    for rule in sorted(directory.rglob("*.md")):
+    for rule in rule_files(root):
         text = rule.read_text(encoding="utf-8")
         if not is_path_scoped(text):
             continue
@@ -334,7 +419,7 @@ def skill_problems(root: Path) -> list[str]:
     if not directory.is_dir():
         return [f"{SKILLS} is missing, and AGENTS.md names the procedures that live there"]
     found: list[str] = []
-    for skill in sorted(directory.glob("*/SKILL.md")):
+    for skill in skill_files(root):
         name = skill.relative_to(root)
         block = frontmatter(skill.read_text(encoding="utf-8"))
         if block is None:
@@ -360,6 +445,8 @@ def problems(root: Path) -> list[str]:
     return (
         length_problems(root)
         + combined_problems(root)
+        + on_demand_problems(root)
+        + width_problems(root)
         + manual_steps_problems(root)
         + numbering_problems(root)
         + settings_problems(root)

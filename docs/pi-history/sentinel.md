@@ -183,3 +183,10 @@ collapse. Two identical denials from two sessions are two keys and two messages,
 yet: no sudo denial has occurred since the sentinel started at 16:36:03 on 2026-10-22,
 so the path has never run against real traffic in production, and the cap bounds it at
 ten either way. → #422.
+
+Fixed under #422 the same day, before the path ever ran in production: `key()` masks the
+digits in the source as well, so `session-8.scope` and `session-24.scope` are one key.
+D4 was implemented as intended rather than amended — no platform unit name carries a
+digit, so nothing else collides, and `user@1000.service` becomes `user@#.service`. The
+alert title still names the login that opened the window, which is the record the
+operator has to go and look at.

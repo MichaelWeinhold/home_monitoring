@@ -80,6 +80,29 @@ def test_two_records_differing_only_in_numbers_are_one_fault() -> None:
     assert key(record("Killed process 1234")) != key(record("Started process 1234"))
 
 
+def test_the_same_denial_from_two_logins_is_one_fault() -> None:
+    denial = "sudo: a password is required"
+
+    assert key(record(denial, unit="session-8.scope")) == key(
+        record(denial, unit="session-24.scope")
+    )
+    assert key(record(denial, unit="session-8.scope")) != key(
+        record(denial, unit="briefing-agent.service")
+    )
+
+
+def test_a_second_login_denied_inside_the_window_is_counted_rather_than_sent() -> None:
+    denial = "sudo: a password is required"
+    watcher = Watcher()
+    watcher.observe(record(denial, unit="session-8.scope"), NOON)
+
+    quiet = watcher.observe(record(denial, unit="session-24.scope", index=2), NOON)
+
+    assert quiet == []
+    [again] = watcher.due(NOON + timedelta(minutes=16))
+    assert again.title == "session-8.scope: sudo: a password is required — 1 more"
+
+
 def test_the_delivery_path_is_not_alerted_on_below_critical() -> None:
     for unit in ("platform-sentinel.service", "platform-notifier.service"):
         assert muted(record(unit=unit, priority=Priority.ERROR))

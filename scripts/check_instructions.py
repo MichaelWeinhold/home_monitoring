@@ -29,6 +29,7 @@ REQUIRED_SETTINGS: tuple[tuple[tuple[str, ...], object], ...] = (
     (("attribution", "commit"), ""),
     (("attribution", "pr"), ""),
     (("attribution", "sessionUrl"), False),
+    (("autoCompactWindow",), 200_000),
 )
 
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)

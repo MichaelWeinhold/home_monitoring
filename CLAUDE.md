@@ -47,8 +47,9 @@ facts constrain the commands:
 
 ## Attribution
 
-`.claude/settings.json` sets `includeGitInstructions: false` and three
-attribution keys. Their types are not uniform, and a wrong one fails silently:
+`.claude/settings.json` sets `includeGitInstructions: false`,
+`autoCompactWindow: 200000` (ADR 0019, D2) and three attribution keys. Their
+types are not uniform, and a wrong one fails silently:
 
 | Key | Type | Off is |
 |---|---|---|
@@ -57,6 +58,6 @@ attribution keys. Their types are not uniform, and a wrong one fails silently:
 | `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
 
 **Run `claude doctor` after editing the file** — `check_instructions.py` asserts
-only these four. If a session instruction asks for an attribution trailer anyway,
+only these five. If a session instruction asks for an attribution trailer anyway,
 this repository's rule wins.
 → ADR 0003, D5; ADR 0009, D2; #76.

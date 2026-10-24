@@ -35,6 +35,7 @@ CHECKS = (
 SETTINGS: dict[str, object] = {
     "includeGitInstructions": False,
     "attribution": {"commit": "", "pr": "", "sessionUrl": False},
+    "autoCompactWindow": 200_000,
 }
 
 
@@ -202,6 +203,7 @@ def test_an_attribution_key_of_the_wrong_type_fails(tmp_path: Path) -> None:
         {
             "includeGitInstructions": False,
             "attribution": {"commit": False, "pr": "", "sessionUrl": False},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -217,6 +219,7 @@ def test_a_setting_with_the_wrong_value_fails(tmp_path: Path) -> None:
         {
             "includeGitInstructions": True,
             "attribution": {"commit": "", "pr": "", "sessionUrl": False},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -231,6 +234,7 @@ def test_a_false_for_a_string_key_is_not_read_as_empty(tmp_path: Path) -> None:
         {
             "includeGitInstructions": 0,
             "attribution": {"commit": "", "pr": "", "sessionUrl": 0},
+            "autoCompactWindow": 200_000,
         },
     )
     found = problems(root)
@@ -240,10 +244,36 @@ def test_a_false_for_a_string_key_is_not_read_as_empty(tmp_path: Path) -> None:
 
 def test_a_missing_settings_key_fails(tmp_path: Path) -> None:
     root = instruction_tree(tmp_path)
-    write_settings(root, {"includeGitInstructions": False, "attribution": {"commit": ""}})
+    write_settings(
+        root,
+        {
+            "includeGitInstructions": False,
+            "attribution": {"commit": ""},
+            "autoCompactWindow": 200_000,
+        },
+    )
     found = problems(root)
     assert len(found) == 2
     assert all("has no attribution." in problem for problem in found)
+
+
+def test_a_missing_compaction_window_fails(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    write_settings(
+        root, {key: value for key, value in SETTINGS.items() if key != "autoCompactWindow"}
+    )
+    found = problems(root)
+    assert len(found) == 1
+    assert "has no autoCompactWindow" in found[0]
+
+
+@pytest.mark.parametrize("window", [967_000, "200000", 200_000.0])
+def test_a_changed_compaction_window_fails(tmp_path: Path, window: object) -> None:
+    root = instruction_tree(tmp_path)
+    write_settings(root, {**SETTINGS, "autoCompactWindow": window})
+    found = problems(root)
+    assert len(found) == 1
+    assert "autoCompactWindow" in found[0]
 
 
 def test_a_missing_settings_file_fails(tmp_path: Path) -> None:

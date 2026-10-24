@@ -798,17 +798,12 @@ body.fill > main {
 }
 
 .settings {
+  flex: 1;
+  min-height: 0;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
-}
-
-.rail {
-  position: sticky;
-  top: calc(var(--touch) + 0.5rem);
-  z-index: 4;
-  padding-block: 0.5rem;
-  background: var(--pico-background-color);
 }
 
 .rail ul {
@@ -844,9 +839,14 @@ body.fill > main {
 }
 
 .pane {
+  align-self: stretch;
   display: grid;
+  align-content: start;
   gap: 1.5rem;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 1.5rem;
 }
 
 .pane-head {
@@ -1028,13 +1028,9 @@ body.fill > main {
 
 @media (min-width: 40rem) {
   .settings {
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
     gap: 2.5rem;
-  }
-
-  .rail {
-    top: 4rem;
-    padding-block: 0;
   }
 
   .rail ul {

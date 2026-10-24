@@ -272,6 +272,12 @@ journal into `/var/lib/home-platform-journal/<boot-id>/`, `root:systemd-journal 
 
 ⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot's journal is lost.
 
+**Sized on 2026-10-24**: `archived 13 boots, 134217728 bytes`, which is 128 MiB exactly — ten
+boots of 8 MiB and three of 16. The quantum is journald's preallocated volatile file, so a
+boot costs 8 MiB whatever it logged, and 16 if it filled the first. 14 boots is therefore
+112 MiB, or 224 MiB at two files each, both inside the ceiling: the **count** binds and the
+256 MB is a backstop. ADR 0011 D5's constants stand, amended there rather than changed.
+
 **Verify.**
 
 ```bash
@@ -285,10 +291,6 @@ HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
 Logs page saying "With N earlier boots archived at shutdown" with the same N. If a directory
 is missing, `sudo systemctl stop journal-archive.service` and read
 `journalctl -u journal-archive.service` while the journal is still live.
-
-- [ ] **Size a real day's journal.** ADR 0011 D5's 14 boots and 256 MB are placeholders. Read
-      the `bytes` `journal-archive check-config` reports after a few nights, and change the
-      constants in `home_platform.journal.archive` if they are far off.
 
 → `docs/pi-history/journald.md` for the record.
 

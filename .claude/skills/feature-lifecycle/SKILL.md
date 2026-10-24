@@ -82,9 +82,9 @@ reproduces nothing. Commit the test and the fix together, in **one** commit.
   `documentation`, not `bug`.
 - Reproducing it would need production data, a paid provider or the real Telegram
   account, which `AGENTS.md` forbids.
-- It happens only on the Pi. First look for the part testable here — issue 107 and issue
-  114 were Pi outages covered by `tests/test_install_script.py`. Only when nothing is left
-  does the check go in `scripts/pi_preflight.py` or `docs/MANUAL_STEPS.md`.
+- It happens only on the Pi. First look for the part testable here, the way
+  `tests/test_install_script.py` covers the install path. Only when nothing is left does
+  the check go in `scripts/pi_preflight.py` or `docs/MANUAL_STEPS.md`.
 
 ## 4. It is committed
 

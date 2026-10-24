@@ -115,11 +115,12 @@ Then `rpi-eeprom-update` again, and the new `CURRENT` goes in the record. **`REL
 `default`** — `latest` is the feature branch, and this host has no want that a newer
 bootloader serves. → ADR 0013 D3.
 
-`-a` stages rather than flashes: `recovery.bin`, `pieeprom.upd` and `pieeprom.sig` land on
-`/boot/firmware` and the ROM applies them at the next boot, which is why the reboot is not
-optional and why `sudo rpi-eeprom-update -r` is the way to change your mind.
-`docs/MANUAL_STEPS.md`, *The bootloader EEPROM*, has that step in full, and its record says
-whether a catch-up is still owed.
+**`-a` flashes this board during the command — it stages nothing.** The script finds the
+SPI EEPROM on `/dev/spidev10.0`, writes `/boot/firmware/pieeprom.upd` and flashes it in
+place, so there is no checkpoint to stop at and `-r` cancels nothing. The `recovery.bin`
+route is the Pi 4 / CM4 one. **Reboot anyway**: `CURRENT` reads the running bootloader and
+moves at no other time. → #308. `docs/MANUAL_STEPS.md`, *The bootloader EEPROM*, has the
+step in full and says whether a catch-up is still owed.
 
 ## 6. The reboot
 
@@ -165,6 +166,7 @@ host. What exists instead:
 |---|---|
 | a package misbehaves | `/var/log/apt/history.log` names every version that moved in that run. `sudo apt install <pkg>=<version>` puts one back and `sudo apt-mark hold <pkg>` keeps it there. Read `apt-mark showhold` first, so the hold you add is the only one you did not expect |
 | the kernel misbehaves | older kernels stay installed beside the running one — `dpkg -l 'linux-image-*'` lists them, and the last run's record in `docs/MANUAL_STEPS.md`, *Security updates*, says which were kept. `apt autoremove` offers to remove them and is **left alone** for exactly this reason |
+| the bootloader misbehaves | **nothing on the host.** `-a` flashes in place and keeps no copy of the old image, and `/var/lib/raspberrypi/bootloader/backup` holds the bootloader *config*, not the image. The route is a rescue image written with Raspberry Pi Imager to an SD card, and it has never been exercised here — measured under #308 |
 | the host does not come back at all | the physical console, and the SD card in another machine |
 
 ⚠️ **The kernel rollback path is present and has never been exercised.** The `+rpt` packaging

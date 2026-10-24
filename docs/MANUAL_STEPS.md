@@ -1215,51 +1215,55 @@ third origin means `#clear` did not run.
 
 ## The bootloader EEPROM
 
-**Decided in ADR 0013 D3, under #308, and not yet applied.** `platform-updates` reports the
-`CURRENT`/`LATEST` pair every day, and the EEPROM is behind its own `default` release.
+**Decided in ADR 0013 D3, under #308, and applied on 2026-10-22 at 14:57.**
 
-**State.** `rpi-eeprom 28.33-1`; `/etc/default/rpi-eeprom-update` has
-`FIRMWARE_RELEASE_STATUS="default"`, which stays — `latest` is the feature branch, and this host
-needs nothing it serves. On 2026-10-10 `CURRENT` was 2025-12-08 (`1765222194`) and `LATEST`
-2026-09-25 (`1790351949`). `rpi-eeprom-update.service` is `enabled` and is a **minimum-version
-floor, not a catch-up**: it is satisfied and prints `BOOTLOADER: up to date` while the EEPROM
-is behind. ADR 0013 D3 rejects masking it, so this is a hand step.
+**State.** The EEPROM holds the `default` release of 2026-09-25, epoch **1790351949**, flashed by
+hand after nine months behind. `rpi-eeprom-update` reads `BOOTLOADER: up to date` with `CURRENT`
+equal to `LATEST`, and exits `0`. `/etc/default/rpi-eeprom-update` keeps
+`FIRMWARE_RELEASE_STATUS="default"`: `latest` is the feature branch and this host has no want it
+serves. `/boot/firmware` holds no `pieeprom*` and no `recovery*` — the tool cleans up after a
+verified write. `rpi-eeprom-update.service` stays `enabled` and stays a **minimum-version floor
+rather than a catch-up**, which ADR 0013 D3 rejects masking, so the next gap is
+`platform-updates`' to report and the operator's to close.
+
+⚠️ **`-a` flashes this board during the command; it stages nothing.** The `recovery.bin` route
+is the Pi 4 / CM4 one. Here the script probes for `flashrom`, finds the SPI EEPROM on
+`/dev/spidev10.0`, writes `/boot/firmware/pieeprom.upd` and flashes it in place, then verifies by
+reading the chip back — so there is no checkpoint, `-r` cancels nothing, and the minute carrying
+`*** Do not disconnect the power ***` is over when the command returns. The reboot is still
+required: `CURRENT` comes from `/proc/device-tree/chosen/bootloader/build-timestamp`, the
+**running** bootloader, so it does not move until one.
 
 ⚠️ `rpi-eeprom-update` **exits 1** both when an update is available and when it fails; only the
 `CURRENT`/`LATEST` pair on stdout tells them apart. → #333.
 
-**How the tool applies it.** `-a` writes `recovery.bin`, `pieeprom.upd` and `pieeprom.sig` to
-the boot partition and **flashes nothing**. At the next boot the ROM runs `recovery.bin`, which
-updates the EEPROM, renames itself `recovery.000` and resets. The bootloader config is kept,
-with a backup in `/var/lib/raspberrypi/bootloader/backup`. `-r` cancels a staged update.
+**Reproduce**, when `platform-updates` reports the firmware reason again. The operator's at the
+board: `rpi-eeprom-update -a` and `reboot` are outside the allowlist, and a bootloader that does
+not come back is not reachable over SSH at all.
 
-The operator's, **at the board**, not over SSH: `rpi-eeprom-update -a` and `reboot` are outside
-the allowlist, and a bootloader that does not come back is not reachable over SSH.
+```bash
+rpi-eeprom-update
+cat /etc/default/rpi-eeprom-update
+ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
+df -h /boot/firmware
+sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json
+sudo rpi-eeprom-update -a
+sudo reboot
+```
 
-- [ ] Read first, and keep the readings:
+Nothing staged, `"sleep": null` and room on `/boot/firmware` are what the reads establish — a
+`halt` from `pi-sleep` part-way through the write is the one interruption it cannot survive
+(ADR 0008 D4). `sudo -u briefing cat` is not in the allowlist, so it prompts: fine at the board,
+and it fails over SSH.
 
-      ```bash
-      rpi-eeprom-update
-      cat /etc/default/rpi-eeprom-update
-      ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
-      df -h /boot/firmware
-      sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json
-      ```
+**Verify.** `rpi-eeprom-update` reads `CURRENT` at the release above, then the set in
+`.claude/skills/upgrading-the-pi/SKILL.md`, *Verify*. If `CURRENT` has not moved, record what the
+tool says about why and **stop** — never repeat it.
 
-      Nothing staged yet — anything that is was half-applied and is read before adding to it.
-      `"sleep": null` or no file means nothing will halt the board part-way through.
-- [ ] Stage it: `sudo rpi-eeprom-update -a`, then list the staged files. Nothing has changed in
-      the EEPROM yet, so stopping here costs nothing.
-- [ ] `sudo reboot`, standing at the board with a monitor on HDMI: the flash happens before the
-      kernel starts.
-- [ ] Confirm: `rpi-eeprom-update` reads `CURRENT` at the `LATEST` above, and `recovery.bin` has
-      become `recovery.000`. If `CURRENT` has not moved, record why and **stop**, never repeat.
-- [ ] The verification set from `.claude/skills/upgrading-the-pi/SKILL.md`, then update
-      **State** above and write the run into the record.
-
-⚠️ If the board does not come back, the documented route is a bootloader recovery image on an
-SD card, and it has **never been exercised here** — this host also boots from that card. That
-is why the step above stops at the first refusal.
+**Undo.** None from the host: the old image is not kept, and
+`/var/lib/raspberrypi/bootloader/backup` holds the bootloader *config*. The documented route is a
+rescue image written with Raspberry Pi Imager to the SD card this host also boots from, and it
+has **never been exercised here** — documented, not tested.
 
 → `docs/pi-history/bootloader-eeprom.md` for the record.
 

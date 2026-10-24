@@ -420,6 +420,25 @@ before any install whose point is to prove an entry matches. → #162.
       `install.sh` runs that evening both got past the unit-file installs, which is the entries
       being right rather than being present.
 
+**Re-installed on 2026-10-22 at 14:51 under #388**, for `platform-sentinel.service`'s seven
+lines. That run is in `docs/pi-history/sentinel.md`, with the section it belonged to: the draft
+was produced on the laptop from `origin/main` and sent over, because a new unit's lines reach
+`main` while the Pi is still on `production`.
+
+**The draft it left in `$HOME` was removed on 2026-10-24 under #416.** It had sat there for two
+days at `-rw------- 1 michi michi 5718`, byte-identical to the installed file —
+`sha256 50f6e001958e2ec8e71d9c4577e7837fc7bfb290b207f8d53b7e32aefaa32ce6`, 102 lines — so it was
+not a divergent copy, only the next re-install's trap. `rm ~/020_briefing-deploy`, asked for by
+name and answered yes, because `rm` is in the **Ask** set. Afterwards
+`/home/michi/020_briefing-deploy` is absent, `/etc/sudoers.d/020_briefing-deploy` is unchanged at
+`-r--r----- 1 root root 5718 Oct 22 14:51`, and
+`sudo -n -l | grep -o platform-sentinel.service | wc -l` still answers `8`.
+
+⚠️ **An identical hash is not a reason to keep the draft.** #165's stale file would have hashed
+differently, but nothing on the Pi compares them before an install — the next re-install reuses
+whatever `$HOME` holds. What makes a draft safe is being generated from the block in
+`docs/MANUAL_STEPS.md` at the time of use, not having been correct once.
+
 ### polkit, measured under #7 on 2026-10-09
 
 ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.

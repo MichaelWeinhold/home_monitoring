@@ -1,6 +1,6 @@
 # 19. Development sessions compact at 200K and end with their issue, and a script measures where the tokens go
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-24
 - **Issue:** #397
 - **Supersedes:** nothing. **ADR 0017 is unchanged**: instruction files stay markdown, are

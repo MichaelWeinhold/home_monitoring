@@ -77,6 +77,8 @@ class Filter(BaseModel):
 
     @model_validator(mode="after")
     def ordered_window(self) -> Self:
+        if self.to_day > date.today():
+            raise ValueError("the window ends in the future")
         if self.since >= self.until:
             raise ValueError("the window ends before it starts")
         return self

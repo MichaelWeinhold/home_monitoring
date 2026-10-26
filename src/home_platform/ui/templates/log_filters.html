@@ -13,8 +13,8 @@
     <summary>{{ chosen | period }}</summary>
     <fieldset>
       <legend>Days and time</legend>
-      <label>First day <input type="date" name="first" value="{{ chosen.from_day.isoformat() }}"></label>
-      <label>Last day <input type="date" name="last" value="{{ chosen.to_day.isoformat() }}"></label>
+      <label>First day <input type="date" name="first" value="{{ chosen.from_day.isoformat() }}" max="{{ today().isoformat() }}"></label>
+      <label>Last day <input type="date" name="last" value="{{ chosen.to_day.isoformat() }}" max="{{ today().isoformat() }}"></label>
       <label>From <input type="time" name="start" value="{{ chosen.start | hhmm if chosen.start else '' }}"></label>
       <label>To <input type="time" name="end" value="{{ chosen.end | hhmm if chosen.end else '' }}"></label>
     </fieldset>

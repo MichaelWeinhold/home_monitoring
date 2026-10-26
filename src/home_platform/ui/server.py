@@ -10,6 +10,7 @@ from starlette.types import ASGIApp
 from home_platform.readiness import Keepalive, ready
 
 SERVICE: Final = "platform-ui"
+UNIT: Final = "platform-ui.service"
 HOST: Final = "127.0.0.1"
 PORT: Final = 8080
 GRACE_SECONDS: Final = 2

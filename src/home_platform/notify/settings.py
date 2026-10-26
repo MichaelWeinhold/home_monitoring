@@ -1,21 +1,19 @@
-import os
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from dotenv import dotenv_values
 from pydantic import Field, ValidationError
 
 from home_platform.bus.topics import Model
 from home_platform.notify.port import NotifyError
+from home_platform.profile import Profile
+from home_platform.secrets import SecretsError, credentials, environment
 from home_platform.validation import complaints
 
 SERVICE: Final = "notifier"
+UNIT: Final = "platform-notifier.service"
 
-ENV_KEYS: Final = {
-    "PLATFORM_BOT_TOKEN": "bot_token",
-    "PLATFORM_CHAT_ID": "chat_id",
-}
+ENV_KEYS: Final = {"PLATFORM_CHAT_ID": "chat_id"}
+CREDENTIALS: Final = {"bot-token": "bot_token"}
 
 
 class NotifierSettings(Model):
@@ -27,17 +25,14 @@ class NotifierSettings(Model):
     retry_backoff_seconds: float = Field(default=2.0, gt=0.0)
 
 
-def notifier_settings(env_file: Path | None = None) -> NotifierSettings:
-    values: dict[str, object] = {}
-    sources: list[Mapping[str, str | None]] = []
-    if env_file is not None and env_file.is_file():
-        sources.append(dotenv_values(env_file))
-    sources.append(os.environ)
-    for source in sources:
-        for key, name in ENV_KEYS.items():
-            value = source.get(key)
-            if value:
-                values[name] = value
+def notifier_settings(profile: Profile, env_file: Path | None = None) -> NotifierSettings:
+    found = environment(env_file)
+    values: dict[str, object] = {name: found[key] for key, name in ENV_KEYS.items() if key in found}
+    try:
+        granted = credentials(UNIT, CREDENTIALS, profile, env_file)
+    except SecretsError as error:
+        raise NotifyError(str(error)) from error
+    values.update({name: granted[key] for key, name in CREDENTIALS.items() if key in granted})
     try:
         return NotifierSettings.model_validate(values)
     except ValidationError as error:

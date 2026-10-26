@@ -8,14 +8,26 @@ from home_platform.bus.mqtt import MqttBus, Will, will_message
 from home_platform.bus.settings import broker_settings
 from home_platform.bus.topics import BusError, decode
 from home_platform.profile import Profile
+from home_platform.secrets import ENV_KEY
 
-ANONYMOUS = ("MQTT_HOST", "MQTT_PORT", "MQTT_USERNAME", "MQTT_PASSWORD")
+UNIT = "platform-notifier.service"
+KEYS = ("MQTT_HOST", "MQTT_PORT", "PLATFORM_MQTT_USERNAME", "PLATFORM_MQTT_PASSWORD", ENV_KEY)
 
 
-def test_defaults_point_at_a_local_broker(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ANONYMOUS:
+@pytest.fixture(autouse=True)
+def _unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in KEYS:
         monkeypatch.delenv(key, raising=False)
-    settings = broker_settings("notifier", Profile.DEVELOPMENT)
+
+
+def granted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **files: str) -> None:
+    for name, value in files.items():
+        (tmp_path / name.replace("_", "-")).write_text(value, encoding="utf-8")
+    monkeypatch.setenv(ENV_KEY, str(tmp_path))
+
+
+def test_defaults_point_at_a_local_broker() -> None:
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
     assert (settings.host, settings.port) == ("localhost", 1883)
     assert settings.username is None
     assert settings.is_anonymous is True
@@ -24,82 +36,103 @@ def test_defaults_point_at_a_local_broker(monkeypatch: pytest.MonkeyPatch) -> No
 def test_environment_overrides_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MQTT_HOST", "pi.local")
     monkeypatch.setenv("MQTT_PORT", "8883")
-    monkeypatch.setenv("MQTT_USERNAME", "platform")
-    monkeypatch.setenv("MQTT_PASSWORD", "secret")
-    settings = broker_settings("notifier", Profile.DEVELOPMENT)
+    monkeypatch.setenv("PLATFORM_MQTT_USERNAME", "platform")
+    monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "secret")
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
     assert (settings.host, settings.port) == ("pi.local", 8883)
     assert (settings.username, settings.password) == ("platform", "secret")
     assert settings.is_anonymous is False
 
 
-def test_the_env_file_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
+def test_the_env_file_is_read(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "MQTT_HOST=pi.local\nMQTT_USERNAME=platform\nMQTT_PASSWORD=secret\n", encoding="utf-8"
+        "MQTT_HOST=pi.local\nPLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret\n",
+        encoding="utf-8",
     )
-    settings = broker_settings("notifier", Profile.DEVELOPMENT, env_file)
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, env_file)
     assert (settings.host, settings.username) == ("pi.local", "platform")
+
+
+def test_the_old_key_is_no_longer_a_credential(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MQTT_USERNAME", "platform")
+    monkeypatch.setenv("MQTT_PASSWORD", "secret")
+    assert broker_settings("notifier", Profile.DEVELOPMENT, UNIT).is_anonymous is True
 
 
 def test_an_unusable_port_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MQTT_PORT", "99999")
     with pytest.raises(BusError, match="broker settings are invalid"):
-        broker_settings("notifier", Profile.DEVELOPMENT)
+        broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
 
 
 @pytest.mark.parametrize(
     ("given", "missing"),
-    [("MQTT_USERNAME", "MQTT_PASSWORD"), ("MQTT_PASSWORD", "MQTT_USERNAME")],
+    [("PLATFORM_MQTT_USERNAME", "mqtt-password"), ("PLATFORM_MQTT_PASSWORD", "mqtt-username")],
 )
-def test_half_a_credential_is_refused_in_every_profile(
+def test_half_a_credential_is_refused_in_development(
     given: str, missing: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv(given, "half")
-    for profile in Profile:
-        with pytest.raises(BusError, match=missing):
-            broker_settings("notifier", profile)
+    with pytest.raises(BusError, match=missing):
+        broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
 
 
 def test_a_refusal_carries_no_value_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("MQTT_PASSWORD", "hunter2")
+    monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "hunter2")
     with pytest.raises(BusError) as refused:
-        broker_settings("notifier", Profile.DEVELOPMENT)
-    assert "MQTT_USERNAME" in str(refused.value)
+        broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
+    assert "mqtt-username" in str(refused.value)
     assert "hunter2" not in str(refused.value)
     assert "input_value" not in str(refused.value)
+
+
+def test_production_reads_the_credentials_systemd_supplies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    granted(tmp_path, monkeypatch, mqtt_username="platform\n", mqtt_password="secret\n")
+    settings = broker_settings("notifier", Profile.PRODUCTION, UNIT)
+    assert (settings.username, settings.password) == ("platform", "secret")
+
+
+def test_production_ignores_a_credential_in_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    granted(tmp_path, monkeypatch, mqtt_username="platform", mqtt_password="secret")
+    monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "from-the-environment")
+    assert broker_settings("notifier", Profile.PRODUCTION, UNIT).password == "secret"
 
 
 def test_production_refuses_an_anonymous_broker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
+    granted(tmp_path, monkeypatch)
+    with pytest.raises(BusError, match=r"mqtt-username, stored as platform\.mqtt-username"):
+        broker_settings("notifier", Profile.PRODUCTION, UNIT)
+
+
+def test_production_refuses_half_a_credential_without_printing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    granted(tmp_path, monkeypatch, mqtt_password="hunter2")
+    with pytest.raises(BusError, match="mqtt-username") as refused:
+        broker_settings("notifier", Profile.PRODUCTION, UNIT)
+    assert "hunter2" not in str(refused.value)
+
+
+def test_production_refuses_to_start_without_a_credentials_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MQTT_HOST=localhost\n", encoding="utf-8")
-    with pytest.raises(BusError, match="MQTT_USERNAME and MQTT_PASSWORD") as refused:
-        broker_settings("notifier", Profile.PRODUCTION, env_file)
-    assert str(env_file) in str(refused.value)
+    env_file.write_text(
+        "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret\n", encoding="utf-8"
+    )
+    with pytest.raises(BusError, match=ENV_KEY):
+        broker_settings("notifier", Profile.PRODUCTION, UNIT, env_file)
 
 
-def test_production_takes_a_whole_credential(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("MQTT_USERNAME", "platform")
-    monkeypatch.setenv("MQTT_PASSWORD", "secret")
-    settings = broker_settings("notifier", Profile.PRODUCTION)
-    assert settings.is_anonymous is False
-
-
-def test_development_still_talks_to_an_anonymous_broker(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ANONYMOUS:
-        monkeypatch.delenv(key, raising=False)
-    settings = broker_settings("notifier", Profile.DEVELOPMENT)
+def test_development_still_talks_to_an_anonymous_broker() -> None:
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
     assert settings.is_anonymous is True
 
 
@@ -119,7 +152,7 @@ def test_the_will_announces_the_service_as_offline() -> None:
 
 
 async def test_publishing_before_the_broker_answers_is_an_error() -> None:
-    bus = MqttBus(broker_settings("notifier", Profile.DEVELOPMENT))
+    bus = MqttBus(broker_settings("notifier", Profile.DEVELOPMENT, UNIT))
     with pytest.raises(BusError, match="not connected"):
         await bus.publish(
             contracts.service_status("notifier"),

@@ -19,7 +19,7 @@ from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel, detail_of
 from home_platform.sentinel.state import path as resume_path
-from home_platform.sentinel.watch import CAP, CAP_WINDOW, REPEAT, SERVICE
+from home_platform.sentinel.watch import CAP, CAP_WINDOW, REPEAT, SERVICE, UNIT
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,7 +87,7 @@ def main() -> int:
         return 2
     configure_logging(profile, arguments.log_level)
     try:
-        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
+        broker = broker_settings(SERVICE, profile, UNIT, Path(arguments.env_file))
     except BusError as error:
         print(error, file=sys.stderr)
         return 2

@@ -85,7 +85,7 @@ def main() -> int:
     configure_logging(profile, arguments.log_level)
     try:
         config = load_config(Path(arguments.config))
-        secrets = load_secrets(Path(arguments.env_file))
+        secrets = load_secrets(profile, Path(arguments.env_file))
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 2

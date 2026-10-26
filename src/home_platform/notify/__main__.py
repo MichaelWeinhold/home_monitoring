@@ -13,7 +13,7 @@ from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.port import NotifyError
 from home_platform.notify.service import NotifierService
-from home_platform.notify.settings import SERVICE, NotifierSettings, notifier_settings
+from home_platform.notify.settings import SERVICE, UNIT, NotifierSettings, notifier_settings
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
@@ -98,8 +98,8 @@ def main() -> int:
     configure_logging(profile, arguments.log_level)
     env_file = Path(arguments.env_file)
     try:
-        broker = broker_settings(SERVICE, profile, env_file)
-        settings = notifier_settings(env_file)
+        broker = broker_settings(SERVICE, profile, UNIT, env_file)
+        settings = notifier_settings(profile, env_file)
     except (BusError, NotifyError) as error:
         print(error, file=sys.stderr)
         return 2

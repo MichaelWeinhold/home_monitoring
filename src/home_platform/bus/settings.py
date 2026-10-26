@@ -1,22 +1,21 @@
-import os
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Final, Self
 
-from dotenv import dotenv_values
 from pydantic import Field, ValidationError, model_validator
 
 from home_platform.bus.topics import BusError, Model
 from home_platform.profile import Profile
+from home_platform.secrets import SecretsError, credentials, environment
 from home_platform.validation import complaints
 
 ENV_KEYS: Final = {
     "MQTT_HOST": "host",
     "MQTT_PORT": "port",
-    "MQTT_USERNAME": "username",
-    "MQTT_PASSWORD": "password",
 }
-CREDENTIAL_KEYS: Final = ("MQTT_USERNAME", "MQTT_PASSWORD")
+CREDENTIALS: Final = {
+    "mqtt-username": "username",
+    "mqtt-password": "password",
+}
 
 
 class BrokerSettings(Model):
@@ -37,32 +36,25 @@ class BrokerSettings(Model):
     @model_validator(mode="after")
     def credential_is_whole(self) -> Self:
         if (self.username is None) != (self.password is None):
-            missing = CREDENTIAL_KEYS[1] if self.password is None else CREDENTIAL_KEYS[0]
-            raise ValueError(f"{missing} is not set, and a broker account is both or neither")
+            missing = "mqtt-password" if self.password is None else "mqtt-username"
+            raise ValueError(
+                f"the credential {missing} is not set, and a broker account is both or neither"
+            )
         return self
 
 
 def broker_settings(
-    identifier: str, profile: Profile, env_file: Path | None = None
+    identifier: str, profile: Profile, unit: str, env_file: Path | None = None
 ) -> BrokerSettings:
     values: dict[str, object] = {"identifier": identifier}
-    sources: list[Mapping[str, str | None]] = []
-    if env_file is not None and env_file.is_file():
-        sources.append(dotenv_values(env_file))
-    sources.append(os.environ)
-    for source in sources:
-        for key, name in ENV_KEYS.items():
-            value = source.get(key)
-            if value:
-                values[name] = value
+    found = environment(env_file)
+    values.update({name: found[key] for key, name in ENV_KEYS.items() if key in found})
     try:
-        settings = BrokerSettings.model_validate(values)
+        granted = credentials(unit, CREDENTIALS, profile, env_file)
+    except SecretsError as error:
+        raise BusError(str(error)) from error
+    values.update({name: granted[key] for key, name in CREDENTIALS.items() if key in granted})
+    try:
+        return BrokerSettings.model_validate(values)
     except ValidationError as error:
         raise BusError(f"broker settings are invalid: {complaints(error)}") from error
-    if profile.is_production and settings.is_anonymous:
-        where = env_file if env_file is not None else "the environment"
-        raise BusError(
-            f"the broker credential is required under the {profile} profile: set "
-            f"{CREDENTIAL_KEYS[0]} and {CREDENTIAL_KEYS[1]} in {where}"
-        )
-    return settings

@@ -24,7 +24,7 @@ from home_platform.ui.journal import Journalctl
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
-from home_platform.ui.server import HOST, PORT, SERVICE, Server, serve, server_config
+from home_platform.ui.server import HOST, PORT, SERVICE, UNIT, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import Systemctl
 
@@ -99,7 +99,7 @@ def main() -> int:
         return 2
     configure_logging(profile, arguments.log_level)
     try:
-        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
+        broker = broker_settings(SERVICE, profile, UNIT, Path(arguments.env_file))
     except BusError as error:
         print(error, file=sys.stderr)
         return 2

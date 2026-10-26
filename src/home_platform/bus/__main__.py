@@ -8,6 +8,7 @@ from home_platform.bus.mqtt import Attempt, Reach, Verdict, attempt_connection, 
 from home_platform.bus.settings import BrokerSettings, broker_settings
 from home_platform.bus.topics import BusError
 from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.registry import UNITS
 
 EXIT: Final[dict[Verdict, int]] = {
     Verdict.ENFORCED: 0,
@@ -23,10 +24,17 @@ SUMMARY: Final[dict[Verdict, str]] = {
     Verdict.UNREACHABLE: "it could not be reached, so nothing is proven",
 }
 
+BROKER_UNITS: Final = tuple(
+    unit.name
+    for unit in UNITS
+    if any(credential.name == "mqtt-password" for credential in unit.credentials)
+)
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m home_platform.bus")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
+    parser.add_argument("--unit", choices=BROKER_UNITS, default=BROKER_UNITS[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-config")
     commands.add_parser("check-broker")
@@ -81,7 +89,9 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     try:
-        broker = broker_settings(arguments.command, profile, Path(arguments.env_file))
+        broker = broker_settings(
+            arguments.command, profile, arguments.unit, Path(arguments.env_file)
+        )
     except BusError as error:
         print(error, file=sys.stderr)
         return 2

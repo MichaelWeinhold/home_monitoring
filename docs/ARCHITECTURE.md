@@ -47,13 +47,16 @@ asyncio process handles the whole workload comfortably on a Pi.
 ## Ports
 
 Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
-`adapters/` implement them. The pipeline imports only ports.
+`adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
+exception: the port, the router and every adapter are platform code in
+`home_platform.llm`, which ADR 0020 D1 placed beside the agents rather than inside
+one.
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
 | `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
+| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
@@ -157,10 +160,12 @@ dropped without processing.
 ## LLM routing
 
 Your requirement was: local, Gemini, or Claude, switchable by config, possibly
-several in play depending on usage limits. The router implements exactly that.
+several in play depending on usage limits. The router implements exactly that, and it
+is platform code: `LLMRouter` and every adapter live in `home_platform.llm`, which
+ADR 0020 D1 decided.
 
 ```
-LLMRouter.complete(task="draft", messages, schema)
+LLMRouter.complete(task="draft", instructions, material, schema)
   → read config [[llm.route]] where task == "draft"
   → for each provider in order:
       skip if daily budget spent (counters in SQLite)
@@ -172,13 +177,14 @@ LLMRouter.complete(task="draft", messages, schema)
 
 Budgets are per provider per local day, expressed as either euros or request
 count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
-million input/output tokens, Sonnet 5 at $3/$15, Ollama at zero.
+million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
 
 Rough daily volume at ~60 mails: triage ~90k input tokens, extraction and drafting
 ~25k combined. On Haiku-for-triage plus Sonnet-for-drafting that is a few cents a
-day. Routing triage to Ollama on the Pi drops it further at the cost of ~30–60s per
-generation — which is fine at 06:45 and painful at `/briefing` time. Hence the
-route ordering being config, not code.
+day. Routing triage to a model on this Pi would drop it further, and the ~30–60s per
+generation assumed here is an estimate ADR 0020 D6 argues against on this board — no
+model runs here until one has been timed on it, prefill included. Hence the route
+ordering being config, not code.
 
 **The model never receives a tool.** Every call returns structured JSON validated
 against a schema; the code performs all actions. There is no path from model output

@@ -15,21 +15,35 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from home_platform.audit import FILENAME, Audit
+from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row, write
 from home_platform.bus.contracts import Notification, ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
+from home_platform.host import Usage
 from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
+from home_platform.metrics.store import INTERVAL, Readings, Sample, Store
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
 from home_platform.systemd import Observed, parse
-from home_platform.ui.app import HUES, STATIC, ago, build_app, event, hue, since, status_strip
+from home_platform.ui.app import (
+    HUES,
+    STATIC,
+    ago,
+    build_app,
+    event,
+    gauge_grid,
+    hue,
+    since,
+    status_strip,
+)
 from home_platform.ui.control import Controller
+from home_platform.ui.history import Past
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, SEARCH, Filter, Include
-from home_platform.ui.monitor import Monitor
+from home_platform.ui.monitor import Monitor, Sources
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
@@ -147,6 +161,7 @@ def client(
     journal: FakeJournal | None = None,
     power: Power | None = None,
     units: FakeUnits | None = None,
+    monitor: Monitor | None = None,
 ) -> TestClient:
     chosen = units or FakeUnits()
     return TestClient(
@@ -156,7 +171,7 @@ def client(
             power or unwritten(),
             chosen,
             controller(chosen),
-            Monitor(Profile.DEVELOPMENT),
+            monitor or Monitor(Profile.DEVELOPMENT),
             settings(),
         )
     )
@@ -1012,3 +1027,108 @@ def test_the_page_renders_the_gauges_and_streams_them() -> None:
     assert 'sse-connect="/monitor/stream"' in text
     assert 'data-level="unknown"' in text
     assert "CPU temperature" in text
+
+
+GIB = 1 << 30
+BOOT_A = "0f3c2a1b4d5e6f708192a3b4c5d6e7f8"
+BOOT_B = "a3b4c5d6e7f80f3c2a1b4d5e6f708192"
+
+
+def recorded(root: Path, ledger: Ledger | None = None) -> Monitor:
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    readings = Readings(
+        temperature=55.0,
+        memory=Usage(total=4 * GIB, free=3 * GIB),
+        storage=Usage(total=58 * GIB, free=45 * GIB),
+        load=0.5,
+        fan=3200,
+    )
+    spans = [(-120, -100, BOOT_A), (-90, -60, BOOT_A), (-40, -20, BOOT_B)]
+    Store(root / "metrics.db").append(
+        [
+            Sample(now + minute * INTERVAL, boot, readings)
+            for first, last, boot in spans
+            for minute in range(first, last)
+        ]
+    )
+    if ledger is not None:
+        write(root / "boot-ledger.json", ledger)
+    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
+    return Monitor(Profile.PRODUCTION, Sources(storage=root / "absent"), past)
+
+
+def test_the_monitor_draws_a_day_with_its_gaps_named(tmp_path: Path) -> None:
+    halted = Row(
+        boot=BOOT_A,
+        reason=Reason.SCHEDULED_HALT,
+        evidence=Evidence(archive=True, clock=Clock()),
+    )
+    monitor = recorded(tmp_path, Ledger(rows=(halted, Row(boot=BOOT_B, predecessor=BOOT_A))))
+
+    response = client(monitor=monitor).get("/monitor")
+    text = response.text
+
+    assert text.count("<polyline") == 3 * 5
+    assert "the sampler was not running" in text
+    assert "the Pi was off — the scheduled halt" in text
+    assert "recorded until" in text
+    assert "the temperature, not the firmware&#39;s throttle flag" in text
+    assert 'href="/monitor/temperature"' in text
+    assert response.headers["content-security-policy"] == (
+        "default-src 'self'; frame-ancestors 'none'"
+    )
+
+
+def test_the_streamed_gauges_carry_the_sparklines(tmp_path: Path) -> None:
+    grid = gauge_grid(recorded(tmp_path).gauges())
+
+    assert "<polyline" in grid
+    assert "the Pi was off," in grid
+
+
+def test_the_monitor_on_the_pi_with_no_rows_says_nothing_is_recorded_yet(tmp_path: Path) -> None:
+    past = Past(Profile.PRODUCTION, tmp_path / "metrics.db", tmp_path / "boot-ledger.json")
+    monitor = Monitor(Profile.PRODUCTION, Sources(storage=tmp_path / "absent"), past)
+
+    text = client(monitor=monitor).get("/monitor").text
+
+    assert text.count("no history recorded yet") == 5
+    assert "<polyline" not in text
+
+
+def test_the_monitor_off_the_pi_says_why_it_has_no_history() -> None:
+    text = client().get("/monitor").text
+
+    assert (
+        text.count(
+            "no history — the host&#39;s readings are not available on the development profile"
+        )
+        == 5
+    )
+
+
+@pytest.mark.parametrize(("days", "name"), [("7", "7 days"), ("90", "90 days")])
+def test_a_range_renders_on_request_with_its_gaps_listed(
+    tmp_path: Path, days: str, name: str
+) -> None:
+    response = client(monitor=recorded(tmp_path)).get(f"/monitor/load?days={days}")
+
+    assert response.status_code == 200
+    assert "<h1>Load</h1>" in response.text
+    assert f"over the last {name}" in response.text
+    assert "<td>the sampler was not running</td>" in response.text
+    assert "sse-connect" not in response.text
+    assert response.headers["content-security-policy"] == (
+        "default-src 'self'; frame-ancestors 'none'"
+    )
+
+
+def test_a_range_defaults_to_a_week() -> None:
+    text = client().get("/monitor/fan").text
+
+    assert "The last 7 days" in text
+
+
+@pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
+def test_a_range_outside_the_allowlist_is_not_found(path: str) -> None:
+    assert client().get(path).status_code == 404

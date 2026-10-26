@@ -40,7 +40,7 @@ SELECT (at - :since) / :width,
 FROM samples WHERE at >= :since AND at < :until GROUP BY 1 ORDER BY 1
 """
 GAPS: Final = """
-SELECT previous, at, previous_boot != boot FROM (
+SELECT previous, at, previous_boot != boot, boot FROM (
     SELECT at, boot,
         LAG(at) OVER (ORDER BY at) AS previous,
         LAG(boot) OVER (ORDER BY at) AS previous_boot
@@ -86,6 +86,7 @@ class Gap:
     start: datetime
     end: datetime
     rebooted: bool
+    boot: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +171,9 @@ class Store:
             last = connection.execute("SELECT MAX(at) FROM samples").fetchone()[0]
         return History(
             buckets=[Bucket(since + slot * width, *values) for slot, *values in buckets],
-            gaps=[Gap(moment(start), moment(end), bool(rebooted)) for start, end, rebooted in gaps],
+            gaps=[
+                Gap(moment(start), moment(end), bool(rebooted), boot)
+                for start, end, rebooted, boot in gaps
+            ],
             last=None if last is None else moment(last),
         )

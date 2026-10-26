@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -10,6 +10,7 @@ from typing import Final
 from home_platform import host
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile, layout
+from home_platform.ui.history import DAY, Past, Series, Span, Spark
 
 UNAVAILABLE: Final = "unavailable"
 HOT: Final = 70.0
@@ -35,6 +36,7 @@ class Gauge:
     value: str
     detail: str
     level: Level
+    spark: Spark | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,22 +137,38 @@ READERS: Final[tuple[tuple[str, Reader], ...]] = (
     ("Power supply", power),
     ("Fan", fan),
 )
+SERIES: Final[dict[str, Series]] = {
+    "CPU temperature": Series.TEMPERATURE,
+    "Storage": Series.STORAGE,
+    "Memory": Series.MEMORY,
+    "Load": Series.LOAD,
+    "Fan": Series.FAN,
+}
+LABELS: Final = {series: label for label, series in SERIES.items()}
 
 
 class Monitor:
-    def __init__(self, profile: Profile, sources: Sources | None = None) -> None:
+    def __init__(
+        self, profile: Profile, sources: Sources | None = None, past: Past | None = None
+    ) -> None:
         self.profile = profile
         self.sources = sources or Sources()
+        self.past = past or Past(profile)
         self._closed = asyncio.Event()
 
     def gauges(self) -> list[Gauge]:
-        return [self._gauge(label, reader) for label, reader in READERS]
+        sparks = self.past.sparks(DAY, datetime.now(UTC))
+        return [self._gauge(label, reader, sparks) for label, reader in READERS]
 
-    def _gauge(self, label: str, reader: Reader) -> Gauge:
+    def history(self, series: Series, span: Span) -> Spark:
+        return self.past.sparks(span, datetime.now(UTC))[series]
+
+    def _gauge(self, label: str, reader: Reader, sparks: dict[Series, Spark]) -> Gauge:
+        spark = sparks[SERIES[label]] if label in SERIES else None
         try:
-            return Gauge(label, *reader(self.profile, self.sources))
+            return Gauge(label, *reader(self.profile, self.sources), spark)
         except CapabilityError as error:
-            return Gauge(label, UNAVAILABLE, str(error), Level.UNKNOWN)
+            return Gauge(label, UNAVAILABLE, str(error), Level.UNKNOWN, spark)
 
     def close(self) -> None:
         self._closed.set()

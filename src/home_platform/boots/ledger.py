@@ -33,6 +33,20 @@ class Reason(StrEnum):
     RUNNING = "running"
 
 
+WORDS: Final[dict[Reason, str]] = {
+    Reason.SCHEDULED_HALT: "the scheduled halt",
+    Reason.ORDERLY: "an orderly shutdown or reboot",
+    Reason.MAINS_OFF_AFTER_SHUTDOWN: "an orderly shutdown, then the mains went off",
+    Reason.POWER_LOSS: "a power loss",
+    Reason.CRASH_OR_RESET: (
+        "a crash or reset — a panic, a watchdog reset and a thermal trip are not told apart"
+    ),
+    Reason.UNEXPLAINED: "unexplained — no record, no archive and no clock evidence",
+    Reason.FIRST_BOOT: "no earlier boot is recorded",
+    Reason.RUNNING: "still running",
+}
+
+
 class Route(StrEnum):
     HALT = "halt"
     REBOOT = "reboot"

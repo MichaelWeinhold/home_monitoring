@@ -140,8 +140,8 @@ def test_a_gap_says_whether_the_boot_changed_across_it(tmp_path: Path) -> None:
     history = store.history(START, START + DAY, timedelta(hours=1))
 
     assert history.gaps == [
-        Gap(START + 2 * INTERVAL, START + 10 * INTERVAL, rebooted=False),
-        Gap(START + 11 * INTERVAL, START + 30 * INTERVAL, rebooted=True),
+        Gap(START + 2 * INTERVAL, START + 10 * INTERVAL, rebooted=False, boot=BOOT),
+        Gap(START + 11 * INTERVAL, START + 30 * INTERVAL, rebooted=True, boot=NEXT_BOOT),
     ]
 
 

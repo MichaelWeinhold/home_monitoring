@@ -6,6 +6,7 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 from home_platform.llm.port import Payload, Terms, permits
 
 HOSTED: Final = frozenset({"anthropic", "gemini"})
+DECLARED: Final = frozenset({"gemini"})
 ENDPOINT_NAME: Final = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
@@ -47,6 +48,17 @@ class LLMConfig(Section):
                 raise ValueError(f"endpoint {name!r} is not a lowercase name")
             if name in HOSTED:
                 raise ValueError(f"endpoint {name!r} is a hosted provider family")
+        return self
+
+    @model_validator(mode="after")
+    def declared_families_carry_terms(self) -> Self:
+        for route in self.route:
+            for entry in route.providers:
+                if family(entry) in DECLARED and family(entry) not in self.terms:
+                    raise ValueError(
+                        f"route {route.task!r} names {entry!r}, "
+                        f"and [llm.terms] declares no terms for {family(entry)!r}"
+                    )
         return self
 
     @model_validator(mode="after")

@@ -195,9 +195,11 @@ operator has to go and look at.
 
 **#449's last *Done when*, run on 2026-10-26 on `production` cf1fc8a**, the promotion of
 #465 under #477, after `scripts/pi_preflight.py` 7/7 shortly before the freeze, with all
-four long-running units `active/running restarts=0` since 14:13. The `restarts` switch on
-`/config/notifications` had been turned on by hand first, as the warning beside the box
-asks. systemd read the units as installed:
+four long-running units `active/running restarts=0` since 14:13. Nothing was switched on
+by hand first: `notification-rules.json` did not exist — `sudo -n -u briefing test -e
+/var/lib/briefing-agent/notification-rules.json` answered absent at 14:05, before the
+deploy — so `loaded()` returned `Rules()`, whose `allowed` is every rule, and `restarts`
+was on from the first poll. systemd read the units as installed:
 
 | Unit | `WatchdogUSec` | `StartLimitIntervalUSec` | `StartLimitBurst` |
 |---|---|---|---|
@@ -240,3 +242,32 @@ refusal is itself an alert-priority line: the sentinel published it as `the jour
 reported a fault` with the title `session-143.scope: michi : a password is required ; …
 COMMAND=/usr/bin/systemctl kill -s STOP --kill-whom=main platform-ui.service` — the kind of
 line that count found five of. → *The crit lines fifteen days of journal held*, above.
+
+### What the same afternoon settled about the rules file
+
+**The running sentinel picks up a rules change without a restart.** The operator saved a
+switch on `/config/notifications` at about 14:45 CET and the sentinel logged it 18 seconds
+into the minute, with `ExecMainStartTimestamp` unmoved and `NRestarts` still 0:
+
+```
+{"event": "the notification rules changed, so the watch restarts", "level": "info", "timestamp": "2026-10-26T13:45:18Z"}
+```
+
+That closes the box *The sentinel's sudoers entries and its first alert* carried for it.
+
+**The pre-#449 migration warning described something that did not happen here.** It said a
+`notification-rules.json` saved before #449 would list only `log_level`, leaving `restarts`
+reading off after the promotion, and told the reader to switch it on once. On this host the
+file was absent at promotion time, so the opposite held and the alert above arrived unaided.
+The file that exists now is the 14:45 save, and it turned `restarts` **off** on purpose —
+the operator's words, "i had turned it of cause i dont need it now". Read back over the
+loopback route the same afternoon, `/config/notifications` had `log_level` checked and
+`restarts` not. The warning is replaced in `docs/MANUAL_STEPS.md` by that state, so that no
+later session reads the old instruction and reverses the operator's choice.
+
+**The UTC warning is retired.** *Two readings beside the test* above recorded notification
+times rendered in UTC with no zone marker, and #407 fixed it: `accda1f` is on `production`,
+and `sentinel/watch.py` formats with `record.at.astimezone()`. Measured here — the restart
+alert published at 14:42:18 CET read `sentinel · 14:42`, and the sudo refusal at 14:39:48
+CET read `alert · 14:39:47`. Both local, no two-hour offset, so the warning in
+`docs/MANUAL_STEPS.md` went with it.

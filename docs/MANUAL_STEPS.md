@@ -1125,6 +1125,13 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
   they move **only** through an attended upgrade.
 - The kernel is `6.18.50+rpt-rpi-2712`; `6.12.62` and `6.12.47` stay installed as the
   rollback. `apt autoremove` is left alone, for the reason *The boot target* gives.
+- The last attended run was **2026-10-26 09:16**, under #490: 45 upgraded, nothing newly
+  installed, nothing removed, no conffile prompt, and no reboot owed. It left `tailscale
+  1.104.2` and `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is
+  still the release *The bootloader EEPROM* names.
+- **18 packages are held back, 0 of them security**: the `libcamera`, `rpicam-apps` and
+  `pipewire` cluster, which moves only if `libcamera0.6` is removed. `apt upgrade` will
+  not take it, and taking it is its own decision. → ADR 0013, D3.
 
 **Reproduce.** The operator's, in their own terminal, **near the board**: `wpasupplicant` is
 among the packages on a Wi-Fi-only host. Take the attended catch-up first, then the policy,

@@ -110,6 +110,7 @@ uv run python scripts/check_instructions.py
 | Procedure | Read it |
 |---|---|
 | `.claude/skills/feature-lifecycle/SKILL.md` | before starting any feature, fix or chore; before every commit; before reporting anything finished |
+| `.claude/skills/picking-the-next-issue/SKILL.md` | when told to pick the next issue, before choosing one |
 | `.claude/skills/grooming-an-issue/SKILL.md` | when an issue number or a description is handed over, before a branch is cut |
 | `.claude/skills/promoting-to-production/SKILL.md` | when a change is ready to go live on the Pi |
 | `.claude/skills/using-the-raspberry-pi/SKILL.md` | when anything on the Pi is to be looked at or changed, before the first command |

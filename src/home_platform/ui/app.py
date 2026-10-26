@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -22,17 +22,18 @@ from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
+from home_platform.systemd import UnitError
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.identity import privileged, same_origin, viewer
-from home_platform.ui.journal import PAGE, Filter, Include, Journal
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Journal
 from home_platform.ui.monitor import Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
 from home_platform.ui.power import Power, now, refusal
 from home_platform.ui.power import submitted as window_submitted
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Row, UnitError, Units, rows
+from home_platform.ui.units import Row, Units, rows
 
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
@@ -97,7 +98,7 @@ def when(status: SystemStatus, now: datetime) -> str:
 
 
 def clock(at: datetime) -> str:
-    return at.astimezone().strftime("%H:%M:%S.%f")[:-3]
+    return at.astimezone().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
 def unit(name: str) -> str:
@@ -108,9 +109,21 @@ def hue(name: str) -> int | None:
     return UNITS.index(name) % HUES if name in UNITS else None
 
 
-def minute(at: datetime) -> str:
-    start = at.astimezone()
-    return f"{start.day} {start:%b} {start:%H:%M}"
+def day(on: date, today: date) -> str:
+    return "Today" if on == today else f"{on.day} {on:%b}"
+
+
+def span(start: str, end: str) -> str:
+    return start if start == end else f"{start} \N{EN DASH} {end}"
+
+
+def period(chosen: Filter) -> str:
+    today = date.today()
+    days = span(day(chosen.from_day, today), day(chosen.to_day, today))
+    if chosen.start is None and chosen.end is None:
+        return days
+    end = "24:00" if chosen.end is None else hhmm(chosen.end)
+    return f"{days}, {span(hhmm(chosen.start or time.min), end)}"
 
 
 def stamp(at: datetime) -> str:
@@ -119,10 +132,6 @@ def stamp(at: datetime) -> str:
 
 def hhmm(at: time) -> str:
     return at.isoformat(timespec="minutes")
-
-
-def field(at: datetime | None) -> str:
-    return "" if at is None else at.astimezone().strftime("%Y-%m-%dT%H:%M")
 
 
 @cache
@@ -151,8 +160,7 @@ templates.env.filters["when"] = when
 templates.env.filters["clock"] = clock
 templates.env.filters["unit"] = unit
 templates.env.filters["hue"] = hue
-templates.env.filters["minute"] = minute
-templates.env.filters["field"] = field
+templates.env.filters["period"] = period
 templates.env.filters["stamp"] = stamp
 templates.env.filters["hhmm"] = hhmm
 templates.env.globals["pages"] = PAGES
@@ -160,6 +168,7 @@ templates.env.globals["asset"] = asset
 templates.env.globals["units"] = UNITS
 templates.env.globals["priorities"] = tuple(Priority)
 templates.env.globals["Include"] = Include
+templates.env.globals["search_limit"] = SEARCH
 templates.env.globals["weekdays"] = WEEKDAYS
 templates.env.globals["Change"] = Change
 templates.env.globals["sections"] = SECTIONS

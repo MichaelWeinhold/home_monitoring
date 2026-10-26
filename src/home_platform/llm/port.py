@@ -4,6 +4,29 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+type Terms = Literal["unpaid", "paid", "self_hosted"]
+type Payload = Literal["personal", "nonpersonal"]
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+class ProviderError(LLMError):
+    pass
+
+
+class DegradedModeError(LLMError):
+    pass
+
+
+class PayloadRefusedError(LLMError):
+    pass
+
+
+class SchemaViolationError(LLMError):
+    pass
+
 
 class LLMMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -26,6 +49,9 @@ class LLMProvider(Protocol):
     @property
     def name(self) -> str: ...
 
+    @property
+    def terms(self) -> Terms: ...
+
     async def complete(
         self,
         messages: Sequence[LLMMessage],
@@ -33,3 +59,7 @@ class LLMProvider(Protocol):
     ) -> LLMResult: ...
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> Decimal: ...
+
+
+def permits(payload: Payload, terms: Terms) -> bool:
+    return payload == "nonpersonal" or terms != "unpaid"

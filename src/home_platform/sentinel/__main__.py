@@ -16,6 +16,7 @@ from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel, detail_of
 from home_platform.sentinel.state import path as resume_path
 from home_platform.sentinel.watch import CAP, CAP_WINDOW, REPEAT, SERVICE
@@ -43,6 +44,7 @@ def check_config(profile: Profile, broker: BrokerSettings) -> int:
     print(f"cursor      {resume_path(profile)}")
     print(f"collapse    repeats within {int(REPEAT.total_seconds()) // 60} minutes")
     print(f"cap         {CAP} per {int(CAP_WINDOW.total_seconds()) // 60} minutes")
+    print(f"restarts    {', '.join(WATCHED)}")
     print(f"host        {describe(profile)}")
     return 0
 

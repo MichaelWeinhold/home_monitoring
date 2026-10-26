@@ -47,13 +47,16 @@ asyncio process handles the whole workload comfortably on a Pi.
 ## Ports
 
 Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
-`adapters/` implement them. The pipeline imports only ports.
+`adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
+exception: the port, the router and every adapter are platform code in
+`home_platform.llm`, which ADR 0020 D1 placed beside the agents rather than inside
+one.
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
 | `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` | `complete(messages, schema) -> dict`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `OllamaProvider` | anything with an HTTP API |
+| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
@@ -157,10 +160,12 @@ dropped without processing.
 ## LLM routing
 
 Your requirement was: local, Gemini, or Claude, switchable by config, possibly
-several in play depending on usage limits. The router implements exactly that.
+several in play depending on usage limits. The router implements exactly that, and it
+is platform code: `LLMRouter` and every adapter live in `home_platform.llm`, which
+ADR 0020 D1 decided.
 
 ```
-LLMRouter.complete(task="draft", messages, schema)
+LLMRouter.complete(task="draft", instructions, material, schema)
   → read config [[llm.route]] where task == "draft"
   → for each provider in order:
       skip if daily budget spent (counters in SQLite)
@@ -172,13 +177,14 @@ LLMRouter.complete(task="draft", messages, schema)
 
 Budgets are per provider per local day, expressed as either euros or request
 count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
-million input/output tokens, Sonnet 5 at $3/$15, Ollama at zero.
+million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
 
 Rough daily volume at ~60 mails: triage ~90k input tokens, extraction and drafting
 ~25k combined. On Haiku-for-triage plus Sonnet-for-drafting that is a few cents a
-day. Routing triage to Ollama on the Pi drops it further at the cost of ~30–60s per
-generation — which is fine at 06:45 and painful at `/briefing` time. Hence the
-route ordering being config, not code.
+day. Routing triage to a model on this Pi would drop it further, and the ~30–60s per
+generation assumed here is an estimate ADR 0020 D6 argues against on this board — no
+model runs here until one has been timed on it, prefill included. Hence the route
+ordering being config, not code.
 
 **The model never receives a tool.** Every call returns structured JSON validated
 against a schema; the code performs all actions. There is no path from model output
@@ -238,6 +244,17 @@ of the target would archive at that moment, and the real shutdown after it would
 nothing. `platform-notifier.service` and `platform-sentinel.service` order themselves
 `After=mosquitto.service`; when the MQTT signal source lands, the agent will too.
 
+**A hung unit is restarted, and a looping one stops.** The four long-running units carry
+`WatchdogSec=`, longer than their `TimeoutStartSec=90` because systemd may count from the
+start. Each sends `WATCHDOG=1` through `home_platform.readiness.Keepalive`, which reads the
+interval from `WATCHDOG_USEC` and sends at most once per half of it, from the loop that proves
+the unit does its job. For the agent that is each finished Telegram poll, for the UI uvicorn's
+own tick, and for the notifier its bus loop being alive, connected or retrying, since a broker
+outage is not the notifier's to fix. For the sentinel it is its 30-second tick. A
+`journalctl` child that wedges without exiting is indistinguishable from a quiet journal, and
+is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
+instead of a restart every ten seconds for as long as the Pi is up. → #449.
+
 **The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
 carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
 `systemctl start pi-sleep.service` arms the RTC alarm and halts the board whenever the
@@ -280,7 +297,10 @@ in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agen
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
 registry is held equal to the files in `deploy/systemd/` by a test. A page
 read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
-The live tail follows this boot alone, because nothing else is still being written. The
+The live tail follows this boot alone, because nothing else is still being written. A
+search in the filter bar is `--grep=` on `MESSAGE`, as literal text and ignoring case, so the
+page, the paging and the tail all narrow to it; it is in `Filter.query()` like every other
+filter, because a reconnect has only the URL (below). → #448. The
 spawning, batching and teardown of a live follow are `home_platform.journal.follow`, which both
 units use; what each one asks for differs and is its own `flags()`. `briefing` is not in
 `systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each carry
@@ -416,6 +436,17 @@ and ADR 0015 calls them placeholders until a real week of the Pi's crit lines ha
 Below `CRITICAL` the sentinel drops records from itself and from `platform-notifier.service`,
 which is what stops "the alert could not be delivered" from becoming an alert that cannot be
 delivered. → ADR 0015 D4 and D5.
+
+**A unit that restarts on its own is an alert of its own rule, not a lower floor.** systemd
+writes both `Watchdog timeout` and `Start request repeated too quickly` at `err`, below the
+`CRITICAL` floor, so the sentinel reads `NRestarts` of the four long-running units on its tick
+instead, through `home_platform.systemd` — the same `systemctl show` reader the dashboard uses.
+A manual start resets the count, so any rise is a restart nobody asked for. It opens an episode
+for that unit and sends one `Notification`, and further restarts inside the episode are
+absorbed. The episode closes once 15 minutes pass with no new restart. The count is taken from
+zero rather than from the sentinel's first reading, so its own restart is reported by the
+instance that comes back. Its switch is `restarts` on `/config/notifications`, and the
+10-per-10-minutes cap covers it with the journal alerts. → #449.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 

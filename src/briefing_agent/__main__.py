@@ -14,7 +14,7 @@ from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.readiness import ready
+from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
 
 
@@ -56,7 +56,7 @@ async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
             log.error("telegram did not answer, so the agent is not ready", error=unanswered)
             return 1
         ready()
-        await application.run(stop)
+        await application.run(stop, Keepalive().beat)
     finally:
         await client.close()
         connection.close()

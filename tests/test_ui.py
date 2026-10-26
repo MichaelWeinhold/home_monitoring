@@ -2,7 +2,7 @@ import asyncio
 import re
 import tempfile
 from collections.abc import AsyncGenerator, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
@@ -24,16 +24,16 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
+from home_platform.systemd import Observed, parse
 from home_platform.ui.app import HUES, STATIC, ago, build_app, event, hue, since, status_strip
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Filter, Include
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Observed, parse
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
 NO_SCHEDULE = Path(__file__).resolve().parent / "no-such-directory" / "sleep-schedule.json"
@@ -669,6 +669,12 @@ def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
     )
 
 
+def test_a_log_row_shows_the_date_as_well_as_the_time() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
+
+    assert f">{LOCAL_AT:%Y-%m-%d %H:%M:%S}." in text
+
+
 def test_a_log_row_carries_its_priority_for_the_level_colour() -> None:
     entries = [log_entry(1, priority=Priority.ERROR), log_entry(2, priority=Priority.INFO)]
     text = client(journal=FakeJournal(newest=entries)).get("/logs").text
@@ -718,10 +724,14 @@ HOSTILE_FILTERS = [
     {"level": "loud"},
     {"include": "both"},
     {"order": "random"},
-    {"since": "yesterday"},
-    {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
+    {"since": "2026-10-07T21:00"},
+    {"first": "yesterday"},
+    {"first": "2026-10-08", "last": "2026-10-07"},
     {"grep": "token"},
     {"level": ["info", "error"]},
+    {"search": "x" * 65},
+    {"search": "line\nbreak"},
+    {"search": ["a", "b"]},
 ]
 
 
@@ -766,6 +776,27 @@ def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:
     assert f'data-query="{query}"' in text
 
 
+def test_a_search_reaches_every_route_and_survives_a_reconnect() -> None:
+    journal = FakeJournal(
+        newest=[log_entry(index) for index in range(PAGE)],
+        older=[log_entry(0)],
+        batches=[[log_entry(2)]],
+    )
+    params = {"search": "token & co"}
+    expected = Filter(search="token & co")
+
+    text = client(journal=journal).get("/logs", params=params).text
+    client(journal=journal).get("/logs/stream", params={**params, "after": make_cursor(1)})
+    client(journal=journal).get("/logs/older", params={**params, "before": make_cursor(1)})
+
+    assert journal.filters == [expected, expected, expected]
+    assert 'sse-connect="/logs/stream?search=token+%26+co&amp;after=' in text
+    assert 'hx-get="/logs/older?search=token+%26+co"' in text
+    assert 'data-query="search=token+%26+co"' in text
+    assert 'name="search" value="token &amp; co"' in text
+    assert f'maxlength="{SEARCH}"' in text
+
+
 def test_the_filter_bar_shows_the_active_filter() -> None:
     text = client().get("/logs", params=FILTER).text
 
@@ -781,8 +812,37 @@ def test_without_a_level_there_is_no_direction_and_nothing_is_reset() -> None:
 
     assert 'name="include"' not in text
     assert "<summary>All units</summary>" in text
-    assert "<summary>Any time</summary>" in text
+    assert "<summary>Today</summary>" in text
     assert 'class="reset"' not in text
+
+
+def test_the_day_pickers_open_on_today() -> None:
+    text = client().get("/logs").text
+    today = date.today().isoformat()
+
+    assert f'<input type="date" name="first" value="{today}">' in text
+    assert f'<input type="date" name="last" value="{today}">' in text
+    assert '<input type="time" name="start" value="">' in text
+
+
+@pytest.mark.parametrize(
+    ("params", "summary"),
+    [
+        ({"first": "2026-10-07", "last": "2026-10-07"}, "7 Oct"),
+        ({"first": "2026-10-06", "last": "2026-10-07"}, "6 Oct \N{EN DASH} 7 Oct"),
+        (
+            {"first": "2026-10-06", "last": "2026-10-07", "start": "08:00"},
+            "6 Oct \N{EN DASH} 7 Oct, 08:00 \N{EN DASH} 24:00",
+        ),
+        ({"end": "09:30"}, "Today, 00:00 \N{EN DASH} 09:30"),
+    ],
+)
+def test_the_window_summary_names_the_days_then_the_times(
+    params: dict[str, str], summary: str
+) -> None:
+    text = client().get("/logs", params=params).text
+
+    assert f"<summary>{summary}</summary>" in text
 
 
 @pytest.mark.parametrize(

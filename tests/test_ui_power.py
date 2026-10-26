@@ -14,6 +14,7 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.profile import Profile
 from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Schedule, Weekday, Window, loaded
+from home_platform.systemd import Observed
 from home_platform.ui.app import build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
@@ -22,7 +23,6 @@ from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Observed
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ME = {HEADER: "michi@example.com"}

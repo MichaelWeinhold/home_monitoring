@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from home_platform.sentinel.restarts import WATCHED
+
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
 UNIT = DEPLOY / "briefing-agent.service"
@@ -35,6 +37,7 @@ INSTALLED = (
     ARCHIVE_UNIT,
     TARGET,
 )
+LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT)
 PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
@@ -360,3 +363,31 @@ def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: s
     assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
     assert 'sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"' in script
     assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)
+
+
+def settings_of(unit: Path) -> dict[str, str]:
+    lines = unit.read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+@pytest.mark.parametrize("unit", LONG_RUNNING, ids=unit_name)
+def test_a_long_running_unit_carries_a_watchdog_longer_than_its_start(unit: Path) -> None:
+    settings = settings_of(unit)
+
+    assert int(settings["WatchdogSec"]) > int(settings["TimeoutStartSec"])
+
+
+@pytest.mark.parametrize("unit", LONG_RUNNING, ids=unit_name)
+def test_a_restart_loop_ends_in_failed_rather_than_running_forever(unit: Path) -> None:
+    settings = settings_of(unit)
+
+    assert int(settings["StartLimitBurst"]) > 1
+    assert int(settings["StartLimitIntervalSec"]) > int(settings["StartLimitBurst"]) * int(
+        settings["RestartSec"]
+    )
+
+
+def test_the_sentinel_counts_the_restarts_of_exactly_the_units_that_restart() -> None:
+    restarting = {unit.name for unit in SERVICES if settings_of(unit).get("Restart")}
+
+    assert restarting == set(WATCHED) == {unit.name for unit in LONG_RUNNING}

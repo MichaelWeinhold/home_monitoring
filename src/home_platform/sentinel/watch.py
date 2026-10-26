@@ -89,7 +89,7 @@ class Watcher:
             current.seen += 1
             return ready
         self.open[key(record)] = Repeat(record=record, opened=now)
-        return ready + self._send(alert(record, now), now)
+        return ready + self.send(alert(record, now), now)
 
     def due(self, now: datetime) -> list[Notification]:
         ready: list[Notification] = []
@@ -98,7 +98,7 @@ class Watcher:
                 continue
             del self.open[name]
             if repeat.seen:
-                ready += self._send(self._again(repeat, now), now)
+                ready += self.send(self._again(repeat, now), now)
         return ready + self._summary(now)
 
     def _again(self, repeat: Repeat, now: datetime) -> Notification:
@@ -134,7 +134,7 @@ class Watcher:
             )
         ]
 
-    def _send(self, notification: Notification, now: datetime) -> list[Notification]:
+    def send(self, notification: Notification, now: datetime) -> list[Notification]:
         self._forget(now)
         if len(self.sent) >= self.cap:
             self.held += 1

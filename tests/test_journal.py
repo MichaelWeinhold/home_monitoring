@@ -1,7 +1,7 @@
 import asyncio
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -263,12 +263,79 @@ async def test_following_stops_journalctl_when_the_reader_leaves(
     assert received == ["message 1", "message 2"]
 
 
-def test_no_filter_asks_for_every_platform_unit_and_nothing_else() -> None:
-    assert Filter().flags() == [flag for unit in UNITS for flag in ("-u", unit)]
+async def test_a_search_reaches_journalctl_for_the_page_the_paging_and_the_tail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawned: list[list[str]] = []
+
+    def recording(chosen: Filter, *extra: str, files: tuple[str, ...] = ()) -> list[str]:
+        spawned.append(arguments(chosen, *extra, files=files))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(follow, "arguments", recording)
+    journal = Journalctl(Profile.PRODUCTION)
+    chosen = Filter(search="token expired")
+
+    await journal.newest(chosen)
+    await journal.older(make_cursor(1), chosen)
+    async for _ in journal.follow(None, chosen):
+        pass
+
+    assert len(spawned) == 3
+    assert all(r"--grep=token\ expired" in argv for argv in spawned)
+    assert all("--case-sensitive=false" in argv for argv in spawned)
+
+
+def test_a_search_is_matched_as_literal_text_and_ignoring_case() -> None:
+    flags = Filter(search="mqtt (retry .*)").flags()
+
+    assert flags[-2:] == [r"--grep=mqtt\ \(retry\ \.\*\)", "--case-sensitive=false"]
+
+
+def test_an_empty_search_is_no_search() -> None:
+    chosen = Filter.model_validate({"search": ""})
+
+    assert chosen.search is None
+    assert not [flag for flag in chosen.flags() if flag.startswith("--grep")]
+
+
+@pytest.mark.parametrize(
+    "search",
+    ["x" * 65, "line\nbreak", "tab\there", "nul\x00", "bell\x07", "del\x7f"],
+)
+def test_a_search_outside_the_length_or_the_characters_is_refused(search: str) -> None:
+    with pytest.raises(ValidationError):
+        Filter.model_validate({"search": search})
+
+
+def test_a_search_may_hold_any_printable_text() -> None:
+    search = "Größe: 42% [ok] {a|b} ~/x=y? \"q\" 'r' @t #u $v ^w &z *_- \\ `"
+
+    assert Filter.model_validate({"search": search}).search == search
+
+
+def window(since: datetime, until: datetime) -> list[str]:
+    return [f"--since=@{int(since.timestamp())}", f"--until=@{int(until.timestamp())}"]
+
+
+def local(on: date, at: time = time.min) -> datetime:
+    return datetime.combine(on, at).astimezone()
+
+
+def test_no_filter_asks_for_every_platform_unit_for_today_and_nothing_else() -> None:
+    today = date.today()
+
+    assert Filter().flags() == [
+        *[flag for unit in UNITS for flag in ("-u", unit)],
+        *window(local(today), local(today + timedelta(days=1))),
+    ]
 
 
 def test_a_unit_filter_narrows_journalctl_to_that_unit() -> None:
-    assert Filter(unit=("platform-ui.service",)).flags() == ["-u", "platform-ui.service"]
+    flags = Filter(unit=("platform-ui.service",)).flags()
+
+    assert flags[:2] == ["-u", "platform-ui.service"]
+    assert flags.count("-u") == 1
 
 
 @pytest.mark.parametrize(
@@ -307,20 +374,33 @@ def test_the_direction_cycles_exact_then_more_then_less_severe() -> None:
     assert chosen.level is Priority.WARNING
 
 
-def test_a_time_window_is_passed_as_epoch_seconds_never_as_text() -> None:
-    since = datetime(2026, 10, 7, 19, 0, tzinfo=UTC)
-    until = datetime(2026, 10, 7, 20, 0, tzinfo=UTC)
+def test_a_day_range_covers_whole_days_in_the_hosts_local_time() -> None:
+    chosen = Filter.model_validate({"first": "2026-10-06", "last": "2026-10-07"})
 
-    flags = Filter(since=since, until=until).flags()
-
-    assert f"--since=@{int(since.timestamp())}" in flags
-    assert f"--until=@{int(until.timestamp())}" in flags
+    assert chosen.flags()[-2:] == window(local(date(2026, 10, 6)), local(date(2026, 10, 8)))
 
 
-def test_a_time_without_a_zone_is_read_as_the_hosts_local_time() -> None:
-    chosen = Filter.model_validate({"since": "2026-10-07T21:00"})
+def test_the_times_narrow_the_first_and_the_last_day_and_pass_as_epoch_seconds() -> None:
+    chosen = Filter.model_validate(
+        {"first": "2026-10-06", "last": "2026-10-07", "start": "08:00", "end": "09:30"}
+    )
 
-    assert chosen.since == datetime(2026, 10, 7, 21, 0).astimezone()
+    assert chosen.flags()[-2:] == window(
+        local(date(2026, 10, 6), time(8)), local(date(2026, 10, 7), time(9, 30))
+    )
+
+
+def test_without_days_the_window_is_today() -> None:
+    chosen = Filter.model_validate({"start": "08:00"})
+
+    assert (chosen.from_day, chosen.to_day) == (date.today(), date.today())
+    assert chosen.since == local(date.today(), time(8))
+
+
+def test_a_last_day_alone_is_a_single_day() -> None:
+    chosen = Filter.model_validate({"last": "2026-10-07"})
+
+    assert chosen.from_day == chosen.to_day == date(2026, 10, 7)
 
 
 @pytest.mark.parametrize(
@@ -332,8 +412,12 @@ def test_a_time_without_a_zone_is_read_as_the_hosts_local_time() -> None:
         {"level": "6"},
         {"include": "both"},
         {"order": "random"},
-        {"since": "yesterday"},
-        {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
+        {"since": "2026-10-07T21:00"},
+        {"first": "yesterday"},
+        {"start": "25:00"},
+        {"first": "2026-10-08", "last": "2026-10-07"},
+        {"first": "2026-10-07", "last": "2026-10-07", "start": "10:00", "end": "09:00"},
+        {"first": (date.today() + timedelta(days=1)).isoformat()},
         {"grep": "token"},
     ],
 )
@@ -349,7 +433,11 @@ def test_a_filter_survives_its_own_query_string() -> None:
             "level": "warning",
             "include": "mild",
             "order": "newest",
-            "since": "2026-10-07T21:00",
+            "first": "2026-10-06",
+            "last": "2026-10-07",
+            "start": "21:00",
+            "end": "06:30",
+            "search": "Größe & 50% #3",
         }
     )
     pairs = parse_qs(chosen.query())

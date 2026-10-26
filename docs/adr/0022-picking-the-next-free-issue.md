@@ -1,6 +1,6 @@
 # 22. The next free issue is computed by a script and claimed with an atomic git ref, behind a thin skill
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-26
 - **Issue:** #473
 - **Supersedes:** nothing. ADR 0006 keeps two sessions off one *branch*; this keeps them off
@@ -131,12 +131,13 @@ none of the predicate. `AGENTS.md` gains one row in *How work happens here*.
 
 ## Follow-ups
 
-To be filed under #473 when this ADR is accepted:
+Filed under #473:
 
 1. `scripts/next_issue.py` with D1–D3 and D5's closed-issue pruning, and tests that run
    `update-ref` against a temporary repository with two worktrees — the claim is visible
-   from both, and the second create fails.
-2. The skill (D6), its `AGENTS.md` row, and the claim in `feature-lifecycle` step 1 (D4).
+   from both, and the second create fails (#486).
+2. The skill (D6), its `AGENTS.md` row, and the claim in `feature-lifecycle` step 1 (D4)
+   (#488, blocked by #486).
 
 #473 closes when both close.
 

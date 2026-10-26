@@ -17,6 +17,10 @@ then, never report it as finished or hand it over.
   request; report it back, then follow it. A description of something behaving wrongly
   opens as `gh issue create --label bug`, titled `Fix:`, because step 3 reads that label.
 
+**Claim the number before grooming it**, with the session name `ListAgents` prints:
+`uv run python scripts/next_issue.py --claim <n> --by <name>`. Exit 1 names the holder:
+stop and tell the operator. → ADR 0023, D4.
+
 Cut no branch before the issue exists and reads correctly.
 
 ## 2. It is on its own feature branch, cut from `main`

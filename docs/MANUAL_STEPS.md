@@ -940,11 +940,19 @@ same line inside fifteen minutes is collapsed and **logs nothing**, so confirm i
 `restarts` switch reads off after the promotion that carries it.** A list of switched-on
 rules cannot tell "off" from "not yet existing". Turn it on once on `/config/notifications`.
 
-- [ ] **Demonstrate the watchdog once, after the promotion that carries #449.** Freeze a
-      long-running unit with `kill -STOP` on its main PID, and watch systemd log
-      `Watchdog timeout` and restart it within its `WatchdogSec=`. Then confirm `NRestarts`
-      rose by one and exactly one `… restarted on its own` message arrived. Record it under
-      `docs/pi-history/`.
+**The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
+by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
+one `… restarted on its own` message. → #449.
+
+**Verify.** The operator types the freeze — the process is `briefing`'s and the verb is in
+no allowlist, and a session's refused attempt is itself an alert:
+
+```bash
+sudo systemctl kill -s STOP --kill-whom=main platform-ui.service
+```
+
+`journalctl -u platform-ui.service` then shows `Watchdog timeout` between half and the
+whole of `WatchdogSec=` later, and `NRestarts` reads one higher.
 
 → `docs/pi-history/sentinel.md` for the record.
 

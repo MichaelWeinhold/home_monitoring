@@ -101,6 +101,11 @@ saved its clock. Against the nine predecessors whose end is known exactly, it la
 with no archive at all still has its death dated to within about five minutes, by the boot that
 follows it.
 
+The line appears **only when the RTC read the epoch** — 9 boots of 9 — and is absent from all
+five boots whose RTC held, because systemd advances the clock only when the RTC is behind the
+file. So the bound exists exactly where the mains went, and not where the board reset with power
+on.
+
 **5. Deriving is cheap, and that is not what decides this.** One `journalctl` call with 18
 `--file=` arguments lists all 14 boots with their first and last entry in **143 ms**. Reading
 the last 400 records of each of the 14 directories separately — enough for the route marker and
@@ -234,9 +239,12 @@ lost its mains in 0.01 h and `809bb14f` kept them across 0.12 h.
   that rather than a single number, because a single number there would be a guess with four
   decimal places.
 
-The ledger does not read `metrics.db`. Once ADR 0021's sampler runs, the previous boot's last
-sample dates that death to the minute, and narrowing the bound from the series is a follow-up on
-the page, not a dependency of the ledger.
+The ledger does not read `metrics.db`, and the series is **not** the better bound where the
+anchor exists: ADR 0021 D4, as amended on 2026-10-26, commits every fifteen samples and so loses
+up to fifteen minutes at a power cut, against the anchor's measured 0 to 5.2. Where the series
+earns its place is the case with no anchor at all — a board that reset with the mains on, where
+the RTC held and systemd therefore logged nothing. So the page takes the **later** of the two
+bounds and names which one it used, as a follow-up; the ledger depends on neither.
 
 ### D6 — A `Boots` section on `/logs`, and `PAGES` does not change
 
@@ -315,8 +323,8 @@ and 4 wait for it, and 5 waits for ADR 0021's #459 and #461 as well.
 3. **Feat** — the `Boots` section on `/logs`, with the per-boot log link (D6).
 4. **Feat** — `Rule.BOOT_UNEXPECTED`, the sentinel's one alert per boot and its own
    last-reported-boot state (D7).
-5. **Feat** — narrow an unarchived boot's end from `metrics.db`'s last sample on the Boots
-   section (D5), blocked by #459 and #461.
+5. **Feat** — bound an unarchived boot's end by the later of the anchor and `metrics.db`'s last
+   committed sample, on the Boots section (D5), blocked by #459 and #461.
 6. **Chore** — `docs/ARCHITECTURE.md` gains the ledger beside the archive, and
    `docs/MANUAL_STEPS.md`'s RTC backup-cell recommendation gains the sentence that fitting the
    cell removes the signal `POWER_LOSS` rests on.

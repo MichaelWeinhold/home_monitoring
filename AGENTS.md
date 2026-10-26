@@ -33,6 +33,7 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
 - **Write Python, in this repository.** One repo, one language.
+  → README, *One repository, many services*.
 - **Depend on nothing outside this repository.** Everything on the Pi is
   derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`. If the
   platform needs a capability, build it here.

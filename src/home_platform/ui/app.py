@@ -25,9 +25,10 @@ from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleErr
 from home_platform.systemd import UnitError
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
+from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
 from home_platform.ui.identity import privileged, same_origin, viewer
 from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Journal
-from home_platform.ui.monitor import Gauge, Monitor, duration
+from home_platform.ui.monitor import LABELS, Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
 from home_platform.ui.power import Power, now, refusal
@@ -54,6 +55,7 @@ SECTIONS: Final = (
     (NOTIFICATIONS, "Notifications"),
 )
 MONITOR_SECONDS: Final = 5.0
+DEFAULT_DAYS: Final = "7"
 REFUSED: Final = 422
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
@@ -174,6 +176,9 @@ templates.env.globals["weekdays"] = WEEKDAYS
 templates.env.globals["Change"] = Change
 templates.env.globals["sections"] = SECTIONS
 templates.env.globals["notify_rules"] = RULES
+templates.env.globals["spark_width"] = WIDTH
+templates.env.globals["spark_height"] = HEIGHT
+templates.env.globals["spans"] = SPANS
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -330,6 +335,18 @@ def build_app(
             events(),
             media_type="text/event-stream",
             headers={**HEADERS, "Cache-Control": "no-store"},
+        )
+
+    async def monitor_range(request: Request) -> Response:
+        try:
+            series = Series(request.path_params["series"])
+            span = SPANS[int(request.query_params.get("days", DEFAULT_DAYS))]
+        except (ValueError, KeyError):
+            raise HTTPException(status_code=404) from None
+        return page(
+            request,
+            "monitor_range.html",
+            {"label": LABELS[series], "chart": monitor.history(series, span)},
         )
 
     def power_page(
@@ -490,6 +507,7 @@ def build_app(
             Route("/logs", logs),
             Route("/monitor", monitor_view),
             Route("/monitor/stream", monitor_stream),
+            Route("/monitor/{series}", monitor_range),
             Route("/config", config_moved),
             Route(POWER, power_view),
             Route(POWER, privileged(power_set), methods=["POST"]),

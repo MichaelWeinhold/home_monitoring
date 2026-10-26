@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "spark.html" import spark %}
+{% block title %}{{ label }} · Monitor{% endblock %}
+{% block main %}
+<hgroup>
+  <h1>{{ label }}</h1>
+  <p>The last {{ chart.span.name }}, read when this page was loaded.</p>
+</hgroup>
+<nav class="ranges" aria-label="Range">
+  {% for days, span in spans.items() %}
+  <a href="/monitor/{{ chart.series.value }}?days={{ days }}"{% if span == chart.span %} aria-current="page"{% endif %}>{{ span.name }}</a>
+  {% endfor %}
+  <a href="/monitor">Back to the live gauges</a>
+</nav>
+<div class="range">
+  {{ spark(chart, label) }}
+</div>
+{% if chart.marks %}
+<table>
+  <thead><tr><th>From</th><th>To</th><th>Why the line breaks</th></tr></thead>
+  <tbody>
+    {% for mark in chart.marks %}
+    <tr><td>{{ mark.start | local }}</td><td>{{ mark.end | local }}</td><td>{{ mark.label }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -49,7 +49,7 @@ Run all five:
 |---|---|
 | `apt-cache policy mosquitto` | whether the broker moves. It is blacklisted for the timer, not for this routine |
 | `apt-get -s upgrade` | the conservative plan — what moves with nothing new installed |
-| `apt-get -s full-upgrade` | **what `apt upgrade` will actually do**, including new packages and removals |
+| `apt-get -s full-upgrade` | the widest plan, new packages and removals. **`apt upgrade` takes its new packages, never its removals** |
 | `apt list --upgradable` | the origins: `+rpt` is Raspberry Pi's archive, `stable-security` is Debian's, `o=Tailscale` is neither |
 | `rpi-eeprom-update` | the `CURRENT` and `LATEST` pair. Read the dates, never the prose — see step 5 |
 
@@ -58,16 +58,23 @@ move.
 
 ## 2. `apt upgrade` is not `apt-get upgrade`
 
-**`apt upgrade` installs new packages. `apt-get upgrade` does not.** Predict `apt upgrade`
-with `apt-get -s full-upgrade`: a kernel that `apt-get -s upgrade` reports as held back is
-still installed, and becomes the next boot's kernel once `dpkg` copies it to
-`/boot/firmware/kernel_2712.img`.
+**`apt upgrade` installs new packages and never removes one. `apt-get upgrade` does
+neither.** So neither simulation is the prediction on its own: `apt upgrade` takes
+`apt-get -s full-upgrade`'s plan **minus everything that hangs off a removal**. A kernel
+that `apt-get -s upgrade` reports as held back is still installed, and becomes the next
+boot's kernel once `dpkg` copies it to `/boot/firmware/kernel_2712.img`. A package held
+back because taking it would remove another stays held back.
 
 - **A kernel in the plan means a reboot in the same sitting**, never left for the next
   wake.
-- **A removal in the plan is a stop.** Read what would go; if it is not something to lose,
-  take the named packages with `sudo apt install <names>` instead of the whole plan.
-  → ADR 0013, D3.
+- **A removal in the `full-upgrade` plan is a stop, and `apt upgrade` will not make it.**
+  Read what would go. Taking it is then its own decision, deliberately: `sudo apt
+  full-upgrade` for the whole plan, or `sudo apt install <names>` for the part worth
+  having. → ADR 0013, D3.
+- **Expect the two counts to differ, and write both down.** The gap between them is the
+  removal cluster, and it is what `apt upgrade` will hold back. A run where they differ
+  is the normal case on this host, not a surprise to chase.
+  → `docs/pi-history/security-updates.md` for what past runs measured.
 
 ## 3. Take it
 
@@ -76,7 +83,7 @@ sudo apt update
 sudo apt upgrade
 ```
 
-Watch it. If step 2 planned an unwanted removal, run `sudo apt install <names>` instead.
+Watch it, against the `apt-get -s upgrade` count step 1 wrote down.
 
 ## 4. A conffile prompt is answered by keeping the installed file
 

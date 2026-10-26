@@ -1,4 +1,4 @@
-# 22. The next free issue is computed by a script and claimed with an atomic git ref, behind a thin skill
+# 23. The next free issue is computed by a script and claimed with an atomic git ref, behind a thin skill
 
 - **Status:** Accepted
 - **Date:** 2026-10-26

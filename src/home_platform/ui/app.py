@@ -169,6 +169,7 @@ templates.env.globals["units"] = UNITS
 templates.env.globals["priorities"] = tuple(Priority)
 templates.env.globals["Include"] = Include
 templates.env.globals["search_limit"] = SEARCH
+templates.env.globals["today"] = date.today
 templates.env.globals["weekdays"] = WEEKDAYS
 templates.env.globals["Change"] = Change
 templates.env.globals["sections"] = SECTIONS

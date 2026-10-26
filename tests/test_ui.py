@@ -720,6 +720,7 @@ def test_the_filter_bar_is_sized_as_a_control_not_as_a_touch_target() -> None:
 
 
 HOSTILE_FILTERS = [
+    {"last": (date.today() + timedelta(days=1)).isoformat()},
     {"unit": "sshd.service"},
     {"level": "loud"},
     {"include": "both"},
@@ -820,8 +821,8 @@ def test_the_day_pickers_open_on_today() -> None:
     text = client().get("/logs").text
     today = date.today().isoformat()
 
-    assert f'<input type="date" name="first" value="{today}">' in text
-    assert f'<input type="date" name="last" value="{today}">' in text
+    assert f'<input type="date" name="first" value="{today}" max="{today}">' in text
+    assert f'<input type="date" name="last" value="{today}" max="{today}">' in text
     assert '<input type="time" name="start" value="">' in text
 
 

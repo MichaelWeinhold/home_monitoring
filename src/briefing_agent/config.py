@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from home_platform.bus.contracts import NumericQuantity
+from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
 
 
@@ -98,28 +99,6 @@ class TriageConfig(Section):
     always_important_senders: list[str] = Field(default_factory=list)
     never_important_senders: list[str] = Field(default_factory=list)
     drop_if_list_unsubscribe: bool = True
-
-
-class LLMRoute(Section):
-    task: str
-    providers: list[str] = Field(min_length=1)
-
-
-class LLMBudget(Section):
-    eur_per_day: float | None = Field(default=None, ge=0.0)
-    requests_per_day: int | None = Field(default=None, ge=0)
-
-
-class LLMConfig(Section):
-    default_task: str = "triage"
-    route: list[LLMRoute] = Field(default_factory=list)
-    budget: dict[str, LLMBudget] = Field(default_factory=dict)
-
-    def providers_for(self, task: str) -> list[str]:
-        for route in self.route:
-            if route.task == task:
-                return list(route.providers)
-        return []
 
 
 class StyleRule(Section):

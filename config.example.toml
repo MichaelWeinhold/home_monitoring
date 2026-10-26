@@ -91,6 +91,11 @@ drop_if_list_unsubscribe = true
 # Providers are tried in order. A provider is skipped when its daily budget
 # is spent, when it errors, or while its circuit breaker is open.
 # Usage counters live in the state DB and reset at local midnight.
+#
+# A route declares the payload it carries: "personal" (the default) or
+# "nonpersonal". A personal route may name only providers whose terms are
+# "paid" or "self_hosted"; one naming an "unpaid" provider fails at load.
+# ADR 0020, D4.
 
 [llm]
 default_task = "triage"
@@ -127,6 +132,11 @@ providers = ["anthropic:claude-haiku-4-5"]
 "anthropic" = { eur_per_day = 0.50 }
 "gemini"    = { requests_per_day = 1000 }
 "ollama"    = { requests_per_day = 100000 }
+
+# What a provider's terms permit, where config rather than the adapter says
+# so: "unpaid", "paid" or "self_hosted". Unpaid terms train on what is sent.
+[llm.terms]
+"gemini" = "paid"
 
 # ── Reply drafting ──────────────────────────────────────────
 

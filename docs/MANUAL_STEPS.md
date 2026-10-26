@@ -937,6 +937,14 @@ The file did not exist when #449 was promoted, so every rule defaulted on and th
 demonstration below alerted with nothing configured; the operator's own save that
 afternoon created it with `log_level` alone. Off is the state the operator chose.
 
+⚠️ **`timers` reads off after the promotion that carries #451**, because the saved file
+lists `log_level` alone. Switching it on is the operator's choice, as `restarts` was.
+
+- [ ] **Watch a stopped timer become one alert, after the promotion that carries #451,
+      with `timers` on.** `sudo systemctl stop pi-sleep.timer`, wait a minute for exactly one
+      `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
+      are in the allowlist. Record it under `docs/pi-history/`.
+
 **The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
 by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
 one `… restarted on its own` message. → #449.

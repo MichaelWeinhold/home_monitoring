@@ -465,6 +465,21 @@ zero rather than from the sentinel's first reading, so its own restart is report
 instance that comes back. Its switch is `restarts` on `/config/notifications`, and the
 10-per-10-minutes cap covers it with the journal alerts. → #449.
 
+**A timer that stops firing is an alert of its own rule too.** `active (waiting)` is not
+evidence that a timer ran, so the same tick reads `LastTriggerUSecMonotonic` and
+`UnitFileState` of `pi-sleep.timer` and `platform-updates.timer`. systemd prints the trigger
+as a timespan from boot — `13h 58min 34.283975s` — and as `0` when the timer has not fired
+this boot, so the idle time is counted from the last trigger or from boot, on the monotonic
+clock. A night halted and a day powered off then reset it, and `Persistent=true` catching up
+at boot lands well inside the limit. The limits are 5 minutes for the minutely timer and 26
+hours for the daily one: a day, its 5-minute randomised delay, and an hour for a clock
+change. A timer that is inactive is reported as stopped while its unit file is enabled and as
+disabled otherwise, never as overdue, and a trigger the reader cannot parse is reported as
+unread rather than taken for healthy. A fault has to be seen on two consecutive ticks, so a
+timer stopped for a moment by a shutdown or an install is not one, and it then sends one
+`Notification` until the timer is healthy again or the fault changes kind. Its switch is
+`timers` on `/config/notifications`, under the same cap. → #451.
+
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points

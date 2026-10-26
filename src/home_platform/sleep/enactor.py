@@ -1,4 +1,3 @@
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -8,16 +7,14 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.clock import ask, synchronised
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import ScheduleError, loaded, send_at
 
 WAKEALARM: Final = Path("/sys/class/rtc/rtc0/wakealarm")
 CLEARED: Final = "0"
-SYNCHRONISED: Final = ("timedatectl", "show", "--property=NTPSynchronized", "--value")
 HALT: Final = ("systemctl", "halt")
-YES: Final = "yes"
-TIMEOUT: Final = 30.0
 
 log: Final = get_logger("home_platform.sleep")
 
@@ -42,20 +39,10 @@ class Systemd:
         self._profile = profile
 
     def synchronised(self) -> bool:
-        return self._run(SYNCHRONISED).strip() == YES
+        return synchronised(self._profile)
 
     def halt(self) -> None:
-        self._run(HALT)
-
-    def _run(self, command: tuple[str, ...]) -> str:
-        require(Capability.SYSTEMD, self._profile)
-        try:
-            done = subprocess.run(
-                command, capture_output=True, check=True, text=True, timeout=TIMEOUT
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise CapabilityError(f"{' '.join(command)} failed: {error}") from error
-        return done.stdout
+        ask(self._profile, HALT)
 
 
 def local() -> datetime:

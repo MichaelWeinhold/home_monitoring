@@ -6,7 +6,17 @@ from pathlib import Path
 import pytest
 
 from home_platform.capabilities import CapabilityError
-from home_platform.host import Load, Usage, fan, load, memory, storage, undervoltage, uptime
+from home_platform.host import (
+    Load,
+    Usage,
+    boot,
+    fan,
+    load,
+    memory,
+    storage,
+    undervoltage,
+    uptime,
+)
 from home_platform.profile import Profile
 from home_platform.ui.monitor import (
     READERS,
@@ -117,6 +127,17 @@ def test_undervoltage_is_found_by_sensor_name(tmp_path: Path, raw: str, sagging:
 def test_a_nonsense_undervoltage_alarm_is_reported_not_guessed(tmp_path: Path) -> None:
     with pytest.raises(CapabilityError, match="rather than an alarm"):
         undervoltage(Profile.PRODUCTION, hwmon(tmp_path, volt="2\n"))
+
+
+def test_the_boot_id_is_read_without_its_dashes(tmp_path: Path) -> None:
+    source = written(tmp_path / "boot_id", "0f3c2a1b-4d5e-6f70-8192-a3b4c5d6e7f8\n")
+
+    assert boot(Profile.PRODUCTION, source) == "0f3c2a1b4d5e6f708192a3b4c5d6e7f8"
+
+
+def test_a_malformed_boot_id_is_reported_not_guessed(tmp_path: Path) -> None:
+    with pytest.raises(CapabilityError, match="rather than a boot id"):
+        boot(Profile.PRODUCTION, written(tmp_path / "boot_id", "../../etc\n"))
 
 
 def test_the_fan_speed_is_found_by_sensor_name(tmp_path: Path) -> None:

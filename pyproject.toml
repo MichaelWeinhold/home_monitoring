@@ -52,9 +52,9 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 "tests/*" = ["S101", "S105", "S106"]
 # The preflight and the commit guard shell out on purpose, and both name their binary.
 "scripts/pi_preflight.py" = ["S603", "S607"]
-# The sleep enactor asks systemd whether the clock is synchronised and tells it to halt.
-# Both run as root from a unit file in production, and both name their binary.
-"src/home_platform/sleep/enactor.py" = ["S603", "S607"]
+# The clock asks systemd whether it is synchronised, and the sleep enactor tells it to halt.
+# Each argument vector is a module constant, and each names its binary.
+"src/home_platform/clock.py" = ["S603", "S607"]
 # The update check asks apt, dpkg and rpi-eeprom-update what the host still has to install.
 # Every argument vector is a module constant plus the running kernel's own flavour, it runs
 # as root from a unit file in production, and it names its binaries.

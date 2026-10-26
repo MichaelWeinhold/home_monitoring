@@ -912,12 +912,9 @@ nothing here is hand-made any more. The alert path is proven end to end: one
 `logger -p user.crit` line produced one Telegram message, the identical line ten minutes
 later produced none, and `— 1 more` followed when the fifteen-minute window closed.
 
-⚠️ **`notification-rules.json` is absent until the config page writes it, and absent means
-on at `CRITICAL`** — a first deploy alerts with nothing configured. The file is the config
+⚠️ **Until the config page writes `notification-rules.json`, every rule is on at
+`CRITICAL`** — a first deploy alerts with nothing configured. The file is the config
 page's and needs no hand edit.
-
-⚠️ **Telegram renders a notification's times in UTC with no zone marker**, so a fault at
-10:04 CEST reads `08:04` in the message and `10:04` on `/logs`. → #407.
 
 ⚠️ **The only thing this host has ever logged at `0..2` is `sudo: a password is
 required`** — ADR 0018's allowlist refusing a command, five times in the fifteen days to
@@ -931,14 +928,14 @@ per-login `session-8.scope` and `session-24.scope` are one fault. → #360, #422
 same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from
 `journalctl -p crit`, never from the chat it did not reach.
 
-- [ ] **Confirm the running sentinel picks up a rules change without a restart.** Change
-      the level or the switch on `/config/notifications` and watch
-      `journalctl -u platform-sentinel.service` for `the notification rules changed, so the
-      watch restarts` within half a minute.
+**A rules change is picked up without a restart**, proven on 2026-10-26: a switch saved
+on `/config/notifications` at 14:45 had the sentinel log `the notification rules changed,
+so the watch restarts` at 14:45:18 CET, and the unit never restarted.
 
-⚠️ **A `notification-rules.json` saved before #449 lists only `log_level`, so the
-`restarts` switch reads off after the promotion that carries it.** A list of switched-on
-rules cannot tell "off" from "not yet existing". Turn it on once on `/config/notifications`.
+⚠️ **`restarts` is switched off on this host, deliberately. Do not switch it back on.**
+The file did not exist when #449 was promoted, so every rule defaulted on and the
+demonstration below alerted with nothing configured; the operator's own save that
+afternoon created it with `log_level` alone. Off is the state the operator chose.
 
 **The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
 by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly

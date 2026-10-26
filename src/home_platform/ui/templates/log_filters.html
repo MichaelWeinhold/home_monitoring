@@ -17,6 +17,7 @@
       <label>Until <input type="datetime-local" name="until" value="{{ chosen.until | field }}"></label>
     </fieldset>
   </details>
+  <input type="search" name="search" value="{{ chosen.search or '' }}" maxlength="{{ search_limit }}" placeholder="Search" aria-label="Search the messages" data-apply="change">
   <select name="level" aria-label="Level" data-apply="change">
     <option value="">All levels</option>
     {% for level in priorities %}

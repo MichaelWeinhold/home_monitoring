@@ -263,6 +263,57 @@ async def test_following_stops_journalctl_when_the_reader_leaves(
     assert received == ["message 1", "message 2"]
 
 
+async def test_a_search_reaches_journalctl_for_the_page_the_paging_and_the_tail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawned: list[list[str]] = []
+
+    def recording(chosen: Filter, *extra: str, files: tuple[str, ...] = ()) -> list[str]:
+        spawned.append(arguments(chosen, *extra, files=files))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(follow, "arguments", recording)
+    journal = Journalctl(Profile.PRODUCTION)
+    chosen = Filter(search="token expired")
+
+    await journal.newest(chosen)
+    await journal.older(make_cursor(1), chosen)
+    async for _ in journal.follow(None, chosen):
+        pass
+
+    assert len(spawned) == 3
+    assert all(r"--grep=token\ expired" in argv for argv in spawned)
+    assert all("--case-sensitive=false" in argv for argv in spawned)
+
+
+def test_a_search_is_matched_as_literal_text_and_ignoring_case() -> None:
+    flags = Filter(search="mqtt (retry .*)").flags()
+
+    assert flags[-2:] == [r"--grep=mqtt\ \(retry\ \.\*\)", "--case-sensitive=false"]
+
+
+def test_an_empty_search_is_no_search() -> None:
+    chosen = Filter.model_validate({"search": ""})
+
+    assert chosen.search is None
+    assert not [flag for flag in chosen.flags() if flag.startswith("--grep")]
+
+
+@pytest.mark.parametrize(
+    "search",
+    ["x" * 65, "line\nbreak", "tab\there", "nul\x00", "bell\x07", "del\x7f"],
+)
+def test_a_search_outside_the_length_or_the_characters_is_refused(search: str) -> None:
+    with pytest.raises(ValidationError):
+        Filter.model_validate({"search": search})
+
+
+def test_a_search_may_hold_any_printable_text() -> None:
+    search = "Größe: 42% [ok] {a|b} ~/x=y? \"q\" 'r' @t #u $v ^w &z *_- \\ `"
+
+    assert Filter.model_validate({"search": search}).search == search
+
+
 def test_no_filter_asks_for_every_platform_unit_and_nothing_else() -> None:
     assert Filter().flags() == [flag for unit in UNITS for flag in ("-u", unit)]
 
@@ -350,6 +401,7 @@ def test_a_filter_survives_its_own_query_string() -> None:
             "include": "mild",
             "order": "newest",
             "since": "2026-10-07T21:00",
+            "search": "Größe & 50% #3",
         }
     )
     pairs = parse_qs(chosen.query())

@@ -27,7 +27,7 @@ from home_platform.registry import UNITS
 from home_platform.ui.app import HUES, STATIC, ago, build_app, event, hue, since, status_strip
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, Filter, Include
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
@@ -722,6 +722,9 @@ HOSTILE_FILTERS = [
     {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
     {"grep": "token"},
     {"level": ["info", "error"]},
+    {"search": "x" * 65},
+    {"search": "line\nbreak"},
+    {"search": ["a", "b"]},
 ]
 
 
@@ -764,6 +767,27 @@ def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:
     assert f'sse-connect="/logs/stream?{query}&amp;after=' in text
     assert f'hx-get="/logs/older?{query}"' in text
     assert f'data-query="{query}"' in text
+
+
+def test_a_search_reaches_every_route_and_survives_a_reconnect() -> None:
+    journal = FakeJournal(
+        newest=[log_entry(index) for index in range(PAGE)],
+        older=[log_entry(0)],
+        batches=[[log_entry(2)]],
+    )
+    params = {"search": "token & co"}
+    expected = Filter(search="token & co")
+
+    text = client(journal=journal).get("/logs", params=params).text
+    client(journal=journal).get("/logs/stream", params={**params, "after": make_cursor(1)})
+    client(journal=journal).get("/logs/older", params={**params, "before": make_cursor(1)})
+
+    assert journal.filters == [expected, expected, expected]
+    assert 'sse-connect="/logs/stream?search=token+%26+co&amp;after=' in text
+    assert 'hx-get="/logs/older?search=token+%26+co"' in text
+    assert 'data-query="search=token+%26+co"' in text
+    assert 'name="search" value="token &amp; co"' in text
+    assert f'maxlength="{SEARCH}"' in text
 
 
 def test_the_filter_bar_shows_the_active_filter() -> None:

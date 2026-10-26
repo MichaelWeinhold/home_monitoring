@@ -238,7 +238,10 @@ and the second holder does not widen it, because it is a second process at the s
 than a new one. What the UI exposes over HTTP is bounded to the platform units by the
 `journalctl` arguments it builds itself. A cursor from the browser — `Last-Event-ID`,
 `?after=`, `?before=` — is matched against journald's cursor format before it reaches `argv`,
-and anything else is a 400. The sentinel's own `argv` is built from constants, a `Priority`
+and anything else is a 400. A search from `?search=` is at most 64 word or printable ASCII
+characters, and reaches `--grep=` escaped by `re.escape`, so `journalctl` matches it as
+literal text and never runs an operator's regular expression on the Pi; anything else is a
+400 too. → #448. The sentinel's own `argv` is built from constants, a `Priority`
 and a cursor it validates against the same format on the way out of its state file.
 → #61; ADR 0015 D6.
 

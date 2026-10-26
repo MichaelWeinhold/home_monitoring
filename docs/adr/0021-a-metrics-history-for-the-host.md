@@ -6,6 +6,9 @@
 - **Supersedes:** nothing. It corrects the write-volume sentence in `docs/ARCHITECTURE.md`,
   *Storage*, which this decision makes an order of magnitude too small, and the same section's
   claim that `/var/log` is Log2Ram-backed, which the host contradicts.
+- **Amended:** 2026-10-26 under #446, before any of it was built. **D4 commits every fifteen
+  samples, not every sample**, at the operator's call that the card's write count matters more
+  than the minutes before a crash. The rejected alternative changes places with it.
 
 ## Context
 
@@ -66,7 +69,8 @@ The endurance arithmetic is not close. 12 MB a day is 4.4 GB a year. A 64 GB car
 a few hundred program/erase cycles absorbs tens of terabytes, so a tenfold write amplification
 inside the card still leaves the series two orders of magnitude inside its life. **That last
 sentence is an estimate**: the card's rating is not published for `USD00`, and its internal
-amplification is not measurable from the host.
+amplification is not measurable from the host. It counts bytes, and the card wears by the write;
+D4 is decided on that count instead.
 
 `docs/ARCHITECTURE.md`, *Storage*, calls "a few hundred small rows a day" negligible. 1,440
 rows a day is a different order of rows and the same order of negligible.
@@ -146,16 +150,26 @@ Hourly and daily tables would be a second and third copy of the same truth, with
 them in step and a boundary where the resolution changes under the reader's cursor. Every
 aggregate the page wants is a `GROUP BY` over the primary key at read time.
 
-### D4 — One commit per sample, because the minutes before a power cut are the ones wanted
+### D4 — Fifteen samples to a commit, because the card's wear is counted in writes, not bytes
 
-Each sample is its own transaction. At ~12 MB a day that is the most expensive row in the
-*Context* table and still negligible against the card (*Context*), and it is the only one that
-keeps the last minutes before a crash: with `synchronous=NORMAL` a commit reaches the card with
-the kernel's next writeback, seconds later, where a batch of fifteen would lose up to fifteen
-minutes — the fifteen minutes "did load spike before the halt" is asking about.
+The sampler holds each sample in memory and commits every fifteen samples, one transaction per
+quarter hour: 96 commits a day instead of 1,440, and about 1.5 MB a day at the filesystem
+instead of about 12 MB (*Context*). The bytes were never the concern. A flash card erases and
+rewrites a whole block for a write of any size, so its life is spent per write, and a write
+every minute for years is the pattern SD cards die of. A sixteenth of the writes is the larger
+saving, and it costs nothing else the platform has.
 
-The default `wal_autocheckpoint` stays. A stop flushes nothing extra because nothing is held: the
-last sample is already committed.
+What it costs is the samples not yet committed:
+
+- **A stop commits what it holds.** `SIGTERM`, the nightly halt (ADR 0008) and a deploy's
+  restart all flush the batch before the process exits, so an orderly stop loses nothing.
+- **A crash or a power cut loses up to fifteen minutes** — the minutes before it, which are the
+  ones "did load spike before the halt" asks about. The operator chose the card over those
+  minutes on 2026-10-26. The live gauges on `/monitor` still read the host directly.
+- **The series lags the gauges by up to fifteen minutes.** The sparkline ends at the last
+  commit, and says when that was.
+
+`synchronous=NORMAL` and the default `wal_autocheckpoint` stay.
 
 ### D5 — The gap is drawn as a gap, the boot id says which kind, and #450 says why
 
@@ -279,8 +293,10 @@ Filed under #446, which closes when the last of them closes. #460, #461 and #462
 
 - `/monitor` answers "what was it like" for 90 days, at a minute's resolution, with the gaps
   drawn where the host was down rather than papered over.
-- The card takes about 12 MB a day more, and one more Python process runs on the board. Neither
-  is free and both are measured above.
+- The card takes 96 more commits a day, about 1.5 MB, and one more Python process runs on the
+  board. Neither is free and both are measured above.
+- A crash or a power cut loses up to fifteen minutes of the series, and the sparkline trails the
+  live gauges by as much (D4).
 - A new platform unit joins the registry, the sudoers allowlist and the install path, and the
   promotion that carries it has a manual step.
 - "Was it throttling" stays an inference from the temperature. The direct answer needs a grant
@@ -304,17 +320,19 @@ store with its own retention on the same card. **Reopens** if the platform ever 
 one host and the series has to be collected from several.
 
 **`rrdtool`.** A fixed-size round-robin file is the classical answer to card wear, since it never
-grows. Rejected because the file is small anyway (D3), the wear is negligible anyway (D4), and it
+grows. Rejected because the file is small anyway (D3), D4 already cuts the writes to 96 a day, and it
 is a C library with a format the rest of the platform cannot query, beside a SQLite it already
 uses. **Reopens** if a measured write rate from `metrics.db` ever matters to the card.
 
-**Batching samples in memory, committing every 15 minutes.** A quarter of D4's writes. Rejected
-because it loses up to 15 minutes at a power cut, and those minutes are what the issue's third
-question asks about. **Reopens** with a measured card-wear problem that D4's rate causes.
+**One commit per sample.** Keeps every minute up to a crash, at fifteen times D4's writes.
+Accepted first and reversed by the amendment: a write a minute for years is the pattern that wears
+a card out. **Reopens** if a crash is diagnosed and the fifteen minutes before it are what was
+missing, or if the state directory moves to storage that is not an SD card.
 
 **The series in `/run`, copied to the card at shutdown**, the way ADR 0011 archives the journal.
 No card writes while running. Rejected because a crash or a power cut loses the whole boot's
-series, and that is the boot worth reading. **Reopens** under the same condition as batching.
+series, and that is the boot worth reading. **Reopens** with a measured card-wear problem that
+D4's rate still causes.
 
 **Hourly and daily rollup tables.** Rejected in D3: the full resolution fits, and the 90-day read
 is 44 ms on the laptop. **Reopens** if that read, timed on the Pi, is slow enough to be felt on a

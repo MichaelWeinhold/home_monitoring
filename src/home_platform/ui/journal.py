@@ -1,10 +1,11 @@
+import re
 from collections.abc import AsyncGenerator
 from datetime import datetime
 from enum import StrEnum
-from typing import Final, Protocol, Self
+from typing import Annotated, Final, Protocol, Self
 from urllib.parse import urlencode
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from home_platform.capabilities import Capability, require
 from home_platform.journal.archive import boots, sources
@@ -21,6 +22,9 @@ from home_platform.journal.records import (
 from home_platform.profile import Profile, layout
 
 PAGE: Final = 200
+SEARCH: Final = 64
+
+Search = Annotated[str, Field(min_length=1, max_length=SEARCH, pattern=r"^[\w\x20-\x7e]+$")]
 
 
 class Include(StrEnum):
@@ -47,6 +51,7 @@ class Filter(BaseModel):
     order: Order = Order.OLDEST
     since: datetime | None = None
     until: datetime | None = None
+    search: Search | None = None
 
     @field_validator("unit")
     @classmethod
@@ -63,7 +68,7 @@ class Filter(BaseModel):
             return None
         return severity(value)
 
-    @field_validator("since", "until", mode="before")
+    @field_validator("since", "until", "search", mode="before")
     @classmethod
     def blank_is_unset(cls, value: object) -> object:
         return None if value == "" else value
@@ -106,7 +111,8 @@ class Filter(BaseModel):
             for name, at in (("since", self.since), ("until", self.until))
             if at is not None
         ]
-        return [*units, *levels, *window]
+        text = [f"--grep={re.escape(self.search)}", "--case-sensitive=false"] if self.search else []
+        return [*units, *levels, *window, *text]
 
     def query(self) -> str:
         pairs = [("unit", unit) for unit in self.unit]
@@ -119,6 +125,8 @@ class Filter(BaseModel):
             for name, at in (("since", self.since), ("until", self.until))
             if at is not None
         ]
+        if self.search is not None:
+            pairs.append(("search", self.search))
         return urlencode(pairs)
 
 

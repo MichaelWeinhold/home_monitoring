@@ -25,7 +25,7 @@ from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleErr
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.identity import privileged, same_origin, viewer
-from home_platform.ui.journal import PAGE, Filter, Include, Journal
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Journal
 from home_platform.ui.monitor import Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
@@ -160,6 +160,7 @@ templates.env.globals["asset"] = asset
 templates.env.globals["units"] = UNITS
 templates.env.globals["priorities"] = tuple(Priority)
 templates.env.globals["Include"] = Include
+templates.env.globals["search_limit"] = SEARCH
 templates.env.globals["weekdays"] = WEEKDAYS
 templates.env.globals["Change"] = Change
 templates.env.globals["sections"] = SECTIONS

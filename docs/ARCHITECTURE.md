@@ -280,7 +280,10 @@ in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agen
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
 registry is held equal to the files in `deploy/systemd/` by a test. A page
 read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
-The live tail follows this boot alone, because nothing else is still being written. The
+The live tail follows this boot alone, because nothing else is still being written. A
+search in the filter bar is `--grep=` on `MESSAGE`, as literal text and ignoring case, so the
+page, the paging and the tail all narrow to it; it is in `Filter.query()` like every other
+filter, because a reconnect has only the URL (below). → #448. The
 spawning, batching and teardown of a live follow are `home_platform.journal.follow`, which both
 units use; what each one asks for differs and is its own `flags()`. `briefing` is not in
 `systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each carry

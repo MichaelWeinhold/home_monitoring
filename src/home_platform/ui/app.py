@@ -22,6 +22,7 @@ from home_platform.capabilities import CapabilityError
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
+from home_platform.systemd import UnitError
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.identity import privileged, same_origin, viewer
@@ -32,7 +33,7 @@ from home_platform.ui.notifications import submitted as rules_submitted
 from home_platform.ui.power import Power, now, refusal
 from home_platform.ui.power import submitted as window_submitted
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Row, UnitError, Units, rows
+from home_platform.ui.units import Row, Units, rows
 
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"

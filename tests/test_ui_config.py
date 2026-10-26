@@ -15,6 +15,7 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import Rule, Rules, loaded
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
+from home_platform.systemd import Observed
 from home_platform.ui.app import SECTIONS, build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
@@ -23,7 +24,6 @@ from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Observed
 
 ME = {HEADER: "michi@example.com"}
 NOT_A_LEVEL = "whenever it feels like it"

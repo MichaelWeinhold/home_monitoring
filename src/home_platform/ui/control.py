@@ -9,9 +9,10 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.logging import get_logger
 from home_platform.registry import UNITS, Unit
+from home_platform.systemd import UnitError
 from home_platform.ui.forms import LIMIT, URLENCODED
 from home_platform.ui.server import SERVICE
-from home_platform.ui.units import UnitError, Units
+from home_platform.ui.units import Units
 
 VERBS: Final = frozenset({"start", "stop", "restart"})
 FIELDS: Final = frozenset({"unit", "verb"})

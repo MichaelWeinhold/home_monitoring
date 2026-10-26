@@ -1,6 +1,6 @@
 import re
 from collections.abc import AsyncGenerator
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Annotated, Final, Protocol, Self
 from urllib.parse import urlencode
@@ -49,8 +49,10 @@ class Filter(BaseModel):
     level: Priority | None = None
     include: Include = Include.EXACT
     order: Order = Order.OLDEST
-    since: datetime | None = None
-    until: datetime | None = None
+    first: date | None = None
+    last: date | None = None
+    start: time | None = None
+    end: time | None = None
     search: Search | None = None
 
     @field_validator("unit")
@@ -68,23 +70,34 @@ class Filter(BaseModel):
             return None
         return severity(value)
 
-    @field_validator("since", "until", "search", mode="before")
+    @field_validator("first", "last", "start", "end", "search", mode="before")
     @classmethod
     def blank_is_unset(cls, value: object) -> object:
         return None if value == "" else value
 
-    @field_validator("since", "until")
-    @classmethod
-    def aware(cls, value: datetime | None) -> datetime | None:
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.astimezone()
-
     @model_validator(mode="after")
     def ordered_window(self) -> Self:
-        if self.since and self.until and self.since > self.until:
-            raise ValueError("since is after until")
+        if self.since >= self.until:
+            raise ValueError("the window ends before it starts")
         return self
+
+    @property
+    def to_day(self) -> date:
+        return self.last or date.today()
+
+    @property
+    def from_day(self) -> date:
+        return self.first or self.to_day
+
+    @property
+    def since(self) -> datetime:
+        return datetime.combine(self.from_day, self.start or time.min).astimezone()
+
+    @property
+    def until(self) -> datetime:
+        if self.end is not None:
+            return datetime.combine(self.to_day, self.end).astimezone()
+        return datetime.combine(self.to_day + timedelta(days=1), time.min).astimezone()
 
     @property
     def newest_first(self) -> bool:
@@ -107,9 +120,8 @@ class Filter(BaseModel):
         chosen = self.levels()
         levels = ["-p", f"{min(chosen)}..{max(chosen)}"] if self.level is not None else []
         window = [
-            f"--{name}=@{int(at.timestamp())}"
-            for name, at in (("since", self.since), ("until", self.until))
-            if at is not None
+            f"--since=@{int(self.since.timestamp())}",
+            f"--until=@{int(self.until.timestamp())}",
         ]
         text = [f"--grep={re.escape(self.search)}", "--case-sensitive=false"] if self.search else []
         return [*units, *levels, *window, *text]
@@ -121,8 +133,13 @@ class Filter(BaseModel):
         if self.newest_first:
             pairs.append(("order", self.order.value))
         pairs += [
+            (name, day.isoformat())
+            for name, day in (("first", self.first), ("last", self.last))
+            if day
+        ]
+        pairs += [
             (name, at.isoformat(timespec="minutes"))
-            for name, at in (("since", self.since), ("until", self.until))
+            for name, at in (("start", self.start), ("end", self.end))
             if at is not None
         ]
         if self.search is not None:

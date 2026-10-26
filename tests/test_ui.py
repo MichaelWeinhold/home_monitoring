@@ -2,7 +2,7 @@ import asyncio
 import re
 import tempfile
 from collections.abc import AsyncGenerator, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
@@ -669,6 +669,12 @@ def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
     )
 
 
+def test_a_log_row_shows_the_date_as_well_as_the_time() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
+
+    assert f">{LOCAL_AT:%Y-%m-%d %H:%M:%S}." in text
+
+
 def test_a_log_row_carries_its_priority_for_the_level_colour() -> None:
     entries = [log_entry(1, priority=Priority.ERROR), log_entry(2, priority=Priority.INFO)]
     text = client(journal=FakeJournal(newest=entries)).get("/logs").text
@@ -718,8 +724,9 @@ HOSTILE_FILTERS = [
     {"level": "loud"},
     {"include": "both"},
     {"order": "random"},
-    {"since": "yesterday"},
-    {"since": "2026-10-07T21:00", "until": "2026-10-07T20:00"},
+    {"since": "2026-10-07T21:00"},
+    {"first": "yesterday"},
+    {"first": "2026-10-08", "last": "2026-10-07"},
     {"grep": "token"},
     {"level": ["info", "error"]},
     {"search": "x" * 65},
@@ -805,8 +812,37 @@ def test_without_a_level_there_is_no_direction_and_nothing_is_reset() -> None:
 
     assert 'name="include"' not in text
     assert "<summary>All units</summary>" in text
-    assert "<summary>Any time</summary>" in text
+    assert "<summary>Today</summary>" in text
     assert 'class="reset"' not in text
+
+
+def test_the_day_pickers_open_on_today() -> None:
+    text = client().get("/logs").text
+    today = date.today().isoformat()
+
+    assert f'<input type="date" name="first" value="{today}">' in text
+    assert f'<input type="date" name="last" value="{today}">' in text
+    assert '<input type="time" name="start" value="">' in text
+
+
+@pytest.mark.parametrize(
+    ("params", "summary"),
+    [
+        ({"first": "2026-10-07", "last": "2026-10-07"}, "7 Oct"),
+        ({"first": "2026-10-06", "last": "2026-10-07"}, "6 Oct \N{EN DASH} 7 Oct"),
+        (
+            {"first": "2026-10-06", "last": "2026-10-07", "start": "08:00"},
+            "6 Oct \N{EN DASH} 7 Oct, 08:00 \N{EN DASH} 24:00",
+        ),
+        ({"end": "09:30"}, "Today, 00:00 \N{EN DASH} 09:30"),
+    ],
+)
+def test_the_window_summary_names_the_days_then_the_times(
+    params: dict[str, str], summary: str
+) -> None:
+    text = client().get("/logs", params=params).text
+
+    assert f"<summary>{summary}</summary>" in text
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,9 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
+
+from pydantic import ValidationError
 
 from home_platform.boots.evidence import Host, Pi, Tail
 from home_platform.boots.ledger import (
@@ -9,6 +12,7 @@ from home_platform.boots.ledger import (
     Evidence,
     Intent,
     Ledger,
+    LedgerError,
     Reason,
     Route,
     Row,
@@ -20,8 +24,10 @@ from home_platform.boots.ledger import (
     read,
     write,
 )
+from home_platform.capabilities import CapabilityError
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
+from home_platform.validation import complaints
 
 PLANNED: Final = frozenset({None, Route.HALT})
 
@@ -165,3 +171,13 @@ def archive(profile: Profile, done: bool) -> Row | None:
 
 def halting(profile: Profile, wakes: datetime) -> Row:
     return intended(path(profile), Pi(profile), wakes)
+
+
+def recorded[T](write: Callable[[], T]) -> T | None:
+    try:
+        return write()
+    except ValidationError as error:
+        log.error("the boot ledger was not written", error=complaints(error))
+    except (LedgerError, CapabilityError, OSError) as error:
+        log.error("the boot ledger was not written", error=str(error))
+    return None

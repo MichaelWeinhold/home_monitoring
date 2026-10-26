@@ -17,12 +17,19 @@ class Fake:
     def __init__(self, synchronised: bool = True) -> None:
         self._synchronised = synchronised
         self.halts = 0
+        self.steps: list[str] = []
+        self.intents: list[datetime] = []
 
     def synchronised(self) -> bool:
         return self._synchronised
 
+    def intend(self, wakes: datetime) -> None:
+        self.intents.append(wakes)
+        self.steps.append("intend")
+
     def halt(self) -> None:
         self.halts += 1
+        self.steps.append("halt")
 
 
 def window(**values: object) -> Window:
@@ -90,6 +97,17 @@ def test_a_minute_inside_a_window_arms_the_alarm_and_halts(tmp_path: Path) -> No
     assert enactor.tick() is Decision.SLEEPING
     assert host.halts == 1
     assert alarm.read_text(encoding="ascii").strip() == str(epoch(at(8, 6, 30)))
+
+
+def test_the_halt_intent_is_recorded_after_the_alarm_and_just_before_the_halt(
+    tmp_path: Path,
+) -> None:
+    enactor, host, _ = tonight(tmp_path)
+
+    enactor.tick()
+
+    assert host.steps == ["intend", "halt"]
+    assert host.intents == [at(8, 6, 30)]
 
 
 def test_the_alarm_is_written_as_an_epoch_in_the_hosts_own_timezone(tmp_path: Path) -> None:
@@ -176,6 +194,7 @@ def test_an_alarm_whose_write_did_not_take_is_never_halted_into(
 
     assert enactor.tick() is Decision.UNARMED
     assert host.halts == 0
+    assert host.intents == []
     assert alarm.read_text(encoding="ascii") == ""
 
 
@@ -215,6 +234,10 @@ def test_systemd_is_a_capability_and_an_absent_one_raises() -> None:
         Systemd(Profile.DEVELOPMENT).synchronised()
     with pytest.raises(CapabilityError, match="needs the Raspberry Pi"):
         Systemd(Profile.DEVELOPMENT).halt()
+
+
+def test_a_halt_intent_that_cannot_be_recorded_never_stops_the_halt() -> None:
+    Systemd(Profile.DEVELOPMENT).intend(at(8, 6, 30))
 
 
 def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(

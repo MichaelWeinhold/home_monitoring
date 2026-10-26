@@ -63,6 +63,9 @@ class Halts:
     def synchronised(self) -> bool:
         return True
 
+    def intend(self, wakes: datetime) -> None:
+        self.wakes = wakes
+
     def halt(self) -> None:
         self.halted = True
 

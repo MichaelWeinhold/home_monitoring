@@ -207,6 +207,28 @@ needs reporting and an alert on the bus has no subscriber. That case needs a pat
 depending on neither the broker nor any Python here, and none is built yet: the
 notifier #21 delivered covers everything but it.
 
+## One repository, many services
+
+**Every service lives in this repository, as its own small unit.** Each one is an entry
+point in `pyproject.toml` and its own systemd unit, and agents and services never import
+one another (architecture rule 7). What they share is one checkout, one `uv.lock` and one
+language, and that is deliberate:
+
+- **One commit is one version of the whole platform** (ADR 0001, D2). Every service moves
+  together, so two components that talk to each other cannot be on different versions.
+- **A bus contract changes in one commit** (ADR 0002, D4). Every publisher and subscriber
+  is type-checked against `contracts.py` together, which is why the payloads can be plain
+  pydantic models instead of a versioned, wire-compatible schema.
+- **There is one deploy path.** What runs on the Pi is the tip of `production` plus
+  `docs/MANUAL_STEPS.md` (ADR 0004, D2) — one pull, one credential that can read one
+  repository. A repository per service would mean a tip, a deploy key and a lockfile each.
+
+A repository per service, shipped as container images, was weighed and rejected in
+ADR 0001, *Alternatives considered*. **It reopens if a second language enters the
+platform, or if a service needs a lifecycle genuinely independent of the rest.** An
+ESPHome node's YAML is neither: it configures a device that publishes to the bus, and
+nothing of it runs on the Pi.
+
 ## Relationship to the other repos
 
 **`RasperyPi` and `home-utils` are deprecated, and this repository replaces them.**

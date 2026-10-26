@@ -276,14 +276,31 @@ table, the verdict on each finding and the condition that would reopen it are in
 
 Be explicit with yourself about this: with a cloud provider in the route, email
 bodies are sent to Anthropic or Google for inference. That is the deliberate
-trade-off you chose for draft quality. Two mitigations available without a
-redesign, both config-level:
+trade-off you chose for draft quality.
 
-- Route `triage` to Ollama so the ~90% of mail that is never drafted is classified
-  entirely on-device, and only mail you flag reaches a cloud provider.
+**A free tier is never a backend for mail.** Google's terms for the Gemini API's
+Unpaid Services permit human review of input and output, and say: "Do not submit
+sensitive, confidential, or personal information to the Unpaid Services." Mail is
+other people's correspondence, so it goes only to a paid provider or to a model on
+a host you run.
+
+That is enforced, not remembered. Every `[[llm.route]]` declares a `payload` of
+`personal` or `nonpersonal`, and leaving it out means `personal`. Every provider
+has `terms` of `unpaid`, `paid` or `self_hosted`; Gemini's are declared in
+`[llm.terms]`, because one endpoint serves both tiers and the adapter cannot tell
+which. A `personal` route naming an `unpaid` provider is rejected when the config
+loads, and the router raises `PayloadRefusedError` before dispatch — never by
+skipping to the next provider. → ADR 0020, D4.
+
+Two mitigations available without a redesign:
+
+- Route `triage` to a self-hosted model, so the ~90% of mail that is never drafted
+  is classified without leaving a host you run. It is a base URL under
+  `[llm.endpoint.<name>]`, and none runs on this Pi until one is measured there.
+  → ADR 0020, D5 and D6.
 - Add a local redaction pass (IBANs, phone numbers, addresses) before any cloud
-  call. The hook belongs in the router; it is not in the P0–P5 scope but nothing
-  blocks it.
+  call. Its home is `home_platform.llm`, where every provider's prompt is
+  assembled; it is not built yet, and it never makes a free tier acceptable.
 
 ## Audit log
 

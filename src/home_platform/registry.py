@@ -82,6 +82,7 @@ UNITS: Final = (
         credentials=(Credential("bot-token", "notifier.telegram-bot-token"), *MQTT),
     ),
     Unit("platform-sentinel.service", Control.WATCH, bus="sentinel", credentials=MQTT),
+    Unit("platform-metrics.service", Control.WATCH, bus="metrics", credentials=MQTT),
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH),

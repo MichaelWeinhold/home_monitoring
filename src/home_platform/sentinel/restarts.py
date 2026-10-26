@@ -13,6 +13,7 @@ WATCHED: Final = (
     "platform-ui.service",
     "platform-notifier.service",
     "platform-sentinel.service",
+    "platform-metrics.service",
 )
 
 

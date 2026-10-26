@@ -11,6 +11,7 @@ from home_platform.capabilities import CapabilityError
 from home_platform.metrics.sampler import BATCH, Pi, Sampler
 from home_platform.metrics.store import DAY, INTERVAL, KEPT, Readings, Sample, Store
 from home_platform.profile import Profile
+from home_platform.readiness import Keepalive
 
 START = datetime(2026, 10, 26, 9, 0, tzinfo=UTC)
 BOOT = "0f3c2a1b4d5e6f708192a3b4c5d6e7f8"
@@ -92,6 +93,26 @@ async def test_a_stop_commits_the_partial_batch(tmp_path: Path) -> None:
     await sampler.run(stop)
 
     assert count(tmp_path / "metrics.db") == 3
+
+
+async def test_the_sampler_beats_from_its_tick(tmp_path: Path) -> None:
+    host = Fake()
+    sampler = started(tmp_path, host)
+    stop = asyncio.Event()
+    host.stop, host.stop_after = stop, 3
+    sampler.interval = 0.0
+    beats: list[bool] = []
+
+    class Counted(Keepalive):
+        def beat(self) -> bool:
+            beats.append(True)
+            return True
+
+    sampler.keepalive = Counted(limit=1.0)
+
+    await sampler.run(stop)
+
+    assert len(beats) == 3
 
 
 def test_nothing_is_sampled_before_the_clock_is_synchronised(tmp_path: Path) -> None:

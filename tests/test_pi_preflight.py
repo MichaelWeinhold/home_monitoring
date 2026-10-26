@@ -28,6 +28,7 @@ ENTRY_POINT = f"{ROOT}/.venv/bin/briefing-agent"
 UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-sentinel"
+METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
@@ -400,6 +401,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     assert entry_points(PurePosixPath(ROOT)) == [
         ENTRY_POINT,
+        METRICS_ENTRY_POINT,
         NOTIFIER_ENTRY_POINT,
         SENTINEL_ENTRY_POINT,
         UI_ENTRY_POINT,
@@ -409,6 +411,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
     assert UI_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert NOTIFIER_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert SENTINEL_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
+    assert METRICS_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert UPDATES_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
 
 
@@ -471,6 +474,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "journal-archive.service",
         "pi-sleep.service",
         "pi-sleep.timer",
+        "platform-metrics.service",
         "platform-notifier.service",
         "platform-sentinel.service",
         "platform-ui.service",

@@ -155,7 +155,6 @@ class Secrets(Section):
     telegram_chat_id: int
     anthropic_api_key: str | None = None
     gemini_api_key: str | None = None
-    ollama_host: str | None = None
     google_client_id: str | None = None
     google_client_secret: str | None = None
     ms_client_id: str | None = None

@@ -26,6 +26,7 @@ class RulesMissingError(RulesError):
 class Rule(StrEnum):
     LOG_LEVEL = "log_level"
     RESTARTS = "restarts"
+    TIMERS = "timers"
 
     @property
     def label(self) -> str:
@@ -36,6 +37,7 @@ RULES: Final = tuple(Rule)
 LABELS: Final = {
     Rule.LOG_LEVEL: "A log line at the chosen level or worse",
     Rule.RESTARTS: "A platform service restarting on its own",
+    Rule.TIMERS: "A platform timer that stops firing",
 }
 
 

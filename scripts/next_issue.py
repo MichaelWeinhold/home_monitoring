@@ -294,8 +294,8 @@ def claimed(number: int, verdicts: list[Verdict], claims: Claims, holder: str, a
     return 1
 
 
-def released(number: int, held: dict[int, Claim], claims: Claims) -> int:
-    claim = held.get(number)
+def released(number: int, claims: Claims) -> int:
+    claim = claims.held().get(number)
     if claim is None:
         print(f"#{number} held no claim", file=sys.stderr)
         return 0
@@ -314,12 +314,11 @@ def main(argv: list[str], listing: Listing = from_gh, clock: Clock = now) -> int
     root = Path.cwd()
     claims = Claims(root)
     try:
+        if release is not None:
+            return released(release, claims)
         issues = issues_from(listing(root, "issue"))
         pulls = pulls_from(listing(root, "pr"))
-        held = prune(issues, claims)
-        verdicts = judge(issues, pulls, held)
-        if release is not None:
-            return released(release, held, claims)
+        verdicts = judge(issues, pulls, prune(issues, claims))
         if claim is None or holder is None:
             return listed(verdicts)
         if claim == NEXT:

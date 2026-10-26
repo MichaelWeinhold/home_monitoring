@@ -26,15 +26,17 @@ class Application:
         self._log = get_logger("app")
         self._handlers: dict[str, Handler] = {"ping": self._ping}
 
-    async def run(self, stop: asyncio.Event) -> None:
+    async def run(self, stop: asyncio.Event, alive: Callable[[], object] = lambda: None) -> None:
         self._log.info("started", version=__version__, timezone=self._config.general.timezone)
         while not stop.is_set():
             try:
                 commands = await self._conversation.poll()
             except Exception as error:
                 self._log.warning("poll failed", error=f"{type(error).__name__}: {error}")
+                alive()
                 await asyncio.sleep(self._error_backoff)
                 continue
+            alive()
             for command in commands:
                 await self.dispatch(command)
         self._log.info("stopped")

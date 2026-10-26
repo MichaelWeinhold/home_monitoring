@@ -162,6 +162,10 @@ class MqttBus:
         with suppress(asyncio.CancelledError):
             await task
 
+    @property
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
     def _complaint(self) -> str:
         broker = f"broker at {self._settings.host}:{self._settings.port}"
         error = self._failure

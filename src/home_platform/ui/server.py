@@ -7,7 +7,7 @@ from typing import Final
 import uvicorn
 from starlette.types import ASGIApp
 
-from home_platform.readiness import ready
+from home_platform.readiness import Keepalive, ready
 
 SERVICE: Final = "platform-ui"
 HOST: Final = "127.0.0.1"
@@ -16,6 +16,10 @@ GRACE_SECONDS: Final = 2
 
 
 class Server(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config, keepalive: Keepalive | None = None) -> None:
+        super().__init__(config)
+        self.keepalive = Keepalive() if keepalive is None else keepalive
+
     @contextmanager
     def capture_signals(self) -> Iterator[None]:
         yield
@@ -24,6 +28,10 @@ class Server(uvicorn.Server):
         await super().startup(sockets)
         if self.started:
             ready()
+
+    async def on_tick(self, counter: int) -> bool:
+        self.keepalive.beat()
+        return await super().on_tick(counter)
 
 
 def server_config(app: ASGIApp) -> uvicorn.Config:

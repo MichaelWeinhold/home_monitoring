@@ -238,6 +238,17 @@ of the target would archive at that moment, and the real shutdown after it would
 nothing. `platform-notifier.service` and `platform-sentinel.service` order themselves
 `After=mosquitto.service`; when the MQTT signal source lands, the agent will too.
 
+**A hung unit is restarted, and a looping one stops.** The four long-running units carry
+`WatchdogSec=`, longer than their `TimeoutStartSec=90` because systemd may count from the
+start. Each sends `WATCHDOG=1` through `home_platform.readiness.Keepalive`, which reads the
+interval from `WATCHDOG_USEC` and sends at most once per half of it, from the loop that proves
+the unit does its job. For the agent that is each finished Telegram poll, for the UI uvicorn's
+own tick, and for the notifier its bus loop being alive, connected or retrying, since a broker
+outage is not the notifier's to fix. For the sentinel it is its 30-second tick. A
+`journalctl` child that wedges without exiting is indistinguishable from a quiet journal, and
+is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
+instead of a restart every ten seconds for as long as the Pi is up. → #449.
+
 **The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
 carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
 `systemctl start pi-sleep.service` arms the RTC alarm and halts the board whenever the
@@ -419,6 +430,17 @@ and ADR 0015 calls them placeholders until a real week of the Pi's crit lines ha
 Below `CRITICAL` the sentinel drops records from itself and from `platform-notifier.service`,
 which is what stops "the alert could not be delivered" from becoming an alert that cannot be
 delivered. → ADR 0015 D4 and D5.
+
+**A unit that restarts on its own is an alert of its own rule, not a lower floor.** systemd
+writes both `Watchdog timeout` and `Start request repeated too quickly` at `err`, below the
+`CRITICAL` floor, so the sentinel reads `NRestarts` of the four long-running units on its tick
+instead, through `home_platform.systemd` — the same `systemctl show` reader the dashboard uses.
+A manual start resets the count, so any rise is a restart nobody asked for. It opens an episode
+for that unit and sends one `Notification`, and further restarts inside the episode are
+absorbed. The episode closes once 15 minutes pass with no new restart. The count is taken from
+zero rather than from the sentinel's first reading, so its own restart is reported by the
+instance that comes back. Its switch is `restarts` on `/config/notifications`, and the
+10-per-10-minutes cap covers it with the journal alerts. → #449.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 

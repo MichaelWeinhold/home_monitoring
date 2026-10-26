@@ -4,6 +4,8 @@ Documentation=https://github.com/MichaelWeinhold/home_monitoring
 After=network-online.target mosquitto.service
 Wants=network-online.target
 PartOf=home-monitoring.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=notify
@@ -17,6 +19,7 @@ Restart=on-failure
 RestartSec=10
 TimeoutStartSec=90
 TimeoutStopSec=30
+WatchdogSec=120
 LogRateLimitIntervalSec=0
 NoNewPrivileges=yes
 ProtectSystem=strict

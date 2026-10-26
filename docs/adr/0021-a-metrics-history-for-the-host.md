@@ -33,7 +33,8 @@ The preflight was 7/7 beforehand, and every reading below is a read that changes
 | Thermal trips | `thermal_zone0`: four `active` trips at 50, 60, 67.5 and 75 °C, all driving `pwm-fan`, and one `critical` at 110 °C. **There is no `passive` trip**, so the kernel never caps the CPU frequency itself |
 | cpufreq | `cpufreq-dt`, 1.5–2.4 GHz, `scaling_cur_freq` world-readable |
 | Throttle state | `vcgencmd get_throttled` answers `throttled=0x0` to the operator, but `/dev/vcio` is `root:root 0600` and `briefing` is in no supplementary group, so **no platform unit can read it**. The Pi 5 has no `get_throttled` node in sysfs |
-| Card writes | **no idle baseline.** The one window read, 09:04:46–09:19:46, wrote 2,006,104 sectors — 1.03 GB — with an interactive login open from 09:11, so it was not idle |
+| Card writes, quiet | 6,376 sectors in 09:33:06–09:48:06 — 3.3 MB a quarter hour, **about 310 MB a day** |
+| Card writes, `apt upgrade` | 2,006,104 sectors — 1.03 GB — in 09:04:46–09:19:46, nearly all of it the hand-run `apt update` and `apt upgrade` of 09:13–09:16 |
 
 So the one reading that answers "was it throttling" directly is the one no unprivileged process
 can make. What can be read is the temperature. Raspberry Pi documents 85 °C as the limit on
@@ -61,9 +62,9 @@ writes at most that much again into the database file. So one commit a minute is
 about 12 MB a day** at the filesystem, a five-minute batch about 3 MB, and the file itself grows
 by 115–140 KB a day. For
 scale: the journal archive writes 8–16 MiB to the same card at every orderly shutdown (ADR 0011,
-amendment), and the one quarter hour of the host's own writes read above, with somebody logged
-in, came to 1.03 GB — what the series writes in about 90 days. The host's idle rate is the
-comparison this ADR wanted and did not get.
+amendment), and the host already writes about 310 MB a day when nothing is happening. D4's
+1.5 MB a day is half a percent of that; a monthly `apt upgrade` writes about a gigabyte in three
+minutes.
 
 The endurance arithmetic is not close. 12 MB a day is 4.4 GB a year. A 64 GB card rated for even
 a few hundred program/erase cycles absorbs tens of terabytes, so a tenfold write amplification
@@ -360,7 +361,7 @@ caught.
 ## Sources
 
 - Readings on this Pi, 2026-10-26 from 09:04 CET, after a 7/7 preflight: `/sys/block/mmcblk0/stat`
-  at 09:04:46 and 09:19:46; `findmnt`, `df -h`, `/sys/class/hwmon/*/name`,
+  at 09:04:46 and 09:19:46, and `/proc/diskstats` once a minute from 09:33:06 to 09:48:06; `findmnt`, `df -h`, `/sys/class/hwmon/*/name`,
   `/sys/class/thermal/thermal_zone0/trip_point_*`, `/sys/devices/system/cpu/cpu0/cpufreq/*`,
   `ls -l /dev/vcio`, `id briefing`, `vcgencmd get_throttled` as the operator.
 - The write and read benchmarks behind the two *Context* tables: SQLite 3.54.1 through Python's

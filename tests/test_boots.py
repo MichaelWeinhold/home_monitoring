@@ -1,0 +1,555 @@
+import json
+import shutil
+import stat
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from home_platform.boots import recorder
+from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
+from home_platform.boots.ledger import (
+    FILE_MODE,
+    KEPT_BOOTS,
+    Clock,
+    Ledger,
+    LedgerError,
+    Reason,
+    Route,
+    Row,
+    Rtc,
+    Source,
+    logs,
+    path,
+    read,
+    write,
+)
+from home_platform.capabilities import CapabilityError
+from home_platform.journal.archive import Boot
+from home_platform.journal.records import JournalError
+from home_platform.profile import Profile, layout
+
+FIRST = "0a80544c0000400080000000000000a1"
+SECOND = "30be78b30000400080000000000000b2"
+THIRD = "ff9113e00000400080000000000000c3"
+STARTED = datetime(2026, 10, 9, 10, 40, 8, tzinfo=UTC)
+LOST = Clock(rtc=Rtc.LOST, anchor=datetime(2026, 10, 9, 10, 31, 28, tzinfo=UTC))
+HELD = Clock(rtc=Rtc.HELD)
+
+
+@dataclass
+class FakeHost:
+    boot: str
+    at: datetime = STARTED
+    up: timedelta = timedelta(seconds=20)
+    synced: bool = True
+    evidence: Clock = field(default_factory=Clock)
+    tails: dict[str, Tail] = field(default_factory=dict)
+    read: list[str] = field(default_factory=list)
+
+    def booted(self) -> str:
+        return self.boot
+
+    def now(self) -> datetime:
+        return self.at
+
+    def uptime(self) -> timedelta:
+        return self.up
+
+    def synchronised(self) -> bool:
+        return self.synced
+
+    def clock(self) -> Clock:
+        return self.evidence
+
+    def tail(self, boot: Boot) -> Tail | None:
+        self.read.append(boot.id)
+        return self.tails.get(boot.id)
+
+
+def ledger_file(tmp_path: Path) -> Path:
+    return tmp_path / "journal" / "boot-ledger.json"
+
+
+def archive(tmp_path: Path, boot: str) -> None:
+    (tmp_path / "journal" / boot).mkdir(parents=True)
+
+
+def lived(
+    tmp_path: Path,
+    boot: str = FIRST,
+    *,
+    orderly: bool = False,
+    halting: bool = False,
+    archived: Tail | None = None,
+) -> FakeHost:
+    host = FakeHost(boot)
+    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    if halting:
+        recorder.intended(ledger_file(tmp_path), host, datetime(2026, 10, 10, 6, 30))
+    if orderly:
+        host.at = STARTED + timedelta(hours=1)
+        host.up = timedelta(hours=1, seconds=20)
+        recorder.shut(ledger_file(tmp_path), host)
+    if archived is not None:
+        archive(tmp_path, boot)
+        host.tails[boot] = archived
+    return host
+
+
+def next_boot(
+    tmp_path: Path, previous: FakeHost, evidence: Clock, boot: str = SECOND
+) -> tuple[Ledger, Row]:
+    host = FakeHost(
+        boot, at=STARTED + timedelta(hours=3), up=timedelta(seconds=30), evidence=evidence
+    )
+    host.tails = previous.tails
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    return read(ledger_file(tmp_path)), row
+
+
+def resolved(ledger: Ledger, boot: str = FIRST) -> Row:
+    row = ledger.find(boot)
+    assert row is not None
+    return row
+
+
+def ended(route: Route | None) -> Tail:
+    return Tail(STARTED + timedelta(hours=1), timedelta(hours=1, seconds=20), route)
+
+
+def line(**fields: object) -> bytes:
+    return json.dumps({key: str(value) for key, value in fields.items()}).encode()
+
+
+def test_the_first_boot_in_an_empty_ledger_has_no_predecessor_and_is_not_an_exception(
+    tmp_path: Path,
+) -> None:
+    host = FakeHost(FIRST, evidence=HELD)
+
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+
+    ledger = read(ledger_file(tmp_path))
+    assert row.predecessor is None
+    assert ledger.cause(row) is Reason.FIRST_BOOT
+    assert row.reason is Reason.RUNNING
+
+
+def test_the_row_for_the_boot_that_is_up_is_running_with_its_true_start(tmp_path: Path) -> None:
+    host = FakeHost(FIRST, up=timedelta(seconds=20), evidence=HELD)
+
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+
+    assert row.reason is Reason.RUNNING
+    assert row.started == STARTED - timedelta(seconds=20)
+    assert row.clock == HELD
+    assert row.evidence is None
+
+
+def test_a_boot_opened_before_the_clock_is_synchronised_has_no_start(tmp_path: Path) -> None:
+    host = FakeHost(FIRST, synced=False)
+
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+
+    assert row.started is None
+
+
+def test_a_recorded_halt_intent_resolves_as_a_scheduled_halt(tmp_path: Path) -> None:
+    previous = lived(tmp_path, orderly=True, halting=True, archived=ended(Route.HALT))
+
+    ledger, row = next_boot(tmp_path, previous, HELD)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.SCHEDULED_HALT
+    assert first.route is Route.HALT
+    assert first.intent is not None
+    assert first.intent.wakes == datetime(2026, 10, 10, 6, 30).astimezone(UTC)
+    assert ledger.cause(row) is Reason.SCHEDULED_HALT
+
+
+def test_an_orderly_ending_with_the_clock_intact_is_orderly_and_keeps_its_route(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, archived=ended(Route.REBOOT))
+
+    ledger, row = next_boot(tmp_path, previous, HELD)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.ORDERLY
+    assert first.route is Route.REBOOT
+    assert first.uptime == timedelta(hours=1, seconds=20)
+    assert first.ended is not None
+    assert first.ended.source is Source.ARCHIVE
+    assert first.ended.exact
+    gap = ledger.gap(row)
+    assert gap is not None
+    assert gap.off == timedelta(hours=1, minutes=59, seconds=30)
+
+
+def test_an_archive_with_a_route_marker_is_orderly_without_a_shutdown_record(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, archived=ended(Route.POWEROFF))
+
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    assert resolved(ledger).reason is Reason.ORDERLY
+    assert resolved(ledger).route is Route.POWEROFF
+
+
+def test_an_orderly_ending_followed_by_the_epoch_clock_is_mains_off_after_shutdown(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, archived=ended(Route.POWER_KEY))
+
+    ledger, _ = next_boot(tmp_path, previous, LOST)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.MAINS_OFF_AFTER_SHUTDOWN
+    assert first.route is Route.POWER_KEY
+
+
+def test_no_orderly_ending_and_the_epoch_clock_is_a_power_loss_bounded_by_the_anchor(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path)
+
+    ledger, row = next_boot(tmp_path, previous, LOST)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.POWER_LOSS
+    assert first.route is None
+    assert first.uptime is None
+    assert first.ended is not None
+    assert first.ended.source is Source.ANCHOR
+    assert not first.ended.exact
+    assert first.evidence is not None
+    assert not first.evidence.archive
+    assert first.evidence.clock == LOST
+    gap = ledger.gap(row)
+    assert gap is not None
+    assert not gap.end.exact
+    assert ledger.cause(row) is Reason.POWER_LOSS
+
+
+def test_no_orderly_ending_with_the_clock_intact_is_a_crash_or_reset(tmp_path: Path) -> None:
+    previous = lived(tmp_path)
+
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    assert resolved(ledger).reason is Reason.CRASH_OR_RESET
+
+
+def test_no_record_no_archive_and_no_clock_evidence_is_unexplained(tmp_path: Path) -> None:
+    previous = lived(tmp_path)
+
+    ledger, row = next_boot(tmp_path, previous, Clock())
+
+    first = resolved(ledger)
+    assert first.reason is Reason.UNEXPLAINED
+    assert first.ended is None
+    assert ledger.gap(row) is None
+
+
+def test_a_halt_intent_whose_boot_is_still_running_is_withdrawn(tmp_path: Path) -> None:
+    host = lived(tmp_path, halting=True)
+
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    ledger, _ = next_boot(tmp_path, host, HELD)
+
+    assert row.intent is None
+    assert resolved(ledger).intent is None
+    assert resolved(ledger).reason is Reason.CRASH_OR_RESET
+
+
+def test_a_halt_intent_the_route_contradicts_is_not_a_scheduled_halt(tmp_path: Path) -> None:
+    previous = lived(tmp_path, orderly=True, halting=True, archived=ended(Route.POWER_KEY))
+
+    ledger, _ = next_boot(tmp_path, previous, LOST)
+
+    assert resolved(ledger).reason is Reason.MAINS_OFF_AFTER_SHUTDOWN
+
+
+def test_a_pruned_predecessor_keeps_its_reason_and_loses_its_logs(tmp_path: Path) -> None:
+    previous = lived(tmp_path, orderly=True, archived=ended(Route.REBOOT))
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+    first = resolved(ledger)
+    assert logs(first, tmp_path / "journal") == Boot(FIRST, tmp_path / "journal" / FIRST)
+
+    shutil.rmtree(tmp_path / "journal" / FIRST)
+    later, _ = next_boot(tmp_path, FakeHost(SECOND), HELD, boot=THIRD)
+
+    assert resolved(later).reason is Reason.ORDERLY
+    assert logs(resolved(later), tmp_path / "journal") is None
+
+
+def test_a_predecessor_pruned_before_it_was_resolved_is_unexplained(tmp_path: Path) -> None:
+    previous = lived(tmp_path, archived=ended(Route.REBOOT))
+    shutil.rmtree(tmp_path / "journal" / FIRST)
+
+    ledger, _ = next_boot(tmp_path, previous, Clock())
+
+    assert resolved(ledger).reason is Reason.UNEXPLAINED
+    assert previous.read == []
+
+
+def test_a_resolved_row_is_never_recomputed(tmp_path: Path) -> None:
+    previous = lived(tmp_path, orderly=True, archived=ended(Route.REBOOT))
+    next_boot(tmp_path, previous, HELD)
+    before = resolved(read(ledger_file(tmp_path)))
+    archive(tmp_path, SECOND)
+    third = FakeHost(THIRD, evidence=LOST, tails={FIRST: ended(Route.HALT)})
+
+    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", third)
+
+    ledger = read(ledger_file(tmp_path))
+    assert resolved(ledger) == before
+    assert third.read == [SECOND]
+    assert resolved(ledger, SECOND).reason is Reason.POWER_LOSS
+
+
+def test_only_the_last_row_is_resolved_with_this_boots_clock(tmp_path: Path) -> None:
+    write(
+        ledger_file(tmp_path),
+        Ledger(rows=(Row(boot=FIRST), Row(boot=SECOND, predecessor=FIRST))),
+    )
+
+    ledger, _ = next_boot(tmp_path, FakeHost(SECOND), LOST, boot=THIRD)
+
+    assert resolved(ledger, FIRST).reason is Reason.UNEXPLAINED
+    assert resolved(ledger, SECOND).reason is Reason.POWER_LOSS
+
+
+def test_opening_the_running_boot_again_changes_nothing(tmp_path: Path) -> None:
+    host = FakeHost(FIRST, evidence=HELD)
+    first = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+
+    again = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+
+    assert again == first
+    assert len(read(ledger_file(tmp_path)).rows) == 1
+
+
+def test_a_shutdown_on_an_unsynchronised_clock_records_no_time(tmp_path: Path) -> None:
+    host = lived(tmp_path)
+    host.synced = False
+
+    row = recorder.shut(ledger_file(tmp_path), host)
+
+    assert row.shutdown is not None
+    assert row.shutdown.at is None
+    assert row.shutdown.uptime == host.up
+
+
+def test_a_shutdown_with_no_open_row_opens_one(tmp_path: Path) -> None:
+    host = FakeHost(FIRST)
+
+    row = recorder.shut(ledger_file(tmp_path), host)
+
+    assert row.shutdown is not None
+    assert row.started == STARTED - host.up
+
+
+def test_the_shutdown_record_is_marked_archived_afterwards(tmp_path: Path) -> None:
+    host = lived(tmp_path, orderly=True)
+
+    row = recorder.archived(ledger_file(tmp_path), host, False)
+
+    assert row is not None
+    assert row.shutdown is not None
+    assert row.shutdown.archived is False
+
+
+def test_an_archive_without_a_shutdown_record_is_not_written(tmp_path: Path) -> None:
+    host = lived(tmp_path)
+    before = ledger_file(tmp_path).read_bytes()
+
+    assert recorder.archived(ledger_file(tmp_path), host, True) is None
+    assert ledger_file(tmp_path).read_bytes() == before
+
+
+def test_the_ledger_keeps_the_last_64_boots(tmp_path: Path) -> None:
+    rows = tuple(Row(boot=f"{index:032x}") for index in range(KEPT_BOOTS))
+    write(ledger_file(tmp_path), Ledger(rows=rows))
+
+    next_boot(tmp_path, FakeHost(rows[-1].boot), HELD, boot=THIRD)
+
+    ledger = read(ledger_file(tmp_path))
+    assert len(ledger.rows) == KEPT_BOOTS
+    assert ledger.find(rows[0].boot) is None
+    assert ledger.rows[-1].boot == THIRD
+
+
+def test_a_predecessor_trimmed_from_the_ledger_is_unexplained(tmp_path: Path) -> None:
+    ledger = Ledger(rows=(Row(boot=SECOND, predecessor=FIRST),))
+
+    assert ledger.cause(ledger.rows[0]) is Reason.UNEXPLAINED
+
+
+def test_the_ledger_is_written_staged_and_readable_by_the_group_only(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+
+    write(file, Ledger(rows=(Row(boot=FIRST),)))
+
+    assert stat.S_IMODE(file.stat().st_mode) == FILE_MODE
+    assert not file.with_name(f"{file.name}.new").exists()
+    assert read(file).rows == (Row(boot=FIRST),)
+
+
+def test_a_missing_ledger_is_empty(tmp_path: Path) -> None:
+    assert read(ledger_file(tmp_path)) == Ledger()
+
+
+def test_the_ledger_lives_beside_the_journal_archive() -> None:
+    assert path(Profile.DEVELOPMENT) == layout(Profile.DEVELOPMENT).journal / "boot-ledger.json"
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"rows": [{"boot": FIRST, "secret": "hunter2"}]},
+        {"rows": [{"boot": FIRST, "reason": "first_boot", "note": "hunter2"}]},
+        {"rows": [{"boot": FIRST, "reason": "orderly"}], "extra": "hunter2"},
+        {"rows": [{"boot": FIRST}, {"boot": FIRST}]},
+    ],
+)
+def test_a_ledger_outside_the_schema_is_refused_without_its_contents(
+    tmp_path: Path, document: object
+) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(LedgerError, match="was refused") as caught:
+        read(file)
+
+    assert "hunter2" not in str(caught.value)
+
+
+def test_a_ledger_that_is_not_json_is_refused(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_text("{", encoding="utf-8")
+
+    with pytest.raises(LedgerError, match="is not JSON"):
+        read(file)
+
+
+def test_a_resolved_row_without_its_evidence_is_refused() -> None:
+    with pytest.raises(ValueError, match="evidence"):
+        Row(boot=FIRST, reason=Reason.ORDERLY)
+
+
+def test_the_tail_takes_the_end_and_uptime_from_the_last_record() -> None:
+    lines = [
+        line(
+            MESSAGE="Power key pressed short.",
+            MESSAGE_ID=POWER_KEY,
+            __REALTIME_TIMESTAMP=1,
+            __MONOTONIC_TIMESTAMP=1,
+        ),
+        line(
+            MESSAGE="The system will power off now!",
+            MESSAGE_ID=SHUTDOWN,
+            __REALTIME_TIMESTAMP=1_760_000_000_000_000,
+            __MONOTONIC_TIMESTAMP=3_600_000_000,
+        ),
+    ]
+
+    found = tail(lines)
+
+    assert found == Tail(
+        datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=1_760_000_000),
+        timedelta(hours=1),
+        Route.POWER_KEY,
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "route"),
+    [
+        ("The system will halt now!", Route.HALT),
+        ("The system will reboot now!", Route.REBOOT),
+        ("The system will power off now!", Route.POWEROFF),
+    ],
+)
+def test_the_route_is_read_from_loginds_shutdown_line(message: str, route: Route) -> None:
+    lines = [
+        line(MESSAGE=message, MESSAGE_ID=SHUTDOWN, __REALTIME_TIMESTAMP=5, __MONOTONIC_TIMESTAMP=5)
+    ]
+
+    found = tail(lines)
+
+    assert found is not None
+    assert found.route is route
+
+
+def test_a_tail_without_a_route_marker_has_no_route() -> None:
+    found = tail([line(MESSAGE="hello", __REALTIME_TIMESTAMP=5, __MONOTONIC_TIMESTAMP=5)])
+
+    assert found is not None
+    assert found.route is None
+
+
+def test_an_empty_tail_is_no_tail() -> None:
+    assert tail([]) is None
+
+
+def test_a_tail_that_is_not_json_is_refused() -> None:
+    with pytest.raises(JournalError):
+        tail([b"not json"])
+
+
+def test_the_epoch_rtc_line_and_the_anchor_say_the_mains_were_off() -> None:
+    anchor = datetime(2026, 10, 9, 10, 31, 28, tzinfo=UTC)
+    micros = int(anchor.timestamp()) * 1_000_000
+    lines = [
+        line(
+            MESSAGE="rpi-rtc soc:rpi_rtc: setting system clock to 1970-01-01T00:00:13 UTC (13)",
+            __REALTIME_TIMESTAMP=13_000_000,
+        ),
+        line(
+            MESSAGE="System time advanced to timestamp on /var/lib/systemd/timesync/clock: x",
+            __REALTIME_TIMESTAMP=micros,
+        ),
+    ]
+
+    assert clock(lines) == Clock(rtc=Rtc.LOST, anchor=anchor)
+
+
+def test_a_correct_rtc_line_says_the_rail_held() -> None:
+    lines = [
+        line(
+            MESSAGE="rpi-rtc soc:rpi_rtc: setting system clock to "
+            "2026-10-22T13:00:08 UTC (1792674008)",
+            __REALTIME_TIMESTAMP=1,
+        )
+    ]
+
+    assert clock(lines) == Clock(rtc=Rtc.HELD)
+
+
+def test_no_rtc_line_is_no_clock_evidence() -> None:
+    assert clock([line(MESSAGE="Linux version 6.12", __REALTIME_TIMESTAMP=1)]) == Clock()
+
+
+def test_the_pi_adapter_raises_on_the_development_profile() -> None:
+    pi = Pi(Profile.DEVELOPMENT)
+
+    for ask in (pi.booted, pi.now, pi.uptime, pi.synchronised, pi.clock):
+        with pytest.raises(CapabilityError):
+            ask()
+    with pytest.raises(CapabilityError):
+        pi.tail(Boot(FIRST, Path("nowhere")))
+
+
+def test_every_write_path_raises_on_the_development_profile() -> None:
+    with pytest.raises(CapabilityError):
+        recorder.boot(Profile.DEVELOPMENT)
+    with pytest.raises(CapabilityError):
+        recorder.shutdown(Profile.DEVELOPMENT)
+    with pytest.raises(CapabilityError):
+        recorder.archive(Profile.DEVELOPMENT, True)
+    with pytest.raises(CapabilityError):
+        recorder.halting(Profile.DEVELOPMENT, datetime(2026, 10, 10, 6, 30))

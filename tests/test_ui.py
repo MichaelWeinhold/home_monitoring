@@ -492,7 +492,7 @@ def test_the_page_renders_the_newest_records_and_streams_from_the_last() -> None
 def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
     text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
 
-    assert "hidden>Load older</button>" in text
+    assert 'hx-trigger="click, intersect root:#log-box" hidden>Load older</button>' in text
     assert '<small class="log-start">Start of the boot</small>' in text
 
 
@@ -501,7 +501,10 @@ def test_a_full_first_page_offers_older_records() -> None:
 
     text = client(journal=journal).get("/logs").text
 
-    assert 'hx-swap="afterbegin">Load older</button>' in text
+    assert (
+        'hx-swap="afterbegin" hx-trigger="click, intersect root:#log-box">Load older</button>'
+        in text
+    )
     assert '<small class="log-start" hidden>' in text
 
 
@@ -911,7 +914,10 @@ def test_newest_first_puts_the_newest_row_on_top_and_older_pages_below() -> None
     assert 'data-order="newest"' in text
     assert 'sse-swap="log" hx-swap="afterbegin"' in text
     assert text.index('id="log"') < text.index('id="log-more"')
-    assert 'hx-swap="beforeend">Load older</button>' in text
+    assert (
+        'hx-swap="beforeend" hx-trigger="click, intersect root:#log-box">Load older</button>'
+        in text
+    )
     assert f'after={quote(make_cursor(PAGE - 1), safe="")}"' in text
 
 

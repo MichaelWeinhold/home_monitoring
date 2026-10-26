@@ -7,6 +7,16 @@
   as the briefing agent's router into shared platform code, per architecture rule 7, and it
   answers ADR 0010's 2026-10-11 amendment, which withdrew `ollama.service` from the registry
   and handed the question of whether a model runs on this host to this issue.
+- **Amended:** 2026-10-26 under #455. **D4 is narrowed and gains a mechanism.** D4 wrote its
+  own reopen condition — a workload that is demonstrably not personal data, per payload and
+  never per provider — and #343's first consumer meets it: the mail consumer is paused, and
+  the service that will send the first calls carries no sensitive content. A free tier is
+  still not a backend for mail. What changes is that the per-payload exception stops being a
+  sentence in an ADR and becomes a declared, enforced property, because the mail consumer is
+  coming back and `AGENTS.md`, *Validation at the security boundary*, wants an allowlist
+  rather than a convention. Nothing else moves: D1's one shared module, D2's unbuilt MQTT
+  wire, D3's no streaming, D5's single OpenAI-shaped adapter and D6's "no model on this Pi
+  until one is measured" all stand.
 
 ## Context
 
@@ -217,6 +227,53 @@ platform's input is other people's correspondence. `config.example.toml` keeps G
 **Reopen it for a workload that is demonstrably not personal data** — a synthetic benchmark, a
 prompt with no mail content in it. The exception is per-payload and never per-provider.
 
+> **Narrowed by the #455 amendment.** That reopen condition has been met, and meeting it
+> exposed what the sentence above is missing. "Per-payload and never per-provider" names no
+> payload and no provider: there is nothing in the route table that says which payload a task
+> carries, and nothing on a provider that says what its terms permit. So the rule held only
+> while somebody remembered it — and the mail consumer is paused, not cancelled. A comment in
+> `config.example.toml` was considered and is not enough, because `AGENTS.md`, *Validation at
+> the security boundary*, requires an explicit allowlist on a trust boundary rather than a
+> convention. The rest of this decision is what that allowlist is.
+
+**A route declares the class of payload it carries.** `[[llm.route]]` takes
+`payload = "personal" | "nonpersonal"`, and the default is **`personal`**. The default is the
+whole point: a route added next year by someone who has not read this ADR cannot reach a free
+tier by leaving a field out. Omission fails closed.
+
+**A provider declares what its terms permit**, which is the axis this decision actually turns
+on. "Free" and "paid" are billing words, and the reason D4 exists is not the price:
+
+| `terms` | What it means | Who declares it |
+|---|---|---|
+| `unpaid` | the provider trains on submitted content and permits human review of it | config, per entry |
+| `paid` | the provider is contractually bound not to train on it | the adapter |
+| `self_hosted` | the content never leaves a host we run | the adapter |
+
+An adapter states its own, with one exception that is the reason the column exists: **Gemini
+serves the Unpaid and the Paid Services from one endpoint**, nothing in a response says which
+tier the key is on, and so the adapter cannot infer it and must not guess. A Gemini route
+entry whose `terms` are undeclared is a configuration error.
+
+**The rule: a route declared `personal` may name only a `paid` or a `self_hosted` provider.**
+An `unpaid` provider is reachable only from a route declared `nonpersonal`.
+
+**It is enforced twice, and it raises both times.** At config load, so a bad route fails when
+the process starts rather than at 06:45 with a briefing waiting on it; and in the router
+immediately before dispatch, because the route table is not the only way a provider is
+reached and the check belongs at the point of use as well as at the point of declaration. It
+is **never** a skip-to-the-next-provider: a security rule that degrades into a fall-through is
+a latency cost, not a rule, and architecture rule 8's "never return a plausible default when
+the capability is absent" is the same instinct applied one layer up. The refusal names the
+payload class and the terms, and is not an interpolated `ValidationError` — that carries the
+model's whole input, which is the thing being protected.
+
+**What this does not authorise.** No shipped route names a free tier. There is no
+`nonpersonal` task yet — the consumer service is unnamed as of this amendment — so the
+mechanism lands with nothing exercising it, and the first `nonpersonal` route is a config line
+on the day that service exists. The exception stays per-payload: a provider does not become
+acceptable for mail by having once answered a `nonpersonal` call.
+
 ### D5 — A self-hosted model is a base URL, not an adapter per runtime
 
 `llama-server` and Ollama both expose `/v1/chat/completions`, and both accept a JSON schema on
@@ -299,6 +356,14 @@ Filed under #343, which closes when the last of them closes:
    request budget written beside the budget (D4, D5, D6, D7).
 6. **Chore** — `docs/SECURITY.md`, *Data leaving the Pi*: the free tier is not a backend for
    mail, in Google's own words, and the redaction hook's home is the module (D4).
+
+Filed later, by the #455 amendment:
+
+7. **Chore** — #455, this amendment itself: D4's per-payload exception becomes a declared
+   payload class and a declared `terms` value, enforced at config load and before dispatch.
+8. **Feat** — #456, the Gemini adapter. Not filed on 2026-10-24, because D4 had just taken the
+   free tier out of the route table and the paid Gemini entries in `config.example.toml` had
+   nothing asking for them. The amendment gives them a consumer.
 
 D2 is deliberately **not** filed. It is a decision about a day that has not come, and filing
 it would be the placeholder D9 refuses.

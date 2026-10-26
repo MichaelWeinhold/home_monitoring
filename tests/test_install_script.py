@@ -319,8 +319,10 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
 
     assert "Type=oneshot" in lines
     assert "RemainAfterExit=yes" in lines
-    assert not any(line.startswith("ExecStart=") for line in lines)
-    assert any(line.startswith("ExecStop=__ROOT__/.venv/bin/journal-archive ") for line in lines)
+    assert [line for line in lines if line.startswith("ExecStart=")] == [
+        "ExecStart=-__ROOT__/.venv/bin/journal-archive boot"
+    ]
+    assert "ExecStop=__ROOT__/.venv/bin/journal-archive run" in lines
     assert "After=systemd-journald.service local-fs.target" in lines
     assert not any(line.startswith(("PartOf=", "User=")) for line in lines)
     assert "Group=briefing" in lines
@@ -339,6 +341,16 @@ def test_the_archive_writes_only_the_directory_the_install_creates(script: str) 
     assert 'install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
     assert named(script, "JOURNAL_DIR") == "/var/lib/home-platform-journal"
     assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script
+
+
+def test_the_sleep_tick_may_write_the_halt_intent_beside_the_archive() -> None:
+    writable = [
+        line.removeprefix("ReadWritePaths=").split()
+        for line in SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ReadWritePaths=")
+    ]
+
+    assert writable == [["/run/systemd", "__JOURNAL_DIR__"]]
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)

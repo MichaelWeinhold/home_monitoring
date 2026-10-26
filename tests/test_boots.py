@@ -553,3 +553,23 @@ def test_every_write_path_raises_on_the_development_profile() -> None:
         recorder.archive(Profile.DEVELOPMENT, True)
     with pytest.raises(CapabilityError):
         recorder.halting(Profile.DEVELOPMENT, datetime(2026, 10, 10, 6, 30))
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [LedgerError("unreadable"), CapabilityError("absent"), PermissionError("read-only")],
+)
+def test_a_ledger_write_that_fails_is_logged_and_returns_nothing(failure: Exception) -> None:
+    def write() -> Row:
+        raise failure
+
+    assert recorder.recorded(write) is None
+
+
+def test_a_ledger_write_that_succeeds_returns_its_row(tmp_path: Path) -> None:
+    host = FakeHost(FIRST)
+
+    row = recorder.recorded(lambda: recorder.shut(ledger_file(tmp_path), host))
+
+    assert row is not None
+    assert row.shutdown is not None

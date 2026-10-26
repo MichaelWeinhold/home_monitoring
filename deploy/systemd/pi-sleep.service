@@ -17,4 +17,4 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
-ReadWritePaths=/run/systemd
+ReadWritePaths=/run/systemd __JOURNAL_DIR__

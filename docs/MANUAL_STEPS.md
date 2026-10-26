@@ -300,7 +300,8 @@ Only the ones enabled in `config.toml` `[llm]`.
 
 - [ ] Anthropic Console → API key → `ANTHROPIC_API_KEY`.
 - [ ] Google AI Studio → API key → `GEMINI_API_KEY`.
-- [ ] Ollama on the Pi: `ollama pull qwen3:1.7b`, confirm `OLLAMA_HOST` reachable.
+- [ ] A self-hosted model: none until one is measured on the Pi (ADR 0020, D6). Then
+      an `[llm.endpoint.<name>]` with its `base_url` in `config.toml` — no `.env` key.
 
 Open-Meteo needs no key or account.
 

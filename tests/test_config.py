@@ -9,6 +9,7 @@ from briefing_agent.config import (
     load_secrets,
 )
 from home_platform.bus.contracts import Quantity
+from home_platform.llm.settings import HOSTED, family
 
 READINGS = (
     "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
@@ -100,6 +101,24 @@ def test_secrets_are_read_from_env_file(tmp_path: Path) -> None:
     assert secrets.telegram_chat_id == 4711
     assert secrets.anthropic_api_key is None
     assert secrets.ms_tenant_id == "consumers"
+
+
+def test_a_leftover_ollama_host_is_ignored(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nOLLAMA_HOST=http://localhost:11434\n",
+        encoding="utf-8",
+    )
+
+    assert load_secrets(env_file).telegram_chat_id == 4711
+
+
+def test_the_example_config_names_only_served_providers(example_config_path: Path) -> None:
+    llm = load_config(example_config_path).llm
+    served = HOSTED | llm.endpoint.keys()
+
+    assert {family(entry) for route in llm.route for entry in route.providers} <= served
+    assert llm.budget.keys() <= served
 
 
 def test_blank_token_is_rejected(tmp_path: Path) -> None:

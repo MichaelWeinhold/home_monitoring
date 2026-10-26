@@ -102,8 +102,9 @@ default_task = "triage"
 
 [[llm.route]]
 task = "triage"                    # cheap, high volume, structured output
+# No local model leads this route until one has been measured on the Pi.
+# Then it is an [llm.endpoint.<name>] below and one entry here. ADR 0020, D6.
 providers = [
-  "ollama:qwen3:1.7b",
   "gemini:gemini-flash-latest",
   "anthropic:claude-haiku-4-5",
 ]
@@ -127,14 +128,17 @@ task = "compose"                   # briefing prose
 providers = ["anthropic:claude-haiku-4-5"]
 
 # Per-provider daily ceilings. Hitting one falls through to the next
-# provider in the route rather than failing the run.
+# provider in the route rather than failing the run. A requests_per_day is
+# this platform's own ceiling, never a mirror of the provider's: that limit
+# is not published and shows only in the provider's console. ADR 0020, D7.
 [llm.budget]
 "anthropic" = { eur_per_day = 0.50 }
 "gemini"    = { requests_per_day = 1000 }
-"ollama"    = { requests_per_day = 100000 }
 
 # What a provider's terms permit, where config rather than the adapter says
 # so: "unpaid", "paid" or "self_hosted". Unpaid terms train on what is sent.
+# Gemini is the paid tier here: the free tier is not a backend for mail, and
+# one key serves both, so only this line says which. ADR 0020, D4.
 [llm.terms]
 "gemini" = "paid"
 

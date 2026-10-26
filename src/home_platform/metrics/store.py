@@ -1,0 +1,175 @@
+import sqlite3
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Final
+
+from home_platform.host import Usage
+from home_platform.profile import Profile, layout
+
+FILENAME: Final = "metrics.db"
+INTERVAL: Final = timedelta(seconds=60)
+KEPT: Final = timedelta(days=90)
+DAY: Final = timedelta(days=1)
+CEILING: Final = 64 << 20
+SCHEMA: Final = """
+CREATE TABLE IF NOT EXISTS samples (
+    at                INTEGER PRIMARY KEY,
+    boot              TEXT NOT NULL,
+    temperature       REAL,
+    memory_available  INTEGER,
+    memory_total      INTEGER,
+    storage_free      INTEGER,
+    storage_total     INTEGER,
+    load              REAL,
+    fan               INTEGER
+) STRICT;
+"""
+INSERT: Final = """
+INSERT OR REPLACE INTO samples (
+    at, boot, temperature, memory_available, memory_total,
+    storage_free, storage_total, load, fan
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+BUCKETS: Final = """
+SELECT (at - :since) / :width,
+    AVG(temperature), AVG(memory_available), AVG(memory_total),
+    AVG(storage_free), AVG(storage_total), AVG(load), AVG(fan)
+FROM samples WHERE at >= :since AND at < :until GROUP BY 1 ORDER BY 1
+"""
+GAPS: Final = """
+SELECT previous, at, previous_boot != boot FROM (
+    SELECT at, boot,
+        LAG(at) OVER (ORDER BY at) AS previous,
+        LAG(boot) OVER (ORDER BY at) AS previous_boot
+    FROM samples WHERE at >= :since AND at < :until
+) WHERE at - previous > :apart ORDER BY at
+"""
+USED: Final = (
+    "SELECT (page_count - freelist_count) * page_size "
+    "FROM pragma_page_count, pragma_freelist_count, pragma_page_size"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Readings:
+    temperature: float | None
+    memory: Usage | None
+    storage: Usage | None
+    load: float | None
+    fan: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Sample:
+    at: datetime
+    boot: str
+    readings: Readings
+
+
+@dataclass(frozen=True, slots=True)
+class Bucket:
+    start: datetime
+    temperature: float | None
+    memory_available: float | None
+    memory_total: float | None
+    storage_free: float | None
+    storage_total: float | None
+    load: float | None
+    fan: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    start: datetime
+    end: datetime
+    rebooted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class History:
+    buckets: list[Bucket] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+    last: datetime | None = None
+
+
+def path(profile: Profile) -> Path:
+    return layout(profile).state / FILENAME
+
+
+def epoch(moment: datetime) -> int:
+    return int(moment.timestamp())
+
+
+def moment(seconds: int) -> datetime:
+    return datetime.fromtimestamp(seconds, UTC)
+
+
+def row(sample: Sample) -> tuple[int | float | str | None, ...]:
+    readings = sample.readings
+    memory, storage = readings.memory, readings.storage
+    return (
+        epoch(sample.at),
+        sample.boot,
+        readings.temperature,
+        None if memory is None else memory.free,
+        None if memory is None else memory.total,
+        None if storage is None else storage.free,
+        None if storage is None else storage.total,
+        readings.load,
+        readings.fan,
+    )
+
+
+class Store:
+    def __init__(self, location: Path, ceiling: int = CEILING) -> None:
+        self._location = location
+        self._ceiling = ceiling
+
+    @contextmanager
+    def _writing(self) -> Iterator[sqlite3.Connection]:
+        self._location.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self._location)) as connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+            with connection:
+                connection.executescript(SCHEMA)
+                yield connection
+
+    def append(self, samples: Sequence[Sample]) -> None:
+        with self._writing() as connection:
+            connection.executemany(INSERT, [row(sample) for sample in samples])
+
+    def prune(self, now: datetime) -> int:
+        with self._writing() as connection:
+            before = connection.total_changes
+            connection.execute("DELETE FROM samples WHERE at < ?", (epoch(now - KEPT),))
+            while connection.execute(USED).fetchone()[0] > self._ceiling:
+                oldest = connection.execute("SELECT MIN(at) FROM samples").fetchone()[0]
+                if oldest is None:
+                    break
+                cutoff = oldest + int(DAY.total_seconds())
+                connection.execute("DELETE FROM samples WHERE at < ?", (cutoff,))
+            return connection.total_changes - before
+
+    def history(self, since: datetime, until: datetime, width: timedelta) -> History:
+        if not self._location.exists():
+            return History()
+        window = {
+            "since": epoch(since),
+            "until": epoch(until),
+            "width": int(width.total_seconds()),
+            "apart": int(2 * INTERVAL.total_seconds()),
+        }
+        uri = f"{self._location.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            buckets = connection.execute(BUCKETS, window).fetchall()
+            gaps = connection.execute(GAPS, window).fetchall()
+            last = connection.execute("SELECT MAX(at) FROM samples").fetchone()[0]
+        return History(
+            buckets=[Bucket(since + slot * width, *values) for slot, *values in buckets],
+            gaps=[Gap(moment(start), moment(end), bool(rebooted)) for start, end, rebooted in gaps],
+            last=None if last is None else moment(last),
+        )

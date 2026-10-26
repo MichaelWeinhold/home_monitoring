@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 from contextlib import suppress
 from dataclasses import dataclass
@@ -14,6 +15,8 @@ MEMINFO: Final = Path("/proc/meminfo")
 UPTIME: Final = Path("/proc/uptime")
 LOADAVG: Final = Path("/proc/loadavg")
 HWMON: Final = Path("/sys/class/hwmon")
+BOOT_ID: Final = Path("/proc/sys/kernel/random/boot_id")
+BOOT: Final = re.compile(r"[0-9a-f]{32}")
 VOLTAGE_SENSOR: Final = "rpi_volt"
 FAN_SENSOR: Final = "pwmfan"
 KIBIBYTE: Final = 1024
@@ -127,3 +130,10 @@ def undervoltage(profile: Profile, root: Path = HWMON) -> bool:
 def fan(profile: Profile, root: Path = HWMON) -> int:
     source = sensor(profile, FAN_SENSOR, root) / "fan1_input"
     return whole(source, read(profile, source), "a speed")
+
+
+def boot(profile: Profile, source: Path = BOOT_ID) -> str:
+    identity = read(profile, source).replace("-", "")
+    if BOOT.fullmatch(identity) is None:
+        raise CapabilityError(f"{source} held {identity!r} rather than a boot id")
+    return identity

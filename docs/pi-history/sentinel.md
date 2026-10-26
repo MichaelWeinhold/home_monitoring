@@ -190,3 +190,53 @@ D4 was implemented as intended rather than amended — no platform unit name car
 digit, so nothing else collides, and `user@1000.service` becomes `user@#.service`. The
 alert title still names the login that opened the window, which is the record the
 operator has to go and look at.
+
+## The watchdog's first demonstration
+
+**#449's last *Done when*, run on 2026-10-26 on `production` cf1fc8a**, the promotion of
+#465 under #477, after `scripts/pi_preflight.py` 7/7 shortly before the freeze, with all
+four long-running units `active/running restarts=0` since 14:13. The `restarts` switch on
+`/config/notifications` had been turned on by hand first, as the warning beside the box
+asks. systemd read the units as installed:
+
+| Unit | `WatchdogUSec` | `StartLimitIntervalUSec` | `StartLimitBurst` |
+|---|---|---|---|
+| `briefing-agent.service` | 3min | 5min | 5 |
+| `platform-ui.service` | 2min | 5min | 5 |
+| `platform-notifier.service` | 2min | 5min | 5 |
+| `platform-sentinel.service` | 2min | 5min | 5 |
+
+`platform-ui` was the unit frozen: its interval is the short one, and freezing it stops
+neither the sentinel that notices the restart nor the notifier that delivers it. The
+operator typed the freeze, since it is outside the allowlist:
+
+```bash
+sudo systemctl kill -s STOP --kill-whom=main platform-ui.service
+```
+
+| CET | What happened |
+|---|---|
+| 14:39:47 | `MainPID=13033`, `NRestarts=0`, started 14:13:46 |
+| 14:40:20 | `Sent signal SIGSTOP to main process 13033 (platform-ui) on client request.` |
+| 14:41:48 | `Watchdog timeout (limit 2min)!`, `Killing process 13033 (platform-ui) with signal SIGABRT.`, `Failed with result 'watchdog'.` |
+| 14:41:58 | `Scheduled restart job, restart counter is at 1.` — `RestartSec=10` |
+| 14:41:59 | pid 21131: `bus connected`, `platform ui ready`, `Started platform-ui.service` |
+| 14:42:18 | sentinel: `{"title": "platform-ui.service restarted on its own", "event": "a unit restarted on its own", "level": "warning"}` |
+
+One Telegram message arrived, confirmed by the operator, and the sentinel's journal held
+nothing further in the 75 seconds after it. All three parts hold: systemd
+killed a wedged unit inside its `WatchdogSec=`, `NRestarts` rose from 0 to 1, and the
+rise produced exactly one alert. It was `warning` and not `critical` because the unit was
+already running again at the sentinel's next 30-second read.
+
+⚠️ **The kill came 88 s after the freeze, not 120 s.** The interval runs from the last
+`WATCHDOG=1`, and `Keepalive` sends at most once per half interval, so a freeze lands
+between 60 s and 120 s before the kill.
+
+⚠️ **The freeze cannot come from a session.** The process belongs to `briefing`, so a bare
+`kill -STOP` from the operator's login is refused by the kernel, and the `systemctl kill`
+that works is in no allowlist. The session's attempt at 14:39:48 was refused, and that
+refusal is itself an alert-priority line: the sentinel published it as `the journal
+reported a fault` with the title `session-143.scope: michi : a password is required ; …
+COMMAND=/usr/bin/systemctl kill -s STOP --kill-whom=main platform-ui.service` — the kind of
+line that count found five of. → *The crit lines fifteen days of journal held*, above.

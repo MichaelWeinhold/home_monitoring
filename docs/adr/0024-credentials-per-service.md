@@ -1,6 +1,6 @@
-# 23. Each service gets its own user and only its own credentials, delivered by systemd and declared in the registry
+# 24. Each service gets its own user and only its own credentials, delivered by systemd and declared in the registry
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-26
 - **Issue:** #476
 - **Supersedes:** the *Secrets* section of `docs/SECURITY.md` as it stands — one `.env`, read by
@@ -215,17 +215,18 @@ this keeps them that way and says where they live.
 
 ## Follow-ups
 
-Filed under #476, which closes when the last of them closes. 2 waits for 1; 3 and 4 wait for 2.
+Filed under #476, which closes when the last of them closes. #497 waits for #496; #498 and
+#499 wait for #497.
 
-1. **Feat** — `home_platform.secrets` and `registry.Credential`: the production and development
+1. **Feat**, #496 — `home_platform.secrets` and `registry.Credential`: the production and development
    readers, the three loaders moved onto it, and the unit-file test (D2, D6).
-2. **Chore** — move the Pi to `/etc/credstore/`: `LoadCredential=` in the units, no
+2. **Chore**, #497 — move the Pi to `/etc/credstore/`: `LoadCredential=` in the units, no
    `EnvironmentFile=` or production `--env-file`, the non-secret keys into `config.toml`,
    `.env.example` reduced to the development form, `docs/MANUAL_STEPS.md` *Setting a credential*
    and the one-time migration, `docs/SECURITY.md` *Secrets* rewritten (D1, D3, D4, D8).
-3. **Feat** — one system user and state directory per unit: the units, `install.sh`, the sudoers
+3. **Feat**, #498 — one system user and state directory per unit: the units, `install.sh`, the sudoers
    allowlist, the preflight and `layout(profile)` (D5).
-4. **Feat** — the per-unit credential detail in the platform UI (D7).
+4. **Feat**, #499 — the per-unit credential detail in the platform UI (D7).
 
 ## Consequences
 

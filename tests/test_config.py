@@ -10,6 +10,7 @@ from briefing_agent.config import (
 )
 from home_platform.bus.contracts import Quantity
 from home_platform.llm.settings import HOSTED, family
+from home_platform.profile import Profile
 
 READINGS = (
     "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
@@ -91,11 +92,11 @@ def test_byte_order_mark_is_tolerated(tmp_path: Path) -> None:
 def test_secrets_are_read_from_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nANTHROPIC_API_KEY=\n",
+        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nAGENT_ANTHROPIC_API_KEY=\n",
         encoding="utf-8",
     )
 
-    secrets = load_secrets(env_file)
+    secrets = load_secrets(Profile.DEVELOPMENT, env_file)
 
     assert secrets.telegram_bot_token == "123:abc"
     assert secrets.telegram_chat_id == 4711
@@ -106,11 +107,11 @@ def test_secrets_are_read_from_env_file(tmp_path: Path) -> None:
 def test_a_leftover_ollama_host_is_ignored(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nOLLAMA_HOST=http://localhost:11434\n",
+        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nOLLAMA_HOST=http://localhost:11434\n",
         encoding="utf-8",
     )
 
-    assert load_secrets(env_file).telegram_chat_id == 4711
+    assert load_secrets(Profile.DEVELOPMENT, env_file).telegram_chat_id == 4711
 
 
 def test_the_example_config_names_only_served_providers(example_config_path: Path) -> None:
@@ -123,18 +124,18 @@ def test_the_example_config_names_only_served_providers(example_config_path: Pat
 
 def test_blank_token_is_rejected(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("TELEGRAM_BOT_TOKEN=\nTELEGRAM_CHAT_ID=4711\n", encoding="utf-8")
+    env_file.write_text("AGENT_TELEGRAM_BOT_TOKEN=\nTELEGRAM_CHAT_ID=4711\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="telegram_bot_token"):
-        load_secrets(env_file)
+        load_secrets(Profile.DEVELOPMENT, env_file)
 
 
 def test_non_numeric_chat_id_is_rejected(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=me\n", encoding="utf-8")
+    env_file.write_text("AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=me\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="telegram_chat_id"):
-        load_secrets(env_file)
+        load_secrets(Profile.DEVELOPMENT, env_file)
 
 
 def test_the_readings_source_names_quantities_rather_than_topics(example_config_path: Path) -> None:

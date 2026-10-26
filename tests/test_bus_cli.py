@@ -7,8 +7,8 @@ from home_platform.bus.mqtt import Attempt, Reach
 from home_platform.bus.settings import BrokerSettings
 from home_platform.profile import ENV_KEY
 
-KEYS = ("MQTT_HOST", "MQTT_PORT", "MQTT_USERNAME", "MQTT_PASSWORD")
-CREDENTIAL = "MQTT_USERNAME=platform\nMQTT_PASSWORD=hunter2\n"
+KEYS = ("MQTT_HOST", "MQTT_PORT", "PLATFORM_MQTT_USERNAME", "PLATFORM_MQTT_PASSWORD")
+CREDENTIAL = "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=hunter2\n"
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_the_password_is_never_printed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MQTT_USERNAME=platform\nMQTT_PASSWORD=hunter2\n", encoding="utf-8")
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
     assert run(monkeypatch, env_file) == 0
     printed = capsys.readouterr().out
     assert "platform" in printed
@@ -65,9 +65,9 @@ def test_half_a_credential_exits_non_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MQTT_USERNAME=platform\n", encoding="utf-8")
+    env_file.write_text("PLATFORM_MQTT_USERNAME=platform\n", encoding="utf-8")
     assert run(monkeypatch, env_file) == 2
-    assert "MQTT_PASSWORD" in capsys.readouterr().err
+    assert "mqtt-password" in capsys.readouterr().err
 
 
 def test_a_password_without_a_username_is_refused_without_printing_it(
@@ -77,10 +77,10 @@ def test_a_password_without_a_username_is_refused_without_printing_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MQTT_PASSWORD=hunter2\n", encoding="utf-8")
+    env_file.write_text("PLATFORM_MQTT_PASSWORD=hunter2\n", encoding="utf-8")
     assert run(monkeypatch, env_file) == 2
     complaint = capsys.readouterr().err
-    assert "MQTT_USERNAME" in complaint
+    assert "mqtt-username" in complaint
     assert "hunter2" not in complaint
 
 

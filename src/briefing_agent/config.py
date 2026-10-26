@@ -1,10 +1,8 @@
-import os
 import tomllib
 from datetime import time
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from dotenv import dotenv_values
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -17,6 +15,12 @@ from pydantic import (
 from home_platform.bus.contracts import NumericQuantity
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
+from home_platform.registry import BY_NAME
+from home_platform.secrets import SecretsError, credentials, environment
+
+UNIT: Final = "briefing-agent.service"
+ENV_KEYS: Final = {"TELEGRAM_CHAT_ID": "telegram_chat_id", "MS_TENANT_ID": "ms_tenant_id"}
+CREDENTIALS: Final = tuple(credential.name for credential in BY_NAME[UNIT].credentials)
 
 
 class ConfigError(RuntimeError):
@@ -192,17 +196,15 @@ def load_config(path: Path) -> Config:
         raise ConfigError(_describe(error, str(path))) from error
 
 
-def load_secrets(env_file: Path | None = None) -> Secrets:
-    names = {name.upper(): name for name in Secrets.model_fields}
-    values: dict[str, str] = {}
-    if env_file is not None and env_file.is_file():
-        for key, value in dotenv_values(env_file).items():
-            if key in names and value is not None:
-                values[names[key]] = value
-    for key, value in os.environ.items():
-        if key in names:
-            values[names[key]] = value
+def load_secrets(profile: Profile, env_file: Path | None = None) -> Secrets:
+    found = environment(env_file)
+    values = {name: found[key] for key, name in ENV_KEYS.items() if key in found}
+    try:
+        granted = credentials(UNIT, CREDENTIALS, profile, env_file)
+    except SecretsError as error:
+        raise ConfigError(str(error)) from error
+    values.update({key.replace("-", "_"): value for key, value in granted.items()})
     try:
         return Secrets.model_validate(values)
     except ValidationError as error:
-        raise ConfigError(_describe(error, str(env_file or "environment"))) from error
+        raise ConfigError(_describe(error, "the agent's secrets")) from error

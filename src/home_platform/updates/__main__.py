@@ -12,7 +12,7 @@ from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import run_until_complete
 from home_platform.updates.reader import EEPROM, QUERY, UPGRADABLE, Paths, Shell
 from home_platform.updates.service import UpdatesService
-from home_platform.updates.state import SERVICE, STALE_AFTER
+from home_platform.updates.state import SERVICE, STALE_AFTER, UNIT
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,7 +68,7 @@ def main() -> int:
     configure_logging(profile, arguments.log_level)
     paths = Paths()
     try:
-        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
+        broker = broker_settings(SERVICE, profile, UNIT, Path(arguments.env_file))
     except BusError as error:
         print(error, file=sys.stderr)
         return 2

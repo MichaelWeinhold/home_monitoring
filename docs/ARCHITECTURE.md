@@ -56,7 +56,7 @@ one.
 |---|---|---|---|
 | `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
+| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
@@ -178,6 +178,11 @@ LLMRouter.complete(task="draft", instructions, material, schema)
 Budgets are per provider per local day, expressed as either euros or request
 count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
 million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
+
+A self-hosted model is a named `[llm.endpoint.<name>]` with a `base_url` and a
+`timeout_seconds`, and a route entry `<name>:<model>`. `SelfHostedProvider` speaks
+`/v1/chat/completions`, which `llama-server` and Ollama both serve, so a model on this
+Pi and one on another host over the tailnet differ by the URL alone. → ADR 0020, D5.
 
 Rough daily volume at ~60 mails: triage ~90k input tokens, extraction and drafting
 ~25k combined. On Haiku-for-triage plus Sonnet-for-drafting that is a few cents a

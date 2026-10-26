@@ -138,6 +138,14 @@ providers = ["anthropic:claude-haiku-4-5"]
 [llm.terms]
 "gemini" = "paid"
 
+# A self-hosted model: any server speaking /v1/chat/completions with a JSON
+# schema. The name is yours and becomes the route prefix ("pi:qwen3:1.7b"),
+# the budget key and the breaker key; it may not be "anthropic" or "gemini".
+# A remote host is an outbound call over the tailnet. ADR 0020, D5 and D6.
+# [llm.endpoint.pi]
+# base_url = "http://localhost:8080/v1"
+# timeout_seconds = 120
+
 # ── Reply drafting ──────────────────────────────────────────
 
 [drafts]

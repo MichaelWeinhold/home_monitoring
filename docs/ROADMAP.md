@@ -48,7 +48,7 @@ The daily message, no writes anywhere.
 - `GoogleCalendarSource`
 - `GmailSource` with `historyId` incremental sync
 - Rules-based triage (allow/blocklists, `List-Unsubscribe`)
-- `LLMProvider` + router + budget counters; Anthropic and Ollama adapters
+- `LLMProvider` + router + budget counters; Anthropic and self-hosted adapters
 - LLM triage scoring
 - Compose and deliver the 06:45 Telegram briefing
 

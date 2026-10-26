@@ -197,14 +197,21 @@ to an executed side effect that does not pass through Python you wrote.
 
 ## Storage
 
-SQLite, WAL mode, `synchronous=NORMAL`. The file is
-`layout(profile).state / "state.db"` — `/var/lib/briefing-agent/state.db` in
-production, and a directory under your own user account in development, since the dev
-machines are Windows and macOS where `/var` is either wrong or unwritable. An explicit
-`state_db` in `config.toml` overrides both. See the profile section of the README.
+SQLite, WAL mode, `synchronous=NORMAL`. Three files sit side by side in
+`layout(profile).state` — `/var/lib/briefing-agent/` in production, and a directory under
+your own user account in development, since the dev machines are Windows and macOS where
+`/var` is either wrong or unwritable. See the profile section of the README.
 
-State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
-therefore volatile. In production nothing is written there either: every unit renders
+| File | Whose | What |
+|---|---|---|
+| `state.db` | the briefing agent | the tables below; an explicit `state_db` in `config.toml` overrides its path |
+| `platform-audit.db` | the platform | `home_platform.audit`, the append-only record of UI requests and their outcomes |
+| `metrics.db` | the platform | `home_platform.metrics`, the host's health a minute at a time, kept 90 days (ADR 0021, D1; built under #459) |
+
+State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
+platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
+`journal-archive.service` keeps its history under `/var/lib/home-platform-journal/` (ADR
+0011; `docs/pi-history/journald.md`). In production every unit renders
 structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
 production logs are read (ADR 0001, D9). Each production line is prefixed `<N>` with the
 syslog priority of its structlog level, because systemd takes a captured stream's priority
@@ -213,10 +220,15 @@ favour of it. Without it `journalctl -p` and the UI's level filter see nothing b
 (#254). Development logs render to the console, unprefixed, and are not written to a file
 at all.
 
-Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
-`waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
+Tables in `state.db`: `signals` (metadata and dedup keys, not full bodies), `tasks`,
+`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`,
+`audit_log`.
 
-Write volume is a few hundred small rows a day — negligible for SD card wear.
+Write volume is measured, not guessed (ADR 0021, *Context*). `state.db` takes a few hundred
+small rows a day. `metrics.db` takes 1,440, committed fifteen to a transaction — 96 commits
+and about 1.5 MB a day at the filesystem (ADR 0021, D4). The card already takes about
+310 MB a day with nothing happening, so the platform's share is half a percent of a quiet
+day and negligible for SD card wear.
 
 ## Deployment
 

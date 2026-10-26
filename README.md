@@ -60,7 +60,7 @@ weather, and service health all normalise to one type behind one
 class plus a config entry, not a redesign.
 
 **The LLM is swappable and never holds a tool.** A provider-agnostic `LLMProvider`
-port fronts Anthropic, Gemini, and a local Ollama model. A router picks per task
+port fronts Anthropic, Gemini, and a self-hosted model on any host. A router picks per task
 class, tracks daily usage, and falls through to the next provider on quota
 exhaustion or error. The model only ever returns structured JSON; the code decides
 what to do with it.

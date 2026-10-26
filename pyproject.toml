@@ -64,9 +64,11 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 "src/home_platform/journal/archive.py" = ["S603", "S607"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
 "scripts/check_pr_closes.py" = ["S603", "S607"]
+"scripts/next_issue.py" = ["S603", "S607"]
 "scripts/prompt_audit.py" = ["S603", "S607"]
 ".claude/hooks/*.py" = ["S603", "S607"]
 "tests/test_git_commit_guard.py" = ["S603", "S607"]
+"tests/test_next_issue.py" = ["S603", "S607"]
 # S108 is the assertion that install.sh stages nothing in /tmp, not a use of it.
 "tests/test_install_script.py" = ["S108", "S603", "S607"]
 # The staging path assertions name /tmp in order to refuse it: the sudoers allowlist

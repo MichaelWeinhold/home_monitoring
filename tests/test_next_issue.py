@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from check_issue_umbrellas import AuditError
 from next_issue import (
     CLAIMS,
     Claims,
@@ -277,6 +278,20 @@ def test_release_drops_a_claim(
     monkeypatch.chdir(first)
     Claims(second).take(5, "session-b", AT)
     assert main(["next_issue.py", "--release", "5"], listing([issue(5)])) == 0
+    assert 5 not in Claims(second).held()
+
+
+def test_release_drops_a_claim_without_calling_github(
+    worktrees: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = worktrees
+    monkeypatch.chdir(first)
+    Claims(second).take(5, "session-b", AT)
+
+    def offline(_: Path, kind: str) -> object:
+        raise AuditError(f"gh {kind} list: could not connect")
+
+    assert main(["next_issue.py", "--release", "5"], offline) == 0
     assert 5 not in Claims(second).held()
 
 

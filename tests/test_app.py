@@ -149,3 +149,22 @@ async def test_a_failing_poll_keeps_the_exception_message(
 
     assert errors
     assert all("telegram unreachable" in error for error in errors)
+
+
+@pytest.mark.parametrize("broken", [False, True])
+async def test_every_finished_poll_proves_the_agent_alive(
+    config: Config, connection: sqlite3.Connection, broken: bool
+) -> None:
+    conversation = BrokenConversation([]) if broken else FakeConversation([])
+    application = Application(config, conversation, connection, error_backoff=0.0)
+    stop = asyncio.Event()
+    beats: list[int] = []
+
+    def alive() -> None:
+        beats.append(conversation.polls)
+        if len(beats) == 3:
+            stop.set()
+
+    await application.run(stop, alive)
+
+    assert beats == [1, 2, 3]

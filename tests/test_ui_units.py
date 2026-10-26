@@ -6,45 +6,11 @@ from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
+from home_platform.systemd import Observed
 from home_platform.ui.monitor import duration
-from home_platform.ui.units import (
-    PROPERTIES,
-    Observed,
-    Reading,
-    Systemctl,
-    arguments,
-    parse,
-    reading,
-    rows,
-)
+from home_platform.ui.units import Reading, Systemctl, reading, rows
 
 AT = datetime(2026, 10, 9, 9, 52, tzinfo=UTC)
-OUTPUT = """NRestarts=0
-ExecMainStartTimestampMonotonic=400000000
-Id=briefing-agent.service
-LoadState=loaded
-ActiveState=active
-SubState=running
-
-Id=pi-sleep.timer
-LoadState=loaded
-ActiveState=active
-SubState=waiting
-
-NRestarts=0
-ExecMainStartTimestampMonotonic=0
-Id=mosquitto.service
-LoadState=not-found
-ActiveState=inactive
-SubState=dead
-
-NRestarts=4
-ExecMainStartTimestampMonotonic=990000000
-Id=platform-ui.service
-LoadState=loaded
-ActiveState=activating
-SubState=auto-restart
-"""
 
 
 def seen(active: str = "active", sub: str = "running", load: str = "loaded") -> Observed:
@@ -57,41 +23,6 @@ def online(service: str, state: ServiceState = ServiceState.ONLINE) -> SystemSta
 
 AGENT = UNITS[0]
 UI = UNITS[1]
-
-
-def test_systemctl_is_asked_for_the_named_properties_of_every_registered_unit() -> None:
-    argv = arguments()
-
-    assert argv[:3] == ["systemctl", "show", "--no-pager"]
-    assert argv[3] == f"--property={','.join(PROPERTIES)}"
-    assert argv[4:] == [unit.name for unit in UNITS]
-
-
-def test_only_state_is_asked_for_and_never_the_wall_clock_start() -> None:
-    assert set(PROPERTIES) == {
-        "Id",
-        "LoadState",
-        "ActiveState",
-        "SubState",
-        "NRestarts",
-        "ExecMainStartTimestampMonotonic",
-    }
-
-
-def test_each_block_is_read_by_its_id_and_uptime_comes_from_the_monotonic_clock() -> None:
-    observed = parse(OUTPUT, now=1000.0)
-
-    assert observed["briefing-agent.service"] == Observed(
-        "loaded", "active", "running", 0, timedelta(seconds=600)
-    )
-    assert observed["pi-sleep.timer"] == Observed("loaded", "active", "waiting", None, None)
-    assert observed["mosquitto.service"].uptime is None
-    assert observed["platform-ui.service"].restarts == 4
-    assert observed["platform-ui.service"].uptime is None
-
-
-def test_a_block_without_an_id_is_dropped() -> None:
-    assert parse("LoadState=loaded\nActiveState=active\n", now=0.0) == {}
 
 
 @pytest.mark.parametrize(

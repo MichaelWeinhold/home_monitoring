@@ -1,4 +1,5 @@
 import asyncio
+import os
 import platform
 import socket
 import tempfile
@@ -12,7 +13,15 @@ from starlette.applications import Starlette
 
 from briefing_agent.__main__ import answered
 from briefing_agent.adapters.telegram import TelegramClient
-from home_platform.readiness import VARIABLE, address, ready
+from home_platform.readiness import (
+    VARIABLE,
+    WATCHDOG,
+    WATCHDOG_PID,
+    Keepalive,
+    address,
+    ready,
+    watchdog,
+)
 from home_platform.ui.server import Server
 
 POSIX_ONLY = pytest.mark.skipif(platform.system() == "Windows", reason="AF_UNIX datagrams")
@@ -95,3 +104,71 @@ async def test_an_unreachable_telegram_is_named_by_the_error_type_only() -> None
         raise httpx.ConnectError("no route to https://telegram.test/bottoken/getMe")
 
     assert await answered(client(unreachable)) == "ConnectError"
+
+
+def test_without_a_watchdog_there_is_no_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(WATCHDOG, raising=False)
+
+    assert watchdog() is None
+
+
+@pytest.mark.parametrize("value", ["0", "", "soon", "-5"])
+def test_a_watchdog_value_that_is_not_a_positive_count_is_no_interval(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv(WATCHDOG, value)
+
+    assert watchdog() is None
+
+
+def test_the_interval_is_read_from_watchdog_usec_in_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(WATCHDOG, "120000000")
+    monkeypatch.setenv(WATCHDOG_PID, str(os.getpid()))
+
+    assert watchdog() == 120.0
+
+
+def test_a_watchdog_meant_for_another_process_is_not_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(WATCHDOG, "120000000")
+    monkeypatch.setenv(WATCHDOG_PID, str(os.getpid() + 1))
+
+    assert watchdog() is None
+
+
+def test_without_a_watchdog_a_beat_sends_nothing(listener: socket.socket) -> None:
+    assert Keepalive(limit=None).beat() is False
+
+
+@POSIX_ONLY
+def test_a_beat_is_sent_at_most_once_per_half_interval(listener: socket.socket) -> None:
+    now = [100.0]
+    keepalive = Keepalive(limit=10.0, clock=lambda: now[0])
+
+    sent = [keepalive.beat()]
+    now[0] = 104.9
+    sent.append(keepalive.beat())
+    now[0] = 105.0
+    sent.append(keepalive.beat())
+
+    assert sent == [True, False, True]
+    assert listener.recv(64) == b"WATCHDOG=1"
+    assert listener.recv(64) == b"WATCHDOG=1"
+
+
+async def test_the_ui_beats_from_the_server_tick() -> None:
+    beats: list[bool] = []
+
+    class Counted(Keepalive):
+        def beat(self) -> bool:
+            beats.append(True)
+            return True
+
+    server = Server(uvicorn.Config(Starlette(), log_config=None), Counted(limit=1.0))
+    await server.on_tick(0)
+    await server.on_tick(1)
+
+    assert len(beats) == 2

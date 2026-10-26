@@ -935,6 +935,16 @@ same line inside fifteen minutes is collapsed and **logs nothing**, so confirm i
       `journalctl -u platform-sentinel.service` for `the notification rules changed, so the
       watch restarts` within half a minute.
 
+⚠️ **A `notification-rules.json` saved before #449 lists only `log_level`, so the
+`restarts` switch reads off after the promotion that carries it.** A list of switched-on
+rules cannot tell "off" from "not yet existing". Turn it on once on `/config/notifications`.
+
+- [ ] **Demonstrate the watchdog once, after the promotion that carries #449.** Freeze a
+      long-running unit with `kill -STOP` on its main PID, and watch systemd log
+      `Watchdog timeout` and restart it within its `WatchdogSec=`. Then confirm `NRestarts`
+      rose by one and exactly one `… restarted on its own` message arrived. Record it under
+      `docs/pi-history/`.
+
 → `docs/pi-history/sentinel.md` for the record.
 
 ## Before every promotion to `production`

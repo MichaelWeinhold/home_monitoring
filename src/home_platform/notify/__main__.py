@@ -3,6 +3,7 @@ import asyncio
 import sys
 from contextlib import suppress
 from pathlib import Path
+from typing import Final, Protocol
 
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
@@ -16,8 +17,10 @@ from home_platform.notify.settings import SERVICE, NotifierSettings, notifier_se
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.readiness import ready
+from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
+
+TICK: Final = 5.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,6 +43,21 @@ def check_config(profile: Profile, broker: BrokerSettings, settings: NotifierSet
     return 0
 
 
+class Looping(Protocol):
+    @property
+    def running(self) -> bool: ...
+
+
+async def watched(bus: Looping, stop: asyncio.Event, keepalive: Keepalive) -> bool:
+    while not stop.is_set():
+        if not bus.running:
+            return False
+        keepalive.beat()
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), TICK)
+    return True
+
+
 async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
     log = get_logger("home_platform.notify")
     bus = MqttBus(broker, offline_will(SERVICE))
@@ -59,7 +77,9 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
             return 1
         await NotifierService(bus, sender).start()
         ready()
-        await stop.wait()
+        if not await watched(bus, stop, Keepalive()):
+            log.error("the bus loop ended, so the notifier stops for systemd to restart it")
+            return 1
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

@@ -12,9 +12,11 @@ from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
 from home_platform.journal.records import Entry, JournalError, Priority
 from home_platform.notify.rules import FILENAME as RULES
+from home_platform.notify.rules import RULES as SWITCHES
 from home_platform.notify.rules import Rule, Rules, loaded
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
+from home_platform.systemd import Observed
 from home_platform.ui.app import SECTIONS, build_app
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
@@ -23,7 +25,6 @@ from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Observed
 
 ME = {HEADER: "michi@example.com"}
 NOT_A_LEVEL = "whenever it feels like it"
@@ -231,7 +232,7 @@ def test_a_write_without_an_identity_does_not_exist(tmp_path: Path) -> None:
 def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
     form = notify_form(client(place(tmp_path)).get("/config/notifications").text)
 
-    assert form.count("disabled") == 2
+    assert form.count("disabled") == 1 + len(SWITCHES)
     assert '<button type="submit">' not in form
     assert "Open through the tailnet" in form
 

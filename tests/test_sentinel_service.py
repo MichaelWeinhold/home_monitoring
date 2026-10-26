@@ -1,7 +1,7 @@
 import asyncio
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,10 +16,13 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import Rule, Rules
 from home_platform.notify.rules import write as write_rules
 from home_platform.profile import Profile
+from home_platform.readiness import Keepalive
 from home_platform.sentinel import service as sentinel
+from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel
 from home_platform.sentinel.state import FILENAME as CURSOR
 from home_platform.sentinel.state import resumed, write
+from home_platform.systemd import Observed, UnitError
 
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
 BOOT = "4bfd46c972254952940e0caecfefcba2"
@@ -68,12 +71,30 @@ def fake_journalctl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: list
     return seen
 
 
-def build(tmp_path: Path, bus: MemoryBus) -> Sentinel:
+class FakeUnits:
+    def __init__(self, *readings: dict[str, Observed] | Exception) -> None:
+        self.readings = list(readings)
+        self.asked: list[list[str]] = []
+
+    async def __call__(self, profile: Profile, names: Iterable[str]) -> dict[str, Observed]:
+        self.asked.append(list(names))
+        reading = self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+        if isinstance(reading, Exception):
+            raise reading
+        return reading
+
+
+def restarted(count: int) -> dict[str, Observed]:
+    return {"briefing-agent.service": Observed("loaded", "active", "running", count, None)}
+
+
+def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sentinel:
     return Sentinel(
         bus=bus,
         profile=Profile.PRODUCTION,
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
+        units=FakeUnits({}) if units is None else units,
         clock=lambda: NOON,
         interval=0.05,
     )
@@ -286,3 +307,69 @@ def test_delivery_is_the_one_topic_the_notifier_already_carries() -> None:
 
     assert Delivery("home/notify/telegram", b"", False).path == "home/notify/telegram"
     assert bus.delivered == []
+
+
+async def test_a_unit_restarting_on_its_own_becomes_one_notification(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    units = FakeUnits(restarted(0), restarted(1), restarted(2))
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+
+    assert await drive(service, lambda: len(units.asked) > 4)
+
+    assert [sent.title for sent in notifications(bus)] == [
+        "briefing-agent.service restarted on its own"
+    ]
+    assert units.asked[0] == list(WATCHED)
+
+
+async def test_no_restart_is_sent_while_its_rule_is_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    units = FakeUnits(restarted(1))
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(Rule.LOG_LEVEL,)))
+
+    await drive(service, lambda: len(units.asked) > 2)
+
+    assert notifications(bus) == []
+
+
+async def test_unreadable_restart_counts_do_not_stop_the_journal_watch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus, FakeUnits(UnitError("systemctl exited with 1")))
+
+    assert await drive(service, lambda: bool(notifications(bus)))
+
+    assert ServiceState.DEGRADED not in {status.state for status in statuses(bus)}
+
+
+async def test_the_sentinel_beats_from_its_tick(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    beats: list[bool] = []
+
+    class Counted(Keepalive):
+        def beat(self) -> bool:
+            beats.append(True)
+            return True
+
+    service = build(tmp_path, MemoryBus())
+    service.keepalive = Counted(limit=1.0)
+
+    assert await drive(service, lambda: len(beats) > 2)
+
+
+def test_restarts_have_their_own_switch_beside_the_log_level() -> None:
+    assert Rules().permits(Rule.RESTARTS)
+    assert Rule.RESTARTS.label

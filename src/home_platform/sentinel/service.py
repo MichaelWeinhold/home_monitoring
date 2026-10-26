@@ -17,11 +17,14 @@ from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.journal.follow import following
 from home_platform.journal.records import Entry, JournalError
 from home_platform.logging import get_logger
-from home_platform.notify.rules import Rules, loaded
+from home_platform.notify.rules import Rule, Rules, loaded
 from home_platform.presence import announce
 from home_platform.profile import Profile
+from home_platform.readiness import Keepalive
+from home_platform.sentinel.restarts import WATCHED, Restarts, Units
 from home_platform.sentinel.state import ResumeError, booted, resumed, write
 from home_platform.sentinel.watch import SERVICE, Levels, Watcher
+from home_platform.systemd import UnitError, show
 
 INTERVAL: Final = 30.0
 
@@ -45,14 +48,19 @@ class Sentinel:
     rules: Path
     resume: Path
     watcher: Watcher = field(default_factory=Watcher)
+    restarts: Restarts = field(default_factory=Restarts)
+    keepalive: Keepalive = field(default_factory=Keepalive)
+    units: Units = show
     clock: Callable[[], datetime] = now_utc
     interval: float = INTERVAL
+    checked: datetime | None = None
 
     async def run(self, stop: asyncio.Event, started: Callable[[], None] = lambda: None) -> None:
         require(Capability.SYSTEMD, self.profile)
         boot = booted()
         while not stop.is_set():
             current = loaded(self.rules)
+            await self._tick(current)
             await self._announce(ServiceState.ONLINE, detail_of(current))
             try:
                 await self._watch(current, boot, stop, started)
@@ -81,6 +89,7 @@ class Sentinel:
                 for record in batch:
                     await self._record(record, current)
                 await self._publish(self.watcher.due(self.clock()))
+                await self._tick(current)
                 if loaded(self.rules) != current:
                     log.info("the notification rules changed, so the watch restarts")
                     return
@@ -109,6 +118,23 @@ class Sentinel:
             return await asyncio.wait_for(batches.get(), self.interval)
         except TimeoutError:
             return []
+
+    async def _tick(self, current: Rules) -> None:
+        self.keepalive.beat()
+        now = self.clock()
+        if self.checked is not None and (now - self.checked).total_seconds() < self.interval:
+            return
+        self.checked = now
+        try:
+            observed = await self.units(self.profile, WATCHED)
+        except (UnitError, CapabilityError) as error:
+            log.error("the unit restart counts could not be read", reason=str(error))
+            return
+        for message in self.restarts.observe(observed, now):
+            log.warning("a unit restarted on its own", title=message.title)
+            if current.permits(Rule.RESTARTS):
+                for sent in self.watcher.send(message, now):
+                    await self.bus.publish(telegram_notification(), sent)
 
     async def _record(self, record: Entry, current: Rules) -> None:
         if current.notifies(record.priority):

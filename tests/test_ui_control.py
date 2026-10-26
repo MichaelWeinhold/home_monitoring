@@ -12,6 +12,7 @@ from home_platform.journal.records import Entry, JournalError
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.profile import Profile
 from home_platform.registry import UNITS, Unit
+from home_platform.systemd import Observed
 from home_platform.ui.app import build_app
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.identity import HEADER
@@ -20,7 +21,7 @@ from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import SELF, Observed, command
+from home_platform.ui.units import SELF, command
 
 ME = "michi@example.com"
 FORM = "application/x-www-form-urlencoded"

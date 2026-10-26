@@ -1,8 +1,13 @@
 import os
 import socket
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Final
 
 VARIABLE: Final = "NOTIFY_SOCKET"
+WATCHDOG: Final = "WATCHDOG_USEC"
+WATCHDOG_PID: Final = "WATCHDOG_PID"
 
 
 def address(value: str) -> str:
@@ -21,3 +26,33 @@ def notify(state: str) -> bool:
 
 def ready() -> bool:
     return notify("READY=1")
+
+
+def watchdog() -> float | None:
+    microseconds = os.environ.get(WATCHDOG, "")
+    owner = os.environ.get(WATCHDOG_PID)
+    if not microseconds.isdecimal() or int(microseconds) == 0:
+        return None
+    if owner is not None and owner != str(os.getpid()):
+        return None
+    return int(microseconds) / 1_000_000
+
+
+def alive() -> bool:
+    return notify("WATCHDOG=1")
+
+
+@dataclass(slots=True)
+class Keepalive:
+    limit: float | None = field(default_factory=watchdog)
+    clock: Callable[[], float] = time.monotonic
+    last: float | None = None
+
+    def beat(self) -> bool:
+        if self.limit is None:
+            return False
+        now = self.clock()
+        if self.last is not None and now - self.last < self.limit / 2:
+            return False
+        self.last = now
+        return alive()

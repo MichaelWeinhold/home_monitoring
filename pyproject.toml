@@ -38,6 +38,9 @@ dev = [
     "mypy>=2.3",
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
+    "pytest-randomly>=5.0.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.16.5",
 ]
 
@@ -100,3 +103,5 @@ pythonpath = ["scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["error"]
+addopts = "-n auto --dist worksteal --durations=10"
+timeout = 5

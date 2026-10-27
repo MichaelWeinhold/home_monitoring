@@ -14,6 +14,7 @@ from home_platform.profile import Profile
 from home_platform.registry import UNITS, Unit
 from home_platform.systemd import Observed
 from home_platform.ui.app import build_app
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
@@ -205,6 +206,7 @@ def page(tmp_path: Path, units: Units) -> TestClient:
         controller(tmp_path, units),
         Monitor(Profile.DEVELOPMENT),
         Notifications(tmp_path / RULES),
+        Boots(Profile.DEVELOPMENT),
     )
     return TestClient(app, follow_redirects=False)
 

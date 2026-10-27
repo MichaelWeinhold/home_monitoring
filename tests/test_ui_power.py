@@ -16,6 +16,7 @@ from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Schedule, Weekday, Window, loaded
 from home_platform.systemd import Observed
 from home_platform.ui.app import build_app
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
@@ -91,6 +92,7 @@ def client(place: Power) -> TestClient:
             control(place),
             Monitor(Profile.DEVELOPMENT),
             Notifications(place.state.parent / RULES),
+            Boots(Profile.DEVELOPMENT),
         ),
         follow_redirects=False,
     )

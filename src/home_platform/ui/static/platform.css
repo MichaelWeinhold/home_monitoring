@@ -390,6 +390,37 @@ main h1 {
   color: var(--pico-muted-color);
 }
 
+.boots {
+  margin-bottom: 1rem;
+}
+
+.boots h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.boots-scroll {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.boots table {
+  margin: 0;
+  font-size: 0.85em;
+}
+
+.boots th,
+.boots td {
+  padding: 0.25rem 0.5rem;
+  white-space: nowrap;
+}
+
+.boots .why {
+  white-space: normal;
+  min-width: 12rem;
+  color: var(--pico-muted-color);
+}
+
 .units {
   margin-top: 1.5rem;
 }

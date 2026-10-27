@@ -31,14 +31,14 @@ from `main`.
    | Exit | Meaning | Then |
    |---|---|---|
    | `0` | the audit ran, read-only (`--tools` and `--strict-mcp-config`) | take a proposal as its own issue and branch |
-   | `3` | it could not run — `claude` absent, too old, `claude-api` disabled, or an answer under ten lines | put the sentence it names in the promotion PR |
+   | `3` | it could not run — `claude` absent, too old, an answer under ten lines, or the bundled `claude-api` skill off: `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` set, or `disableBundledSkills` true in `.claude/settings.json` or `.claude/settings.local.json`, which the script reads here and under `~/.claude/` | put the sentence it names in the promotion PR |
    | `1` | `claude -p` itself failed | fix the tool; the step is not ticked |
 
-   It reads `CLAUDE.md`, `AGENTS.md` and their imports, `.claude/rules/`,
+   The audit reads `CLAUDE.md`, `AGENTS.md` and their imports, `.claude/rules/`,
    `.claude/skills/*/SKILL.md`, and any commands, agent definitions and output styles. It
-   never reads `docs/` or `.claude/settings.json`, so `docs/MANUAL_STEPS.md` stays step
-   2's job. A finding from a laptop's `~/.claude/` belongs to that laptop, not to a PR
-   here. → `.claude/rules/pipeline.md`, *What is deliberately not checked*.
+   never reads `docs/`, so `docs/MANUAL_STEPS.md` stays step 2's job. A finding from a
+   laptop's `~/.claude/` belongs to that laptop, not to a PR here.
+   → `.claude/rules/pipeline.md`, *What is deliberately not checked*.
 
 ## The promotion
 

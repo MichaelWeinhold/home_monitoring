@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import httpx
+from structlog.testing import capture_logs
 
 from home_platform.bus.contracts import (
     Notification,
@@ -70,7 +71,10 @@ async def test_a_failing_send_does_not_reach_the_publisher() -> None:
 
     bus = MemoryBus()
     await NotifierService(bus, sender(handler)).start()
-    await BusNotifier(bus).notify(alert())
+    with capture_logs() as logs:
+        await BusNotifier(bus).notify(alert())
+
+    assert [entry["event"] for entry in logs] == ["the alert could not be delivered"]
 
 
 async def test_the_publisher_never_chooses_the_destination() -> None:

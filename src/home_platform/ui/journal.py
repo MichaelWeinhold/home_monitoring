@@ -1,5 +1,6 @@
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Annotated, Final, Protocol, Self
@@ -15,6 +16,7 @@ from home_platform.journal.records import (
     Entry,
     JournalError,
     Priority,
+    boot,
     cursor,
     entry,
     severity,
@@ -22,6 +24,7 @@ from home_platform.journal.records import (
 from home_platform.profile import Profile, layout
 
 PAGE: Final = 200
+LOOKBEHIND: Final = PAGE + 1
 SEARCH: Final = 64
 AROUND: Final = timedelta(minutes=2)
 MINUTE: Final = timedelta(minutes=1)
@@ -194,6 +197,28 @@ class Around(BaseModel):
         return Filter.around(self.at, self.order)
 
 
+@dataclass(frozen=True, slots=True)
+class Page:
+    rows: list[Entry]
+    starts: frozenset[str]
+
+
+def starts(rows: Sequence[Entry], previous: str | None) -> frozenset[str]:
+    boots = [None if previous is None else boot(previous), *(row.boot for row in rows)]
+    return frozenset(
+        row.cursor
+        for row, prior in zip(rows, boots, strict=False)
+        if prior is not None and prior != row.boot
+    )
+
+
+def paged(read: list[Entry]) -> Page:
+    if len(read) < LOOKBEHIND:
+        return Page(read, starts(read, None))
+    rows = read[1:]
+    return Page(rows, starts(rows, read[0].cursor))
+
+
 class Journal(Protocol):
     async def newest(self, chosen: Filter) -> list[Entry]: ...
 
@@ -217,13 +242,13 @@ class Journalctl:
             raise JournalError(f"the journal archive could not be listed: {error}") from error
 
     async def newest(self, chosen: Filter) -> list[Entry]:
-        return list(reversed(await self._read(chosen, "--reverse", f"--lines={PAGE}")))
+        return list(reversed(await self._read(chosen, "--reverse", f"--lines={LOOKBEHIND}")))
 
     async def older(self, before: str, chosen: Filter) -> list[Entry]:
         return list(
             reversed(
                 await self._read(
-                    chosen, "--reverse", f"--lines={PAGE}", f"--after-cursor={cursor(before)}"
+                    chosen, "--reverse", f"--lines={LOOKBEHIND}", f"--after-cursor={cursor(before)}"
                 )
             )
         )

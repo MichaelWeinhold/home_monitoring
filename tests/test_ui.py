@@ -31,6 +31,7 @@ from home_platform.bus.contracts import Notification, ServiceState, SystemStatus
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.host import Usage
+from home_platform.journal.markers import Kind
 from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.metrics.store import INTERVAL, Readings, Sample, Store
@@ -75,19 +76,33 @@ def status(
     return SystemStatus(service=service, state=state, detail=detail, at=AT)
 
 
-def make_cursor(index: int) -> str:
-    boot = "4bfd46c972254952940e0caecfefcba2"
+BOOT = "4bfd46c972254952940e0caecfefcba2"
+NEXT_BOOT = "9c1e0d4f6a7b48c2b3d5e6f708192a3b"
+
+
+def make_cursor(index: int, boot: str = BOOT) -> str:
     return f"s=a468490dd4e24a368a4e1319b6c4fa25;i={index:x};b={boot};m=1;t=2;x=3"
 
 
-def log_entry(index: int, message: str = "", priority: Priority = Priority.INFO) -> Entry:
+def log_entry(
+    index: int,
+    message: str = "",
+    priority: Priority = Priority.INFO,
+    boot: str = BOOT,
+    kind: Kind | None = None,
+) -> Entry:
     return Entry(
-        cursor=make_cursor(index),
+        cursor=make_cursor(index, boot),
         at=AT,
         unit="platform-ui.service",
         priority=priority,
         message=message or f"message {index}",
+        kind=kind,
     )
+
+
+def boot_starts(text: str) -> list[str]:
+    return re.findall(r'data-cursor="([^"]+)"[^>]*data-boot-start', text)
 
 
 class FakeJournal:
@@ -633,6 +648,80 @@ def test_a_record_carries_its_priority_for_the_stylesheet() -> None:
     journal = FakeJournal(newest=[log_entry(1, priority=Priority.ERROR)])
 
     assert 'data-priority="3"' in client(journal=journal).get("/logs").text
+
+
+def test_a_marker_row_carries_its_kind_and_a_plain_row_none() -> None:
+    journal = FakeJournal(newest=[log_entry(1, kind=Kind.ACTION), log_entry(2)])
+
+    text = client(journal=journal).get("/logs").text
+
+    assert text.count("data-kind=") == 1
+    assert f'data-cursor="{make_cursor(1)}" data-priority="6" data-kind="action">' in text
+
+
+def test_a_fresh_page_marks_the_first_row_of_the_second_boot() -> None:
+    journal = FakeJournal(
+        newest=[
+            log_entry(1),
+            log_entry(2),
+            log_entry(3, boot=NEXT_BOOT),
+            log_entry(4, boot=NEXT_BOOT),
+        ]
+    )
+
+    text = client(journal=journal).get("/logs").text
+
+    assert boot_starts(text) == [make_cursor(3, NEXT_BOOT)]
+
+
+def test_a_full_read_compares_its_first_row_with_the_record_read_past_it() -> None:
+    read = [log_entry(0), *(log_entry(index, boot=NEXT_BOOT) for index in range(1, PAGE + 1))]
+
+    fresh = client(journal=FakeJournal(newest=read)).get("/logs").text
+    older = (
+        client(journal=FakeJournal(older=read))
+        .get("/logs/older", params={"before": make_cursor(900, NEXT_BOOT)})
+        .text
+    )
+
+    for text in (fresh, older):
+        assert f'data-cursor="{make_cursor(0)}"' not in text
+        assert boot_starts(text) == [make_cursor(1, NEXT_BOOT)]
+        assert '<small class="log-start" hidden>' in text
+
+
+def test_an_older_page_marks_its_seam_in_newest_first_order_too() -> None:
+    read = [log_entry(1), log_entry(2, boot=NEXT_BOOT), log_entry(3, boot=NEXT_BOOT)]
+    journal = FakeJournal(older=read)
+
+    text = (
+        client(journal=journal)
+        .get("/logs/older", params={"before": make_cursor(4, NEXT_BOOT), "order": "newest"})
+        .text
+    )
+
+    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT)]
+    assert text.index("message 3") < text.index("message 2") < text.index("message 1")
+
+
+def test_a_short_page_leaves_its_first_row_unmarked() -> None:
+    journal = FakeJournal(newest=[log_entry(1, boot=NEXT_BOOT)])
+
+    assert boot_starts(client(journal=journal).get("/logs").text) == []
+
+
+def test_the_stream_marks_a_seam_against_its_resume_point_and_each_previous_batch() -> None:
+    journal = FakeJournal(
+        batches=[
+            [log_entry(2, boot=NEXT_BOOT), log_entry(3, boot=NEXT_BOOT)],
+            [log_entry(4, boot=NEXT_BOOT)],
+            [log_entry(5)],
+        ]
+    )
+
+    text = client(journal=journal).get("/logs/stream", params={"after": make_cursor(1)}).text
+
+    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT), make_cursor(5)]
 
 
 def test_the_dashboard_carries_no_log() -> None:

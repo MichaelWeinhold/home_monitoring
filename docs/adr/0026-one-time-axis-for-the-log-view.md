@@ -113,9 +113,14 @@ JSON object, or has no `event`, is a plain line. The kind is computed on the Pi,
 of the projection, and costs no new journal field.
 
 **A boot boundary is marked on the first row of a boot**, found by comparing the `b=` of
-consecutive cursors. The server renders a page or a batch knowing its neighbour — `before` on
-`/logs/older`, `after` on the stream, nothing on a fresh page — so it marks the seam itself and
-the client compares nothing.
+consecutive cursors. The server renders a page or a batch knowing its neighbour — on a page,
+one record read past it and not rendered; on the stream, `after` — so it marks the seam itself
+and the client compares nothing.
+
+*Amended in #536:* the neighbour of an `/logs/older` page was first `before`. That row is already
+on the page, so marking it would have meant replacing it out of band, and the replaced row is the
+one `logview.js` anchors its scroll to. A one-record lookbehind marks every row when it is first
+rendered, a fresh page's first row included.
 
 **Metric excursions are not markers.** Marking a reading means choosing a threshold, and a
 threshold that marks is an alert that does not ping: ADR 0021 D6 rejected every one but the

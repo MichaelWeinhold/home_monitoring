@@ -145,9 +145,6 @@ recipients computed from the thread, no send without a tap in Telegram.
 ## Code style
 
 - **Write raw code.** No inline comments, no docstrings, no block comments.
-- **Use the most idiomatic solution for the language.**
-- **Keep it DRY and SOLID**, with standard security and error handling.
-- **Write minimal boilerplate.**
 - **Type strictly, with no half measures.** `mypy` runs `strict` and
   `warn_unreachable`.
 - **Never write `Any` in our own code** — ruff's `ANN401` makes it an error, and

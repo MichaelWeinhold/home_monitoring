@@ -445,9 +445,8 @@ account — `203/EXEC` at the next restart (#107).
 default guess at.
 
 - [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
-      `/boot/firmware/config.txt`. There is no cell today (`/sys/class/power_supply/` is empty).
-      ADR 0008 needs it only for a schedule to survive a **mains cut**, not for the wake.
-      → *Halt and RTC wake* below.
+      `/boot/firmware/config.txt`. No cell today (`/sys/class/power_supply/` is empty). ADR 0008
+      needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
 
 ### Setting a credential
 
@@ -485,7 +484,8 @@ ADR 0008 was accepted on what this host does across a halt.
 **State.**
 
 - **The RTC has no backup cell**, so it stops counting across a mains cut: it came up at
-  `1970-01-01T00:00:14` after one on 2026-10-06. The open box above is the fix.
+  `1970-01-01T00:00:14` after one on 2026-10-06 — and that line is what `POWER_LOSS` rests on,
+  so the open box above, still the fix, turns nine of ADR 0022's fourteen boots `UNEXPLAINED`.
 - **With the PSU live, a halt keeps the RTC's time and the alarm wakes the board.** By hand on
   2026-10-07, and by `pi-sleep.timer` itself on 2026-10-09, the kernel started about 14 s after
   the alarm epoch, and the alarm cleared itself.

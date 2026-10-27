@@ -154,7 +154,7 @@ Commands and callbacks:
 | Draft → *Send* | Runs the send gate (see SECURITY.md), then sends |
 | Draft → *Discard* | Deletes the mailbox draft |
 
-Every update is checked against `TELEGRAM_CHAT_ID` before parsing. Anything else is
+Every update is checked against `[telegram] chat_id` before parsing. Anything else is
 dropped without processing.
 
 ## LLM routing
@@ -420,8 +420,9 @@ asks the kernel, with `sudo -u briefing test`, before it writes a unit that coul
 fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
 `install.sh` **provisions** rather than instructs: it creates the service account if it is
-absent, puts the checkout's group and mode where the service user can read it, sets `.env`
-to `<owner>:briefing` 640, and creates the state and journal archive directories. It refuses exactly
+absent, puts the checkout's group and mode where the service user can read it, and creates the
+state and journal archive directories. It never touches `/etc/credstore`, which only the
+operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore
 a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:

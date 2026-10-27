@@ -5,7 +5,7 @@ from collections.abc import Iterator
 import pytest
 import structlog
 
-from home_platform.bus.settings import ENV_KEYS, broker_settings
+from home_platform.bus.settings import broker_settings
 from home_platform.bus.topics import BusError
 from home_platform.logging import CAUSES, configure_logging, describe, get_logger
 from home_platform.profile import Profile
@@ -51,7 +51,7 @@ def test_a_chain_is_bounded_so_a_cycle_cannot_hang_the_logger() -> None:
 def test_a_validation_error_in_the_chain_never_carries_the_value_it_was_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for key in (*ENV_KEYS, *(credential.env_key for credential in MQTT)):
+    for key in (credential.env_key for credential in MQTT):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "hunter2")
     with pytest.raises(BusError) as refused:

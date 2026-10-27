@@ -4,7 +4,15 @@ import pytest
 
 from home_platform.profile import Profile
 from home_platform.registry import Credential
-from home_platform.secrets import ENV_KEY, SecretsError, credentials, environment
+from home_platform.secrets import (
+    ENV_KEY,
+    SecretsError,
+    credentials,
+    described,
+    environment,
+    main,
+    required,
+)
 
 UNIT = "briefing-agent.service"
 TOKEN = "telegram-bot-token"
@@ -125,3 +133,38 @@ def test_a_credential_the_unit_does_not_declare_is_refused(
 def test_a_unit_outside_the_registry_has_no_credentials() -> None:
     with pytest.raises(SecretsError, match=r"nowhere\.service"):
         credentials("nowhere.service", (TOKEN,), Profile.DEVELOPMENT)
+
+
+def test_production_describes_a_unit_by_where_its_credentials_are_stored() -> None:
+    assert described("platform-notifier.service", Profile.PRODUCTION) == (
+        "notifier.telegram-bot-token, platform.mqtt-username, platform.mqtt-password"
+    )
+
+
+def test_development_describes_a_unit_by_its_env_keys_and_marks_the_optional() -> None:
+    found = described(UNIT, Profile.DEVELOPMENT)
+
+    assert found.startswith("AGENT_TELEGRAM_BOT_TOKEN, ")
+    assert "AGENT_ANTHROPIC_API_KEY (optional)" in found
+
+
+def test_a_unit_without_credentials_is_described_as_none() -> None:
+    assert described("unknown.service", Profile.PRODUCTION) == "none"
+
+
+def test_the_required_stores_are_listed_once_each() -> None:
+    assert required() == (
+        "agent.telegram-bot-token",
+        "platform.mqtt-username",
+        "platform.mqtt-password",
+        "notifier.telegram-bot-token",
+    )
+
+
+def test_the_command_prints_one_store_per_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["python -m home_platform.secrets", "required"])
+
+    assert main() == 0
+    assert capsys.readouterr().out.splitlines() == list(required())

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from briefing_agent.config import Config, WeatherConfig
+from briefing_agent.config import Config, TelegramConfig, WeatherConfig
 from home_platform.logging import default_level
 from home_platform.profile import (
     ENV_KEY,
@@ -24,7 +24,10 @@ def on(monkeypatch: pytest.MonkeyPatch, system: str) -> None:
 
 
 def config() -> Config:
-    return Config(weather=WeatherConfig(latitude=48.1, longitude=11.5))
+    return Config(
+        weather=WeatherConfig(latitude=48.1, longitude=11.5),
+        telegram=TelegramConfig(chat_id=4711),
+    )
 
 
 def test_an_unset_variable_means_development() -> None:

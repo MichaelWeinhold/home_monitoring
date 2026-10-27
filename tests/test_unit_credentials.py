@@ -18,16 +18,6 @@ from home_platform.updates.state import UNIT as UPDATES_UNIT
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-NOT_YET_MIGRATED = frozenset(
-    {
-        "briefing-agent.service",
-        "platform-ui.service",
-        "platform-notifier.service",
-        "platform-sentinel.service",
-        "platform-metrics.service",
-        "platform-updates.service",
-    }
-)
 SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
 
 
@@ -42,22 +32,13 @@ def directives(path: Path, key: str) -> list[str]:
 
 @pytest.mark.parametrize("unit", SHIPPED_SERVICES, ids=lambda unit: unit.name)
 def test_a_unit_file_loads_exactly_the_credentials_the_registry_declares(unit: Unit) -> None:
-    if unit.name in NOT_YET_MIGRATED:
-        pytest.skip("still reads .env until the Pi moves to /etc/credstore")
     path = DEPLOY / unit.name
 
     assert directives(path, "EnvironmentFile") == []
+    assert "--env-file" not in " ".join(directives(path, "ExecStart"))
     assert sorted(directives(path, "LoadCredential")) == sorted(
         credential.grant for credential in unit.credentials
     )
-
-
-@pytest.mark.parametrize("name", sorted(NOT_YET_MIGRATED))
-def test_a_unit_is_skipped_only_while_it_still_reads_the_env_file(name: str) -> None:
-    path = DEPLOY / name
-
-    assert directives(path, "LoadCredential") == []
-    assert "--env-file" in " ".join(directives(path, "ExecStart"))
 
 
 def test_every_credential_name_and_store_name_is_a_plain_slug() -> None:

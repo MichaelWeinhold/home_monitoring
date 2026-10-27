@@ -8,15 +8,17 @@ from home_platform.audit import Audit
 from home_platform.audit import path as audit_path
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
-from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
+from home_platform.config_file import BrokerTable
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.secrets import described
 from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
@@ -42,11 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def check_config(
-    profile: Profile, broker: BrokerSettings, power: Power, notifications: Notifications
+    profile: Profile, broker: BrokerTable, power: Power, notifications: Notifications
 ) -> int:
     print(f"profile     {profile}")
-    print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
-    print(f"identifier  {broker.identifier}")
+    print(f"broker      {broker.host}:{broker.port}")
+    print(f"identifier  {SERVICE}")
+    print(f"credentials {described(UNIT, profile)}")
     print(f"listening   http://{HOST}:{PORT}")
     print(f"schedule    {power.state}")
     print(f"rules       {notifications.state}")
@@ -108,15 +111,18 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     configure_logging(profile, arguments.log_level)
+    config = Path(arguments.config)
+    power = Power(path(profile), config)
+    notifications = Notifications(rules_path(profile))
     try:
-        broker = broker_settings(SERVICE, profile, UNIT, Path(arguments.env_file))
+        if arguments.command == "check-config":
+            return check_config(profile, broker_table(config), power, notifications)
+        broker = broker_settings(
+            SERVICE, profile, UNIT, config=config, env_file=Path(arguments.env_file)
+        )
     except BusError as error:
         print(error, file=sys.stderr)
         return 2
-    power = Power(path(profile), Path(arguments.config))
-    notifications = Notifications(rules_path(profile))
-    if arguments.command == "check-config":
-        return check_config(profile, broker, power, notifications)
     return run_until_complete(run(profile, broker, power, notifications))
 
 

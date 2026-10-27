@@ -5,10 +5,12 @@ from pathlib import Path
 from typing import Final
 
 from home_platform.bus.mqtt import Attempt, Reach, Verdict, attempt_connection, verdict
-from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
+from home_platform.config_file import BrokerTable
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.registry import UNITS
+from home_platform.secrets import described
 
 EXIT: Final[dict[Verdict, int]] = {
     Verdict.ENFORCED: 0,
@@ -33,6 +35,7 @@ BROKER_UNITS: Final = tuple(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m home_platform.bus")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--unit", choices=BROKER_UNITS, default=BROKER_UNITS[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -53,10 +56,10 @@ def report(label: str, attempt: Attempt) -> None:
     print(f"{label:<12}{attempt.reach}{detail}")
 
 
-def check_config(profile: Profile, broker: BrokerSettings) -> int:
+def check_config(profile: Profile, broker: BrokerTable, unit: str) -> int:
     print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port}")
-    print(f"credential  {credential_line(broker)}")
+    print(f"credentials {described(unit, profile)}")
     return 0
 
 
@@ -88,16 +91,21 @@ def main() -> int:
     except ProfileError as error:
         print(error, file=sys.stderr)
         return 2
+    config = Path(arguments.config)
     try:
+        if arguments.command == "check-config":
+            return check_config(profile, broker_table(config), arguments.unit)
         broker = broker_settings(
-            arguments.command, profile, arguments.unit, Path(arguments.env_file)
+            arguments.command,
+            profile,
+            arguments.unit,
+            config=config,
+            env_file=Path(arguments.env_file),
         )
     except BusError as error:
         print(error, file=sys.stderr)
         return 2
-    if arguments.command == "check-broker":
-        return asyncio.run(check_broker(profile, broker))
-    return check_config(profile, broker)
+    return asyncio.run(check_broker(profile, broker))
 
 
 if __name__ == "__main__":

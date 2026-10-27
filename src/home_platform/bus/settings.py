@@ -3,25 +3,20 @@ from typing import Final, Self
 
 from pydantic import Field, ValidationError, model_validator
 
-from home_platform.bus.topics import BusError, Model
+from home_platform.bus.topics import BusError
+from home_platform.config_file import BrokerTable, ConfigFileError, section
 from home_platform.profile import Profile
-from home_platform.secrets import SecretsError, credentials, environment
+from home_platform.secrets import SecretsError, credentials
 from home_platform.validation import complaints
 
-ENV_KEYS: Final = {
-    "MQTT_HOST": "host",
-    "MQTT_PORT": "port",
-}
 CREDENTIALS: Final = {
     "mqtt-username": "username",
     "mqtt-password": "password",
 }
 
 
-class BrokerSettings(Model):
+class BrokerSettings(BrokerTable):
     identifier: str = Field(min_length=1, max_length=64)
-    host: str = Field(default="localhost", min_length=1)
-    port: int = Field(default=1883, ge=1, le=65535)
     username: str | None = None
     password: str | None = None
     keepalive: int = Field(default=60, ge=1)
@@ -43,12 +38,24 @@ class BrokerSettings(Model):
         return self
 
 
+def broker_table(config: Path | None = None) -> BrokerTable:
+    if config is None:
+        return BrokerTable()
+    try:
+        return section(config, "broker", BrokerTable)
+    except ConfigFileError as error:
+        raise BusError(str(error)) from error
+
+
 def broker_settings(
-    identifier: str, profile: Profile, unit: str, env_file: Path | None = None
+    identifier: str,
+    profile: Profile,
+    unit: str,
+    *,
+    config: Path | None = None,
+    env_file: Path | None = None,
 ) -> BrokerSettings:
-    values: dict[str, object] = {"identifier": identifier}
-    found = environment(env_file)
-    values.update({name: found[key] for key, name in ENV_KEYS.items() if key in found})
+    values: dict[str, object] = {"identifier": identifier, **broker_table(config).model_dump()}
     try:
         granted = credentials(unit, CREDENTIALS, profile, env_file)
     except SecretsError as error:

@@ -945,6 +945,15 @@ lists `log_level` alone. Switching it on is the operator's choice, as `restarts`
       `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
       are in the allowlist. Record it under `docs/pi-history/`.
 
+⚠️ **`boot_unexpected` reads off after the promotion that carries #483**, for the same reason:
+the saved file lists `log_level` alone. Switching it on is the operator's choice.
+
+- [ ] **See one boot alert, after the promotion that carries #483, with `boot_unexpected`
+      on.** Pull the Pi's power while it runs, restore it, and expect exactly one
+      `The Pi came back from a boot that did not end in a shutdown`; then
+      `sudo systemctl restart platform-sentinel.service` and expect nothing more. Record it under
+      `docs/pi-history/`.
+
 **The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
 by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
 one `… restarted on its own` message. → #449.

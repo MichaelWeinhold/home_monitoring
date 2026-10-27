@@ -418,14 +418,10 @@ async def test_the_sentinel_beats_from_its_tick(
     assert await drive(service, lambda: len(beats) > 2)
 
 
-def test_restarts_have_their_own_switch_beside_the_log_level() -> None:
-    assert Rules().permits(Rule.RESTARTS)
-    assert Rule.RESTARTS.label
-
-
-def test_timers_have_their_own_switch_on_by_default() -> None:
-    assert Rules().permits(Rule.TIMERS)
-    assert Rule.TIMERS.label
+@pytest.mark.parametrize("rule", [Rule.RESTARTS, Rule.TIMERS])
+def test_a_rule_beside_the_log_level_has_its_own_switch_on_by_default(rule: Rule) -> None:
+    assert Rules().permits(rule)
+    assert rule.label
 
 
 def test_an_unexpected_boot_has_its_own_switch_on_by_default() -> None:

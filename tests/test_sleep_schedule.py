@@ -54,13 +54,10 @@ def test_a_daytime_window_is_the_span_from_start_to_end() -> None:
     assert window(start="13:00", end="14:00").length == timedelta(hours=1)
 
 
-def test_being_inside_the_evening_half_wakes_the_next_morning() -> None:
-    assert window().wake_at(at(7, 23, 30)) == at(8, 6, 30)
-
-
 @pytest.mark.parametrize(
     "now",
     [
+        pytest.param(at(7, 23, 30), id="inside the evening half"),
         pytest.param(at(8, 2), id="inside the morning half"),
         pytest.param(at(7, 23), id="the first minute of the window"),
     ],
@@ -69,12 +66,15 @@ def test_being_inside_the_window_wakes_when_it_ends(now: datetime) -> None:
     assert window().wake_at(now) == at(8, 6, 30)
 
 
-def test_the_minute_a_window_ends_is_outside_it() -> None:
-    assert window().wake_at(at(8, 6, 30)) is None
-
-
-def test_a_time_between_two_windows_sleeps_through_neither() -> None:
-    assert window().wake_at(at(8, 12)) is None
+@pytest.mark.parametrize(
+    "now",
+    [
+        pytest.param(at(8, 6, 30), id="the minute a window ends"),
+        pytest.param(at(8, 12), id="between two windows"),
+    ],
+)
+def test_a_time_outside_every_window_sleeps_through_none(now: datetime) -> None:
+    assert window().wake_at(now) is None
 
 
 def test_a_window_only_starts_on_a_day_it_names() -> None:

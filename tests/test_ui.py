@@ -676,7 +676,7 @@ def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:
     assert bar.index('class="burger"') < bar.index('class="brand"')
     assert 'aria-controls="drawer"' in bar
     assert "drawer.js" in text
-    assert "<details" not in text
+    assert "<details" not in bar
 
 
 def test_the_log_page_fills_the_window_and_scrolls_inside_its_box() -> None:

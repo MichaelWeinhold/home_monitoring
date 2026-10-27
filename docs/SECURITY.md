@@ -38,7 +38,7 @@ extraction stage is a junk task in your list.
 Every condition must hold, checked in Python at the moment of sending:
 
 ```
-1. Callback originates from TELEGRAM_CHAT_ID
+1. Callback originates from the `[telegram] chat_id`
 2. Draft is in state `pending` and less than 24h old
 3. Recipients ⊆ participants of the original thread
 4. Draft body has not changed since it was shown to you
@@ -81,16 +81,20 @@ uses it rather than IMAP.
 
 ## Secrets
 
-- `.env`, `<owner>:briefing` mode `0640`, which `install.sh` sets on every run: the
-  operator who deploys owns it, and the `briefing` service account can read it and not
-  write it. Never committed; `.gitignore` covers `.env`, `config.toml`, `*.age`, and the
-  Google client JSON.
-- OAuth **refresh tokens** are encrypted at rest in SQLite with
-  `TOKEN_ENCRYPTION_KEY` (AES-GCM). A database file lifted off the SD card is not
-  a working mailbox credential without the key from `.env`.
-- systemd loads the environment file rather than baking secrets into the unit.
-- Optional hardening: keep `.env.age` in the repo, decrypted to tmpfs at boot by an
-  `ExecStartPre`. Worth it only if the Pi is physically exposed.
+- In production every secret is a file in `/etc/credstore`, `root:root` `0700`, one
+  `0600` file per store. A unit names each credential it reads with `LoadCredential=`, and
+  systemd hands only those to it, in a private `$CREDENTIALS_DIRECTORY`; no unit carries
+  an `EnvironmentFile=`, so no secret is in a process environment or in `systemctl show`.
+  `home_platform.secrets` is the only reader, and the registry is the list of who may read
+  what. → ADR 0024, D1 and D2.
+- The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
+  no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
+  → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.
+- `.env` is a development file only, read for `<OWNER>_<NAME>` keys. Never committed;
+  `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
+- OAuth **refresh tokens** are encrypted at rest in SQLite with the
+  `agent.token-encryption-key` credential (AES-GCM). A database file lifted off the SD card
+  is not a working mailbox credential without the key from `/etc/credstore`.
 
 ## systemd sandboxing
 
@@ -276,14 +280,31 @@ table, the verdict on each finding and the condition that would reopen it are in
 
 Be explicit with yourself about this: with a cloud provider in the route, email
 bodies are sent to Anthropic or Google for inference. That is the deliberate
-trade-off you chose for draft quality. Two mitigations available without a
-redesign, both config-level:
+trade-off you chose for draft quality.
 
-- Route `triage` to Ollama so the ~90% of mail that is never drafted is classified
-  entirely on-device, and only mail you flag reaches a cloud provider.
+**A free tier is never a backend for mail.** Google's terms for the Gemini API's
+Unpaid Services permit human review of input and output, and say: "Do not submit
+sensitive, confidential, or personal information to the Unpaid Services." Mail is
+other people's correspondence, so it goes only to a paid provider or to a model on
+a host you run.
+
+That is enforced, not remembered. Every `[[llm.route]]` declares a `payload` of
+`personal` or `nonpersonal`, and leaving it out means `personal`. Every provider
+has `terms` of `unpaid`, `paid` or `self_hosted`; Gemini's are declared in
+`[llm.terms]`, because one endpoint serves both tiers and the adapter cannot tell
+which. A `personal` route naming an `unpaid` provider is rejected when the config
+loads, and the router raises `PayloadRefusedError` before dispatch — never by
+skipping to the next provider. → ADR 0020, D4.
+
+Two mitigations available without a redesign:
+
+- Route `triage` to a self-hosted model, so the ~90% of mail that is never drafted
+  is classified without leaving a host you run. It is a base URL under
+  `[llm.endpoint.<name>]`, and none runs on this Pi until one is measured there.
+  → ADR 0020, D5 and D6.
 - Add a local redaction pass (IBANs, phone numbers, addresses) before any cloud
-  call. The hook belongs in the router; it is not in the P0–P5 scope but nothing
-  blocks it.
+  call. Its home is `home_platform.llm`, where every provider's prompt is
+  assembled; it is not built yet, and it never makes a free tier acceptable.
 
 ## Audit log
 

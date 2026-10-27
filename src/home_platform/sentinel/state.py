@@ -5,13 +5,13 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from home_platform.host import BOOT_ID
 from home_platform.journal.records import JournalError, cursor
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
 from home_platform.validation import complaints
 
 FILENAME: Final = "sentinel-cursor.json"
-BOOT_ID: Final = Path("/proc/sys/kernel/random/boot_id")
 BOOT_FIELD: Final = re.compile(r";b=([0-9a-f]{32});")
 
 log: Final = get_logger("home_platform.sentinel")

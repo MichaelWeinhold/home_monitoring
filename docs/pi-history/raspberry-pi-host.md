@@ -319,6 +319,83 @@ of that. **Nothing here needs doing again.**
 - [x] `.env` as `michi:briefing` 640 — the one of the three that stays, and it is no
       longer hand-applied: `install.sh` sets it on every run (#95).
 
+### The move to `/etc/credstore`, 2026-10-27
+
+Under #533, ahead of the promotion that carries #497. The Pi's `.env` held the pre-#496 names:
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `PLATFORM_BOT_TOKEN`, `PLATFORM_CHAT_ID`, `MQTT_HOST`,
+`MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+`OLLAMA_HOST`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_TENANT_ID` and
+`TOKEN_ENCRYPTION_KEY`. `MQTT_HOST` and `MQTT_PORT` read `localhost` and `1883`. `OLLAMA_HOST`
+(#442) and `MS_TENANT_ID` have no successor.
+
+`/etc/credstore` did not exist. A helper copied to `~/credstore_move.py` was run by the operator
+as `sudo /srv/home_monitoring/.venv/bin/python -I ~/credstore_move.py`. It reads `.env` with
+`dotenv_values`, creates `/etc/credstore` `root:root 0700`, and writes each non-empty value to its
+store `0600` with `O_EXCL`, printing the length and never the value:
+
+```python
+import os
+import sys
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+ENV = Path("/srv/home_monitoring/.env")
+STORE = Path("/etc/credstore")
+MOVES = {
+    "TELEGRAM_BOT_TOKEN": "agent.telegram-bot-token",
+    "PLATFORM_BOT_TOKEN": "notifier.telegram-bot-token",
+    "MQTT_USERNAME": "platform.mqtt-username",
+    "MQTT_PASSWORD": "platform.mqtt-password",
+    "TOKEN_ENCRYPTION_KEY": "agent.token-encryption-key",
+    "ANTHROPIC_API_KEY": "agent.anthropic-api-key",
+    "GEMINI_API_KEY": "agent.gemini-api-key",
+    "GOOGLE_CLIENT_ID": "agent.google-client-id",
+    "GOOGLE_CLIENT_SECRET": "agent.google-client-secret",
+    "MS_CLIENT_ID": "agent.ms-client-id",
+}
+
+if os.geteuid() != 0:
+    sys.exit("run it with sudo")
+env = dotenv_values(ENV)
+STORE.mkdir(mode=0o700, exist_ok=True)
+os.chown(STORE, 0, 0)
+STORE.chmod(0o700)
+for key, store in MOVES.items():
+    value = (env.get(key) or "").strip()
+    target = STORE / store
+    if not value:
+        print(f"skip  {store}: {key} is empty in .env")
+        continue
+    if target.exists():
+        print(f"keep  {store}: already stored, not overwritten")
+        continue
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(value)
+    print(f"wrote {store}: {len(value)} characters")
+```
+
+```
+wrote agent.telegram-bot-token: 46 characters
+wrote notifier.telegram-bot-token: 46 characters
+wrote platform.mqtt-username: 8 characters
+wrote platform.mqtt-password: 8 characters
+wrote agent.token-encryption-key: 44 characters
+skip  agent.anthropic-api-key: ANTHROPIC_API_KEY is empty in .env
+skip  agent.gemini-api-key: GEMINI_API_KEY is empty in .env
+skip  agent.google-client-id: GOOGLE_CLIENT_ID is empty in .env
+skip  agent.google-client-secret: GOOGLE_CLIENT_SECRET is empty in .env
+skip  agent.ms-client-id: MS_CLIENT_ID is empty in .env
+```
+
+The old `production` ignores `/etc/credstore`, so nothing running changed. The Pi's
+`config.toml`, fed to main's `load_config` on the laptop and deleted after, failed with
+`route 'triage' names 'gemini:gemini-flash-latest', and [llm.terms] declares no terms for
+'gemini'`. With `"gemini" = "paid"` (the operator confirmed the paid tier) and the two chat IDs,
+it validated. Old `production`'s `Config` is `extra="forbid"` with neither table, so those edits
+wait for the promotion.
+
 ## Raspberry Pi host, the opening, before #349 reshaped it
 
 The section's opening and its boxes, verbatim.

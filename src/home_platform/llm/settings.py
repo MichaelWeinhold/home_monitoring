@@ -1,8 +1,13 @@
-from typing import Self
+import re
+from typing import Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
 from home_platform.llm.port import Payload, Terms, permits
+
+HOSTED: Final = frozenset({"anthropic", "gemini"})
+DECLARED: Final = frozenset({"gemini"})
+ENDPOINT_NAME: Final = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
 class Section(BaseModel):
@@ -24,11 +29,37 @@ class LLMBudget(Section):
     requests_per_day: int | None = Field(default=None, ge=0)
 
 
+class LLMEndpoint(Section):
+    base_url: AnyHttpUrl
+    timeout_seconds: float = Field(default=120.0, gt=0.0)
+
+
 class LLMConfig(Section):
     default_task: str = "triage"
     route: list[LLMRoute] = Field(default_factory=list)
     budget: dict[str, LLMBudget] = Field(default_factory=dict)
     terms: dict[str, Terms] = Field(default_factory=dict)
+    endpoint: dict[str, LLMEndpoint] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def endpoints_are_plain_unhosted_names(self) -> Self:
+        for name in self.endpoint:
+            if not ENDPOINT_NAME.fullmatch(name):
+                raise ValueError(f"endpoint {name!r} is not a lowercase name")
+            if name in HOSTED:
+                raise ValueError(f"endpoint {name!r} is a hosted provider family")
+        return self
+
+    @model_validator(mode="after")
+    def declared_families_carry_terms(self) -> Self:
+        for route in self.route:
+            for entry in route.providers:
+                if family(entry) in DECLARED and family(entry) not in self.terms:
+                    raise ValueError(
+                        f"route {route.task!r} names {entry!r}, "
+                        f"and [llm.terms] declares no terms for {family(entry)!r}"
+                    )
+        return self
 
     @model_validator(mode="after")
     def personal_routes_avoid_unpaid_terms(self) -> Self:

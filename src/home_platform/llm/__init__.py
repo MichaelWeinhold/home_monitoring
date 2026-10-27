@@ -14,13 +14,14 @@ from home_platform.llm.port import (
     permits,
 )
 from home_platform.llm.router import Completion, LLMRouter
-from home_platform.llm.settings import LLMBudget, LLMConfig, LLMRoute
+from home_platform.llm.settings import LLMBudget, LLMConfig, LLMEndpoint, LLMRoute
 
 __all__ = [
     "Completion",
     "DegradedModeError",
     "LLMBudget",
     "LLMConfig",
+    "LLMEndpoint",
     "LLMError",
     "LLMMessage",
     "LLMProvider",

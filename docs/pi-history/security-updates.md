@@ -378,3 +378,95 @@ not a release fault. The stop that followed was the operator's through the dashb
 UI's audit row is what named it rather than any inference:
 `{"login": "MichaelWeinhold@github", "unit": "briefing-agent.service", "verb": "stop",
 "result": "done", "status": 0, "state": "inactive", "event": "unit control"}`.
+
+## The attended upgrade of 2026-10-26 — #490
+
+Written down after the fact, under #490: the run left no record in the repository on the
+day, and the readings below come from a session dossier that was scratch. Everything in it
+that is still checkable on the host was re-checked on 2026-10-26 before it was written
+here; what is not — the counts from before the packages moved — survives only in this
+section. → ADR 0016, D2.
+
+**Deliberate, and not triggered.** `platform-updates` said nothing was due before it
+started — 63 pending, **0** security, attended 16 days ago — and said it again after,
+with 18 pending, 0 security and attended 0 days ago. The operator typed every `apt`
+command at the board.
+
+- [x] Read first, at 09:1x on 2026-10-26, all five readings:
+
+      | Reading | Value |
+      |---|---|
+      | `apt-cache policy mosquitto` | Installed and Candidate both `2.0.21-1`, so it does not move |
+      | `apt-get -s upgrade` | `45 upgraded, 0 newly installed, 0 to remove, 18 not upgraded` |
+      | `apt-get -s full-upgrade` | `63 upgraded, 4 newly installed, 1 to remove, 0 not upgraded`, on `Remv libcamera0.6 [0.6.0+rpt20251202-1] [libcamera-ipa:arm64 ]`; the four new are `libfarmhash0`, `libtensorflow-lite2.20.0`, `libcamera0.7` and `awb-nn` |
+      | `apt list --upgradable` | **63** lines, **0** with a `stable-security` candidate; 62 from Debian and Raspberry Pi stable, 1 from `o=Tailscale` (`tailscale` 1.104.1 → 1.104.2) |
+      | `rpi-eeprom-update` | `CURRENT == LATEST == 1790351949`, `RELEASE default` |
+
+      Neither plan held a kernel, a `linux-image`, firmware, boot, initramfs or dkms
+      package, and neither held `wpasupplicant`, `openssh`, `libc6`, `systemd`, `sudo`,
+      `NetworkManager` or `mosquitto`. So this is the one shape of this routine where
+      nothing the platform depends on was in the plan.
+
+- [x] Take it, run by the operator at 09:16:
+
+      ```bash
+      sudo apt update
+      sudo apt upgrade
+      ```
+
+      It did **exactly the `apt-get -s upgrade` plan** — 45 upgraded, 0 newly installed,
+      0 removed, 18 held back — which is the agreement the two counts predict when the
+      gap between the plans is a removal cluster and nothing else.
+      `/var/log/apt/history.log`: `Start-Date 2026-10-26 09:16:17`, `End-Date 09:16:41`,
+      `Commandline: apt upgrade`, `Requested-By: michi (1000)`. Twenty-four seconds.
+
+      Versions after it, the ones a later step reads: `tailscale` 1.104.2, `rpi-eeprom`
+      28.34-1, `firefox` 157.0.1-1+rpt1, `raspi-config` 20261026+2, `vlc`
+      1:3.0.24-0+deb13u1+rpt2, `python3-picamera2` 0.3.38-1, `rpi-connect` 2.14.0,
+      `wf-panel-pi` 1.42, the `rpd-*` set 1.35, `pipewire-libcamera` 1.4.2-1+rpt4.
+      `libcamera0.6` is still installed and `libcamera0.7` never arrived.
+
+- [x] **No conffile prompt came up, and that is a reading rather than an absence of
+      memory.** `/var/log/dpkg.log` records no conffile decision for the run —
+      re-checked at 14:25 CET on 2026-10-26, zero matching lines in a log that runs from
+      2026-10-09 21:34 to 2026-10-26 09:16:41, so the run is inside the window the log
+      covers. The one leftover under `/etc` is `ca-certificates.conf.dpkg-old`, mtime
+      2025-10-01, which predates this routine.
+
+- [x] The EEPROM was not touched, and nothing was flashed. The predicted risk — that
+      `rpi-eeprom` 28.34-1 would ship a newer bootloader image and open a gap the
+      minimum-version service would not report — did not materialise: after the upgrade
+      `rpi-eeprom-update` still read `CURRENT == LATEST == 1790351949`. The package
+      version moving is not the image moving. → `docs/pi-history/bootloader-eeprom.md`.
+
+- [x] **No reboot, because none was owed.** No `/var/run/reboot-required` and no `.pkgs`
+      beside it, and no kernel in either plan, so the running `6.18.50+rpt-rpi-2712` is
+      still the kernel this upgrade left.
+
+- [x] Verify, all clean:
+
+      | Check | Value |
+      |---|---|
+      | `check-broker` | exit 0 — `as platform accepted`, `anonymous refused — MqttConnectError: [code:135] Not authorized` |
+      | a password login from the laptop | `Permission denied (publickey)`, exit 255 |
+      | `systemctl --failed` | empty |
+      | the four platform units | `Result=success NRestarts=0 active/running`, and `journal-archive` `active/exited` — none restarted by the upgrade |
+      | the UI on loopback | HTTP 200 |
+      | `scripts/pi_preflight.py` | **7/7** at `080a958` |
+      | `tailscaled` | 1.104.2, `active/running NRestarts=0`, tailnet direct to the laptop |
+
+**The timer ran separately the same morning**, and is not part of the above:
+08:52:33–35 `libheif1` and its two plugins 1.23.4 → 1.23.6, 08:52:37–38 `libbrotli1`
+1.1.0-2+b7 → 1.1.0-2+deb13u1, 08:52:41–45 `tzdata` 2026c → 2026e — all from
+`trixie-updates` under the widened policy, which is the first time that half of
+ADR 0013 D2 is visible in a log.
+
+**What the 18 held-back packages are is the point of keeping this.** They are the
+`libcamera`, `rpicam-apps` and `pipewire` cluster the 2026-10-12 section already names,
+and they hinge on removing `libcamera0.6` — the evidence #489 rewrote
+`.claude/skills/upgrading-the-pi/SKILL.md` against, so that it no longer predicts `apt
+upgrade` with `apt-get -s full-upgrade`. It is still reproducible on the host: read at
+14:20 CET on 2026-10-26, `apt-get -s upgrade` says `0 upgraded … 18 not upgraded` and
+`apt-get -s full-upgrade` says `18 upgraded, 4 newly installed, 1 to remove and 0 not
+upgraded`. The 63 from before the run is **not derivable any more**, because 45 of those
+packages have since been installed.

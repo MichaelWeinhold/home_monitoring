@@ -418,6 +418,11 @@ def test_a_last_day_alone_is_a_single_day() -> None:
         {"first": "2026-10-08", "last": "2026-10-07"},
         {"first": "2026-10-07", "last": "2026-10-07", "start": "10:00", "end": "09:00"},
         {"first": (date.today() + timedelta(days=1)).isoformat()},
+        {"last": (date.today() + timedelta(days=1)).isoformat()},
+        {
+            "first": (date.today() + timedelta(days=1)).isoformat(),
+            "last": (date.today() + timedelta(days=2)).isoformat(),
+        },
         {"grep": "token"},
     ],
 )

@@ -15,6 +15,7 @@ UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
+METRICS_UNIT = DEPLOY / "platform-metrics.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
@@ -30,6 +31,7 @@ INSTALLED = (
     UI_UNIT,
     NOTIFIER_UNIT,
     SENTINEL_UNIT,
+    METRICS_UNIT,
     SLEEP_UNIT,
     SLEEP_TIMER,
     UPDATES_UNIT,
@@ -37,7 +39,7 @@ INSTALLED = (
     ARCHIVE_UNIT,
     TARGET,
 )
-LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT)
+LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT)
 PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
@@ -165,17 +167,18 @@ def test_only_the_environment_inside_the_checkout_is_removed(script: str) -> Non
     assert re.findall(r"rm -rf (\S+)", script) == ['"$ROOT/.venv"']
 
 
-def test_the_env_file_is_set_to_a_mode_no_wider_than_640(script: str) -> None:
-    modes = re.findall(r'sudo -n chmod (\d+) "\$ROOT/\.env"', script)
-    assert modes == ["640"]
+def test_the_env_file_is_neither_required_nor_read(script: str) -> None:
+    assert "--env-file" not in script
+    assert re.findall(r'"\$ROOT/\.env"', script) == ['"$ROOT/.env"']
+    assert '[ -e "$ROOT/.env" ]' in script
 
 
-def test_the_broker_credential_is_checked_under_the_production_profile(script: str) -> None:
+def test_the_broker_configuration_is_checked_under_the_production_profile(script: str) -> None:
     checked = re.search(
         r"HOME_PLATFORM_PROFILE=production [^\n]*python -m home_platform\.bus", script
     )
     assert checked is not None
-    assert '--env-file "$ROOT/.env" check-config' in script
+    assert '--config "$ROOT/config.toml" check-config || fail "the broker' in script
 
 
 def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) -> None:
@@ -200,6 +203,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "UI_UNIT",
         "NOTIFIER_UNIT",
         "SENTINEL_UNIT",
+        "METRICS_UNIT",
         "SLEEP_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",
@@ -319,8 +323,10 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
 
     assert "Type=oneshot" in lines
     assert "RemainAfterExit=yes" in lines
-    assert not any(line.startswith("ExecStart=") for line in lines)
-    assert any(line.startswith("ExecStop=__ROOT__/.venv/bin/journal-archive ") for line in lines)
+    assert [line for line in lines if line.startswith("ExecStart=")] == [
+        "ExecStart=-__ROOT__/.venv/bin/journal-archive boot"
+    ]
+    assert "ExecStop=__ROOT__/.venv/bin/journal-archive run" in lines
     assert "After=systemd-journald.service local-fs.target" in lines
     assert not any(line.startswith(("PartOf=", "User=")) for line in lines)
     assert "Group=briefing" in lines
@@ -339,6 +345,16 @@ def test_the_archive_writes_only_the_directory_the_install_creates(script: str) 
     assert 'install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
     assert named(script, "JOURNAL_DIR") == "/var/lib/home-platform-journal"
     assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script
+
+
+def test_the_sleep_tick_may_write_the_halt_intent_beside_the_archive() -> None:
+    writable = [
+        line.removeprefix("ReadWritePaths=").split()
+        for line in SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ReadWritePaths=")
+    ]
+
+    assert writable == [["/run/systemd", "__JOURNAL_DIR__"]]
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
@@ -362,6 +378,8 @@ def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: s
     assert 'sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"' in script
     assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
     assert 'sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"' in script
+    assert 'sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"' in script
+    assert 'sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"' in script
     assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)
 
 

@@ -1,5 +1,4 @@
 import os
-import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -7,15 +6,14 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.host import BOOT, BOOT_ID
 from home_platform.journal.records import FIELDS, UNITS, Entry, JournalError, Priority, entry
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 
 RUNTIME: Final = Path("/run/log/journal")
-BOOT_ID: Final = Path("/proc/sys/kernel/random/boot_id")
 JOURNALS: Final = "*.journal"
 ROTATED: Final = "*@*.journal"
-BOOT: Final = re.compile(r"[0-9a-f]{32}")
 STAGING: Final = ".partial"
 RETIRED: Final = ".retired"
 FILE_MODE: Final = 0o640

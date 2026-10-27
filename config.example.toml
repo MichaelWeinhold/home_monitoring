@@ -24,6 +24,22 @@ provider = "open-meteo"
 latitude = 48.1372
 longitude = 11.5756
 
+[telegram]
+# Your numeric chat ID. Updates from any other chat are dropped.
+chat_id = 0
+
+# ── Platform services ───────────────────────────────────────
+# Not secret, so here rather than in a credential. The bus defaults to the
+# local broker; the account is a credential (ADR 0024).
+[broker]
+host = "localhost"
+port = 1883
+
+# The platform notifier owns its chat ID, so a publisher cannot redirect an
+# alert somewhere else.
+[notifier]
+chat_id = 0
+
 # ── Signal sources ──────────────────────────────────────────
 # Every input is a SignalSource. Adding server monitoring later means
 # adding one block here plus one adapter class.
@@ -102,8 +118,9 @@ default_task = "triage"
 
 [[llm.route]]
 task = "triage"                    # cheap, high volume, structured output
+# No local model leads this route until one has been measured on the Pi.
+# Then it is an [llm.endpoint.<name>] below and one entry here. ADR 0020, D6.
 providers = [
-  "ollama:qwen3:1.7b",
   "gemini:gemini-flash-latest",
   "anthropic:claude-haiku-4-5",
 ]
@@ -127,16 +144,27 @@ task = "compose"                   # briefing prose
 providers = ["anthropic:claude-haiku-4-5"]
 
 # Per-provider daily ceilings. Hitting one falls through to the next
-# provider in the route rather than failing the run.
+# provider in the route rather than failing the run. A requests_per_day is
+# this platform's own ceiling, never a mirror of the provider's: that limit
+# is not published and shows only in the provider's console. ADR 0020, D7.
 [llm.budget]
 "anthropic" = { eur_per_day = 0.50 }
 "gemini"    = { requests_per_day = 1000 }
-"ollama"    = { requests_per_day = 100000 }
 
 # What a provider's terms permit, where config rather than the adapter says
 # so: "unpaid", "paid" or "self_hosted". Unpaid terms train on what is sent.
+# Gemini is the paid tier here: the free tier is not a backend for mail, and
+# one key serves both, so only this line says which. ADR 0020, D4.
 [llm.terms]
 "gemini" = "paid"
+
+# A self-hosted model: any server speaking /v1/chat/completions with a JSON
+# schema. The name is yours and becomes the route prefix ("pi:qwen3:1.7b"),
+# the budget key and the breaker key; it may not be "anthropic" or "gemini".
+# A remote host is an outbound call over the tailnet. ADR 0020, D5 and D6.
+# [llm.endpoint.pi]
+# base_url = "http://localhost:8080/v1"
+# timeout_seconds = 120
 
 # ── Reply drafting ──────────────────────────────────────────
 

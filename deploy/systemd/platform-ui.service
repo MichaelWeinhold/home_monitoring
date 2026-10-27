@@ -13,8 +13,9 @@ User=briefing
 Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
-EnvironmentFile=__ROOT__/.env
-ExecStart=__ROOT__/.venv/bin/platform-ui --config __ROOT__/config.toml --env-file __ROOT__/.env run
+LoadCredential=mqtt-username:platform.mqtt-username
+LoadCredential=mqtt-password:platform.mqtt-password
+ExecStart=__ROOT__/.venv/bin/platform-ui --config __ROOT__/config.toml run
 Restart=on-failure
 RestartSec=10
 TimeoutStartSec=90

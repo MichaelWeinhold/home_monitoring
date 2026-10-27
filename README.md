@@ -60,7 +60,7 @@ weather, and service health all normalise to one type behind one
 class plus a config entry, not a redesign.
 
 **The LLM is swappable and never holds a tool.** A provider-agnostic `LLMProvider`
-port fronts Anthropic, Gemini, and a local Ollama model. A router picks per task
+port fronts Anthropic, Gemini, and a self-hosted model on any host. A router picks per task
 class, tracks daily usage, and falls through to the next provider on quota
 exhaustion or error. The model only ever returns structured JSON; the code decides
 what to do with it.
@@ -321,8 +321,8 @@ systemd starts the platform's processes on the Pi and cannot on Windows or macOS
 Docker stands in for it:
 
 ```bash
-cp .env.example .env          # fill in both bot tokens and your chat ID
-cp config.example.toml config.toml
+cp .env.example .env          # fill in both bot tokens
+cp config.example.toml config.toml   # and both chat IDs
 docker compose -f deploy/local/docker-compose.yml up
 ```
 
@@ -359,10 +359,10 @@ this against the same token.
 ## Setup
 
 ```bash
-cp .env.example .env          # fill in secrets, then chmod 600 .env
+cp .env.example .env          # development secrets, then chmod 600 .env
 cp config.example.toml config.toml
 uv sync
-uv run briefing-agent check-config     # validates both files, exits 2 on a problem
+uv run briefing-agent check-config     # validates config.toml, exits 2 on a problem
 ./deploy/systemd/install.sh            # installs and starts the systemd unit
 ```
 
@@ -402,7 +402,7 @@ broker with `allow_anonymous true` accepts a credential and ignores it, so a con
 that works is not evidence that the account exists. It publishes nothing and subscribes to
 nothing, exits `1` when the account is refused and `2` when the broker cannot be reached,
 and the reason it exists is that the install-time check cannot tell a credential that is
-*present* from one that is *right*. Putting it in `.env` was safe long before mosquitto knew
+*present* from one that is *right*. Configuring it on the Pi was safe long before mosquitto knew
 the account, while the broker was anonymous and ignored every credential offered to it. That
 stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
 that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`

@@ -15,7 +15,7 @@ INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
 HEADING = re.compile(r"^#{2,3} (.+?)\s*$")
 FENCE = "```"
 CITATION = re.compile(r"""^([A-Z_]+)='docs/MANUAL_STEPS\.md, "([^"]+)"'$""", re.MULTILINE)
-INSTALL_CONSTANTS = ("STEPS", "ALLOWLIST", "BROKER")
+INSTALL_CONSTANTS = ("STEPS", "ALLOWLIST", "BROKER", "CREDENTIALS")
 
 
 def headings(text: str) -> set[str]:

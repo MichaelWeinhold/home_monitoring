@@ -56,7 +56,7 @@ one.
 |---|---|---|---|
 | `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
+| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
@@ -154,7 +154,7 @@ Commands and callbacks:
 | Draft → *Send* | Runs the send gate (see SECURITY.md), then sends |
 | Draft → *Discard* | Deletes the mailbox draft |
 
-Every update is checked against `TELEGRAM_CHAT_ID` before parsing. Anything else is
+Every update is checked against `[telegram] chat_id` before parsing. Anything else is
 dropped without processing.
 
 ## LLM routing
@@ -179,6 +179,11 @@ Budgets are per provider per local day, expressed as either euros or request
 count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
 million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
 
+A self-hosted model is a named `[llm.endpoint.<name>]` with a `base_url` and a
+`timeout_seconds`, and a route entry `<name>:<model>`. `SelfHostedProvider` speaks
+`/v1/chat/completions`, which `llama-server` and Ollama both serve, so a model on this
+Pi and one on another host over the tailnet differ by the URL alone. → ADR 0020, D5.
+
 Rough daily volume at ~60 mails: triage ~90k input tokens, extraction and drafting
 ~25k combined. On Haiku-for-triage plus Sonnet-for-drafting that is a few cents a
 day. Routing triage to a model on this Pi would drop it further, and the ~30–60s per
@@ -192,26 +197,54 @@ to an executed side effect that does not pass through Python you wrote.
 
 ## Storage
 
-SQLite, WAL mode, `synchronous=NORMAL`. The file is
-`layout(profile).state / "state.db"` — `/var/lib/briefing-agent/state.db` in
-production, and a directory under your own user account in development, since the dev
-machines are Windows and macOS where `/var` is either wrong or unwritable. An explicit
-`state_db` in `config.toml` overrides both. See the profile section of the README.
+SQLite, WAL mode, `synchronous=NORMAL`. Three files sit side by side in
+`layout(profile).state` — `/var/lib/briefing-agent/` in production, and a directory under
+your own user account in development, since the dev machines are Windows and macOS where
+`/var` is either wrong or unwritable. See the profile section of the README.
 
-State is deliberately **not** under `/var/log` — that is Log2Ram-backed on the Pi and
-therefore volatile. In production nothing is written there either: every unit renders
-structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
-production logs are read (ADR 0001, D9). Each production line is prefixed `<N>` with the
+| File | Whose | What |
+|---|---|---|
+| `state.db` | the briefing agent | the tables below; an explicit `state_db` in `config.toml` overrides its path |
+| `platform-audit.db` | the platform | `home_platform.audit`, the append-only record of UI requests and their outcomes |
+| `metrics.db` | the platform | `home_platform.metrics`, the host's health a minute at a time, kept 90 days (ADR 0021, D1; built under #459) |
+
+State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
+platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
+`journal-archive.service` keeps its history under `/var/lib/home-platform-journal/` (ADR
+0011; `docs/pi-history/journald.md`).
+
+**The boot ledger is a fourth file, and deliberately not in that directory.**
+`boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
+describes rather than beside `state.db` (ADR 0022, D8). Both its writers are root oneshots
+with an empty `CapabilityBoundingSet=`, and `layout(profile).state` is `briefing:briefing
+0750`, so writing it there would mean widening the agent's state directory or granting a
+root oneshot `CAP_DAC_OVERRIDE`; the journal directory is `root:systemd-journal 2750`,
+which both writers already own. It is JSON and not SQLite — a pydantic model with
+`extra="forbid"`, staged and renamed at `0640`, the shape `sleep-schedule.json` and
+`sentinel-cursor.json` already have. One row per boot carries that boot's reason and the
+evidence it was resolved from, and `KEPT_BOOTS = 64` of them are kept against the archive's
+14 boots of logs, so a reason outlives the logs it describes. `home_platform.boots` is the
+module: `ledger.py` for the file, `evidence.py` for what a boot's journal says,
+`recorder.py` for the writes.
+
+In production every unit renders structlog JSON to stderr and systemd files it in the
+journal, so `journalctl -u` is how production logs are read (ADR 0001, D9). Each
+production line is prefixed `<N>` with the
 syslog priority of its structlog level, because systemd takes a captured stream's priority
 from `SyslogLevel=` — `info` by default, whatever the level was — and strips that prefix in
 favour of it. Without it `journalctl -p` and the UI's level filter see nothing but `info`
 (#254). Development logs render to the console, unprefixed, and are not written to a file
 at all.
 
-Tables: `signals` (metadata and dedup keys, not full bodies), `tasks`, `drafts`,
-`waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`, `audit_log`.
+Tables in `state.db`: `signals` (metadata and dedup keys, not full bodies), `tasks`,
+`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`,
+`audit_log`.
 
-Write volume is a few hundred small rows a day — negligible for SD card wear.
+Write volume is measured, not guessed (ADR 0021, *Context*). `state.db` takes a few hundred
+small rows a day. `metrics.db` takes 1,440, committed fifteen to a transaction — 96 commits
+and about 1.5 MB a day at the filesystem (ADR 0021, D4). The card already takes about
+310 MB a day with nothing happening, so the platform's share is half a percent of a quiet
+day and negligible for SD card wear.
 
 ## Deployment
 
@@ -221,11 +254,12 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Four long-running services, `briefing-agent.service`,
-`platform-ui.service`, `platform-notifier.service` and `platform-sentinel.service`, all
-`After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once Telegram
-answers, the UI once it listens, the notifier once the broker has accepted it and Telegram
-answers, and the sentinel once the broker has accepted it and `journalctl` has started, through
+the running unit will. Five long-running services, `briefing-agent.service`,
+`platform-ui.service`, `platform-notifier.service`, `platform-sentinel.service` and
+`platform-metrics.service`, all `After=network-online.target` and all `Type=notify`: the agent
+sends `READY=1` once Telegram answers, the UI once it listens, the notifier once the broker has
+accepted it and Telegram answers, the sentinel once the broker has accepted it and `journalctl`
+has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 `home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
@@ -235,22 +269,35 @@ because writing the RTC alarm is, and `platform-updates.service`, once a day by
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. An eighth unit, `journal-archive.service`, is a root oneshot that does its work in
+about. A ninth unit, `journal-archive.service`, is a root oneshot that does most of its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
-nothing. `platform-notifier.service` and `platform-sentinel.service` order themselves
-`After=mosquitto.service`; when the MQTT signal source lands, the agent will too.
+nothing. `platform-notifier.service`, `platform-sentinel.service` and
+`platform-metrics.service` order themselves `After=mosquitto.service`; when the MQTT signal
+source lands, the agent will too.
 
-**A hung unit is restarted, and a looping one stops.** The four long-running units carry
+**The boot ledger is written by the two root units that already run at the two moments**, so
+ADR 0022 shipped no new unit, no sudoers line and no manual step. `journal-archive.service`
+writes at both ends: its `ExecStart=` resolves the previous boot's reason while that boot's
+own clock evidence is still readable and opens a row for this one, and its `ExecStop=`
+appends the shutdown record before it flushes, then marks the row archived once the copy is
+done — so an archive that fails reads as "orderly, logs lost" rather than as a power cut.
+`pi-sleep.service` writes the third record, the halt intent with its wake time, immediately
+before it calls `halt`, which is what tells a scheduled halt from an orderly one. No ledger
+write may block a shutdown or a halt: each logs and returns, and the boot-side one is
+`ExecStart=-`. → ADR 0022, D2 and D3.
+
+**A hung unit is restarted, and a looping one stops.** The five long-running units carry
 `WatchdogSec=`, longer than their `TimeoutStartSec=90` because systemd may count from the
 start. Each sends `WATCHDOG=1` through `home_platform.readiness.Keepalive`, which reads the
 interval from `WATCHDOG_USEC` and sends at most once per half of it, from the loop that proves
 the unit does its job. For the agent that is each finished Telegram poll, for the UI uvicorn's
 own tick, and for the notifier its bus loop being alive, connected or retrying, since a broker
-outage is not the notifier's to fix. For the sentinel it is its 30-second tick. A
+outage is not the notifier's to fix. For the sentinel it is its 30-second tick, and for the
+metrics sampler its one-minute sample. A
 `journalctl` child that wedges without exiting is indistinguishable from a quiet journal, and
 is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
 instead of a restart every ten seconds for as long as the Pi is up. → #449.
@@ -320,10 +367,23 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 
+**Those same two units are the boot ledger's only readers, and both only read it.** The UI
+renders the Boots section on `/logs`, the sentinel decides its one alert per boot, and
+neither derives a reason: a row was resolved once, by the boot after the one it describes,
+and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
+keeps the reason and loses its log link, and the page says the logs are gone. An absent
+ledger and an unreadable one are different answers, and neither is a default: a missing file
+reads as "no boot has been recorded yet", while one that is not JSON or is refused by the
+model says it could not be read, through `validation.complaints` and never the raw
+`ValidationError`. On a development profile the section says the archive is unavailable,
+because the boot id and `journalctl` are `Capability.SYSTEMD` (ADR 0022, D9).
+
 **The UI is four pages behind one menu.** `/` is the dashboard — the service status, tallied
 and carded, and below it one row per registered unit with systemd's state and the bus's side
-by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
-page, in a box that fills the window and scrolls inside itself while the page does not,
+by side, all live over `/status/stream` — `/logs` is the log view above, in a box that
+fills the window and scrolls inside itself while the page does not, under a `Boots` section
+that is one row per recorded boot with its reason, its uptime and the gap before it
+(ADR 0022, D6; the archive's index and the archive's reader on one address),
 `/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.
@@ -400,8 +460,9 @@ asks the kernel, with `sudo -u briefing test`, before it writes a unit that coul
 fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
 `install.sh` **provisions** rather than instructs: it creates the service account if it is
-absent, puts the checkout's group and mode where the service user can read it, sets `.env`
-to `<owner>:briefing` 640, and creates the state and journal archive directories. It refuses exactly
+absent, puts the checkout's group and mode where the service user can read it, and creates the
+state and journal archive directories. It never touches `/etc/credstore`, which only the
+operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore
 a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:
@@ -447,6 +508,42 @@ absorbed. The episode closes once 15 minutes pass with no new restart. The count
 zero rather than from the sentinel's first reading, so its own restart is reported by the
 instance that comes back. Its switch is `restarts` on `/config/notifications`, and the
 10-per-10-minutes cap covers it with the journal alerts. → #449.
+
+**A timer that stops firing is an alert of its own rule too.** `active (waiting)` is not
+evidence that a timer ran, so the same tick reads `LastTriggerUSecMonotonic` and
+`UnitFileState` of `pi-sleep.timer` and `platform-updates.timer`. systemd prints the trigger
+as a timespan from boot — `13h 58min 34.283975s` — and as `0` when the timer has not fired
+this boot, so the idle time is counted from the last trigger or from boot, on the monotonic
+clock. A night halted and a day powered off then reset it, and `Persistent=true` catching up
+at boot lands well inside the limit. The limits are 5 minutes for the minutely timer and 26
+hours for the daily one: a day, its 5-minute randomised delay, and an hour for a clock
+change. A timer that is inactive is reported as stopped while its unit file is enabled and as
+disabled otherwise, never as overdue, and a trigger the reader cannot parse is reported as
+unread rather than taken for healthy. A fault has to be seen on two consecutive ticks, so a
+timer stopped for a moment by a shutdown or an install is not one, and it then sends one
+`Notification` until the timer is healthy again or the fault changes kind. Its switch is
+`timers` on `/config/notifications`, under the same cap. → #451.
+
+**A boot that did not end in a shutdown is one alert, under its own rule.** The sentinel reads
+the boot ledger (ADR 0022) on its tick until the ledger holds a row for the running boot — it
+is ordered `After=journal-archive.service`, whose `boot` step writes that row, and a row written
+late is still picked up. The reason of the boot before it decides: `POWER_LOSS` and
+`CRASH_OR_RESET` send one `warning`, with the time off where the ledger has it, and every other
+reason, `UNEXPLAINED` included, sends nothing. The boot it has decided is written to
+`sentinel-boot.json` beside the cursor, so a restart and the nightly boot do not resend; the
+ledger itself it only reads. An unreadable ledger is logged and sends nothing. This is not a
+journal record, so the collapse and the cap do not apply. Its switch is `boot_unexpected` on
+`/config/notifications`. → ADR 0022, D7; #483.
+
+**A card filling within two weeks is one alert, under its own rule, and it is not the
+sentinel's.** `platform-metrics` fits a least-squares line to storage free over the last 7
+days of `metrics.db`, once an hour, and forecasts nothing before 3 distinct days are there.
+When the line crosses `EXHAUSTED` within 14 days it sends one `warning`, and the time of
+the newest sample is the clock, so an unsynchronised boot cannot misjudge it. The last
+send's time is kept in `metrics.db`, so neither a restart nor the nightly boot resends
+inside 24 hours. The three numbers are placeholders until a month of samples has been
+read. The storage gauge on `/monitor` carries the forecast whether it alerts or not. Its
+switch is `storage_forecast` on `/config/notifications`. → ADR 0021, D6; #462.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 

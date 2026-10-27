@@ -1,10 +1,7 @@
-import os
-import tomllib
 from datetime import time
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
-from dotenv import dotenv_values
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -15,8 +12,14 @@ from pydantic import (
 )
 
 from home_platform.bus.contracts import NumericQuantity
+from home_platform.config_file import BrokerTable, ConfigFileError, NotifierTable, document
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
+from home_platform.registry import BY_NAME
+from home_platform.secrets import SecretsError, credentials
+
+UNIT: Final = "briefing-agent.service"
+CREDENTIALS: Final = tuple(credential.name for credential in BY_NAME[UNIT].credentials)
 
 
 class ConfigError(RuntimeError):
@@ -45,6 +48,10 @@ class WeatherConfig(Section):
     provider: Literal["open-meteo"] = "open-meteo"
     latitude: float = Field(ge=-90.0, le=90.0)
     longitude: float = Field(ge=-180.0, le=180.0)
+
+
+class TelegramConfig(Section):
+    chat_id: int
 
 
 class SourceBase(Section):
@@ -136,6 +143,9 @@ class Config(Section):
     general: GeneralConfig = Field(default_factory=GeneralConfig)
     briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     weather: WeatherConfig
+    telegram: TelegramConfig
+    broker: BrokerTable = Field(default_factory=BrokerTable)
+    notifier: NotifierTable | None = None
     sources: list[SourceConfig] = Field(default_factory=list)
     triage: TriageConfig = Field(default_factory=TriageConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -152,14 +162,11 @@ class Config(Section):
 
 class Secrets(Section):
     telegram_bot_token: str = Field(min_length=1)
-    telegram_chat_id: int
     anthropic_api_key: str | None = None
     gemini_api_key: str | None = None
-    ollama_host: str | None = None
     google_client_id: str | None = None
     google_client_secret: str | None = None
     ms_client_id: str | None = None
-    ms_tenant_id: str = "consumers"
     token_encryption_key: str | None = None
 
     @field_validator("*", mode="before")
@@ -179,31 +186,23 @@ def _describe(error: ValidationError, origin: str) -> str:
 
 
 def load_config(path: Path) -> Config:
-    if not path.is_file():
-        raise ConfigError(f"{path} does not exist — copy config.example.toml to config.toml")
     try:
-        document = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
-    except UnicodeDecodeError as error:
-        raise ConfigError(f"{path} is not UTF-8: {error}") from error
-    except tomllib.TOMLDecodeError as error:
-        raise ConfigError(f"{path} is not valid TOML: {error}") from error
+        found = document(path)
+    except ConfigFileError as error:
+        raise ConfigError(str(error)) from error
     try:
-        return Config.model_validate(document)
+        return Config.model_validate(found)
     except ValidationError as error:
         raise ConfigError(_describe(error, str(path))) from error
 
 
-def load_secrets(env_file: Path | None = None) -> Secrets:
-    names = {name.upper(): name for name in Secrets.model_fields}
-    values: dict[str, str] = {}
-    if env_file is not None and env_file.is_file():
-        for key, value in dotenv_values(env_file).items():
-            if key in names and value is not None:
-                values[names[key]] = value
-    for key, value in os.environ.items():
-        if key in names:
-            values[names[key]] = value
+def load_secrets(profile: Profile, env_file: Path | None = None) -> Secrets:
+    try:
+        granted = credentials(UNIT, CREDENTIALS, profile, env_file)
+    except SecretsError as error:
+        raise ConfigError(str(error)) from error
+    values = {key.replace("-", "_"): value for key, value in granted.items()}
     try:
         return Secrets.model_validate(values)
     except ValidationError as error:
-        raise ConfigError(_describe(error, str(env_file or "environment"))) from error
+        raise ConfigError(_describe(error, "the agent's secrets")) from error

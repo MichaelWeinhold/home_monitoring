@@ -3,11 +3,15 @@ import json
 import sys
 from collections.abc import Callable, Iterable
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Final
 
 import pytest
 
+from home_platform.boots import ledger
+from home_platform.boots.ledger import FILENAME as LEDGER
+from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row
 from home_platform.bus.contracts import Notification, ServiceState, Severity, SystemStatus
 from home_platform.bus.memory import Delivery, MemoryBus
 from home_platform.journal import follow
@@ -18,10 +22,13 @@ from home_platform.notify.rules import write as write_rules
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 from home_platform.sentinel import service as sentinel
+from home_platform.sentinel.boots import FILENAME as BOOTS
+from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel
 from home_platform.sentinel.state import FILENAME as CURSOR
 from home_platform.sentinel.state import resumed, write
+from home_platform.sentinel.timers import TIMED
 from home_platform.systemd import Observed, UnitError
 
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -81,7 +88,13 @@ class FakeUnits:
         reading = self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
         if isinstance(reading, Exception):
             raise reading
-        return reading
+        return {**FIRING, **reading}
+
+
+FIRING: Final = {
+    name: Observed("loaded", "active", "waiting", None, None, file="enabled", idle=timedelta())
+    for name in TIMED
+}
 
 
 def restarted(count: int) -> dict[str, Observed]:
@@ -94,6 +107,7 @@ def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sen
         profile=Profile.PRODUCTION,
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
+        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS),
         units=FakeUnits({}) if units is None else units,
         clock=lambda: NOON,
         interval=0.05,
@@ -291,6 +305,7 @@ async def test_without_systemd_the_sentinel_raises_rather_than_watching_nothing(
         profile=Profile.DEVELOPMENT,
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
+        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS),
     )
 
     with pytest.raises(Exception, match="systemd"):
@@ -323,7 +338,40 @@ async def test_a_unit_restarting_on_its_own_becomes_one_notification(
     assert [sent.title for sent in notifications(bus)] == [
         "briefing-agent.service restarted on its own"
     ]
-    assert units.asked[0] == list(WATCHED)
+    assert units.asked[0] == [*WATCHED, *TIMED]
+
+
+def stopped_timer() -> dict[str, Observed]:
+    return {"pi-sleep.timer": Observed("loaded", "inactive", "dead", None, None, file="enabled")}
+
+
+async def test_a_timer_that_stays_stopped_becomes_one_notification(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    units = FakeUnits(stopped_timer())
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+
+    assert await drive(service, lambda: len(units.asked) > 4)
+
+    assert [sent.title for sent in notifications(bus)] == ["pi-sleep.timer is stopped"]
+
+
+async def test_no_timer_alert_is_sent_while_its_rule_is_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    bus = MemoryBus()
+    units = FakeUnits(stopped_timer())
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(Rule.LOG_LEVEL, Rule.RESTARTS)))
+
+    await drive(service, lambda: len(units.asked) > 4)
+
+    assert notifications(bus) == []
 
 
 async def test_no_restart_is_sent_while_its_rule_is_off(
@@ -373,3 +421,61 @@ async def test_the_sentinel_beats_from_its_tick(
 def test_restarts_have_their_own_switch_beside_the_log_level() -> None:
     assert Rules().permits(Rule.RESTARTS)
     assert Rule.RESTARTS.label
+
+
+def test_timers_have_their_own_switch_on_by_default() -> None:
+    assert Rules().permits(Rule.TIMERS)
+    assert Rule.TIMERS.label
+
+
+def test_an_unexpected_boot_has_its_own_switch_on_by_default() -> None:
+    assert Rules().permits(Rule.BOOT_UNEXPECTED)
+    assert Rule.BOOT_UNEXPECTED.label == (
+        "The Pi came back from a boot that did not end in a shutdown"
+    )
+
+
+def crashed(tmp_path: Path) -> None:
+    ledger.write(
+        tmp_path / LEDGER,
+        Ledger(
+            rows=(resolved(EARLIER, Reason.CRASH_OR_RESET), Row(boot=BOOT, predecessor=EARLIER))
+        ),
+    )
+
+
+def resolved(boot: str, reason: Reason) -> Row:
+    return Row(boot=boot, reason=reason, evidence=Evidence(archive=False, clock=Clock()))
+
+
+async def test_a_crash_before_this_boot_becomes_one_notification(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    crashed(tmp_path)
+    bus = MemoryBus()
+    units = FakeUnits({})
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+
+    assert await drive(service, lambda: len(units.asked) > 3)
+
+    [sent] = notifications(bus)
+    assert sent.severity is Severity.WARNING
+    assert sent.title == Rule.BOOT_UNEXPECTED.label
+
+
+async def test_no_boot_alert_is_sent_while_its_rule_is_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    crashed(tmp_path)
+    bus = MemoryBus()
+    units = FakeUnits({})
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(Rule.LOG_LEVEL, Rule.RESTARTS, Rule.TIMERS)))
+
+    await drive(service, lambda: len(units.asked) > 3)
+
+    assert notifications(bus) == []

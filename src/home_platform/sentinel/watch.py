@@ -8,6 +8,7 @@ from home_platform.bus.contracts import Notification, Severity
 from home_platform.journal.records import Entry, Priority
 
 SERVICE: Final = "sentinel"
+UNIT: Final = "platform-sentinel.service"
 KERNEL: Final = "kernel"
 REPEAT: Final = timedelta(minutes=15)
 CAP: Final = 10

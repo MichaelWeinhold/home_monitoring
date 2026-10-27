@@ -18,12 +18,13 @@ services:
     build:
       context: ../..
       dockerfile: deploy/local/Dockerfile
-    command: platform-notifier run
-    env_file: ../../.env
+    command: platform-notifier --config /app/config.toml --env-file /app/.env run
+    network_mode: service:mosquitto
     environment:
       HOME_PLATFORM_PROFILE: development
-      MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
+    volumes:
+      - ../../config.toml:/app/config.toml:ro
+      - ../../.env:/app/.env:ro
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -34,11 +35,9 @@ services:
       context: ../..
       dockerfile: deploy/local/Dockerfile
     command: briefing-agent --config /app/config.toml --env-file /app/.env run
-    env_file: ../../.env
+    network_mode: service:mosquitto
     environment:
       HOME_PLATFORM_PROFILE: development
-      MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
     volumes:
       - ../../config.toml:/app/config.toml:ro
       - ../../.env:/app/.env:ro

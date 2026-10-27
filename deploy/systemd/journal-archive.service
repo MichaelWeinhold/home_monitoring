@@ -10,6 +10,7 @@ RemainAfterExit=yes
 Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
+ExecStart=-__ROOT__/.venv/bin/journal-archive boot
 ExecStop=__ROOT__/.venv/bin/journal-archive run
 TimeoutStopSec=60
 LogRateLimitIntervalSec=0

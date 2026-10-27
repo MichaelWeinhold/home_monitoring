@@ -1,0 +1,17 @@
+{% macro spark(chart, label) -%}
+<figure class="spark">
+  {%- if chart.note %}
+  <figcaption>{{ chart.note }}</figcaption>
+  {%- else %}
+  <svg viewBox="0 0 {{ spark_width }} {{ spark_height }}" preserveAspectRatio="none" role="img" aria-label="{{ label }} over the last {{ chart.span.name }}">
+    {%- for mark in chart.marks %}
+    <rect class="gap" x="{{ mark.x }}" y="0" width="{{ mark.width }}" height="{{ spark_height }}"><title>{{ mark.label }}, {{ mark.start | local }} to {{ mark.end | local }}</title></rect>
+    {%- endfor %}
+    {%- for line in chart.lines %}
+    <polyline points="{{ line }}"/>
+    {%- endfor %}
+  </svg>
+  <figcaption>{{ chart.low }}{% if chart.high != chart.low %} to {{ chart.high }}{% endif %} over the last {{ chart.span.name }}, recorded until {{ chart.last | local }}{% if chart.caption %} · {{ chart.caption }}{% endif %}</figcaption>
+  {%- endif %}
+</figure>
+{%- endmacro %}

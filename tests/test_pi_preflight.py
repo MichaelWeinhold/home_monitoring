@@ -28,6 +28,7 @@ ENTRY_POINT = f"{ROOT}/.venv/bin/briefing-agent"
 UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-sentinel"
+METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
@@ -42,8 +43,7 @@ CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
 ACCOUNT_REPLY = "writable /var/lib/briefing-agent\n"
 INTERPRETER = "/opt/uv/python/cpython-3.12.13-linux-aarch64-gnu/bin/python3.12"
 DEPLOYMENT_REPLY = (
-    f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
-    f"interpreter {INTERPRETER}\n"
+    f"readable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\ninterpreter {INTERPRETER}\n"
 )
 UNITS_REPLY = (
     "system running\n"
@@ -293,31 +293,32 @@ def test_a_root_the_service_user_cannot_traverse_fails(
     assert "login user's home" in error
 
 
-def test_an_unreadable_env_file_is_told_apart_from_a_missing_one(
+def test_an_unreadable_config_is_told_apart_from_a_missing_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    absent = healthy(f"readable {ROOT}/config.toml\nabsent {ROOT}/.env\n", UNITS_REPLY)
+    absent = healthy(f"absent {ROOT}/config.toml\n", UNITS_REPLY)
 
     assert run(absent) == 1
     assert "holds no" in capsys.readouterr().err
 
-    unreadable = healthy(
-        f"readable {ROOT}/config.toml\nunreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n",
-        UNITS_REPLY,
-    )
+    unreadable = healthy(f"unreadable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\n", UNITS_REPLY)
 
     assert run(unreadable) == 1
 
     error = capsys.readouterr().err
-    assert f"cannot use {ROOT}/.env" in error
+    assert f"cannot use {ROOT}/config.toml" in error
     assert "existence is not enough" in error
+
+
+def test_the_env_file_is_no_longer_a_deployed_file() -> None:
+    assert ".env" not in DEPLOYED_FILES
 
 
 def test_an_entry_point_the_service_user_cannot_execute_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ssh = healthy(
-        f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\ninexecutable {ENTRY_POINT}\n",
+        f"readable {ROOT}/config.toml\ninexecutable {ENTRY_POINT}\n",
         UNITS_REPLY,
     )
 
@@ -343,7 +344,7 @@ def test_an_interpreter_the_service_user_cannot_execute_fails(
 ) -> None:
     unreachable_python = "/home/michi/.local/share/uv/python/bin/python3.12"
     ssh = healthy(
-        f"readable {ROOT}/config.toml\nreadable {ROOT}/.env\nexecutable {ENTRY_POINT}\n"
+        f"readable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\n"
         f"unreachable-interpreter {unreachable_python}\n",
         UNITS_REPLY,
     )
@@ -400,6 +401,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     assert entry_points(PurePosixPath(ROOT)) == [
         ENTRY_POINT,
+        METRICS_ENTRY_POINT,
         NOTIFIER_ENTRY_POINT,
         SENTINEL_ENTRY_POINT,
         UI_ENTRY_POINT,
@@ -409,6 +411,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
     assert UI_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert NOTIFIER_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert SENTINEL_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
+    assert METRICS_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
     assert UPDATES_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
 
 
@@ -471,6 +474,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "journal-archive.service",
         "pi-sleep.service",
         "pi-sleep.timer",
+        "platform-metrics.service",
         "platform-notifier.service",
         "platform-sentinel.service",
         "platform-ui.service",

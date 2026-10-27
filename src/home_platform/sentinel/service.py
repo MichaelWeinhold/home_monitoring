@@ -21,8 +21,10 @@ from home_platform.notify.rules import Rule, Rules, loaded
 from home_platform.presence import announce
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
+from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.restarts import WATCHED, Restarts, Units
 from home_platform.sentinel.state import ResumeError, booted, resumed, write
+from home_platform.sentinel.timers import TIMED, Timers
 from home_platform.sentinel.watch import SERVICE, Levels, Watcher
 from home_platform.systemd import UnitError, show
 
@@ -47,8 +49,10 @@ class Sentinel:
     profile: Profile
     rules: Path
     resume: Path
+    boots: Boots
     watcher: Watcher = field(default_factory=Watcher)
     restarts: Restarts = field(default_factory=Restarts)
+    timers: Timers = field(default_factory=Timers)
     keepalive: Keepalive = field(default_factory=Keepalive)
     units: Units = show
     clock: Callable[[], datetime] = now_utc
@@ -60,7 +64,7 @@ class Sentinel:
         boot = booted()
         while not stop.is_set():
             current = loaded(self.rules)
-            await self._tick(current)
+            await self._tick(current, boot)
             await self._announce(ServiceState.ONLINE, detail_of(current))
             try:
                 await self._watch(current, boot, stop, started)
@@ -89,7 +93,7 @@ class Sentinel:
                 for record in batch:
                     await self._record(record, current)
                 await self._publish(self.watcher.due(self.clock()))
-                await self._tick(current)
+                await self._tick(current, boot)
                 if loaded(self.rules) != current:
                     log.info("the notification rules changed, so the watch restarts")
                     return
@@ -119,20 +123,42 @@ class Sentinel:
         except TimeoutError:
             return []
 
-    async def _tick(self, current: Rules) -> None:
+    async def _tick(self, current: Rules, boot: str) -> None:
         self.keepalive.beat()
         now = self.clock()
         if self.checked is not None and (now - self.checked).total_seconds() < self.interval:
             return
         self.checked = now
+        for message in self.boots.observe(boot, now):
+            log.warning("the previous boot did not end in a shutdown", title=message.title)
+            if current.permits(Rule.BOOT_UNEXPECTED):
+                await self.bus.publish(telegram_notification(), message)
         try:
-            observed = await self.units(self.profile, WATCHED)
+            observed = await self.units(self.profile, (*WATCHED, *TIMED))
         except (UnitError, CapabilityError) as error:
-            log.error("the unit restart counts could not be read", reason=str(error))
+            log.error("the platform units could not be read", reason=str(error))
             return
-        for message in self.restarts.observe(observed, now):
-            log.warning("a unit restarted on its own", title=message.title)
-            if current.permits(Rule.RESTARTS):
+        await self._raise(
+            current,
+            Rule.RESTARTS,
+            self.restarts.observe(observed, now),
+            now,
+            "a unit restarted on its own",
+        )
+        await self._raise(
+            current,
+            Rule.TIMERS,
+            self.timers.observe(observed, now),
+            now,
+            "a timer is not firing",
+        )
+
+    async def _raise(
+        self, current: Rules, rule: Rule, messages: list[Notification], now: datetime, event: str
+    ) -> None:
+        for message in messages:
+            log.warning(event, title=message.title)
+            if current.permits(rule):
                 for sent in self.watcher.send(message, now):
                     await self.bus.publish(telegram_notification(), sent)
 

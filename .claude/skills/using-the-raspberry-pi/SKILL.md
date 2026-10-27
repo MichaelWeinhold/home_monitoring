@@ -31,7 +31,7 @@ when you run `install.sh`** — a non-interactive `ssh` command gets a minimal `
 - `[operator]` — checks 1–4: the person's login reaching the host, the Pi's `uv`, and a
   clean `production` deployment checkout.
 - `[briefing]` — checks 5–6, asked *as the service user* with `sudo -n -u briefing test`:
-  write the state directory, traverse the checkout, read `config.toml` and `.env`, and
+  write the state directory, traverse the checkout, read `config.toml`, and
   execute what `ExecStart` names **and the interpreter its shebang names**. → #107, #117.
 - `[system]` — check 7, a `note` that never fails: systemd's state and each platform
   unit's enabled and active state, restart count and start time.
@@ -109,12 +109,14 @@ claims it succeeded.
 
 ## Never print a secret
 
-The Pi holds `.env` with mail refresh tokens and `TOKEN_ENCRYPTION_KEY`.
+The Pi holds `/etc/credstore`, every credential a unit reads, and a state database of mail
+refresh tokens encrypted with one of them.
 
-- **Never** `cat .env`, **never** `env`, **never** a bare `systemctl show` — it prints
+- **Never** read a file under `/etc/credstore`; `sudo wc -c` and `sudo ls -l` suffice.
+  **Never** `env`, **never** a bare `systemctl show` — it prints
   `Environment=` lines, so ask only for the properties the observe set names.
-- The preflight checks that `config.toml` and `.env` exist **and that `briefing` may read
-  them** — `test -e` and `test -r`, never the contents.
+- The preflight checks that `config.toml` exists **and that `briefing` may read
+  it** — `test -e` and `test -r`, never the contents.
 - **Treat journal output as secret-bearing.** Read it before pasting any of it into an
   issue, a PR, a commit message or a chat message.
 

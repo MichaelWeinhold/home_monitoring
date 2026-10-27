@@ -5,6 +5,7 @@ UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
 NOTIFIER_UNIT="platform-notifier.service"
 SENTINEL_UNIT="platform-sentinel.service"
+METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
 UPDATES_UNIT="platform-updates.service"
@@ -23,6 +24,7 @@ ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT="$ROOT/.venv/bin/platform-sentinel"
+METRICS_ENTRY_POINT="$ROOT/.venv/bin/platform-metrics"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
 UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
 ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
@@ -31,6 +33,7 @@ STAGED_UNIT="$STAGE_DIR/$UNIT"
 STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
 STAGED_NOTIFIER_UNIT="$STAGE_DIR/$NOTIFIER_UNIT"
 STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
+STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
@@ -44,6 +47,7 @@ NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
 BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
+CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -88,7 +92,11 @@ command -v uv >/dev/null 2>&1 || fail "uv is not on PATH"
 UV="$(command -v uv)"
 
 [ -f "$ROOT/config.toml" ] || fail "$ROOT/config.toml is missing — copy config.example.toml"
-[ -f "$ROOT/.env" ] || fail "$ROOT/.env is missing — copy .env.example"
+if [ -e "$ROOT/.env" ]; then
+    note "$ROOT/.env is still there and nothing reads it. Production takes its credentials from
+/etc/credstore, so the file is a second copy of every secret; delete it once the units run
+from the credstore. See $CREDENTIALS"
+fi
 
 OWNER="$(stat -c %U "$ROOT")"
 
@@ -123,12 +131,6 @@ the workaround, not the fix. Move the checkout instead. See $STEPS"
     fi
 fi
 
-note "setting $ROOT/.env to $OWNER:$SERVICE_USER 640"
-sudo -n chown "$OWNER:$SERVICE_USER" "$ROOT/.env" \
-    || fail "could not set the owner of $ROOT/.env. See $ALLOWLIST"
-sudo -n chmod 640 "$ROOT/.env" \
-    || fail "could not set the mode of $ROOT/.env. See $ALLOWLIST"
-
 if ! as_service test -r "$ROOT/config.toml"; then
     note "letting $SERVICE_USER read $ROOT/config.toml"
     sudo -n chgrp "$SERVICE_USER" "$ROOT/config.toml" \
@@ -141,11 +143,9 @@ as_service test -x "$ROOT" \
     || fail "$SERVICE_USER still cannot traverse $ROOT after repairing it, so the unit would
 be enabled and never start. See $STEPS"
 
-for name in config.toml .env; do
-    as_service test -r "$ROOT/$name" \
-        || fail "$SERVICE_USER still cannot read $ROOT/$name after repairing it. Existence is
+as_service test -r "$ROOT/config.toml" \
+    || fail "$SERVICE_USER still cannot read $ROOT/config.toml after repairing it. Existence is
 not enough — the owner and the mode have to let $SERVICE_USER in. See $STEPS"
-done
 
 sudo -n install -d -o "$OWNER" -g "$SERVICE_USER" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
     || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
@@ -159,20 +159,20 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_UNIT" "$UPDATES_UNIT" \
-    "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
+    "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" "$UPDATES_UNIT" \
-    "$UPDATES_TIMER"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" \
+    "$UPDATES_UNIT" "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_TIMER" "$UPDATES_TIMER" \
-    "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_TIMER" \
+    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -223,6 +223,10 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/platform-sentinel " "$HERE/$SENTINEL_UNIT
     || fail "$SENTINEL_UNIT does not start the entry point this script builds at
 $SENTINEL_ENTRY_POINT"
 
+grep -q "^ExecStart=__ROOT__/.venv/bin/platform-metrics " "$HERE/$METRICS_UNIT" \
+    || fail "$METRICS_UNIT does not start the entry point this script builds at
+$METRICS_ENTRY_POINT"
+
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
 
@@ -236,7 +240,7 @@ $ARCHIVE_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
-    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config)" || fail "configuration rejected"
+    --config "$ROOT/config.toml" check-config)" || fail "configuration rejected"
 printf '%s\n' "$AGENT_CONFIG"
 STATE_PATH="$(printf '%s\n' "$AGENT_CONFIG" | sed -n 's|^state  *\(.*\) (schema .*$|\1|p')"
 [ -n "$STATE_PATH" ] \
@@ -251,12 +255,11 @@ then fail to open its own state. Either drop [general] state_db from $ROOT/confi
 let the profile layout choose the path, or point it inside $STATE_DIR." ;;
 esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
-    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config \
+    --config "$ROOT/config.toml" check-config \
     || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-notifier \
-    --env-file "$ROOT/.env" check-config || fail "the notifier rejected its configuration.
-PLATFORM_BOT_TOKEN and PLATFORM_CHAT_ID are both required in $ROOT/.env, beside the broker
-credential. See $STEPS"
+    --config "$ROOT/config.toml" check-config || fail "the notifier rejected its configuration.
+[notifier] chat_id is required in $ROOT/config.toml. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
@@ -264,15 +267,18 @@ per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be rea
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
     check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
-    --env-file "$ROOT/.env" check-config || fail "the update check rejected its configuration.
-It carries the same broker credential as every other service and publishes nothing else. See $BROKER"
+    --config "$ROOT/config.toml" check-config || fail "the update check rejected its
+configuration. It reads [broker] from $ROOT/config.toml like every other service. See $BROKER"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-metrics \
+    --config "$ROOT/config.toml" check-config || fail "the metrics sampler rejected its
+configuration. It reads [broker] from $ROOT/config.toml like every other service. See $BROKER"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
-    --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
-the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
-one without the other is refused in every profile. This check never connects, so it says the
-credential is configured and never that the broker accepts it. See $BROKER"
+    --config "$ROOT/config.toml" check-config || fail "the broker configuration was rejected.
+[broker] in $ROOT/config.toml is host and port only; the account is a credential in
+/etc/credstore, which this script cannot read. The restart of each unit below is what proves it
+was supplied: a unit missing a required credential exits before it reports ready. See $BROKER"
 
-for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
+for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$METRICS_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
     as_service test -x "$entry" \
         || fail "$SERVICE_USER cannot execute $entry, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
@@ -302,6 +308,7 @@ stage "$UNIT" "$STAGED_UNIT"
 stage "$UI_UNIT" "$STAGED_UI_UNIT"
 stage "$NOTIFIER_UNIT" "$STAGED_NOTIFIER_UNIT"
 stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
+stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
@@ -319,6 +326,9 @@ sudo -n install -o root -g root -m 644 "$STAGED_UI_UNIT" "/etc/systemd/system/$U
     || fail "sudo refused the install of $STAGED_UI_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SENTINEL_UNIT" "/etc/systemd/system/$SENTINEL_UNIT" \
     || fail "sudo refused the install of $STAGED_SENTINEL_UNIT into /etc/systemd/system. See
+$ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_METRICS_UNIT" "/etc/systemd/system/$METRICS_UNIT" \
+    || fail "sudo refused the install of $STAGED_METRICS_UNIT into /etc/systemd/system. See
 $ALLOWLIST"
 
 sudo -n install -o root -g root -m 644 "$STAGED_NOTIFIER_UNIT" "/etc/systemd/system/$NOTIFIER_UNIT" \
@@ -339,7 +349,7 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
 that lets $SERVICE_USER start, stop and restart its own units, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -355,6 +365,8 @@ sudo -n systemctl reenable "$NOTIFIER_UNIT" \
 
 sudo -n systemctl reenable "$SENTINEL_UNIT" \
     || fail "sudo refused systemctl reenable $SENTINEL_UNIT. See $ALLOWLIST"
+sudo -n systemctl reenable "$METRICS_UNIT" \
+    || fail "sudo refused systemctl reenable $METRICS_UNIT. See $ALLOWLIST"
 sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
@@ -369,13 +381,15 @@ sudo -n systemctl start "$TARGET" \
 not_ready() {
     systemctl --no-pager --lines=30 status "$1" >&2 || true
     fail "$1 did not report ready. It is Type=notify, so the restart waits for READY=1 and fails
-when the unit exits or times out first — read the status above. A restart sudo refused prints
-'a password is required' instead; see $ALLOWLIST"
+when the unit exits or times out first — read the status above. A credential missing from
+/etc/credstore shows there as one systemd did not supply; see $CREDENTIALS. A restart sudo
+refused prints 'a password is required' instead; see $ALLOWLIST"
 }
 sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
 sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
 sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
+sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$UPDATES_TIMER" \
@@ -384,12 +398,12 @@ sudo -n systemctl start "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
-for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
+    "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

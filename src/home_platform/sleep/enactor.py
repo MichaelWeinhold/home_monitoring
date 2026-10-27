@@ -1,4 +1,3 @@
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -7,17 +6,16 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
+from home_platform.boots.recorder import halting, recorded
 from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.clock import ask, synchronised
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import ScheduleError, loaded, send_at
 
 WAKEALARM: Final = Path("/sys/class/rtc/rtc0/wakealarm")
 CLEARED: Final = "0"
-SYNCHRONISED: Final = ("timedatectl", "show", "--property=NTPSynchronized", "--value")
 HALT: Final = ("systemctl", "halt")
-YES: Final = "yes"
-TIMEOUT: Final = 30.0
 
 log: Final = get_logger("home_platform.sleep")
 
@@ -34,6 +32,8 @@ class Decision(StrEnum):
 class Host(Protocol):
     def synchronised(self) -> bool: ...
 
+    def intend(self, wakes: datetime) -> None: ...
+
     def halt(self) -> None: ...
 
 
@@ -42,20 +42,13 @@ class Systemd:
         self._profile = profile
 
     def synchronised(self) -> bool:
-        return self._run(SYNCHRONISED).strip() == YES
+        return synchronised(self._profile)
+
+    def intend(self, wakes: datetime) -> None:
+        recorded(lambda: halting(self._profile, wakes))
 
     def halt(self) -> None:
-        self._run(HALT)
-
-    def _run(self, command: tuple[str, ...]) -> str:
-        require(Capability.SYSTEMD, self._profile)
-        try:
-            done = subprocess.run(
-                command, capture_output=True, check=True, text=True, timeout=TIMEOUT
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise CapabilityError(f"{' '.join(command)} failed: {error}") from error
-        return done.stdout
+        ask(self._profile, HALT)
 
 
 def local() -> datetime:
@@ -95,6 +88,7 @@ class Enactor:
         if not self._arm(wakes):
             return self._stay(Decision.UNARMED)
         log.warning("halting until the window ends", wakes=wakes.isoformat(timespec="minutes"))
+        self.host.intend(wakes)
         self.host.halt()
         return Decision.SLEEPING
 

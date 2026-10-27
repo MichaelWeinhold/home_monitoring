@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -10,12 +10,11 @@ from typing import Final
 from home_platform import host
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile, layout
+from home_platform.ui.history import DAY, Past, Series, Span, Spark
 
 UNAVAILABLE: Final = "unavailable"
 HOT: Final = 70.0
 CRITICAL: Final = 80.0
-FULL: Final = 0.8
-EXHAUSTED: Final = 0.9
 BUSY: Final = 1.0
 OVERLOADED: Final = 2.0
 UNITS: Final = ("B", "KB", "MB", "GB", "TB")
@@ -35,6 +34,7 @@ class Gauge:
     value: str
     detail: str
     level: Level
+    spark: Spark | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +83,7 @@ def usage(reading: host.Usage, where: str) -> Measure:
     return (
         f"{reading.fraction:.0%}",
         f"{size(reading.free)} free of {size(reading.total)}{where}",
-        above(reading.fraction, FULL, EXHAUSTED),
+        above(reading.fraction, host.FULL, host.EXHAUSTED),
     )
 
 
@@ -135,22 +135,48 @@ READERS: Final[tuple[tuple[str, Reader], ...]] = (
     ("Power supply", power),
     ("Fan", fan),
 )
+SERIES: Final[dict[str, Series]] = {
+    "CPU temperature": Series.TEMPERATURE,
+    "Storage": Series.STORAGE,
+    "Memory": Series.MEMORY,
+    "Load": Series.LOAD,
+    "Fan": Series.FAN,
+}
+LABELS: Final = {series: label for label, series in SERIES.items()}
+FORECAST: Final = LABELS[Series.STORAGE]
 
 
 class Monitor:
-    def __init__(self, profile: Profile, sources: Sources | None = None) -> None:
+    def __init__(
+        self, profile: Profile, sources: Sources | None = None, past: Past | None = None
+    ) -> None:
         self.profile = profile
         self.sources = sources or Sources()
+        self.past = past or Past(profile)
         self._closed = asyncio.Event()
 
     def gauges(self) -> list[Gauge]:
-        return [self._gauge(label, reader) for label, reader in READERS]
+        sparks = self.past.sparks(DAY, datetime.now(UTC))
+        forecast = self.past.outlook()
+        return [
+            self._gauge(label, reader, sparks, forecast if label == FORECAST else None)
+            for label, reader in READERS
+        ]
 
-    def _gauge(self, label: str, reader: Reader) -> Gauge:
+    def history(self, series: Series, span: Span) -> Spark:
+        return self.past.sparks(span, datetime.now(UTC))[series]
+
+    def _gauge(
+        self, label: str, reader: Reader, sparks: dict[Series, Spark], forecast: str | None
+    ) -> Gauge:
+        spark = sparks[SERIES[label]] if label in SERIES else None
         try:
-            return Gauge(label, *reader(self.profile, self.sources))
+            value, detail, level = reader(self.profile, self.sources)
         except CapabilityError as error:
-            return Gauge(label, UNAVAILABLE, str(error), Level.UNKNOWN)
+            value, detail, level = UNAVAILABLE, str(error), Level.UNKNOWN
+        if forecast is not None:
+            detail = f"{detail}; {forecast}"
+        return Gauge(label, value, detail, level, spark)
 
     def close(self) -> None:
         self._closed.set()

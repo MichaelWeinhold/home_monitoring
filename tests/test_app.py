@@ -7,7 +7,7 @@ from structlog.testing import capture_logs
 
 from briefing_agent import __version__
 from briefing_agent.app import Application
-from briefing_agent.config import Config, WeatherConfig
+from briefing_agent.config import Config, TelegramConfig, WeatherConfig
 from briefing_agent.domain import Command
 from briefing_agent.storage.db import open_state
 
@@ -47,7 +47,10 @@ def command(name: str) -> Command:
 
 @pytest.fixture
 def config() -> Config:
-    return Config(weather=WeatherConfig(latitude=48.1372, longitude=11.5756))
+    return Config(
+        weather=WeatherConfig(latitude=48.1372, longitude=11.5756),
+        telegram=TelegramConfig(chat_id=4711),
+    )
 
 
 @pytest.fixture

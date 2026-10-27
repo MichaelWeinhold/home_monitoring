@@ -1,13 +1,25 @@
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from home_platform.capabilities import CapabilityError
-from home_platform.host import Load, Usage, fan, load, memory, storage, undervoltage, uptime
+from home_platform.host import (
+    Load,
+    Usage,
+    boot,
+    fan,
+    load,
+    memory,
+    storage,
+    undervoltage,
+    uptime,
+)
 from home_platform.profile import Profile
+from home_platform.ui.history import EMPTY, Past
 from home_platform.ui.monitor import (
     READERS,
     UNAVAILABLE,
@@ -119,6 +131,17 @@ def test_a_nonsense_undervoltage_alarm_is_reported_not_guessed(tmp_path: Path) -
         undervoltage(Profile.PRODUCTION, hwmon(tmp_path, volt="2\n"))
 
 
+def test_the_boot_id_is_read_without_its_dashes(tmp_path: Path) -> None:
+    source = written(tmp_path / "boot_id", "0f3c2a1b-4d5e-6f70-8192-a3b4c5d6e7f8\n")
+
+    assert boot(Profile.PRODUCTION, source) == "0f3c2a1b4d5e6f708192a3b4c5d6e7f8"
+
+
+def test_a_malformed_boot_id_is_reported_not_guessed(tmp_path: Path) -> None:
+    with pytest.raises(CapabilityError, match="rather than a boot id"):
+        boot(Profile.PRODUCTION, written(tmp_path / "boot_id", "../../etc\n"))
+
+
 def test_the_fan_speed_is_found_by_sensor_name(tmp_path: Path) -> None:
     assert fan(Profile.PRODUCTION, hwmon(tmp_path)) == 3200
 
@@ -162,16 +185,22 @@ def sources(root: Path, volt: str = "0\n", degrees: str = "47950\n") -> Sources:
     )
 
 
+def pi(chosen: Sources) -> Monitor:
+    root = chosen.storage or Path()
+    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
+    return Monitor(Profile.PRODUCTION, chosen, past)
+
+
 def by_label(gauges: list[Gauge]) -> dict[str, Gauge]:
     return {gauge.label: gauge for gauge in gauges}
 
 
 def test_the_pi_shows_every_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("os.cpu_count", lambda: 4)
-    gauges = by_label(Monitor(Profile.PRODUCTION, sources(tmp_path)).gauges())
+    gauges = by_label(pi(sources(tmp_path)).gauges())
 
     assert list(gauges) == [label for label, _ in READERS]
-    assert gauges["CPU temperature"] == Gauge(
+    assert replace(gauges["CPU temperature"], spark=None) == Gauge(
         "CPU temperature", "48.0 °C", "the SoC's own sensor", Level.OK
     )
     assert gauges["Memory"].value == "14%"
@@ -183,6 +212,9 @@ def test_the_pi_shows_every_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert gauges["Fan"].value == "3200 rpm"
     assert str(tmp_path) in gauges["Storage"].detail
     assert all(gauge.level is not Level.UNKNOWN for gauge in gauges.values())
+    assert gauges["Uptime"].spark is None
+    assert gauges["Power supply"].spark is None
+    assert {gauge.spark.note for gauge in gauges.values() if gauge.spark} == {EMPTY}
 
 
 def test_off_the_pi_every_reading_says_why_and_shows_no_value(tmp_path: Path) -> None:
@@ -196,7 +228,7 @@ def test_off_the_pi_every_reading_says_why_and_shows_no_value(tmp_path: Path) ->
 
 
 def test_one_broken_reading_leaves_the_others_standing(tmp_path: Path) -> None:
-    gauges = by_label(Monitor(Profile.PRODUCTION, sources(tmp_path, degrees="warm")).gauges())
+    gauges = by_label(pi(sources(tmp_path, degrees="warm")).gauges())
 
     assert gauges["CPU temperature"].value == UNAVAILABLE
     assert "rather than a temperature" in gauges["CPU temperature"].detail
@@ -204,7 +236,7 @@ def test_one_broken_reading_leaves_the_others_standing(tmp_path: Path) -> None:
 
 
 def test_undervoltage_is_an_alert(tmp_path: Path) -> None:
-    gauges = by_label(Monitor(Profile.PRODUCTION, sources(tmp_path, volt="1\n")).gauges())
+    gauges = by_label(pi(sources(tmp_path, volt="1\n")).gauges())
 
     assert gauges["Power supply"].value == "under-voltage"
     assert gauges["Power supply"].level is Level.ALERT
@@ -217,7 +249,7 @@ def test_undervoltage_is_an_alert(tmp_path: Path) -> None:
 def test_the_temperature_warns_before_the_soc_throttles(
     tmp_path: Path, degrees: str, level: Level
 ) -> None:
-    gauges = by_label(Monitor(Profile.PRODUCTION, sources(tmp_path, degrees=degrees)).gauges())
+    gauges = by_label(pi(sources(tmp_path, degrees=degrees)).gauges())
 
     assert gauges["CPU temperature"].level is level
 
@@ -244,7 +276,7 @@ def test_a_size_reads_in_binary_units(count: int, text: str) -> None:
 
 
 async def test_the_change_stream_repeats_until_closed(tmp_path: Path) -> None:
-    monitor = Monitor(Profile.PRODUCTION, sources(tmp_path))
+    monitor = pi(sources(tmp_path))
     seen: list[list[Gauge]] = []
 
     async def follow() -> None:

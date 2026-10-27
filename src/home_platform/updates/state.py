@@ -6,6 +6,7 @@ from typing import Final
 from home_platform.bus.contracts import Severity
 
 SERVICE: Final = "updates"
+UNIT: Final = "platform-updates.service"
 STALE_AFTER: Final = timedelta(days=35)
 
 

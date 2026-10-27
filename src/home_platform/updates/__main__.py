@@ -4,19 +4,22 @@ from pathlib import Path
 
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
-from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError, describe
+from home_platform.config_file import BrokerTable
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import run_until_complete
+from home_platform.secrets import described
 from home_platform.updates.reader import EEPROM, QUERY, UPGRADABLE, Paths, Shell
 from home_platform.updates.service import UpdatesService
-from home_platform.updates.state import SERVICE, STALE_AFTER
+from home_platform.updates.state import SERVICE, STALE_AFTER, UNIT
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="platform-updates")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--log-level", type=str, default=None)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -25,10 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def check_config(profile: Profile, broker: BrokerSettings, paths: Paths) -> int:
+def check_config(profile: Profile, broker: BrokerTable, paths: Paths) -> int:
     print(f"profile     {profile}")
-    print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
-    print(f"identifier  {broker.identifier}")
+    print(f"broker      {broker.host}:{broker.port}")
+    print(f"identifier  {SERVICE}")
+    print(f"credentials {described(UNIT, profile)}")
     print(f"status      home/system/{SERVICE}/status, retained")
     print("alerts      home/notify/telegram, only when something is due")
     print(f"stale after {STALE_AFTER.days} days")
@@ -67,13 +71,16 @@ def main() -> int:
         return 2
     configure_logging(profile, arguments.log_level)
     paths = Paths()
+    config = Path(arguments.config)
     try:
-        broker = broker_settings(SERVICE, profile, Path(arguments.env_file))
+        if arguments.command == "check-config":
+            return check_config(profile, broker_table(config), paths)
+        broker = broker_settings(
+            SERVICE, profile, UNIT, config=config, env_file=Path(arguments.env_file)
+        )
     except BusError as error:
         print(error, file=sys.stderr)
         return 2
-    if arguments.command == "check-config":
-        return check_config(profile, broker, paths)
     return run_until_complete(run(profile, broker, paths))
 
 

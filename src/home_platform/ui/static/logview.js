@@ -83,5 +83,30 @@
     event.detail.parameters.before = oldest.getAttribute("data-cursor");
   });
 
+  function paging(event) {
+    var source = event.detail && event.detail.elt;
+    return source instanceof Element && source.closest("#log-more") !== null;
+  }
+
+  var anchor = null;
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var list = log();
+    if (!paging(event) || !list || newestFirst(list) || !list.firstElementChild) {
+      return;
+    }
+    var row = list.firstElementChild;
+    anchor = { row: row, top: row.getBoundingClientRect().top };
+  });
+
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var scroller = box();
+    if (!paging(event) || !anchor || !scroller) {
+      return;
+    }
+    scroller.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+    anchor = null;
+  });
+
   document.addEventListener("DOMContentLoaded", follow);
 })();

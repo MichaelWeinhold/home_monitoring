@@ -6,9 +6,10 @@ from pathlib import Path
 
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
-from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError, describe
+from home_platform.config_file import BrokerTable
 from home_platform.logging import configure_logging, get_logger
 from home_platform.metrics.sampler import BATCH, SERVICE, UNIT, Pi, Sampler
 from home_platform.metrics.store import INTERVAL, KEPT, Store, path
@@ -16,10 +17,12 @@ from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.secrets import described
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="platform-metrics")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--log-level", type=str, default=None)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -28,10 +31,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def check_config(profile: Profile, broker: BrokerSettings) -> int:
+def check_config(profile: Profile, broker: BrokerTable) -> int:
     print(f"profile     {profile}")
-    print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
-    print(f"identifier  {broker.identifier}")
+    print(f"broker      {broker.host}:{broker.port}")
+    print(f"identifier  {SERVICE}")
+    print(f"credentials {described(UNIT, profile)}")
     print(f"status      home/system/{SERVICE}/status, retained")
     print(f"series      {path(profile)}")
     print(f"sample      every {int(INTERVAL.total_seconds())} s, committed every {BATCH}")
@@ -75,13 +79,16 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     configure_logging(profile, arguments.log_level)
+    config = Path(arguments.config)
     try:
-        broker = broker_settings(SERVICE, profile, UNIT, Path(arguments.env_file))
+        if arguments.command == "check-config":
+            return check_config(profile, broker_table(config))
+        broker = broker_settings(
+            SERVICE, profile, UNIT, config=config, env_file=Path(arguments.env_file)
+        )
     except BusError as error:
         print(error, file=sys.stderr)
         return 2
-    if arguments.command == "check-config":
-        return check_config(profile, broker)
     return run_until_complete(run(profile, broker))
 
 

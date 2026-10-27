@@ -12,10 +12,9 @@ from home_platform.bus.contracts import Quantity
 from home_platform.llm.settings import HOSTED, family
 from home_platform.profile import Profile
 
-READINGS = (
-    "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
-    "[[sources]]\nname = 'readings'\ntype = 'readings'\n"
-)
+TELEGRAM = "[telegram]\nchat_id = 4711\n\n"
+MINIMAL = TELEGRAM + "[weather]\nlatitude = 48.1\nlongitude = 11.5\n"
+READINGS = MINIMAL + "\n[[sources]]\nname = 'readings'\ntype = 'readings'\n"
 
 
 def test_example_config_is_valid(example_config_path: Path) -> None:
@@ -38,7 +37,7 @@ def test_missing_file_is_reported(tmp_path: Path) -> None:
 def test_unknown_key_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
-        "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n[general]\nunexpected = 1\n",
+        MINIMAL + "\n[general]\nunexpected = 1\n",
         encoding="utf-8",
     )
 
@@ -56,7 +55,7 @@ def test_weather_is_required(tmp_path: Path) -> None:
 
 def test_out_of_range_latitude_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
-    path.write_text("[weather]\nlatitude = 120.0\nlongitude = 11.5\n", encoding="utf-8")
+    path.write_text(TELEGRAM + "[weather]\nlatitude = 120.0\nlongitude = 11.5\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="latitude"):
         load_config(path)
@@ -65,7 +64,7 @@ def test_out_of_range_latitude_is_rejected(tmp_path: Path) -> None:
 def test_unknown_source_type_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
-        "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
+        "[telegram]\nchat_id = 4711\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
         "[[sources]]\nname = 'imap'\ntype = 'imap'\n",
         encoding="utf-8",
     )
@@ -84,7 +83,7 @@ def test_malformed_toml_is_reported(tmp_path: Path) -> None:
 
 def test_byte_order_mark_is_tolerated(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
-    path.write_bytes("[weather]\nlatitude = 48.1\nlongitude = 11.5\n".encode("utf-8-sig"))
+    path.write_bytes(MINIMAL.encode("utf-8-sig"))
 
     assert load_config(path).weather.latitude == pytest.approx(48.1)
 
@@ -92,26 +91,41 @@ def test_byte_order_mark_is_tolerated(tmp_path: Path) -> None:
 def test_secrets_are_read_from_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nAGENT_ANTHROPIC_API_KEY=\n",
-        encoding="utf-8",
+        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nAGENT_ANTHROPIC_API_KEY=\n", encoding="utf-8"
     )
 
     secrets = load_secrets(Profile.DEVELOPMENT, env_file)
 
     assert secrets.telegram_bot_token == "123:abc"
-    assert secrets.telegram_chat_id == 4711
     assert secrets.anthropic_api_key is None
-    assert secrets.ms_tenant_id == "consumers"
 
 
-def test_a_leftover_ollama_host_is_ignored(tmp_path: Path) -> None:
+def test_a_chat_id_left_in_the_env_file_is_not_read(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\nOLLAMA_HOST=http://localhost:11434\n",
-        encoding="utf-8",
+        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=4711\n", encoding="utf-8"
     )
 
-    assert load_secrets(Profile.DEVELOPMENT, env_file).telegram_chat_id == 4711
+    assert "telegram_chat_id" not in load_secrets(Profile.DEVELOPMENT, env_file).model_dump()
+
+
+def test_the_chat_id_comes_from_the_telegram_table(example_config_path: Path) -> None:
+    assert load_config(example_config_path).telegram.chat_id == 0
+
+
+def test_a_missing_telegram_table_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("[weather]\nlatitude = 48.1\nlongitude = 11.5\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="telegram"):
+        load_config(path)
+
+
+def test_the_service_tables_are_accepted_beside_the_agent_ones(example_config_path: Path) -> None:
+    config = load_config(example_config_path)
+
+    assert (config.broker.host, config.broker.port) == ("localhost", 1883)
+    assert config.notifier is not None
 
 
 def test_the_example_config_names_only_served_providers(example_config_path: Path) -> None:
@@ -131,11 +145,14 @@ def test_blank_token_is_rejected(tmp_path: Path) -> None:
 
 
 def test_non_numeric_chat_id_is_rejected(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("AGENT_TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=me\n", encoding="utf-8")
+    path = tmp_path / "config.toml"
+    path.write_text(
+        "[telegram]\nchat_id = 'me'\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n",
+        encoding="utf-8",
+    )
 
-    with pytest.raises(ConfigError, match="telegram_chat_id"):
-        load_secrets(Profile.DEVELOPMENT, env_file)
+    with pytest.raises(ConfigError, match=r"telegram\.chat_id"):
+        load_config(path)
 
 
 def test_the_readings_source_names_quantities_rather_than_topics(example_config_path: Path) -> None:

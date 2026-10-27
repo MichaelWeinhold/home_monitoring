@@ -7,24 +7,33 @@ from typing import Final, Protocol
 
 from home_platform.bus.contracts import ServiceState
 from home_platform.bus.mqtt import MqttBus
-from home_platform.bus.settings import BrokerSettings, broker_settings
+from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
+from home_platform.config_file import BrokerTable, NotifierTable
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.port import NotifyError
 from home_platform.notify.service import NotifierService
-from home_platform.notify.settings import SERVICE, UNIT, NotifierSettings, notifier_settings
+from home_platform.notify.settings import (
+    SERVICE,
+    UNIT,
+    NotifierSettings,
+    notifier_settings,
+    notifier_table,
+)
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.secrets import described
 
 TICK: Final = 5.0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="platform-notifier")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--log-level", type=str, default=None)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -33,11 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def check_config(profile: Profile, broker: BrokerSettings, settings: NotifierSettings) -> int:
+def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) -> int:
     print(f"profile     {profile}")
-    print(f"broker      {broker.host}:{broker.port} as {broker.username or 'anonymous'}")
-    print(f"identifier  {broker.identifier}")
-    print(f"telegram    chat {settings.chat_id}, token of {len(settings.bot_token)} characters")
+    print(f"broker      {broker.host}:{broker.port}")
+    print(f"identifier  {SERVICE}")
+    print(f"telegram    chat {table.chat_id}")
+    print(f"credentials {described(UNIT, profile)}")
     print("topic       home/notify/telegram")
     print(f"host        {describe(profile)}")
     return 0
@@ -96,15 +106,16 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     configure_logging(profile, arguments.log_level)
+    config = Path(arguments.config)
     env_file = Path(arguments.env_file)
     try:
-        broker = broker_settings(SERVICE, profile, UNIT, env_file)
-        settings = notifier_settings(profile, env_file)
+        if arguments.command == "check-config":
+            return check_config(profile, broker_table(config), notifier_table(config))
+        broker = broker_settings(SERVICE, profile, UNIT, config=config, env_file=env_file)
+        settings = notifier_settings(profile, config, env_file)
     except (BusError, NotifyError) as error:
         print(error, file=sys.stderr)
         return 2
-    if arguments.command == "check-config":
-        return check_config(profile, broker, settings)
     return run_until_complete(run(broker, settings))
 
 

@@ -24,6 +24,22 @@ provider = "open-meteo"
 latitude = 48.1372
 longitude = 11.5756
 
+[telegram]
+# Your numeric chat ID. Updates from any other chat are dropped.
+chat_id = 0
+
+# ── Platform services ───────────────────────────────────────
+# Not secret, so here rather than in a credential. The bus defaults to the
+# local broker; the account is a credential (ADR 0024).
+[broker]
+host = "localhost"
+port = 1883
+
+# The platform notifier owns its chat ID, so a publisher cannot redirect an
+# alert somewhere else.
+[notifier]
+chat_id = 0
+
 # ── Signal sources ──────────────────────────────────────────
 # Every input is a SignalSource. Adding server monitoring later means
 # adding one block here plus one adapter class.

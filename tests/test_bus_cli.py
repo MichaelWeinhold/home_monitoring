@@ -18,8 +18,19 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def run(monkeypatch: pytest.MonkeyPatch, env_file: Path, command: str = "check-config") -> int:
+    config = env_file.parent / "config.toml"
+    if not config.exists():
+        config.write_text("[broker]\nport = 1883\n", encoding="utf-8")
     monkeypatch.setattr(
-        "sys.argv", ["python -m home_platform.bus", "--env-file", str(env_file), command]
+        "sys.argv",
+        [
+            "python -m home_platform.bus",
+            "--config",
+            str(config),
+            "--env-file",
+            str(env_file),
+            command,
+        ],
     )
     return main()
 
@@ -41,7 +52,33 @@ def test_an_anonymous_broker_is_reported_and_accepted_in_development(
     printed = capsys.readouterr().out
     assert "profile     development" in printed
     assert "broker      localhost:1883" in printed
-    assert "credential  none" in printed
+    assert "credentials PLATFORM_MQTT_USERNAME, PLATFORM_MQTT_PASSWORD" in printed
+
+
+def test_check_config_reads_no_credential_so_production_needs_no_directory(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setenv(ENV_KEY, "production")
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    assert run(monkeypatch, tmp_path / ".env") == 0
+    assert "platform.mqtt-username, platform.mqtt-password" in capsys.readouterr().out
+
+
+def test_check_broker_under_production_needs_the_credentials_systemd_supplies(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setenv(ENV_KEY, "production")
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    assert run(monkeypatch, tmp_path / ".env", "check-broker") == 2
+    assert "CREDENTIALS_DIRECTORY" in capsys.readouterr().err
 
 
 def test_the_password_is_never_printed(
@@ -52,9 +89,11 @@ def test_the_password_is_never_printed(
 ) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(CREDENTIAL, encoding="utf-8")
-    assert run(monkeypatch, env_file) == 0
+    unreachable = Attempt(Reach.UNREACHABLE, "MqttError: [Errno 61] Connection refused")
+    answer(monkeypatch, unreachable, unreachable)
+    assert run(monkeypatch, env_file, "check-broker") == 2
     printed = capsys.readouterr().out
-    assert "platform" in printed
+    assert "platform, with a password of 7 characters" in printed
     assert "hunter2" not in printed
 
 
@@ -66,7 +105,7 @@ def test_half_a_credential_exits_non_zero(
 ) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("PLATFORM_MQTT_USERNAME=platform\n", encoding="utf-8")
-    assert run(monkeypatch, env_file) == 2
+    assert run(monkeypatch, env_file, "check-broker") == 2
     assert "mqtt-password" in capsys.readouterr().err
 
 
@@ -78,7 +117,7 @@ def test_a_password_without_a_username_is_refused_without_printing_it(
 ) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("PLATFORM_MQTT_PASSWORD=hunter2\n", encoding="utf-8")
-    assert run(monkeypatch, env_file) == 2
+    assert run(monkeypatch, env_file, "check-broker") == 2
     complaint = capsys.readouterr().err
     assert "mqtt-username" in complaint
     assert "hunter2" not in complaint

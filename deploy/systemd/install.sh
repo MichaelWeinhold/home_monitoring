@@ -47,6 +47,7 @@ NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
 BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
+CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -91,7 +92,11 @@ command -v uv >/dev/null 2>&1 || fail "uv is not on PATH"
 UV="$(command -v uv)"
 
 [ -f "$ROOT/config.toml" ] || fail "$ROOT/config.toml is missing — copy config.example.toml"
-[ -f "$ROOT/.env" ] || fail "$ROOT/.env is missing — copy .env.example"
+if [ -e "$ROOT/.env" ]; then
+    note "$ROOT/.env is still there and nothing reads it. Production takes its credentials from
+/etc/credstore, so the file is a second copy of every secret; delete it once the units run
+from the credstore. See $CREDENTIALS"
+fi
 
 OWNER="$(stat -c %U "$ROOT")"
 
@@ -126,12 +131,6 @@ the workaround, not the fix. Move the checkout instead. See $STEPS"
     fi
 fi
 
-note "setting $ROOT/.env to $OWNER:$SERVICE_USER 640"
-sudo -n chown "$OWNER:$SERVICE_USER" "$ROOT/.env" \
-    || fail "could not set the owner of $ROOT/.env. See $ALLOWLIST"
-sudo -n chmod 640 "$ROOT/.env" \
-    || fail "could not set the mode of $ROOT/.env. See $ALLOWLIST"
-
 if ! as_service test -r "$ROOT/config.toml"; then
     note "letting $SERVICE_USER read $ROOT/config.toml"
     sudo -n chgrp "$SERVICE_USER" "$ROOT/config.toml" \
@@ -144,11 +143,9 @@ as_service test -x "$ROOT" \
     || fail "$SERVICE_USER still cannot traverse $ROOT after repairing it, so the unit would
 be enabled and never start. See $STEPS"
 
-for name in config.toml .env; do
-    as_service test -r "$ROOT/$name" \
-        || fail "$SERVICE_USER still cannot read $ROOT/$name after repairing it. Existence is
+as_service test -r "$ROOT/config.toml" \
+    || fail "$SERVICE_USER still cannot read $ROOT/config.toml after repairing it. Existence is
 not enough — the owner and the mode have to let $SERVICE_USER in. See $STEPS"
-done
 
 sudo -n install -d -o "$OWNER" -g "$SERVICE_USER" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
     || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
@@ -243,7 +240,7 @@ $ARCHIVE_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
-    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config)" || fail "configuration rejected"
+    --config "$ROOT/config.toml" check-config)" || fail "configuration rejected"
 printf '%s\n' "$AGENT_CONFIG"
 STATE_PATH="$(printf '%s\n' "$AGENT_CONFIG" | sed -n 's|^state  *\(.*\) (schema .*$|\1|p')"
 [ -n "$STATE_PATH" ] \
@@ -258,12 +255,11 @@ then fail to open its own state. Either drop [general] state_db from $ROOT/confi
 let the profile layout choose the path, or point it inside $STATE_DIR." ;;
 esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
-    --config "$ROOT/config.toml" --env-file "$ROOT/.env" check-config \
+    --config "$ROOT/config.toml" check-config \
     || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-notifier \
-    --env-file "$ROOT/.env" check-config || fail "the notifier rejected its configuration.
-PLATFORM_BOT_TOKEN and PLATFORM_CHAT_ID are both required in $ROOT/.env, beside the broker
-credential. See $STEPS"
+    --config "$ROOT/config.toml" check-config || fail "the notifier rejected its configuration.
+[notifier] chat_id is required in $ROOT/config.toml. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
@@ -271,16 +267,16 @@ per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be rea
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
     check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
-    --env-file "$ROOT/.env" check-config || fail "the update check rejected its configuration.
-It carries the same broker credential as every other service and publishes nothing else. See $BROKER"
+    --config "$ROOT/config.toml" check-config || fail "the update check rejected its
+configuration. It reads [broker] from $ROOT/config.toml like every other service. See $BROKER"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-metrics \
-    --env-file "$ROOT/.env" check-config || fail "the metrics sampler rejected its configuration.
-It carries the same broker credential as every other service. See $BROKER"
+    --config "$ROOT/config.toml" check-config || fail "the metrics sampler rejected its
+configuration. It reads [broker] from $ROOT/config.toml like every other service. See $BROKER"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
-    --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
-the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
-one without the other is refused in every profile. This check never connects, so it says the
-credential is configured and never that the broker accepts it. See $BROKER"
+    --config "$ROOT/config.toml" check-config || fail "the broker configuration was rejected.
+[broker] in $ROOT/config.toml is host and port only; the account is a credential in
+/etc/credstore, which this script cannot read. The restart of each unit below is what proves it
+was supplied: a unit missing a required credential exits before it reports ready. See $BROKER"
 
 for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$METRICS_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
     as_service test -x "$entry" \
@@ -385,8 +381,9 @@ sudo -n systemctl start "$TARGET" \
 not_ready() {
     systemctl --no-pager --lines=30 status "$1" >&2 || true
     fail "$1 did not report ready. It is Type=notify, so the restart waits for READY=1 and fails
-when the unit exits or times out first — read the status above. A restart sudo refused prints
-'a password is required' instead; see $ALLOWLIST"
+when the unit exits or times out first — read the status above. A credential missing from
+/etc/credstore shows there as one systemd did not supply; see $CREDENTIALS. A restart sudo
+refused prints 'a password is required' instead; see $ALLOWLIST"
 }
 sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
 sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"

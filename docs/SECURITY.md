@@ -38,7 +38,7 @@ extraction stage is a junk task in your list.
 Every condition must hold, checked in Python at the moment of sending:
 
 ```
-1. Callback originates from TELEGRAM_CHAT_ID
+1. Callback originates from the `[telegram] chat_id`
 2. Draft is in state `pending` and less than 24h old
 3. Recipients ⊆ participants of the original thread
 4. Draft body has not changed since it was shown to you
@@ -81,16 +81,20 @@ uses it rather than IMAP.
 
 ## Secrets
 
-- `.env`, `<owner>:briefing` mode `0640`, which `install.sh` sets on every run: the
-  operator who deploys owns it, and the `briefing` service account can read it and not
-  write it. Never committed; `.gitignore` covers `.env`, `config.toml`, `*.age`, and the
-  Google client JSON.
-- OAuth **refresh tokens** are encrypted at rest in SQLite with
-  `TOKEN_ENCRYPTION_KEY` (AES-GCM). A database file lifted off the SD card is not
-  a working mailbox credential without the key from `.env`.
-- systemd loads the environment file rather than baking secrets into the unit.
-- Optional hardening: keep `.env.age` in the repo, decrypted to tmpfs at boot by an
-  `ExecStartPre`. Worth it only if the Pi is physically exposed.
+- In production every secret is a file in `/etc/credstore`, `root:root` `0700`, one
+  `0600` file per store. A unit names each credential it reads with `LoadCredential=`, and
+  systemd hands only those to it, in a private `$CREDENTIALS_DIRECTORY`; no unit carries
+  an `EnvironmentFile=`, so no secret is in a process environment or in `systemctl show`.
+  `home_platform.secrets` is the only reader, and the registry is the list of who may read
+  what. → ADR 0024, D1 and D2.
+- The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
+  no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
+  → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.
+- `.env` is a development file only, read for `<OWNER>_<NAME>` keys. Never committed;
+  `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
+- OAuth **refresh tokens** are encrypted at rest in SQLite with the
+  `agent.token-encryption-key` credential (AES-GCM). A database file lifted off the SD card
+  is not a working mailbox credential without the key from `/etc/credstore`.
 
 ## systemd sandboxing
 

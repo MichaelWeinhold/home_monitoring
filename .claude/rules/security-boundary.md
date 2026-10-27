@@ -30,7 +30,7 @@ alone. **Weakening it is the one change worth stopping to think about.**
 
 ## Settings and bus payloads
 
-`.env` and the bus are trust boundaries too.
+Settings files, credentials and the bus are trust boundaries too.
 
 - **Never interpolate a `ValidationError` into a message.** Report every rejected model
   through `home_platform.validation.complaints`, which formats `loc` and `msg` from

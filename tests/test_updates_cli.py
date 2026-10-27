@@ -23,11 +23,26 @@ def env_file(tmp_path: Path, body: str = CREDENTIAL) -> Path:
     return path
 
 
+def config(tmp_path: Path) -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text("[broker]\nhost = 'localhost'\n", encoding="utf-8")
+    return path
+
+
+def argv(tmp_path: Path, env: Path, command: str) -> list[str]:
+    return [
+        "platform-updates",
+        "--config",
+        str(config(tmp_path)),
+        "--env-file",
+        str(env),
+        command,
+    ]
+
+
 def run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str = "check-config") -> int:
     monkeypatch.delenv(ENV_KEY, raising=False)
-    monkeypatch.setattr(
-        "sys.argv", ["platform-updates", "--env-file", str(env_file(tmp_path)), command]
-    )
+    monkeypatch.setattr("sys.argv", argv(tmp_path, env_file(tmp_path), command))
     return main()
 
 
@@ -69,7 +84,7 @@ def test_a_broker_credential_half_given_is_refused_without_leaking_it(
     monkeypatch.delenv("PLATFORM_MQTT_USERNAME", raising=False)
     monkeypatch.delenv("PLATFORM_MQTT_PASSWORD", raising=False)
     half = env_file(tmp_path, "PLATFORM_MQTT_PASSWORD=secret-not-to-be-printed\n")
-    monkeypatch.setattr("sys.argv", ["platform-updates", "--env-file", str(half), "check-config"])
+    monkeypatch.setattr("sys.argv", argv(tmp_path, half, "run"))
 
     assert main() == 2
 
@@ -82,8 +97,6 @@ def test_an_unknown_profile_is_refused_before_anything_is_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv(ENV_KEY, "neither")
-    monkeypatch.setattr(
-        "sys.argv", ["platform-updates", "--env-file", str(env_file(tmp_path)), "check-config"]
-    )
+    monkeypatch.setattr("sys.argv", argv(tmp_path, env_file(tmp_path), "check-config"))
 
     assert main() == 2

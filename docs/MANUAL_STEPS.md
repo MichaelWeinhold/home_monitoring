@@ -25,9 +25,9 @@ to rebuild the Pi may exist only in `docs/pi-history/`. → ADR 0016.
       Note: `gmail.compose` also grants send — see `docs/SECURITY.md`, there is no
       draft-only scope on Google.
 - [ ] Create an OAuth client ID of type **Desktop app**.
-- [ ] Put client ID and secret into `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+- [ ] Store client ID and secret as `agent.google-client-id` / `agent.google-client-secret`.
 - [ ] Run the one-time consent flow on the Pi; the refresh token is stored
-      encrypted in the state DB, not in `.env`.
+      encrypted in the state DB, not in `/etc/credstore`.
 
 ## Microsoft — Outlook mail + calendar via Graph
 
@@ -40,26 +40,21 @@ only path.
       device-code flow; a headless Pi has no browser).
 - [ ] API permissions → Microsoft Graph → **Delegated**: `Mail.Read`,
       `Mail.ReadWrite`, `Mail.Send`, `Calendars.Read`, `offline_access`.
-- [ ] No client secret — this is a public client. Only `MS_CLIENT_ID` goes in `.env`.
+- [ ] No client secret — this is a public client. Only `agent.ms-client-id` is stored.
 - [ ] Run the device-code login once and grant consent.
 
 ## Telegram
 
-- [x] BotFather → `/newbot` → save the token as `TELEGRAM_BOT_TOKEN`.
-      Use a **separate bot** from the platform notifier's — see below. Evidenced rather
-      than recorded at the time: the agent sends `READY=1` only once Telegram answers
-      (#248), and it has been ready on every deploy since —
-      `docs/pi-history/2026-10-09-pi-went-silent.md` has one that waited on it.
+Both bots are set up; how each box was evidenced → `docs/pi-history/telegram.md`.
+
+- [x] BotFather → `/newbot` → store the token as `agent.telegram-bot-token`.
+      Use a **separate bot** from the platform notifier's — see below.
 - [x] Send the new bot a message, then read your numeric chat ID from
-      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `TELEGRAM_CHAT_ID`. Confirmed
-      correct by the operator on 2026-10-10 (#303).
+      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `[telegram] chat_id`.
 - [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
-      not the planned list up front. The agent answers a typed command whether or not it
-      is registered, and today it answers only `ping`. Decided 2026-10-10 (#303).
-- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs).
-      Enabled is the wanted state — no group chat is planned (operator, 2026-10-10,
-      #303). New bots start enabled; the status was not read back,
-      and BotFather → `/setprivacy` → the bot prints it.
+      not the planned list up front. The agent answers a typed command either way.
+- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs; no group
+      chat is planned). BotFather → `/setprivacy` → the bot prints the status.
 
 ## Telegram — platform alerts
 
@@ -67,20 +62,14 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-- [x] BotFather → `/newbot` → save the token as `PLATFORM_BOT_TOKEN`.
-- [x] Read the numeric chat ID as above → `PLATFORM_CHAT_ID`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes. Both live in the Pi's
-      `.env` beside `MQTT_USERNAME` and `MQTT_PASSWORD`, edited by hand and never printed.
-      Done by 2026-10-09, when the dashboard's start and stop reached the platform chat —
-      `docs/pi-history/ssh-and-sudo.md`.
-- [x] BotFather → `/setprivacy` → **Enable**. Enabled is the wanted state — no group
-      chat is planned (operator, 2026-10-10, #303). New bots start enabled; the status was not read back,
-      and BotFather → `/setprivacy` → the bot prints it.
+- [x] BotFather → `/newbot` → store the token as `notifier.telegram-bot-token`.
+- [x] Read the numeric chat ID as above → `[notifier] chat_id`. The notifier owns this
+      chat ID; a publisher says what happened, never where it goes.
+- [x] BotFather → `/setprivacy` → **Enable**, as for the agent's bot.
 - [ ] No `/setcommands` — this bot is outbound only and never accepts input.
 - [x] Verify without sending anything: `uv run platform-notifier check-config`. It
       prints the broker, the chat and the topic, and never the token. `install.sh` runs it
-      under the production profile on every deploy, and the 2026-10-09 deploy of `df5adef`
-      passed it.
+      under the production profile on every deploy.
 
 ## MQTT broker
 
@@ -93,12 +82,14 @@ Nothing but this platform publishes to it. The sensor nodes are ESP32 / ESPHome 
 class (#183), cannot join the tailnet, and reach the broker only once the LAN listener below
 is opened.
 
-**Verify.** On the Pi, `check-broker` asks the broker rather than `/etc`, and needs no
-`mosquitto-clients`:
+**Verify.** `check-broker` asks the broker, not `/etc`, with the units' credential:
 
 ```bash
-cd /srv/home_monitoring
-HOME_PLATFORM_PROFILE=production ./.venv/bin/python -m home_platform.bus check-broker
+sudo systemd-run --pipe --wait -q -p User=briefing \
+  -p WorkingDirectory=/srv/home_monitoring -E HOME_PLATFORM_PROFILE=production \
+  -p LoadCredential=mqtt-username:platform.mqtt-username \
+  -p LoadCredential=mqtt-password:platform.mqtt-password \
+  /srv/home_monitoring/.venv/bin/python -m home_platform.bus check-broker
 ```
 
 `as platform accepted`, `anonymous refused`, `verdict it enforces credentials, and this account
@@ -110,25 +101,10 @@ which is every platform service locked out, loopback included.
 
 ### The credential every platform service carries
 
-**State.** `/srv/home_monitoring/.env` holds `MQTT_USERNAME=platform` and its `MQTT_PASSWORD`,
-the same account `mosquitto_passwd` created below. Under the production profile `install.sh`
-refuses to install while either is missing, and refuses one without the other in every
-profile (#103). That check is offline: it says the credential is *configured*, never that the
-broker accepts it. `check-broker` above is what says that.
-
-⚠️ An empty value is a missing value: `MQTT_USERNAME=""` copied from `.env.example` passes a
-key-name check. Count filled values, never print them:
-
-```bash
-/srv/home_monitoring/.venv/bin/python -c 'from dotenv import dotenv_values as d; v=d("/srv/home_monitoring/.env"); print(sum(1 for k in ("MQTT_USERNAME","MQTT_PASSWORD") if v.get(k)))'
-```
-
-`2` is the pass.
-
-⚠️ The two halves of the account live in two files and nothing reconciles them. Change the
-broker's password and `.env` in the same sitting, or every platform service is locked out.
-
-`uv run python -m home_platform.bus check-config` prints what is configured, never a password.
+**State.** `platform.mqtt-username` is `platform` and `platform.mqtt-password` its password, the
+account `mosquitto_passwd` created below → *Setting a credential*. Nothing reconciles the two
+halves: change the broker's password and the credstore in the same sitting, or every platform
+service is locked out. `check-config` names the stores and reads none of them.
 
 ### Authentication
 
@@ -147,7 +123,7 @@ password_file /etc/mosquitto/passwd
 **Reproduce.**
 
 ```bash
-PW=$(grep -m1 '^MQTT_PASSWORD=' /srv/home_monitoring/.env | cut -d= -f2-)
+PW=$(sudo cat /etc/credstore/platform.mqtt-password)
 echo ${#PW}
 sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "$PW"
 unset PW
@@ -157,8 +133,8 @@ sudo sh -c 'printf "allow_anonymous false\npassword_file /etc/mosquitto/passwd\n
 sudo systemctl restart mosquitto
 ```
 
-⚠️ Read the printed length before `mosquitto_passwd`, and stop if it is not what `check-config`
-reports. `-b` takes an empty password silently and writes a valid-looking entry that refuses
+⚠️ Read the printed length before `mosquitto_passwd`, and stop if it is not what `sudo wc -c`
+reports for the store. `-b` takes an empty password silently and writes a valid-looking entry that refuses
 every client.
 
 ⚠️ Short lines only, never a heredoc or a long one-liner: a wrapped paste once fed `-b` an
@@ -244,7 +220,7 @@ LAN**, so every step here goes on before it, in one sitting.
       ownership, `root:mosquitto 0640`.
 - [ ] **Lengthen the `platform` password**, in this sitting: it is 8 characters, harmless on
       loopback and LAN-guessable behind a listener. `mosquitto_passwd -b` without `-c`, then
-      `.env`, then `check-broker` **before** `lan.conf`. → ADR 0012 D6.
+      the credstore, then `check-broker` **before** `lan.conf`. → ADR 0012 D6.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last:
       ```
       listener 1883
@@ -301,7 +277,7 @@ Only the ones enabled in `config.toml` `[llm]`.
 - [ ] Anthropic Console → API key → `ANTHROPIC_API_KEY`.
 - [ ] Google AI Studio → API key → `GEMINI_API_KEY`.
 - [ ] A self-hosted model: none until one is measured on the Pi (ADR 0020, D6). Then
-      an `[llm.endpoint.<name>]` with its `base_url` in `config.toml` — no `.env` key.
+      an `[llm.endpoint.<name>]` with its `base_url` in `config.toml` — no credential.
 
 Open-Meteo needs no key or account.
 
@@ -433,18 +409,17 @@ which does `command -v uv`.
 **State.**
 
 - The deployment checkout is **`/srv/home_monitoring`**, `michi:briefing 750`, on
-  `production`, cloned from this repository. It holds the real `config.toml` and `.env`, both
-  gitignored. `HOME_MONITORING_PI_ROOT` names it. It is deliberately **not** under a home
+  `production`, cloned from this repository. It holds the real `config.toml`, gitignored. `HOME_MONITORING_PI_ROOT` names it. It is deliberately **not** under a home
   directory: `/home/michi` is `drwx------`, and a checkout below it is a unit that enables
   cleanly and never starts. → #86, ADR 0004 D3.
 - **`install.sh` provisions the rest** (#95): the service account, the checkout's group,
-  `.env` as `<owner>:briefing 640`, `config.toml` group-readable, the state and journal
+  `config.toml` group-readable, the state and journal
   archive directories, and the interpreter under `/opt/uv/python`. It never widens a home
   directory: given a checkout it cannot let the service account into, it names the directory
   and stops.
 - `uv` 0.10.8 for `michi`, at `/home/michi/.local/bin/uv`.
-- `.env` holds `TOKEN_ENCRYPTION_KEY`, generated on the Pi with `openssl rand -base64 32` and
-  never displayed.
+- `agent.token-encryption-key` was generated on the Pi with `openssl rand -base64 32` and never
+  displayed.
 - `config.toml` has `latitude`/`longitude` at Munich, `48.1372, 11.5756`, by the operator's
   choice (#303). Real home coordinates stay out of every tracked file.
 - The timezone is `Europe/Berlin` (`timedatectl`), matching `[general] timezone`, and the RTC
@@ -457,7 +432,7 @@ sudo install -d -o michi -g michi /srv/home_monitoring
 git clone -b production <this repository> /srv/home_monitoring
 ```
 
-Then write `config.toml` and `.env`, and run `install.sh`, which sets the group and modes.
+Then write `config.toml` and the credstore → *Setting a credential*, and run `install.sh`.
 
 ⚠️ `uv` is **not** on the `PATH` a non-interactive `ssh` command gets: use the absolute path the
 preflight prints. `install.sh` needs it; the running units do not.
@@ -473,6 +448,35 @@ default guess at.
       `/boot/firmware/config.txt`. There is no cell today (`/sys/class/power_supply/` is empty).
       ADR 0008 needs it only for a schedule to survive a **mains cut**, not for the wake.
       → *Halt and RTC wake* below.
+
+### Setting a credential
+
+**State.** Every secret is a file in `/etc/credstore`, `root:root 0700`, named for its store,
+`0600`, handed to a unit by its `LoadCredential=` lines. No `.env` is read in production; what
+is not secret — `[telegram]`, `[broker]`, `[notifier]` — is in `config.toml`. → ADR 0024.
+`.venv/bin/python -m home_platform.secrets required` lists the stores no deploy starts without;
+a unit's `check-config` names all of its own. An optional one left absent is read as unset.
+
+**Reproduce**, a store at a time; `sudo -v` first, and read the length, never the value:
+
+```bash
+sudo -v
+sudo install -d -m 700 /etc/credstore
+S=platform.mqtt-password
+systemd-ask-password -n "$S:" | sudo tee /etc/credstore/$S >/dev/null
+sudo chmod 600 /etc/credstore/$S
+sudo wc -c /etc/credstore/$S
+```
+
+**Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
+exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
+
+- [ ] **Move off `.env`, once** (#497), before the promotion that carries it. Store each value
+      `.env` holds — the bot tokens, the MQTT pair, the API and OAuth keys, and the token
+      encryption key, whose loss makes every stored refresh token unreadable. Move
+      `TELEGRAM_CHAT_ID` to `[telegram] chat_id` and `PLATFORM_CHAT_ID` to `[notifier] chat_id`;
+      add `[broker]` only off `localhost:1883`. Keep `.env` until the promotion has run clean,
+      since a rollback reads it, then `rm .env`; `install.sh` notes it while it stays.
 
 ### Halt and RTC wake
 
@@ -598,15 +602,13 @@ Deliberate, and kept that way:
 
   ```bash
   cd /srv/home_monitoring
-  HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates --env-file .env run
+  HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
   ```
 
-  ⚠️ It publishes to the bus exactly as the timer's run does, so the notifier relays anything
-  due to Telegram. Running it as the operator rather than `briefing` changes nothing else: it
-  reads `apt list --upgradable`, `dpkg-query` and `rpi-eeprom-update`, writes no state, and
-  `.env` is the operator's own file. Its output is the journal's, so each line carries a
-  `<6>` priority prefix. `check-config` in place of `run` prints what it would read and
-  publishes nothing.
+  It prints what a run would read and publishes nothing. A real run needs the broker
+  credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
+  platform-updates.service` with password sudo, and it publishes exactly as the timer's run
+  does, so the notifier relays anything due to Telegram.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
   checkout means editing that file too.
 

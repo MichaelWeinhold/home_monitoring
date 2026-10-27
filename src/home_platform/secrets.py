@@ -1,4 +1,6 @@
+import argparse
 import os
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
@@ -6,7 +8,7 @@ from typing import Final
 from dotenv import dotenv_values
 
 from home_platform.profile import Profile
-from home_platform.registry import BY_NAME, Credential
+from home_platform.registry import BY_NAME, UNITS, Credential
 
 ENV_KEY: Final = "CREDENTIALS_DIRECTORY"
 
@@ -77,3 +79,38 @@ def credentials(
         for credential in wanted
         if credential.env_key in found
     }
+
+
+def described(unit: str, profile: Profile) -> str:
+    registered = BY_NAME.get(unit)
+    found = () if registered is None else registered.credentials
+    names = (
+        (credential.store if profile.is_production else credential.env_key)
+        + ("" if credential.required else " (optional)")
+        for credential in found
+    )
+    return ", ".join(names) or "none"
+
+
+def required() -> tuple[str, ...]:
+    stores = (
+        credential.store
+        for unit in UNITS
+        if unit.shipped
+        for credential in unit.credentials
+        if credential.required
+    )
+    return tuple(dict.fromkeys(stores))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="python -m home_platform.secrets")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("required")
+    parser.parse_args()
+    print("\n".join(required()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

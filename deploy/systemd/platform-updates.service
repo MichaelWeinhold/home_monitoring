@@ -11,7 +11,9 @@ User=briefing
 Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
-ExecStart=__ROOT__/.venv/bin/platform-updates --env-file __ROOT__/.env run
+LoadCredential=mqtt-username:platform.mqtt-username
+LoadCredential=mqtt-password:platform.mqtt-password
+ExecStart=__ROOT__/.venv/bin/platform-updates --config __ROOT__/config.toml run
 TimeoutStartSec=120
 LogRateLimitIntervalSec=0
 NoNewPrivileges=yes

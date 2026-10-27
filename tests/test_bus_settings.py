@@ -33,25 +33,44 @@ def test_defaults_point_at_a_local_broker() -> None:
     assert settings.is_anonymous is True
 
 
-def test_environment_overrides_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MQTT_HOST", "pi.local")
-    monkeypatch.setenv("MQTT_PORT", "8883")
+def config(tmp_path: Path, body: str) -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def test_the_broker_table_overrides_the_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("PLATFORM_MQTT_USERNAME", "platform")
     monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "secret")
-    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
+    path = config(tmp_path, "[broker]\nhost = 'pi.local'\nport = 8883\n")
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, config=path)
     assert (settings.host, settings.port) == ("pi.local", 8883)
     assert (settings.username, settings.password) == ("platform", "secret")
     assert settings.is_anonymous is False
 
 
+def test_a_config_without_a_broker_table_takes_the_defaults(tmp_path: Path) -> None:
+    path = config(tmp_path, "[briefing]\nsend_at = '06:45'\n")
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, config=path)
+    assert (settings.host, settings.port) == ("localhost", 1883)
+
+
+def test_the_old_host_keys_are_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MQTT_HOST", "pi.local")
+    monkeypatch.setenv("MQTT_PORT", "8883")
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
+    assert (settings.host, settings.port) == ("localhost", 1883)
+
+
 def test_the_env_file_is_read(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "MQTT_HOST=pi.local\nPLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret\n",
-        encoding="utf-8",
+        "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret\n", encoding="utf-8"
     )
-    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, env_file)
-    assert (settings.host, settings.username) == ("pi.local", "platform")
+    settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, env_file=env_file)
+    assert settings.username == "platform"
 
 
 def test_the_old_key_is_no_longer_a_credential(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -60,10 +79,17 @@ def test_the_old_key_is_no_longer_a_credential(monkeypatch: pytest.MonkeyPatch) 
     assert broker_settings("notifier", Profile.DEVELOPMENT, UNIT).is_anonymous is True
 
 
-def test_an_unusable_port_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MQTT_PORT", "99999")
-    with pytest.raises(BusError, match="broker settings are invalid"):
-        broker_settings("notifier", Profile.DEVELOPMENT, UNIT)
+def test_an_unusable_port_is_refused(tmp_path: Path) -> None:
+    path = config(tmp_path, "[broker]\nport = 99999\n")
+    with pytest.raises(BusError, match=r"\[broker\] .* is invalid: port"):
+        broker_settings("notifier", Profile.DEVELOPMENT, UNIT, config=path)
+
+
+def test_an_unknown_broker_key_is_refused(tmp_path: Path) -> None:
+    path = config(tmp_path, "[broker]\npassword = 'hunter2'\n")
+    with pytest.raises(BusError, match="password") as refused:
+        broker_settings("notifier", Profile.DEVELOPMENT, UNIT, config=path)
+    assert "hunter2" not in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -128,7 +154,7 @@ def test_production_refuses_to_start_without_a_credentials_directory(
         "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret\n", encoding="utf-8"
     )
     with pytest.raises(BusError, match=ENV_KEY):
-        broker_settings("notifier", Profile.PRODUCTION, UNIT, env_file)
+        broker_settings("notifier", Profile.PRODUCTION, UNIT, env_file=env_file)
 
 
 def test_development_still_talks_to_an_anonymous_broker() -> None:

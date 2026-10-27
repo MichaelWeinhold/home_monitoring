@@ -621,8 +621,9 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
-`-r--r----- root root`. Last re-installed on 2026-10-22 under #388, the promotion that
-needed the sentinel's lines from #359; `sha256 50f6e001`, read off the host, not off this page.
+`-r--r----- root root`. Last re-installed on 2026-10-27 under #460, ahead of the promotion
+that needs `platform-metrics.service`'s lines; `sha256 28edea39`, read off the host, not off
+this page.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

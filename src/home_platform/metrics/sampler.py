@@ -11,8 +11,11 @@ from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.logging import get_logger
 from home_platform.metrics.store import DAY, INTERVAL, Readings, Sample, Store
 from home_platform.profile import Profile
+from home_platform.readiness import Keepalive
 
 BATCH: Final = 15
+SERVICE: Final = "metrics"
+UNIT: Final = "platform-metrics.service"
 
 log: Final = get_logger("home_platform.metrics")
 
@@ -69,6 +72,7 @@ class Sampler:
     interval: float = INTERVAL.total_seconds()
     synchronised: bool = False
     pending: list[Sample] = field(default_factory=list)
+    keepalive: Keepalive = field(default_factory=Keepalive)
 
     @classmethod
     def started(
@@ -105,6 +109,7 @@ class Sampler:
         try:
             while not stop.is_set():
                 self.tick()
+                self.keepalive.beat()
                 with suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), self.interval)
         finally:

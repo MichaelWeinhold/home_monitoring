@@ -15,6 +15,7 @@ UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
+METRICS_UNIT = DEPLOY / "platform-metrics.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
@@ -30,6 +31,7 @@ INSTALLED = (
     UI_UNIT,
     NOTIFIER_UNIT,
     SENTINEL_UNIT,
+    METRICS_UNIT,
     SLEEP_UNIT,
     SLEEP_TIMER,
     UPDATES_UNIT,
@@ -37,7 +39,7 @@ INSTALLED = (
     ARCHIVE_UNIT,
     TARGET,
 )
-LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT)
+LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT)
 PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
@@ -200,6 +202,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "UI_UNIT",
         "NOTIFIER_UNIT",
         "SENTINEL_UNIT",
+        "METRICS_UNIT",
         "SLEEP_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",
@@ -374,6 +377,8 @@ def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: s
     assert 'sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"' in script
     assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
     assert 'sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"' in script
+    assert 'sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"' in script
+    assert 'sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"' in script
     assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)
 
 

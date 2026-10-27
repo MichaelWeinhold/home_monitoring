@@ -19,6 +19,7 @@ dependencies = [
 briefing-agent = "briefing_agent.__main__:main"
 journal-archive = "home_platform.journal.__main__:main"
 pi-sleep = "home_platform.sleep.__main__:main"
+platform-metrics = "home_platform.metrics.__main__:main"
 platform-notifier = "home_platform.notify.__main__:main"
 platform-sentinel = "home_platform.sentinel.__main__:main"
 platform-updates = "home_platform.updates.__main__:main"

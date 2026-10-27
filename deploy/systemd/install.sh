@@ -5,6 +5,7 @@ UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
 NOTIFIER_UNIT="platform-notifier.service"
 SENTINEL_UNIT="platform-sentinel.service"
+METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
 UPDATES_UNIT="platform-updates.service"
@@ -23,6 +24,7 @@ ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
 UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT="$ROOT/.venv/bin/platform-sentinel"
+METRICS_ENTRY_POINT="$ROOT/.venv/bin/platform-metrics"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
 UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
 ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
@@ -31,6 +33,7 @@ STAGED_UNIT="$STAGE_DIR/$UNIT"
 STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
 STAGED_NOTIFIER_UNIT="$STAGE_DIR/$NOTIFIER_UNIT"
 STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
+STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
@@ -159,20 +162,20 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_UNIT" "$UPDATES_UNIT" \
-    "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
+    "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" "$UPDATES_UNIT" \
-    "$UPDATES_TIMER"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" \
+    "$UPDATES_UNIT" "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_TIMER" "$UPDATES_TIMER" \
-    "$ARCHIVE_UNIT"; do
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_TIMER" \
+    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -223,6 +226,10 @@ grep -q "^ExecStart=__ROOT__/.venv/bin/platform-sentinel " "$HERE/$SENTINEL_UNIT
     || fail "$SENTINEL_UNIT does not start the entry point this script builds at
 $SENTINEL_ENTRY_POINT"
 
+grep -q "^ExecStart=__ROOT__/.venv/bin/platform-metrics " "$HERE/$METRICS_UNIT" \
+    || fail "$METRICS_UNIT does not start the entry point this script builds at
+$METRICS_ENTRY_POINT"
+
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
 
@@ -266,13 +273,16 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-ar
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
     --env-file "$ROOT/.env" check-config || fail "the update check rejected its configuration.
 It carries the same broker credential as every other service and publishes nothing else. See $BROKER"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-metrics \
+    --env-file "$ROOT/.env" check-config || fail "the metrics sampler rejected its configuration.
+It carries the same broker credential as every other service. See $BROKER"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --env-file "$ROOT/.env" check-config || fail "the broker configuration was rejected. Under
 the production profile MQTT_USERNAME and MQTT_PASSWORD are both required in $ROOT/.env, and
 one without the other is refused in every profile. This check never connects, so it says the
 credential is configured and never that the broker accepts it. See $BROKER"
 
-for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
+for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$METRICS_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
     as_service test -x "$entry" \
         || fail "$SERVICE_USER cannot execute $entry, which is what ExecStart names.
 uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
@@ -302,6 +312,7 @@ stage "$UNIT" "$STAGED_UNIT"
 stage "$UI_UNIT" "$STAGED_UI_UNIT"
 stage "$NOTIFIER_UNIT" "$STAGED_NOTIFIER_UNIT"
 stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
+stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
@@ -319,6 +330,9 @@ sudo -n install -o root -g root -m 644 "$STAGED_UI_UNIT" "/etc/systemd/system/$U
     || fail "sudo refused the install of $STAGED_UI_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SENTINEL_UNIT" "/etc/systemd/system/$SENTINEL_UNIT" \
     || fail "sudo refused the install of $STAGED_SENTINEL_UNIT into /etc/systemd/system. See
+$ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_METRICS_UNIT" "/etc/systemd/system/$METRICS_UNIT" \
+    || fail "sudo refused the install of $STAGED_METRICS_UNIT into /etc/systemd/system. See
 $ALLOWLIST"
 
 sudo -n install -o root -g root -m 644 "$STAGED_NOTIFIER_UNIT" "/etc/systemd/system/$NOTIFIER_UNIT" \
@@ -339,7 +353,7 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
 that lets $SERVICE_USER start, stop and restart its own units, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -355,6 +369,8 @@ sudo -n systemctl reenable "$NOTIFIER_UNIT" \
 
 sudo -n systemctl reenable "$SENTINEL_UNIT" \
     || fail "sudo refused systemctl reenable $SENTINEL_UNIT. See $ALLOWLIST"
+sudo -n systemctl reenable "$METRICS_UNIT" \
+    || fail "sudo refused systemctl reenable $METRICS_UNIT. See $ALLOWLIST"
 sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
@@ -376,6 +392,7 @@ sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
 sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
 sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
+sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$UPDATES_TIMER" \
@@ -384,12 +401,12 @@ sudo -n systemctl start "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
-for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
+    "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

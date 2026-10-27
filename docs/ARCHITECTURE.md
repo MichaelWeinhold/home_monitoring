@@ -238,11 +238,12 @@ placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, 
 enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
 `install.sh` verifies that line is present and validates the configuration under that
 profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Four long-running services, `briefing-agent.service`,
-`platform-ui.service`, `platform-notifier.service` and `platform-sentinel.service`, all
-`After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once Telegram
-answers, the UI once it listens, the notifier once the broker has accepted it and Telegram
-answers, and the sentinel once the broker has accepted it and `journalctl` has started, through
+the running unit will. Five long-running services, `briefing-agent.service`,
+`platform-ui.service`, `platform-notifier.service`, `platform-sentinel.service` and
+`platform-metrics.service`, all `After=network-online.target` and all `Type=notify`: the agent
+sends `READY=1` once Telegram answers, the UI once it listens, the notifier once the broker has
+accepted it and Telegram answers, the sentinel once the broker has accepted it and `journalctl`
+has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 `home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
@@ -252,22 +253,24 @@ because writing the RTC alarm is, and `platform-updates.service`, once a day by
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. An eighth unit, `journal-archive.service`, is a root oneshot that does its work in
+about. A ninth unit, `journal-archive.service`, is a root oneshot that does its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
-nothing. `platform-notifier.service` and `platform-sentinel.service` order themselves
-`After=mosquitto.service`; when the MQTT signal source lands, the agent will too.
+nothing. `platform-notifier.service`, `platform-sentinel.service` and
+`platform-metrics.service` order themselves `After=mosquitto.service`; when the MQTT signal
+source lands, the agent will too.
 
-**A hung unit is restarted, and a looping one stops.** The four long-running units carry
+**A hung unit is restarted, and a looping one stops.** The five long-running units carry
 `WatchdogSec=`, longer than their `TimeoutStartSec=90` because systemd may count from the
 start. Each sends `WATCHDOG=1` through `home_platform.readiness.Keepalive`, which reads the
 interval from `WATCHDOG_USEC` and sends at most once per half of it, from the loop that proves
 the unit does its job. For the agent that is each finished Telegram poll, for the UI uvicorn's
 own tick, and for the notifier its bus loop being alive, connected or retrying, since a broker
-outage is not the notifier's to fix. For the sentinel it is its 30-second tick. A
+outage is not the notifier's to fix. For the sentinel it is its 30-second tick, and for the
+metrics sampler its one-minute sample. A
 `journalctl` child that wedges without exiting is indistinguishable from a quiet journal, and
 is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
 instead of a restart every ten seconds for as long as the Pi is up. → #449.

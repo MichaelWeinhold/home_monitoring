@@ -8,6 +8,7 @@ from briefing_agent.config import CREDENTIALS as AGENT
 from briefing_agent.config import UNIT as AGENT_UNIT
 from briefing_agent.config import Secrets
 from home_platform.bus.settings import CREDENTIALS as BROKER
+from home_platform.metrics.sampler import UNIT as METRICS_UNIT
 from home_platform.notify.settings import CREDENTIALS as NOTIFIER
 from home_platform.notify.settings import UNIT as NOTIFIER_UNIT
 from home_platform.registry import BY_NAME, SHARED, UNITS, Unit
@@ -23,6 +24,7 @@ NOT_YET_MIGRATED = frozenset(
         "platform-ui.service",
         "platform-notifier.service",
         "platform-sentinel.service",
+        "platform-metrics.service",
         "platform-updates.service",
     }
 )
@@ -95,6 +97,7 @@ def test_a_store_name_means_the_same_credential_wherever_it_is_granted() -> None
         (NOTIFIER_UNIT, (*NOTIFIER, *BROKER)),
         (UI_UNIT, tuple(BROKER)),
         (SENTINEL_UNIT, tuple(BROKER)),
+        (METRICS_UNIT, tuple(BROKER)),
         (UPDATES_UNIT, tuple(BROKER)),
     ],
 )

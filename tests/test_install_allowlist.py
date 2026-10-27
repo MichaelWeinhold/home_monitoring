@@ -27,6 +27,7 @@ INSTALLED = (
     "platform-ui.service",
     "platform-notifier.service",
     "platform-sentinel.service",
+    "platform-metrics.service",
     "pi-sleep.service",
     "pi-sleep.timer",
     "platform-updates.service",

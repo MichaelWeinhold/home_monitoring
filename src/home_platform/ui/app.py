@@ -30,7 +30,17 @@ from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
 from home_platform.ui.identity import privileged, same_origin, viewer
-from home_platform.ui.journal import PAGE, SEARCH, Around, Filter, Include, Journal
+from home_platform.ui.journal import (
+    PAGE,
+    SEARCH,
+    Around,
+    Filter,
+    Include,
+    Journal,
+    Page,
+    paged,
+    starts,
+)
 from home_platform.ui.monitor import LABELS, Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
@@ -203,8 +213,10 @@ def shown(entries: list[Entry], chosen: Filter) -> list[Entry]:
     return list(reversed(entries)) if chosen.newest_first else entries
 
 
-def log_rows(entries: list[Entry], chosen: Filter) -> str:
-    return templates.get_template("log_rows.html").render(entries=shown(entries, chosen))
+def log_rows(page: Page, chosen: Filter) -> str:
+    return templates.get_template("log_rows.html").render(
+        entries=shown(page.rows, chosen), starts=page.starts
+    )
 
 
 def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
@@ -311,11 +323,11 @@ def build_app(
 
     async def logs(request: Request) -> Response:
         chosen = log_filter(request)
-        entries: list[Entry] = []
+        entries = paged([])
         archived = 0
         unavailable = None
         try:
-            entries = await journal.newest(chosen)
+            entries = paged(await journal.newest(chosen))
             archived = journal.archived()
         except (CapabilityError, JournalError) as error:
             unavailable = str(error)
@@ -323,9 +335,10 @@ def build_app(
             request,
             "logs.html",
             {
-                "entries": shown(entries, chosen),
-                "at_start": len(entries) < PAGE,
-                "stream": stream_url(entries, chosen),
+                "entries": shown(entries.rows, chosen),
+                "starts": entries.starts,
+                "at_start": len(entries.rows) < PAGE,
+                "stream": stream_url(entries.rows, chosen),
                 "chosen": chosen,
                 "archived": archived,
                 "unavailable": unavailable,
@@ -487,15 +500,20 @@ def build_app(
 
     async def log_stream(request: Request) -> Response:
         chosen = log_filter(request, "after")
+        after = resume_from(request)
         try:
-            batches = journal.follow(resume_from(request), chosen)
+            batches = journal.follow(after, chosen)
         except CapabilityError:
             raise HTTPException(status_code=404) from None
 
         async def events() -> AsyncIterator[str]:
+            previous = after
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for batch in batches:
-                yield event("log", log_rows(batch, chosen), batch[-1].cursor)
+                yield event(
+                    "log", log_rows(Page(batch, starts(batch, previous)), chosen), batch[-1].cursor
+                )
+                previous = batch[-1].cursor
 
         return StreamingResponse(
             events(),
@@ -514,13 +532,13 @@ def build_app(
         chosen = log_filter(request, "before")
         before = request.query_params.get("before", "")
         try:
-            entries = await journal.older(cursor(before), chosen)
+            entries = paged(await journal.older(cursor(before), chosen))
         except JournalError:
             raise HTTPException(status_code=400) from None
         except CapabilityError:
             raise HTTPException(status_code=404) from None
         return Response(
-            log_rows(entries, chosen) + log_more(entries, chosen, oob=True),
+            log_rows(entries, chosen) + log_more(entries.rows, chosen, oob=True),
             media_type="text/html",
             headers={**HEADERS, "Cache-Control": "no-store"},
         )

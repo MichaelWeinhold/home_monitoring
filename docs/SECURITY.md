@@ -260,8 +260,11 @@ and `sudo` included. `SupplementaryGroups=` puts it on `platform-ui.service` and
 `platform-sentinel.service` and on no other unit, and a test asserts that. Since ADR 0024 D5
 each of those two runs as its own uid, so a compromised agent cannot attach to either process
 and reach what it reads. A compromised UI or sentinel does hold the whole journal. That is
-accepted, because the log view is what the group is for. What the UI exposes over HTTP is bounded to the platform units by the
-`journalctl` arguments it builds itself. A cursor from the browser — `Last-Event-ID`,
+accepted, because the log view is what the group is for. What the UI exposes over HTTP is
+bounded to the platform units by the `journalctl` arguments it builds itself. Within them it
+hides nothing from a read-only viewer (ADR 0005 D7): each UI action's line carries the login
+that asked for it, and every viewer reads that login, because ADR 0010 D7 logs it so that the
+log view shows it. A cursor from the browser — `Last-Event-ID`,
 `?after=`, `?before=` — is matched against journald's cursor format before it reaches `argv`,
 and anything else is a 400. A search from `?search=` is at most 64 word or printable ASCII
 characters, and reaches `--grep=` escaped by `re.escape`, so `journalctl` matches it as

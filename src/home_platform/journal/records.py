@@ -46,10 +46,14 @@ class Entry:
 
     @property
     def boot(self) -> str:
-        found = CURSOR.fullmatch(self.cursor)
-        if found is None:
-            raise JournalError("not a journal cursor")
-        return found["boot"]
+        return boot(self.cursor)
+
+
+def boot(value: str) -> str:
+    found = CURSOR.fullmatch(value)
+    if found is None:
+        raise JournalError("not a journal cursor")
+    return found["boot"]
 
 
 def cursor(value: str) -> str:

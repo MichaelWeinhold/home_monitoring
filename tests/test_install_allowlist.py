@@ -32,6 +32,8 @@ INSTALLED = (
     "platform-metrics.service",
     "pi-sleep.service",
     "pi-sleep.timer",
+    "pi-wifi.service",
+    "pi-wifi.timer",
     "platform-updates.service",
     "platform-updates.timer",
     "journal-archive.service",

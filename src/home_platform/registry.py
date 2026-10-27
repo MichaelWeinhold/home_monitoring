@@ -134,6 +134,8 @@ UNITS: Final = (
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH, groups=("platform-ui",)),
+    Unit("pi-wifi.timer", Control.WATCH),
+    Unit("pi-wifi.service", Control.WATCH),
     Unit("platform-updates.timer", Control.WATCH),
     Unit("platform-updates.service", Control.WATCH, credentials=MQTT, user="platform-updates"),
     Unit("mosquitto.service", Control.WATCH, shipped=False),

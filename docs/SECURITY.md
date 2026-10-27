@@ -133,7 +133,7 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**Two units on the box run as root, and both are oneshots.** `pi-sleep.service` is a
+**Three units on the box run as root, and all three are oneshots.** `pi-sleep.service` is a
 oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
 five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
@@ -141,6 +141,13 @@ and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but
 make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+
+`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every minute, and root because
+activating a NetworkManager connection is and no polkit grant hands it to a service account.
+It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
+`nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it
+reads no file and takes no input but `nmcli`'s own output, parsed field by field and refused
+on a wrong shape. → #545.
 
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the

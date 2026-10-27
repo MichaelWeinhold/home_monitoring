@@ -408,7 +408,9 @@ and carded, and below it one row per registered unit with systemd's state and th
 by side, all live over `/status/stream` — `/logs` is the log view above, in a box that
 fills the window and scrolls inside itself while the page does not, under a `Boots` section
 that is one row per recorded boot with its reason, its uptime and the gap before it
-(ADR 0022, D6; the archive's index and the archive's reader on one address),
+(ADR 0022, D6; the archive's index and the archive's reader on one address) and a
+`Host readings` section that, for a window of an hour or less, is each reading's lowest and
+highest sample in it, and for a longer one links to `/monitor`'s range views (ADR 0026, D4),
 `/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.

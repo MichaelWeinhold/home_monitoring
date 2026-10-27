@@ -194,6 +194,7 @@ templates.env.globals["notify_rules"] = RULES
 templates.env.globals["spark_width"] = WIDTH
 templates.env.globals["spark_height"] = HEIGHT
 templates.env.globals["spans"] = SPANS
+templates.env.globals["series_labels"] = LABELS
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -343,6 +344,7 @@ def build_app(
                 "archived": archived,
                 "unavailable": unavailable,
                 "boots": boots.section(),
+                "readings": monitor.readings(chosen.since, chosen.until),
             },
         )
 

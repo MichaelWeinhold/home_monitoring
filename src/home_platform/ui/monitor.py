@@ -11,7 +11,7 @@ from home_platform import host
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile, layout
 from home_platform.registry import UI_UNIT
-from home_platform.ui.history import DAY, Past, Series, Span, Spark
+from home_platform.ui.history import DAY, HOUR, Extent, Past, Series, Span, Spark
 
 UNAVAILABLE: Final = "unavailable"
 HOT: Final = 70.0
@@ -166,6 +166,9 @@ class Monitor:
 
     def history(self, series: Series, span: Span) -> Spark:
         return self.past.sparks(span, datetime.now(UTC))[series]
+
+    def readings(self, since: datetime, until: datetime) -> list[Extent] | None:
+        return self.past.extents(since, until) if until - since <= HOUR else None
 
     def _gauge(
         self, label: str, reader: Reader, sparks: dict[Series, Spark], forecast: str | None

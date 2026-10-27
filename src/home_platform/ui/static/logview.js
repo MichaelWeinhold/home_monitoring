@@ -108,5 +108,18 @@
     anchor = null;
   });
 
+  document.addEventListener("click", function (event) {
+    var list = log();
+    var cell = event.target instanceof Element ? event.target.closest("time") : null;
+    if (!list || !cell || !list.contains(cell)) {
+      return;
+    }
+    var query = "at=" + encodeURIComponent(cell.getAttribute("datetime"));
+    if (newestFirst(list)) {
+      query += "&order=newest";
+    }
+    window.location.assign("/logs/around?" + query);
+  });
+
   document.addEventListener("DOMContentLoaded", follow);
 })();

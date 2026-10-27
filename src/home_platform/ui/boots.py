@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -13,7 +13,7 @@ from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.metrics import store
 from home_platform.metrics.store import Store
 from home_platform.profile import Profile, layout
-from home_platform.ui.journal import Filter
+from home_platform.ui.journal import Filter, ending, floored
 from home_platform.ui.monitor import duration
 
 DEVELOPMENT: Final = (
@@ -24,8 +24,6 @@ UNEXPLAINED: Final = "unexplained"
 NO_SHUTDOWN: Final = "no shutdown record"
 NO_ARCHIVE: Final = "no archive"
 NO_CLOCK: Final = "the clock evidence for that boot is gone"
-MINUTE: Final = timedelta(minutes=1)
-DAY: Final = timedelta(days=1)
 ANCHOR: Final = "by the clock anchor, give or take a few minutes"
 SERIES: Final = "by the last metrics sample, up to a quarter of an hour early"
 
@@ -99,22 +97,6 @@ def spent(gap: Off | None) -> str | None:
         return f"off for {elapsed}"
     alive = gap.alive.astimezone().strftime("%H:%M:%S")
     return f"off for at least {elapsed} — last alive {alive} {gap.bound}"
-
-
-def floored(at: datetime) -> datetime:
-    return at.replace(second=0, microsecond=0)
-
-
-def ceiled(at: datetime) -> datetime:
-    floor = floored(at)
-    return floor if floor == at else floor + MINUTE
-
-
-def ending(at: datetime) -> dict[str, object]:
-    end = ceiled(at.astimezone())
-    if end.time() == time.min:
-        return {"last": (end - DAY).date()}
-    return {"last": end.date(), "end": end.time()}
 
 
 def window(row: Row) -> Filter | None:

@@ -30,7 +30,7 @@ from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
 from home_platform.ui.identity import privileged, same_origin, viewer
-from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Journal
+from home_platform.ui.journal import PAGE, SEARCH, Around, Filter, Include, Journal
 from home_platform.ui.monitor import LABELS, Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
@@ -213,7 +213,7 @@ def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
     )
 
 
-def log_filter(request: Request, *own: str) -> Filter:
+def query_data(request: Request, *own: str) -> dict[str, object]:
     params = request.query_params
     data: dict[str, object] = {}
     for key in dict.fromkeys(params.keys()):
@@ -223,8 +223,12 @@ def log_filter(request: Request, *own: str) -> Filter:
         if key != "unit" and len(values) > 1:
             raise HTTPException(status_code=400)
         data[key] = tuple(values) if key == "unit" else values[0]
+    return data
+
+
+def log_filter(request: Request, *own: str) -> Filter:
     try:
-        return Filter.model_validate(data)
+        return Filter.model_validate(query_data(request, *own))
     except ValidationError:
         raise HTTPException(status_code=400) from None
 
@@ -499,6 +503,13 @@ def build_app(
             headers={**HEADERS, "Cache-Control": "no-store"},
         )
 
+    async def log_around(request: Request) -> Response:
+        try:
+            chosen = Around.model_validate(query_data(request)).window()
+        except ValidationError:
+            raise HTTPException(status_code=400) from None
+        return RedirectResponse(f"/logs?{chosen.query()}", status_code=303, headers=HEADERS)
+
     async def log_older(request: Request) -> Response:
         chosen = log_filter(request, "before")
         before = request.query_params.get("before", "")
@@ -531,6 +542,7 @@ def build_app(
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),
+            Route("/logs/around", log_around),
             Mount("/static", Assets(directory=STATIC), name="static"),
         ]
     )

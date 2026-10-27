@@ -22,7 +22,7 @@ from home_platform.journal.records import (
     entry,
 )
 from home_platform.profile import Profile
-from home_platform.ui.journal import Filter, Include, Journalctl
+from home_platform.ui.journal import Around, Filter, Include, Journalctl, Order
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -524,3 +524,55 @@ def test_a_filter_survives_its_own_query_string() -> None:
 
 def test_the_default_filter_has_an_empty_query() -> None:
     assert Filter().query() == ""
+
+
+def test_the_window_around_an_instant_runs_two_minutes_either_side_to_whole_minutes() -> None:
+    chosen = Filter.around(local(date(2026, 10, 7), time(9, 30, 15)))
+
+    assert (chosen.since, chosen.until) == (
+        local(date(2026, 10, 7), time(9, 28)),
+        local(date(2026, 10, 7), time(9, 33)),
+    )
+    assert (chosen.unit, chosen.level, chosen.search) == ((), None, None)
+
+
+def test_the_window_around_an_instant_on_the_minute_does_not_widen() -> None:
+    chosen = Filter.around(local(date(2026, 10, 7), time(9, 30)))
+
+    assert (chosen.since, chosen.until) == (
+        local(date(2026, 10, 7), time(9, 28)),
+        local(date(2026, 10, 7), time(9, 32)),
+    )
+
+
+def test_the_window_around_an_instant_keeps_the_order() -> None:
+    assert Filter.around(local(date(2026, 10, 7), time(9)), Order.NEWEST).newest_first
+
+
+def test_the_window_around_an_instant_crosses_into_today() -> None:
+    chosen = Filter.around(local(date.today() - timedelta(days=1), time(23, 59, 10)))
+
+    assert chosen.until == local(date.today(), time(0, 2))
+
+
+def test_the_window_around_the_last_minutes_of_today_ends_at_midnight() -> None:
+    chosen = Filter.around(local(date.today(), time(23, 59, 10)))
+
+    assert chosen.since == local(date.today(), time(23, 57))
+    assert chosen.until == local(date.today() + timedelta(days=1))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"at": "noon"},
+        {"at": "2026-10-07T09:30:00"},
+        {"at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat()},
+        {"at": "2026-10-07T09:30:00+00:00", "order": "random"},
+        {"at": "2026-10-07T09:30:00+00:00", "unit": ("platform-ui.service",)},
+    ],
+)
+def test_an_instant_that_is_not_an_aware_past_datetime_is_refused(data: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Around.model_validate(data)

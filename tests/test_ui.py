@@ -1190,13 +1190,51 @@ def four_boots() -> Ledger:
     )
 
 
-def kept(root: Path, ledger: Ledger | None = None, archived: tuple[str, ...] = ()) -> Boots:
+def kept(
+    root: Path,
+    ledger: Ledger | None = None,
+    archived: tuple[str, ...] = (),
+    sampled: dict[str, datetime] | None = None,
+) -> Boots:
     archive = root / "journal"
     for boot in archived:
         (archive / boot).mkdir(parents=True)
     if ledger is not None:
         write(archive / "boot-ledger.json", ledger)
-    return Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json")
+    if sampled is not None:
+        readings = Readings(temperature=55.0, memory=None, storage=None, load=None, fan=None)
+        Store(root / "metrics.db").append(
+            [
+                Sample(at - minute * INTERVAL, boot, readings)
+                for boot, at in sampled.items()
+                for minute in range(3)
+            ]
+        )
+    return Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json", root / "metrics.db")
+
+
+def reset_then_booted(anchor: datetime | None) -> Ledger:
+    return Ledger(
+        rows=(
+            Row(
+                boot=BOOT_A,
+                started=FIRST_START,
+                reason=Reason.CRASH_OR_RESET if anchor is None else Reason.POWER_LOSS,
+                ended=None if anchor is None else End(at=anchor, source=Source.ANCHOR),
+                evidence=Evidence(
+                    archive=False,
+                    clock=Clock(rtc=Rtc.HELD)
+                    if anchor is None
+                    else Clock(rtc=Rtc.LOST, anchor=anchor),
+                ),
+            ),
+            Row(boot=BOOT_B, predecessor=BOOT_A, started=SECOND_START),
+        )
+    )
+
+
+def gap_shown(boots: Boots) -> str | None:
+    return boots.section().rows[0].gap
 
 
 def test_the_logs_page_lists_every_boot_newest_first_with_its_reason(tmp_path: Path) -> None:
@@ -1219,9 +1257,62 @@ def test_a_boot_row_bounds_the_gap_it_cannot_measure_exactly(tmp_path: Path) -> 
 
     assert "off for 1 h 30 min" in text
     assert (
-        f"off for at least 9 h 12 min — last alive {SECOND_END:%H:%M:%S}, "
-        "give or take a few minutes"
+        f"off for at least 9 h 12 min — last alive {SECOND_END:%H:%M:%S} "
+        "by the clock anchor, give or take a few minutes"
     ) in text
+
+
+def test_a_reset_with_no_anchor_is_bounded_by_its_last_metrics_sample(tmp_path: Path) -> None:
+    boots = kept(tmp_path, reset_then_booted(None), sampled={BOOT_A: FIRST_END})
+
+    assert gap_shown(boots) == (
+        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        "by the last metrics sample, up to a quarter of an hour early"
+    )
+
+
+def test_an_anchor_later_than_the_last_sample_bounds_the_gap(tmp_path: Path) -> None:
+    sampled = {BOOT_A: FIRST_END - timedelta(minutes=12)}
+    boots = kept(tmp_path, reset_then_booted(FIRST_END), sampled=sampled)
+
+    assert gap_shown(boots) == (
+        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        "by the clock anchor, give or take a few minutes"
+    )
+
+
+def test_a_sample_later_than_the_anchor_bounds_the_gap(tmp_path: Path) -> None:
+    anchor = FIRST_END - timedelta(minutes=10)
+    boots = kept(tmp_path, reset_then_booted(anchor), sampled={BOOT_A: FIRST_END})
+
+    assert gap_shown(boots) == (
+        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        "by the last metrics sample, up to a quarter of an hour early"
+    )
+
+
+def test_a_boot_with_neither_bound_states_no_gap(tmp_path: Path) -> None:
+    boots = kept(tmp_path, reset_then_booted(None), sampled={BOOT_B: SECOND_START})
+
+    assert gap_shown(boots) is None
+
+
+def test_an_exact_end_is_not_moved_by_a_later_sample(tmp_path: Path) -> None:
+    sampled = {BOOT_A: FIRST_END + timedelta(minutes=20)}
+    boots = kept(tmp_path, four_boots(), (BOOT_B,), sampled)
+
+    assert boots.section().rows[-1].gap is None
+    assert boots.section().rows[-2].gap == "off for 1 h 30 min"
+
+
+def test_an_unreadable_series_keeps_the_anchor_bound(tmp_path: Path) -> None:
+    boots = kept(tmp_path, reset_then_booted(FIRST_END))
+    (tmp_path / "metrics.db").write_bytes(b"not a database")
+
+    assert gap_shown(boots) == (
+        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        "by the clock anchor, give or take a few minutes"
+    )
 
 
 def test_an_unexplained_boot_prints_the_evidence_that_was_missing(tmp_path: Path) -> None:

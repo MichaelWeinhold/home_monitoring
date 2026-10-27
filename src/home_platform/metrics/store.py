@@ -47,6 +47,7 @@ SELECT previous, at, previous_boot != boot, boot FROM (
     FROM samples WHERE at >= :since AND at < :until
 ) WHERE at - previous > :apart ORDER BY at
 """
+LATEST: Final = "SELECT boot, MAX(at) FROM samples GROUP BY boot"
 USED: Final = (
     "SELECT (page_count - freelist_count) * page_size "
     "FROM pragma_page_count, pragma_freelist_count, pragma_page_size"
@@ -155,6 +156,12 @@ class Store:
                 connection.execute("DELETE FROM samples WHERE at < ?", (cutoff,))
             return connection.total_changes - before
 
+    @contextmanager
+    def _reading(self) -> Iterator[sqlite3.Connection]:
+        uri = f"{self._location.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            yield connection
+
     def history(self, since: datetime, until: datetime, width: timedelta) -> History:
         if not self._location.exists():
             return History()
@@ -164,8 +171,7 @@ class Store:
             "width": int(width.total_seconds()),
             "apart": int(2 * INTERVAL.total_seconds()),
         }
-        uri = f"{self._location.resolve().as_uri()}?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with self._reading() as connection:
             buckets = connection.execute(BUCKETS, window).fetchall()
             gaps = connection.execute(GAPS, window).fetchall()
             last = connection.execute("SELECT MAX(at) FROM samples").fetchone()[0]
@@ -177,3 +183,10 @@ class Store:
             ],
             last=None if last is None else moment(last),
         )
+
+    def latest(self) -> dict[str, datetime]:
+        if not self._location.exists():
+            return {}
+        with self._reading() as connection:
+            rows = connection.execute(LATEST).fetchall()
+        return {boot: moment(at) for boot, at in rows}

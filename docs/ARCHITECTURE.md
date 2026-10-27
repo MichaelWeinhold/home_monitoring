@@ -480,6 +480,17 @@ timer stopped for a moment by a shutdown or an install is not one, and it then s
 `Notification` until the timer is healthy again or the fault changes kind. Its switch is
 `timers` on `/config/notifications`, under the same cap. → #451.
 
+**A boot that did not end in a shutdown is one alert, under its own rule.** The sentinel reads
+the boot ledger (ADR 0022) on its tick until the ledger holds a row for the running boot — it
+is ordered `After=journal-archive.service`, whose `boot` step writes that row, and a row written
+late is still picked up. The reason of the boot before it decides: `POWER_LOSS` and
+`CRASH_OR_RESET` send one `warning`, with the time off where the ledger has it, and every other
+reason, `UNEXPLAINED` included, sends nothing. The boot it has decided is written to
+`sentinel-boot.json` beside the cursor, so a restart and the nightly boot do not resend; the
+ledger itself it only reads. An unreadable ledger is logged and sends nothing. This is not a
+journal record, so the collapse and the cap do not apply. Its switch is `boot_unexpected` on
+`/config/notifications`. → ADR 0022, D7; #483.
+
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points

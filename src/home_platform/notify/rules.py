@@ -27,6 +27,7 @@ class Rule(StrEnum):
     LOG_LEVEL = "log_level"
     RESTARTS = "restarts"
     TIMERS = "timers"
+    BOOT_UNEXPECTED = "boot_unexpected"
 
     @property
     def label(self) -> str:
@@ -38,6 +39,7 @@ LABELS: Final = {
     Rule.LOG_LEVEL: "A log line at the chosen level or worse",
     Rule.RESTARTS: "A platform service restarting on its own",
     Rule.TIMERS: "A platform timer that stops firing",
+    Rule.BOOT_UNEXPECTED: "The Pi came back from a boot that did not end in a shutdown",
 }
 
 

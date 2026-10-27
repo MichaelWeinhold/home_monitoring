@@ -213,24 +213,25 @@ only fills fields the page's text left empty.
 
 ## Follow-ups
 
-Filed under #524, which closes when the last of them closes, each waiting for the one before
-it unless noted.
+Filed under #524, which closes when the last of them closes. #558 waits for #556, #559 for
+#558, #560 for #559 and #557, and #561 for #560.
 
-1. **Chore** — read the Firestore collections of `local-comp-d3d93`, create the service
-   account with the narrowest writing role, and show a self-signed-JWT `documents:commit` into a
-   scratch collection from a laptop. The issue records the schema and the role (D1, D3).
-2. **Feat** — `QuotaExhaustedError` in the Gemini adapter and a day-spent mark in the router,
-   with a recorded 429 as fixture (D5). Waits for nothing.
-3. **Feat** — `climbing_comps` core: `Sighting`, `Competition`, `GymId`, resolution,
-   deduplication, the article cache and cursors, the guarded fetcher, `CompetitionStore` with the
-   Firestore adapter, the per-run cap and the status and alert path (D1–D8).
-4. **Feat** — the three sources: `climbercontest.de`, `kletter-event.de` and gym websites (D3, D6,
-   D8).
-5. **Chore** — deploy: the unit and timer, the registry row with its user and credentials,
-   `IPAddressDeny=` measured against the Pi's resolver, `config.example.toml` and
-   `.env.example`, `docs/MANUAL_STEPS.md` for both credentials, and `docs/SECURITY.md`'s *Data
-   leaving the Pi* and *Fetching third-party pages* (D1, D2, D5, D6, D7).
-6. **Feat** — the image part on `LLMMessage`, the Gemini adapter's inline image, the
+1. **Chore**, #556 — read the Firestore collections of `local-comp-d3d93`, create the
+   service account with the narrowest writing role, and show a self-signed-JWT
+   `documents:commit` into a scratch collection from a laptop. The issue records the schema
+   and the role (D1, D3).
+2. **Feat**, #557 — `QuotaExhaustedError` in the Gemini adapter and a day-spent mark in the
+   router, with a recorded 429 as fixture (D5). Waits for nothing.
+3. **Feat**, #558 — `climbing_comps` core: `Sighting`, `Competition`, `GymId`, resolution,
+   deduplication, the article cache and cursors, the guarded fetcher, `CompetitionStore` with
+   the Firestore adapter, the per-run cap and the status and alert path (D1–D8).
+4. **Feat**, #559 — the three sources: `climbercontest.de`, `kletter-event.de` and gym
+   websites (D3, D6, D8).
+5. **Chore**, #560 — deploy: the unit and timer, the registry row with its user and
+   credentials, `IPAddressDeny=` measured against the Pi's resolver, `config.example.toml`
+   and `.env.example`, `docs/MANUAL_STEPS.md` for both credentials, and `docs/SECURITY.md`'s
+   *Data leaving the Pi* and *Fetching third-party pages* (D1, D2, D5, D6, D7).
+6. **Feat**, #561 — the image part on `LLMMessage`, the Gemini adapter's inline image, the
    provider's declaration and its checks, and posters in `climbercontest.de` (D9).
 
 ## Consequences

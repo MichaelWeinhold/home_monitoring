@@ -9,6 +9,7 @@ from home_platform.host import BOOT_ID
 from home_platform.journal.records import JournalError, cursor
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
+from home_platform.registry import SENTINEL_UNIT
 from home_platform.validation import complaints
 
 FILENAME: Final = "sentinel-cursor.json"
@@ -47,7 +48,7 @@ class Resume(BaseModel):
 
 
 def path(profile: Profile) -> Path:
-    return layout(profile).state / FILENAME
+    return layout(profile).state(SENTINEL_UNIT) / FILENAME
 
 
 def booted() -> str:

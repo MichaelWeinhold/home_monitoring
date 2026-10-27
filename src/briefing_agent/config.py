@@ -15,7 +15,7 @@ from home_platform.bus.contracts import NumericQuantity
 from home_platform.config_file import BrokerTable, ConfigFileError, NotifierTable, document
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
-from home_platform.registry import BY_NAME
+from home_platform.registry import AGENT_UNIT, BY_NAME
 from home_platform.secrets import SecretsError, credentials
 
 UNIT: Final = "briefing-agent.service"
@@ -157,7 +157,7 @@ class Config(Section):
         return [source for source in self.sources if source.enabled]
 
     def state_path(self, profile: Profile) -> Path:
-        return self.general.state_db or layout(profile).state / "state.db"
+        return self.general.state_db or layout(profile).state(AGENT_UNIT) / "state.db"
 
 
 class Secrets(Section):

@@ -12,6 +12,7 @@ from home_platform.profile import (
     resolve,
     user_base,
 )
+from home_platform.registry import AGENT_UNIT, UNITS
 
 
 @pytest.fixture(autouse=True)
@@ -72,8 +73,23 @@ def test_development_is_allowed_on_the_pi(monkeypatch: pytest.MonkeyPatch) -> No
 def test_production_paths_are_unchanged() -> None:
     places = layout(Profile.PRODUCTION)
 
-    assert places.state == Path("/var/lib/briefing-agent")
+    assert places.state(AGENT_UNIT) == Path("/var/lib/briefing-agent")
     assert places.journal == Path("/var/lib/home-platform-journal")
+
+
+def test_each_production_unit_has_its_own_state_directory() -> None:
+    places = layout(Profile.PRODUCTION)
+    owned = [unit for unit in UNITS if unit.state]
+
+    assert len({places.state(unit) for unit in owned}) == len(owned)
+    for unit in owned:
+        assert places.state(unit) == Path("/var/lib") / unit.directory
+
+
+def test_development_keeps_every_unit_in_one_directory() -> None:
+    places = layout(Profile.DEVELOPMENT)
+
+    assert {places.state(unit) for unit in UNITS} == {places.states}
 
 
 def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -82,9 +98,10 @@ def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> 
 
     places = layout(Profile.DEVELOPMENT)
 
-    assert places.state == Path(r"C:\Users\someone\AppData\Local") / "home_monitoring"
-    assert "var" not in places.state.parts
-    assert places.journal.parent == places.state
+    assert places.states == Path(r"C:\Users\someone\AppData\Local") / "home_monitoring"
+    assert places.state(AGENT_UNIT) == places.states
+    assert "var" not in places.states.parts
+    assert places.journal.parent == places.states
 
 
 def test_the_user_directory_follows_the_operating_system(monkeypatch: pytest.MonkeyPatch) -> None:

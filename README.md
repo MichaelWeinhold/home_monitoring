@@ -253,7 +253,7 @@ selects it, and `home_platform.profile` is the only place that reads it.
 
 | | `development` | `production` |
 |---|---|---|
-| state | your OS user directory | `/var/lib/briefing-agent` |
+| state | one directory under your OS user, shared by every unit | `/var/lib/<unit>`, one per unit (ADR 0024, D5) |
 | log level | `DEBUG` | `INFO` |
 | log output | readable console | JSON on stderr, filed by systemd in the journal |
 

@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 from home_platform.profile import PRODUCTION_STATE
+from home_platform.registry import CHECKOUT, UNITS, Unit
 
 HOST_ENV: Final = "HOME_MONITORING_PI_HOST"
 ROOT_ENV: Final = "HOME_MONITORING_PI_ROOT"
@@ -32,24 +33,19 @@ SSH_OPTIONS: Final = (
 )
 BRANCH: Final = "production"
 OPERATOR: Final = "operator"
-SERVICE_USER: Final = "briefing"
+SERVICE: Final = "units"
 SYSTEM: Final = "system"
 DEPLOYED_FILES: Final = ("config.toml",)
 VENV_PYTHON: Final = ".venv/bin/python"
-STATE_DIRECTORY: Final = PRODUCTION_STATE.as_posix()
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 ROOT_PLACEHOLDER: Final = "__ROOT__"
 EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
+USER: Final = re.compile(r"^User=(\S+)", re.MULTILINE)
 STEPS: Final = "docs/MANUAL_STEPS.md"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
 PI_SECTION: Final = "Raspberry Pi host"
 SUDO_SECTION: Final = "SSH and sudo on the Pi"
-NO_SUDO: Final = (
-    f"whether {SERVICE_USER} may read what the unit reads is a question only the kernel "
-    f"answers, and asking it needs sudo -n -u {SERVICE_USER} on the Pi. sudo refused "
-    "without a password, so the answer is unknown rather than good — the allowlist has to "
-    f"let the operator run true and test as {SERVICE_USER}"
-)
+SPLIT_SECTION: Final = "One user and one state directory per unit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,17 +149,27 @@ def platform_units() -> list[str]:
     )
 
 
-def entry_points(root: PurePosixPath) -> list[str]:
-    found: list[str] = []
+def entry_points(root: PurePosixPath) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
     for unit in sorted(UNIT_DIRECTORY.glob("*.service")):
         body = unit.read_text(encoding="utf-8")
-        if f"User={SERVICE_USER}" not in body.splitlines():
+        user = USER.search(body)
+        if user is None:
             continue
         started = EXEC_START.search(body)
         if started is None:
             raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
-        found.append(started.group(1).replace(ROOT_PLACEHOLDER, str(root)))
+        found.append((user.group(1), started.group(1).replace(ROOT_PLACEHOLDER, str(root))))
     return found
+
+
+def refused_sudo(user: str) -> str:
+    return (
+        f"whether {user} may read what its unit reads is a question only the kernel answers, "
+        f"and asking it needs sudo -n -u {user} on the Pi. sudo refused without a password, "
+        "so the answer is unknown rather than good — the allowlist has to let the operator "
+        f"run true and test as {user}"
+    )
 
 
 def check_ssh(remote: Remote) -> str:
@@ -268,69 +274,126 @@ def check_checkout(remote: Remote) -> str:
 
 
 ACCOUNT_SCRIPT: Final = """
-if ! id {user} >/dev/null 2>&1; then echo "absent user {user}"; exit 0; fi
-if ! sudo -n -u {user} true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
-if [ ! -d {directory} ]; then
-    echo "absent {directory}"
-elif sudo -n -u {user} test -w {directory}; then
-    echo "writable {directory}"
-else
-    echo "unwritable {directory}"
-fi
+for user in {users}; do
+    if ! id "$user" >/dev/null 2>&1; then echo "absent user $user"; exit 0; fi
+    if ! sudo -n -u "$user" true 2>/dev/null; then echo "unaskable $user"; exit 0; fi
+done
+for owned in {owned}; do
+    user=${{owned%%:*}}
+    directory=${{owned#*:}}
+    if [ ! -d "$directory" ]; then
+        echo "absent $directory"
+    elif sudo -n -u "$user" test -w "$directory"; then
+        echo "writable $directory"
+    else
+        echo "unwritable $user $directory"
+    fi
+done
+for barred in {barred}; do
+    user=${{barred%%:*}}
+    directory=${{barred#*:}}
+    if sudo -n -u "$user" test -x "$directory"; then echo "exposed $user $directory"; fi
+done
 """
 
 
+def accounts() -> list[str]:
+    return sorted({unit.user for unit in UNITS if unit.user})
+
+
+def directory_of(unit: Unit) -> str:
+    return (PRODUCTION_STATE / unit.directory).as_posix()
+
+
+def owned() -> list[tuple[str, str]]:
+    return [(unit.user, directory_of(unit)) for unit in UNITS if unit.state and unit.user]
+
+
+def barred() -> list[tuple[str, str]]:
+    joined = {unit.user: unit.groups for unit in UNITS if unit.user}
+    return [
+        (user, directory)
+        for owner, directory in owned()
+        for user, groups in sorted(joined.items())
+        if user != owner and owner not in groups
+    ]
+
+
+def pairs(found: Sequence[tuple[str, str]]) -> str:
+    return " ".join(shlex.quote(f"{user}:{path}") for user, path in found)
+
+
 def check_account(remote: Remote) -> str:
-    user = shlex.quote(SERVICE_USER)
     result = remote.remotely(
-        ACCOUNT_SCRIPT.format(user=user, directory=shlex.quote(STATE_DIRECTORY))
+        ACCOUNT_SCRIPT.format(
+            users=" ".join(shlex.quote(user) for user in accounts()),
+            owned=pairs(owned()),
+            barred=pairs(barred()),
+        )
     )
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
-    if marked(result, "unaskable"):
-        raise PreflightError(NO_SUDO, SUDO_SECTION)
+    unaskable = marked(result, "unaskable")
+    if unaskable:
+        raise PreflightError(refused_sudo(unaskable[0]), SUDO_SECTION)
     missing = marked(result, "absent")
     if missing:
-        raise PreflightError(f"{remote.host} has no {', '.join(missing)}", PI_SECTION)
+        raise PreflightError(
+            f"{remote.host} has no {', '.join(missing)} — a unit's state directory is made by "
+            "systemd the first time the unit starts, and the state the agent's directory used "
+            "to hold for every unit is moved there once by hand",
+            SPLIT_SECTION,
+        )
     unwritable = marked(result, "unwritable")
     if unwritable:
         raise PreflightError(
-            f"{SERVICE_USER} cannot write {', '.join(unwritable)} — install.sh creates it "
-            f"owned by {SERVICE_USER}, so whatever made it did it another way",
-            PI_SECTION,
+            f"{'; '.join(unwritable)}: that user cannot write its own state directory — "
+            "StateDirectory= makes it owned by the unit's user, so whatever made it did it "
+            "another way",
+            SPLIT_SECTION,
         )
-    return f"user {SERVICE_USER} exists and can write {STATE_DIRECTORY}"
+    exposed = marked(result, "exposed")
+    if exposed:
+        raise PreflightError(
+            f"{'; '.join(exposed)}: a unit user can enter another unit's state directory that "
+            "is not shared with it — StateDirectoryMode=0750 and one group per unit are what "
+            "keep them apart",
+            SPLIT_SECTION,
+        )
+    return (
+        f"{len(accounts())} unit users exist, each can write its own state directory under "
+        f"{PRODUCTION_STATE.as_posix()}, and none can enter one not shared with it"
+    )
 
 
 DEPLOYMENT_SCRIPT: Final = """
-if ! sudo -n -u {user} true 2>/dev/null; then echo "unaskable sudo"; exit 0; fi
-if ! sudo -n -u {user} test -x {root}; then echo "unreachable {root}"; exit 0; fi
-for path in {readable}; do
-    if [ ! -e "$path" ]; then
-        echo "absent $path"
-    elif sudo -n -u {user} test -r "$path"; then
-        echo "readable $path"
-    else
-        echo "unreadable $path"
-    fi
+for user in {users}; do
+    if ! sudo -n -u "$user" true 2>/dev/null; then echo "unaskable $user"; exit 0; fi
+    if ! sudo -n -u "$user" test -x {root}; then echo "unreachable $user"; exit 0; fi
 done
-for path in {executable}; do
-    if [ ! -e "$path" ]; then
-        echo "absent $path"
-    elif sudo -n -u {user} test -x "$path"; then
-        echo "executable $path"
-    else
-        echo "inexecutable $path"
-    fi
+for path in {readable}; do
+    if [ ! -e "$path" ]; then echo "absent $path"; fi
+done
+for path in {readable}; do
+    for user in {users}; do
+        if [ -e "$path" ] && ! sudo -n -u "$user" test -r "$path"; then
+            echo "unreadable $user $path"
+        fi
+    done
 done
 interpreter=$(readlink -f {interpreter} 2>/dev/null || true)
-if [ -z "$interpreter" ]; then
-    echo "absent {interpreter}"
-elif sudo -n -u {user} test -x "$interpreter"; then
-    echo "interpreter $interpreter"
-else
-    echo "unreachable-interpreter $interpreter"
-fi
+if [ -z "$interpreter" ]; then echo "absent {interpreter}"; else echo "interpreter $interpreter"; fi
+for started in {executable}; do
+    user=${{started%%:*}}
+    path=${{started#*:}}
+    if [ ! -e "$path" ]; then
+        echo "absent $path"
+    elif ! sudo -n -u "$user" test -x "$path"; then
+        echo "inexecutable $user $path"
+    elif [ -n "$interpreter" ] && ! sudo -n -u "$user" test -x "$interpreter"; then
+        echo "unreachable-interpreter $user $interpreter"
+    fi
+done
 """
 
 
@@ -338,20 +401,22 @@ def check_deployment(remote: Remote) -> str:
     started = entry_points(remote.root)
     result = remote.remotely(
         DEPLOYMENT_SCRIPT.format(
-            user=shlex.quote(SERVICE_USER),
+            users=" ".join(shlex.quote(user) for user in accounts()),
             root=remote.quoted_root,
             readable=" ".join(shlex.quote(str(remote.root / name)) for name in DEPLOYED_FILES),
-            executable=" ".join(shlex.quote(path) for path in started),
+            executable=pairs(started),
             interpreter=shlex.quote(str(remote.root / VENV_PYTHON)),
         )
     )
     if result.code != 0:
         raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
-    if marked(result, "unaskable"):
-        raise PreflightError(NO_SUDO, SUDO_SECTION)
-    if marked(result, "unreachable"):
+    unaskable = marked(result, "unaskable")
+    if unaskable:
+        raise PreflightError(refused_sudo(unaskable[0]), SUDO_SECTION)
+    unreachable = marked(result, "unreachable")
+    if unreachable:
         raise PreflightError(
-            f"{SERVICE_USER} cannot traverse {remote.root}, so the unit would be enabled and "
+            f"{unreachable[0]} cannot traverse {remote.root}, so its unit would be enabled and "
             "never start. A deployment checkout inside a login user's home is the usual cause",
             PI_SECTION,
         )
@@ -361,26 +426,25 @@ def check_deployment(remote: Remote) -> str:
     refused = marked(result, "unreadable") + marked(result, "inexecutable")
     if refused:
         raise PreflightError(
-            f"{SERVICE_USER} cannot use {', '.join(refused)} — the unit runs as "
-            f"{SERVICE_USER}, so existence is not enough and the owner and the mode have to "
-            "let it in",
+            f"{'; '.join(refused)}: that user cannot use it, and its unit runs as that user, so "
+            f"existence is not enough and the owner and the mode have to let {CHECKOUT} in",
             PI_SECTION,
         )
-    unreachable = marked(result, "unreachable-interpreter")
-    if unreachable:
+    shebang = marked(result, "unreachable-interpreter")
+    if shebang:
         raise PreflightError(
-            f"{SERVICE_USER} cannot execute {unreachable[0]}, which is the interpreter named "
-            f"in the shebang of {', '.join(started)}. The console script being executable is "
-            "not enough: exec fails with 203/EXEC, and systemd reports that against the unit "
-            "rather than against the interpreter. uv keeps a managed interpreter under $HOME "
-            "unless UV_PYTHON_INSTALL_DIR says otherwise",
+            f"{shebang[0]}: that user cannot execute the interpreter named in the shebang of "
+            "its entry point. The console script being executable is not enough: exec fails "
+            "with 203/EXEC, and systemd reports that against the unit rather than against the "
+            "interpreter. uv keeps a managed interpreter under $HOME unless "
+            "UV_PYTHON_INSTALL_DIR says otherwise",
             PI_SECTION,
         )
     interpreter = marked(result, "interpreter")
     return (
-        f"{SERVICE_USER} can traverse {remote.root}, read {' and '.join(DEPLOYED_FILES)} and "
-        f"execute {', '.join(started)} via {interpreter[0] if interpreter else 'no interpreter'}"
-        " — permissions only, no contents"
+        f"every unit user can traverse {remote.root}, read {' and '.join(DEPLOYED_FILES)} and "
+        f"execute its own entry point among {', '.join(path for _, path in started)} via "
+        f"{interpreter[0] if interpreter else 'no interpreter'} — permissions only, no contents"
     )
 
 
@@ -418,8 +482,8 @@ CHECKS: Final = (
     Check("ok", OPERATOR, check_connection),
     Check("ok", OPERATOR, check_uv),
     Check("ok", OPERATOR, check_checkout),
-    Check("ok", SERVICE_USER, check_account),
-    Check("ok", SERVICE_USER, check_deployment),
+    Check("ok", SERVICE, check_account),
+    Check("ok", SERVICE, check_deployment),
     Check("note", SYSTEM, check_units),
 )
 PRINCIPAL_WIDTH: Final = max(len(check.principal) for check in CHECKS) + 3
@@ -429,10 +493,10 @@ def parser() -> argparse.ArgumentParser:
     built = argparse.ArgumentParser(
         prog="pi_preflight",
         description=(
-            "Check that this machine can reach the Raspberry Pi, that the service user can "
-            "reach what the unit reads, and that what is on the Pi is what the deploy path "
-            "expects, before anything there is changed. Every line names the principal whose "
-            "access it establishes."
+            "Check that this machine can reach the Raspberry Pi, that each unit user can "
+            "reach what its unit reads and nothing another unit keeps, and that what is on "
+            "the Pi is what the deploy path expects, before anything there is changed. Every "
+            "line names the principal whose access it establishes."
         ),
     )
     built.add_argument("--host", default=os.environ.get(HOST_ENV), help=f"overrides {HOST_ENV}")

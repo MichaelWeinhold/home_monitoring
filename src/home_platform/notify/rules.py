@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer, f
 from home_platform.journal.records import Priority, severity
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
+from home_platform.registry import UI_UNIT
 from home_platform.validation import complaints
 
 FILENAME: Final = "notification-rules.json"
@@ -75,7 +76,7 @@ class Rules(BaseModel):
 
 
 def path(profile: Profile) -> Path:
-    return layout(profile).state / FILENAME
+    return layout(profile).state(UI_UNIT) / FILENAME
 
 
 def read(file: Path) -> Rules:

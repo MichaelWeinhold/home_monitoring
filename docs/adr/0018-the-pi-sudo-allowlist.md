@@ -3,6 +3,12 @@
 - **Status:** Accepted
 - **Date:** 2026-10-24
 - **Issue:** #403
+- **Amended:** 2026-10-27 under #498, when ADR 0024 D5 gave each unit its own user. The
+  membership principle is unchanged. `BRIEFING_USER` now creates the group `home-platform` and six
+  users, `BRIEFING_PROBE` is granted as each of them, `BRIEFING_DIRS` creates only the journal
+  archive, because systemd creates each state directory, and `BRIEFING_REPAIR` sets
+  `home-platform` as the checkout's group. The table below is the 2026-10-24 measurement, and
+  `docs/MANUAL_STEPS.md` holds the file as it is now.
 - **Supersedes:** nothing. **ADR 0004 D2 and D8 are unchanged**: that the allowlist exists, and
   the Observe / Change / Ask boundary it encodes, stay decided. **ADR 0008 D9 is unchanged**:
   the `wakealarm` grant and the refusal of `halt` are reaffirmed here, not revisited. This ADR

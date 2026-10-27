@@ -13,12 +13,15 @@ from pi_preflight import (
     LAPTOP_SECTION,
     PI_SECTION,
     ROOT_ENV,
-    SERVICE_USER,
+    SERVICE,
+    SPLIT_SECTION,
     SUDO_SECTION,
     PreflightError,
     Result,
+    barred,
     entry_points,
     main,
+    owned,
     platform_units,
 )
 
@@ -33,8 +36,9 @@ UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
-AS_SERVICE = f"sudo -n -u {SERVICE_USER} test"
-ASKABLE = f"sudo -n -u {SERVICE_USER} true"
+SERVICE_USER = "briefing"
+AS_SERVICE = 'sudo -n -u "$user" test'
+ASKABLE = 'sudo -n -u "$user" true'
 BLANKET_ROOT = "sudo -n true"
 
 CONFIG_REPLY = "hostname rasperypi5.local\nuser michi\nidentityfile ~/.ssh/id_ed25519_rpi\n"
@@ -42,9 +46,7 @@ UV_REPLY = "/home/michi/.local/bin/uv\nuv 0.10.8\n"
 CHECKOUT_REPLY = "branch production\nhead a3bdc3a\ndirty 0\n"
 ACCOUNT_REPLY = "writable /var/lib/briefing-agent\n"
 INTERPRETER = "/opt/uv/python/cpython-3.12.13-linux-aarch64-gnu/bin/python3.12"
-DEPLOYMENT_REPLY = (
-    f"readable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\ninterpreter {INTERPRETER}\n"
-)
+DEPLOYMENT_REPLY = f"interpreter {INTERPRETER}\n"
 UNITS_REPLY = (
     "system running\n"
     "unit briefing-agent.service enabled active/running restarts=0 since=Tue 2026-09-30 07:00:01\n"
@@ -119,17 +121,17 @@ def test_every_line_names_the_principal_whose_access_it_establishes(
         "[operator]",
         "[operator]",
         "[operator]",
-        f"[{SERVICE_USER}]",
-        f"[{SERVICE_USER}]",
+        f"[{SERVICE}]",
+        f"[{SERVICE}]",
         "[system]",
     ]
 
 
 def test_a_failure_names_the_principal_as_well(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = healthy(f"unreachable {ROOT}\n", UNITS_REPLY)
+    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY)
 
     assert run(ssh) == 1
-    assert f"FAIL [{SERVICE_USER}]" in capsys.readouterr().err
+    assert f"FAIL [{SERVICE}]" in capsys.readouterr().err
 
 
 def test_neither_input_has_a_default(
@@ -262,14 +264,13 @@ def test_a_missing_service_account_names_it(capsys: pytest.CaptureFixture[str]) 
 
     error = capsys.readouterr().err
     assert f"user {SERVICE_USER}" in error
-    assert f'"{PI_SECTION}"' in error
 
 
 def test_a_state_directory_the_service_user_cannot_write_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ssh = healthy(
-        "unwritable /var/lib/briefing-agent\n",
+        "unwritable briefing /var/lib/briefing-agent\n",
         DEPLOYMENT_REPLY,
         UNITS_REPLY,
     )
@@ -277,18 +278,73 @@ def test_a_state_directory_the_service_user_cannot_write_fails(
     assert run(ssh) == 1
 
     error = capsys.readouterr().err
-    assert "cannot write /var/lib/briefing-agent" in error
+    assert "briefing /var/lib/briefing-agent" in error
+    assert "cannot write its own state directory" in error
+    assert f'"{SPLIT_SECTION}"' in error
+
+
+def test_a_state_directory_not_yet_split_out_names_the_migration(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy("absent /var/lib/platform-ui\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "no /var/lib/platform-ui" in error
+    assert f'"{SPLIT_SECTION}"' in error
+
+
+def test_a_unit_user_inside_another_units_state_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy("exposed platform-ui /var/lib/briefing-agent\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert "platform-ui /var/lib/briefing-agent" in error
+    assert "StateDirectoryMode=0750" in error
+
+
+def test_every_state_directory_is_written_by_its_own_user() -> None:
+    assert owned() == [
+        ("briefing", "/var/lib/briefing-agent"),
+        ("platform-ui", "/var/lib/platform-ui"),
+        ("platform-sentinel", "/var/lib/platform-sentinel"),
+        ("platform-metrics", "/var/lib/platform-metrics"),
+    ]
+
+
+def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:
+    probed = set(barred())
+
+    assert ("platform-ui", "/var/lib/platform-metrics") not in probed
+    assert ("platform-sentinel", "/var/lib/platform-ui") not in probed
+    assert ("platform-ui", "/var/lib/briefing-agent") in probed
+    assert ("platform-updates", "/var/lib/platform-ui") in probed
+    for owner, directory in owned():
+        assert (owner, directory) not in probed
+
+
+def test_the_isolation_probe_is_in_the_account_script() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    assert "platform-ui:/var/lib/briefing-agent" in ssh.scripts[ACCOUNT]
+    assert "exposed" in ssh.scripts[ACCOUNT]
 
 
 def test_a_root_the_service_user_cannot_traverse_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy(f"unreachable {ROOT}\n", UNITS_REPLY)
+    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY)
 
     assert run(ssh) == 1
 
     error = capsys.readouterr().err
-    assert f"cannot traverse {ROOT}" in error
+    assert f"{SERVICE_USER} cannot traverse {ROOT}" in error
     assert "enabled and never start" in error
     assert "login user's home" in error
 
@@ -301,12 +357,12 @@ def test_an_unreadable_config_is_told_apart_from_a_missing_one(
     assert run(absent) == 1
     assert "holds no" in capsys.readouterr().err
 
-    unreadable = healthy(f"unreadable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\n", UNITS_REPLY)
+    unreadable = healthy(f"unreadable platform-ui {ROOT}/config.toml\n", UNITS_REPLY)
 
     assert run(unreadable) == 1
 
     error = capsys.readouterr().err
-    assert f"cannot use {ROOT}/config.toml" in error
+    assert f"platform-ui {ROOT}/config.toml: that user cannot use it" in error
     assert "existence is not enough" in error
 
 
@@ -317,19 +373,16 @@ def test_the_env_file_is_no_longer_a_deployed_file() -> None:
 def test_an_entry_point_the_service_user_cannot_execute_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy(
-        f"readable {ROOT}/config.toml\ninexecutable {ENTRY_POINT}\n",
-        UNITS_REPLY,
-    )
+    ssh = healthy(f"inexecutable {SERVICE_USER} {ENTRY_POINT}\n", UNITS_REPLY)
 
     assert run(ssh) == 1
-    assert f"cannot use {ENTRY_POINT}" in capsys.readouterr().err
+    assert f"{SERVICE_USER} {ENTRY_POINT}: that user cannot use it" in capsys.readouterr().err
 
 
 def test_sudo_refused_without_a_password_is_unknown_rather_than_good(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy("unaskable sudo\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy(f"unaskable {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY)
 
     assert run(ssh) == 1
 
@@ -344,8 +397,8 @@ def test_an_interpreter_the_service_user_cannot_execute_fails(
 ) -> None:
     unreachable_python = "/home/michi/.local/share/uv/python/bin/python3.12"
     ssh = healthy(
-        f"readable {ROOT}/config.toml\nexecutable {ENTRY_POINT}\n"
-        f"unreachable-interpreter {unreachable_python}\n",
+        f"interpreter {unreachable_python}\n"
+        f"unreachable-interpreter {SERVICE_USER} {unreachable_python}\n",
         UNITS_REPLY,
     )
 
@@ -399,20 +452,17 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     run(ssh)
 
-    assert entry_points(PurePosixPath(ROOT)) == [
-        ENTRY_POINT,
-        METRICS_ENTRY_POINT,
-        NOTIFIER_ENTRY_POINT,
-        SENTINEL_ENTRY_POINT,
-        UI_ENTRY_POINT,
-        UPDATES_ENTRY_POINT,
+    started = [
+        (SERVICE_USER, ENTRY_POINT),
+        ("platform-metrics", METRICS_ENTRY_POINT),
+        ("platform-notifier", NOTIFIER_ENTRY_POINT),
+        ("platform-sentinel", SENTINEL_ENTRY_POINT),
+        ("platform-ui", UI_ENTRY_POINT),
+        ("platform-updates", UPDATES_ENTRY_POINT),
     ]
-    assert ENTRY_POINT in ssh.scripts[DEPLOYMENT]
-    assert UI_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
-    assert NOTIFIER_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
-    assert SENTINEL_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
-    assert METRICS_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
-    assert UPDATES_ENTRY_POINT in ssh.scripts[DEPLOYMENT]
+    assert entry_points(PurePosixPath(ROOT)) == started
+    for user, entry in started:
+        assert f"{user}:{entry}" in ssh.scripts[DEPLOYMENT]
 
 
 def test_a_crash_looping_unit_is_reported_rather_than_judged(

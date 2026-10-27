@@ -10,6 +10,7 @@ from typing import Final
 from home_platform import host
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile, layout
+from home_platform.registry import UI_UNIT
 from home_platform.ui.history import DAY, Past, Series, Span, Spark
 
 UNAVAILABLE: Final = "unavailable"
@@ -93,7 +94,7 @@ def temperature(profile: Profile, sources: Sources) -> Measure:
 
 
 def storage(profile: Profile, sources: Sources) -> Measure:
-    path = sources.storage or layout(profile).state
+    path = sources.storage or layout(profile).state(UI_UNIT)
     return usage(host.storage(profile, path), f", where {path} lives")
 
 

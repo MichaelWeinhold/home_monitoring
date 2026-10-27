@@ -5,10 +5,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from home_platform.registry import Unit
+
 ENV_KEY: Final = "HOME_PLATFORM_PROFILE"
 APPLICATION: Final = "home_monitoring"
 PRODUCTION_SYSTEM: Final = "Linux"
-PRODUCTION_STATE: Final = Path("/var/lib/briefing-agent")
+PRODUCTION_STATE: Final = Path("/var/lib")
 PRODUCTION_JOURNAL: Final = Path("/var/lib/home-platform-journal")
 
 
@@ -27,8 +29,12 @@ class Profile(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Layout:
-    state: Path
+    states: Path
     journal: Path
+    shared: bool = True
+
+    def state(self, unit: Unit) -> Path:
+        return self.states if self.shared else self.states / unit.directory
 
 
 def resolve(value: str | None = None) -> Profile:
@@ -63,5 +69,5 @@ def user_base() -> Path:
 
 def layout(profile: Profile) -> Layout:
     if profile.is_production:
-        return Layout(PRODUCTION_STATE, PRODUCTION_JOURNAL)
+        return Layout(PRODUCTION_STATE, PRODUCTION_JOURNAL, shared=False)
     return Layout(user_base(), user_base() / "journal")

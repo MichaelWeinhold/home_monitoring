@@ -18,6 +18,7 @@ from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import ready
+from home_platform.registry import METRICS_UNIT
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.secrets import described
 
@@ -49,9 +50,9 @@ def check_config(profile: Profile, broker: BrokerTable) -> int:
 
 async def run(profile: Profile, broker: BrokerSettings) -> int:
     log = get_logger("home_platform.metrics")
+    store = Store(path(profile))
     try:
-        store = Store(path(profile))
-        sampler = Sampler.started(profile, store, Pi(profile, layout(profile).state))
+        sampler = Sampler.started(profile, store, Pi(profile, layout(profile).state(METRICS_UNIT)))
     except CapabilityError as error:
         log.error("the host cannot be sampled", reason=str(error))
         return 1
@@ -63,11 +64,14 @@ async def run(profile: Profile, broker: BrokerSettings) -> int:
     except BusError as error:
         log.error("the bus could not be reached", error=str(error))
         return 1
-    ready()
     try:
-        with suppress(BusError):
-            await announce(bus, SERVICE, ServiceState.ONLINE, "sampling the host once a minute")
-        await asyncio.gather(sampler.run(stop), Alarm(store, bus, rules_path(profile)).run(stop))
+        with store.held():
+            ready()
+            with suppress(BusError):
+                await announce(bus, SERVICE, ServiceState.ONLINE, "sampling the host once a minute")
+            await asyncio.gather(
+                sampler.run(stop), Alarm(store, bus, rules_path(profile)).run(stop)
+            )
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

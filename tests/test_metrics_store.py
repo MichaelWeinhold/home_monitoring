@@ -171,3 +171,45 @@ def test_latest_names_each_boots_last_committed_sample(tmp_path: Path) -> None:
 
 def test_latest_of_a_missing_file_is_empty(tmp_path: Path) -> None:
     assert Store(tmp_path / "metrics.db").latest() == {}
+
+
+def read_only(location: Path) -> None:
+    for path in location.parent.iterdir():
+        path.chmod(0o444)
+    location.parent.chmod(0o555)
+
+
+def writable(location: Path) -> None:
+    location.parent.chmod(0o755)
+    for path in location.parent.iterdir():
+        path.chmod(0o644)
+
+
+def test_a_reader_that_may_not_write_reads_while_the_sampler_holds_the_file(
+    tmp_path: Path,
+) -> None:
+    location = tmp_path / "metrics" / "metrics.db"
+    store = Store(location)
+    store.append(minutes(0, 3))
+    with store.held():
+        store.append(minutes(3, 5))
+        read_only(location)
+        try:
+            assert Path(f"{location}-wal").exists()
+            assert Store(location).latest() == {BOOT: START + 4 * INTERVAL}
+        finally:
+            writable(location)
+
+
+def test_a_reader_that_may_not_write_reads_once_the_sampler_has_stopped(
+    tmp_path: Path,
+) -> None:
+    location = tmp_path / "metrics" / "metrics.db"
+    Store(location).append(minutes(0, 5))
+    read_only(location)
+    try:
+        assert not Path(f"{location}-wal").exists()
+        history = Store(location).history(START, START + 5 * INTERVAL, INTERVAL)
+        assert len(history.buckets) == 5
+    finally:
+        writable(location)

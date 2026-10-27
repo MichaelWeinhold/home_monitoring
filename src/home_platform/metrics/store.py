@@ -8,6 +8,7 @@ from typing import Final
 
 from home_platform.host import Usage
 from home_platform.profile import Profile, layout
+from home_platform.registry import METRICS_UNIT
 
 FILENAME: Final = "metrics.db"
 INTERVAL: Final = timedelta(seconds=60)
@@ -121,7 +122,7 @@ class History:
 
 
 def path(profile: Profile) -> Path:
-    return layout(profile).state / FILENAME
+    return layout(profile).state(METRICS_UNIT) / FILENAME
 
 
 def epoch(moment: datetime) -> int:
@@ -163,6 +164,11 @@ class Store:
                 connection.executescript(SCHEMA)
                 yield connection
 
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        with self._writing():
+            yield
+
     def append(self, samples: Sequence[Sample]) -> None:
         with self._writing() as connection:
             connection.executemany(INSERT, [row(sample) for sample in samples])
@@ -181,7 +187,8 @@ class Store:
 
     @contextmanager
     def _reading(self) -> Iterator[sqlite3.Connection]:
-        uri = f"{self._location.resolve().as_uri()}?mode=ro"
+        written = self._location.with_name(f"{self._location.name}-wal").exists()
+        uri = f"{self._location.resolve().as_uri()}?{'mode=ro' if written else 'immutable=1'}"
         with closing(sqlite3.connect(uri, uri=True)) as connection:
             yield connection
 

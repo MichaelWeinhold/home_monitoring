@@ -69,16 +69,18 @@ def test_a_production_warning_reaches_the_journal_as_a_warning() -> None:
     assert emitted(Profile.PRODUCTION, "INFO").startswith("<4>")
 
 
-def test_a_production_error_outranks_a_warning_in_the_journal() -> None:
-    assert emitted(Profile.PRODUCTION, "INFO", "error").startswith("<3>")
-
-
-def test_a_production_info_stays_an_info() -> None:
-    assert emitted(Profile.PRODUCTION, "INFO", "info").startswith("<6>")
-
-
-def test_a_production_debug_is_the_least_severe() -> None:
-    assert emitted(Profile.PRODUCTION, "DEBUG", "debug").startswith("<7>")
+@pytest.mark.parametrize(
+    ("level", "method", "priority"),
+    [
+        pytest.param("INFO", "error", "<3>", id="an error outranks a warning"),
+        pytest.param("INFO", "info", "<6>", id="an info stays an info"),
+        pytest.param("DEBUG", "debug", "<7>", id="a debug is the least severe"),
+    ],
+)
+def test_a_production_line_carries_its_journal_priority(
+    level: str, method: str, priority: str
+) -> None:
+    assert emitted(Profile.PRODUCTION, level, method).startswith(priority)
 
 
 def test_the_prefix_leaves_the_message_itself_parseable() -> None:

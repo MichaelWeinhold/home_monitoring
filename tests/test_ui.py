@@ -1138,10 +1138,19 @@ def test_a_range_renders_on_request_with_its_gaps_listed(
     )
 
 
-def test_a_range_defaults_to_a_week() -> None:
-    text = client().get("/monitor/fan").text
-
-    assert "The last 7 days" in text
+@pytest.mark.parametrize(
+    ("path", "says"),
+    [
+        pytest.param("/monitor/fan", "The last 7 days", id="a range defaults to a week"),
+        pytest.param(
+            "/logs",
+            "no boot history — the journal archive is not available on the development profile",
+            id="the logs page off the pi says why it has no boots",
+        ),
+    ],
+)
+def test_a_page_with_no_parameters_says_what_it_shows(path: str, says: str) -> None:
+    assert says in client().get(path).text
 
 
 @pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
@@ -1378,11 +1387,3 @@ def test_the_logs_page_says_an_unreadable_ledger_is_unreadable(tmp_path: Path) -
 
     assert "the boot history could not be read" in text
     assert "no boot has been recorded yet" not in text
-
-
-def test_the_logs_page_off_the_pi_says_why_it_has_no_boots() -> None:
-    text = client().get("/logs").text
-
-    assert (
-        "no boot history — the journal archive is not available on the development profile"
-    ) in text

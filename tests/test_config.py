@@ -45,11 +45,36 @@ def test_unknown_key_is_rejected(tmp_path: Path) -> None:
         load_config(path)
 
 
-def test_weather_is_required(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        pytest.param(
+            "[general]\ntimezone = 'Europe/Berlin'\n", "weather", id="weather is required"
+        ),
+        pytest.param(
+            "[telegram]\nchat_id = 4711\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
+            "[[sources]]\nname = 'imap'\ntype = 'imap'\n",
+            "sources",
+            id="an unknown source type",
+        ),
+        pytest.param("this is not toml", "not valid TOML", id="malformed toml"),
+        pytest.param(
+            "[weather]\nlatitude = 48.1\nlongitude = 11.5\n",
+            "telegram",
+            id="a missing telegram table",
+        ),
+        pytest.param(
+            "[telegram]\nchat_id = 'me'\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n",
+            r"telegram\.chat_id",
+            id="a non-numeric chat id",
+        ),
+    ],
+)
+def test_a_malformed_configuration_is_rejected(tmp_path: Path, text: str, complaint: str) -> None:
     path = tmp_path / "config.toml"
-    path.write_text("[general]\ntimezone = 'Europe/Berlin'\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="weather"):
+    with pytest.raises(ConfigError, match=complaint):
         load_config(path)
 
 
@@ -58,26 +83,6 @@ def test_out_of_range_latitude_is_rejected(tmp_path: Path) -> None:
     path.write_text(TELEGRAM + "[weather]\nlatitude = 120.0\nlongitude = 11.5\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="latitude"):
-        load_config(path)
-
-
-def test_unknown_source_type_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        "[telegram]\nchat_id = 4711\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
-        "[[sources]]\nname = 'imap'\ntype = 'imap'\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match="sources"):
-        load_config(path)
-
-
-def test_malformed_toml_is_reported(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text("this is not toml", encoding="utf-8")
-
-    with pytest.raises(ConfigError, match="not valid TOML"):
         load_config(path)
 
 
@@ -113,14 +118,6 @@ def test_the_chat_id_comes_from_the_telegram_table(example_config_path: Path) ->
     assert load_config(example_config_path).telegram.chat_id == 0
 
 
-def test_a_missing_telegram_table_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text("[weather]\nlatitude = 48.1\nlongitude = 11.5\n", encoding="utf-8")
-
-    with pytest.raises(ConfigError, match="telegram"):
-        load_config(path)
-
-
 def test_the_service_tables_are_accepted_beside_the_agent_ones(example_config_path: Path) -> None:
     config = load_config(example_config_path)
 
@@ -144,17 +141,6 @@ def test_blank_token_is_rejected(tmp_path: Path) -> None:
         load_secrets(Profile.DEVELOPMENT, env_file)
 
 
-def test_non_numeric_chat_id_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        "[telegram]\nchat_id = 'me'\n\n[weather]\nlatitude = 48.1\nlongitude = 11.5\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match=r"telegram\.chat_id"):
-        load_config(path)
-
-
 def test_the_readings_source_names_quantities_rather_than_topics(example_config_path: Path) -> None:
     config = load_config(example_config_path)
 
@@ -167,41 +153,32 @@ def test_the_readings_source_names_quantities_rather_than_topics(example_config_
     ]
 
 
-def test_a_source_may_no_longer_name_a_topic(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("extra", "complaint"),
+    [
+        pytest.param("topic = 'home/+/health/#'\n", "topic", id="a source naming a topic"),
+        pytest.param(
+            "\n[[sources.threshold]]\nquantity = 'temperature'\n",
+            "needs below, above, or both",
+            id="a threshold with no bound",
+        ),
+        pytest.param(
+            "\n[[sources.threshold]]\nquantity = 'temperature'\nbelow = 30.0\nabove = 5.0\n",
+            "below has to be under above",
+            id="bounds the wrong way round",
+        ),
+        pytest.param(
+            "\n[[sources.threshold]]\nquantity = 'contact'\nabove = 1.0\n",
+            "quantity",
+            id="a contact takes no threshold",
+        ),
+    ],
+)
+def test_a_malformed_readings_source_is_rejected(
+    tmp_path: Path, extra: str, complaint: str
+) -> None:
     path = tmp_path / "config.toml"
-    path.write_text(READINGS + "topic = 'home/+/health/#'\n", encoding="utf-8")
+    path.write_text(READINGS + extra, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="topic"):
-        load_config(path)
-
-
-def test_a_threshold_with_no_bound_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        READINGS + "\n[[sources.threshold]]\nquantity = 'temperature'\n", encoding="utf-8"
-    )
-
-    with pytest.raises(ConfigError, match="needs below, above, or both"):
-        load_config(path)
-
-
-def test_a_threshold_whose_bounds_are_the_wrong_way_round_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        READINGS + "\n[[sources.threshold]]\nquantity = 'temperature'\nbelow = 30.0\nabove = 5.0\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match="below has to be under above"):
-        load_config(path)
-
-
-def test_a_contact_takes_no_threshold(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        READINGS + "\n[[sources.threshold]]\nquantity = 'contact'\nabove = 1.0\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match="quantity"):
+    with pytest.raises(ConfigError, match=complaint):
         load_config(path)

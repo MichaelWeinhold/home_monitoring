@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from structlog.testing import capture_logs
 
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
@@ -237,7 +238,10 @@ def test_systemd_is_a_capability_and_an_absent_one_raises() -> None:
 
 
 def test_a_halt_intent_that_cannot_be_recorded_never_stops_the_halt() -> None:
-    Systemd(Profile.DEVELOPMENT).intend(at(8, 6, 30))
+    with capture_logs() as logs:
+        Systemd(Profile.DEVELOPMENT).intend(at(8, 6, 30))
+
+    assert [entry["event"] for entry in logs] == ["the boot ledger was not written"]
 
 
 def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(

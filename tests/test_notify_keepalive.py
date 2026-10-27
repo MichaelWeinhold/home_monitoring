@@ -29,25 +29,20 @@ class Counted(Keepalive):
         return True
 
 
-async def test_the_notifier_beats_while_its_bus_loop_runs_and_stops_cleanly(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("dies_after", "healthy", "beats"),
+    [
+        pytest.param(None, True, 3, id="beats while the loop runs and stops cleanly"),
+        pytest.param(2, False, 2, id="a dead loop stops the beat and reports failure"),
+    ],
+)
+async def test_the_beat_follows_the_bus_loop(
+    monkeypatch: pytest.MonkeyPatch, dies_after: int | None, healthy: bool, beats: int
 ) -> None:
     monkeypatch.setattr(notifier, "TICK", 0.0)
     stop = asyncio.Event()
     bus = Loop(running=True)
-    keepalive = Counted(stop, bus, None)
+    keepalive = Counted(stop, bus, dies_after)
 
-    assert await watched(bus, stop, keepalive) is True
-    assert keepalive.beats == 3
-
-
-async def test_a_dead_bus_loop_stops_the_beat_and_reports_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(notifier, "TICK", 0.0)
-    stop = asyncio.Event()
-    bus = Loop(running=True)
-    keepalive = Counted(stop, bus, 2)
-
-    assert await watched(bus, stop, keepalive) is False
-    assert keepalive.beats == 2
+    assert await watched(bus, stop, keepalive) is healthy
+    assert keepalive.beats == beats

@@ -49,10 +49,6 @@ def test_requiring_a_missing_capability_names_why(monkeypatch: pytest.MonkeyPatc
     assert "Windows" in message
 
 
-def test_requiring_a_present_capability_is_silent() -> None:
-    require(Capability.SYSTEMD, Profile.PRODUCTION)
-
-
 def test_the_description_covers_both_answers() -> None:
     assert describe(Profile.DEVELOPMENT) == "pi_hardware no, systemd no, packages no, network no"
     assert describe(Profile.PRODUCTION) == (

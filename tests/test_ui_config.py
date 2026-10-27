@@ -246,15 +246,24 @@ def test_the_form_is_writable_with_an_identity(tmp_path: Path) -> None:
     assert '<button type="submit">Save</button>' in form
 
 
-def test_a_field_this_page_does_not_take_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("field", "value", "complaint"),
+    [
+        pytest.param("silence", "1", "silence", id="a field this page does not take"),
+        pytest.param("rule", "every_poll", "allowed", id="a rule this page does not have"),
+    ],
+)
+def test_a_form_this_page_does_not_accept_is_refused(
+    tmp_path: Path, field: str, value: str, complaint: str
+) -> None:
     settings = place(tmp_path)
 
     response = client(settings).post(
-        "/config/notifications", data={"level": "error", "silence": "1"}, headers=ME
+        "/config/notifications", data={"level": "error", field: value}, headers=ME
     )
 
     assert response.status_code == 422
-    assert "silence" in response.text
+    assert complaint in response.text
     assert not settings.state.exists()
 
 
@@ -268,18 +277,6 @@ def test_a_level_outside_the_syslog_scale_is_refused_without_echoing_it(tmp_path
     assert response.status_code == 422
     assert "not a syslog level" in response.text
     assert NOT_A_LEVEL not in response.text
-    assert not settings.state.exists()
-
-
-def test_a_rule_this_page_does_not_have_is_refused(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    response = client(settings).post(
-        "/config/notifications", data={"level": "error", "rule": "every_poll"}, headers=ME
-    )
-
-    assert response.status_code == 422
-    assert "allowed" in response.text
     assert not settings.state.exists()
 
 

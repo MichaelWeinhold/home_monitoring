@@ -212,14 +212,18 @@ def test_the_free_tier_costs_nothing_and_the_paid_tier_costs_its_rate() -> None:
     assert paid.estimate_cost(1_000_000, 1_000_000) == Decimal("9.00")
 
 
-def test_a_paid_model_without_a_published_rate_is_refused() -> None:
-    with pytest.raises(ValueError, match="no published rate"):
-        GeminiProvider("gemini-nano", "paid", httpx.AsyncClient())
-
-
-def test_gemini_is_never_self_hosted() -> None:
-    with pytest.raises(ValueError, match="never self-hosted"):
-        GeminiProvider("gemini-flash-latest", "self_hosted", httpx.AsyncClient())
+@pytest.mark.parametrize(
+    ("model", "tier", "complaint"),
+    [
+        pytest.param("gemini-nano", "paid", "no published rate", id="a paid model with no rate"),
+        pytest.param(
+            "gemini-flash-latest", "self_hosted", "never self-hosted", id="never self-hosted"
+        ),
+    ],
+)
+def test_a_tier_gemini_cannot_serve_is_refused(model: str, tier: Terms, complaint: str) -> None:
+    with pytest.raises(ValueError, match=complaint):
+        GeminiProvider(model, tier, httpx.AsyncClient())
 
 
 def test_no_key_builds_no_provider() -> None:

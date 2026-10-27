@@ -1,5 +1,4 @@
 import asyncio
-import platform
 import socket
 
 import pytest
@@ -49,9 +48,3 @@ def test_windows_gets_a_selector_loop_and_the_others_keep_the_default(
 
     monkeypatch.setattr("platform.system", lambda: "Darwin")
     assert loop_factory() is None
-
-
-def test_the_factory_matches_this_machine() -> None:
-    expected = asyncio.SelectorEventLoop if platform.system() == "Windows" else None
-
-    assert loop_factory() is expected

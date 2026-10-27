@@ -429,3 +429,15 @@ deliberately **off**. Pydantic's `BaseModel` contains `Any` in its own
 annotations, so the flag fires on every `class X(BaseModel)` in the codebase and
 says nothing about the code we wrote. Ruff's `ANN401` is what actually forbids
 `Any` in our own signatures, and it has no such blind spot.
+
+### The branch rulesets
+
+What the rulesets on `main` and `production` hold is `docs/MANUAL_STEPS.md`, *GitHub*.
+Two of their settings look wrong and are not:
+
+- `production` takes a merge commit only, because promotion merges `main` in as-is; a squash
+  or rebase would make the two branches diverge for good.
+- Approvals are `0` because GitHub does not let an author approve their own PR, so on a
+  one-person repository any higher number is a lock with no key. The ruleset and the
+  required checks are the gate. The same reasoning keeps the unattributed-changes rule off;
+  reopen both if a second person gets push access. → #137.

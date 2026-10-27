@@ -1,0 +1,46 @@
+# `020_briefing-deploy`
+
+Why each entry of this file is there, and which of its properties are deliberate. What is
+installed on the Pi, and how, is `docs/MANUAL_STEPS.md`, *1. The sudoers allowlist*. Moved
+from there under #549. → ADR 0027 D1.
+
+## Why each entry is there
+
+Under ADR 0018 D1 — a tracked non-interactive caller, the Pi skill's **Change** set, or an
+ADR's open measurement. An entry citing none of the three comes off, and **an attended command is not a reason**: a password prompt at the board is correct.
+
+| Entry | Source |
+|---|---|
+| `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | `install.sh` |
+| `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
+| `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
+| `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
+| `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
+
+`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the unit users
+and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
+0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
+**every** install after #101, so it is not an optional entry.
+
+## Deliberate, and kept that way
+
+- **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
+  `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
+- **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
+- **`BRIEFING_PROBE` takes no argument restriction**, runs as each unit user, changes nothing.
+  It is how `install.sh` and the preflight ask what a unit user may reach, so it survives
+  any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
+- **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
+  editor as root. `reenable` moves a unit between targets, which `enable` cannot.
+  → #60, ADR 0018 D1.
+- **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
+  `/tmp`, so no other account can swap a staged unit before root installs it.
+- **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
+  unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
+  person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
+- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
+  `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt
+  the board when the window is open, and nothing non-interactive starts
+  `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/MANUAL_STEPS.md`.
+- **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
+  checkout means editing that file too.

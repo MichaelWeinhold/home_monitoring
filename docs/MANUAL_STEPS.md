@@ -549,57 +549,31 @@ CI runs `visudo -c -f` on the file as the `checks / sudoers` job. A file in `/et
 that does not parse takes `sudo` down with it, on a host whose recovery path is a physical
 console.
 
-**Why each entry is there**, under ADR 0018 D1 — a tracked non-interactive caller, the Pi
-skill's **Change** set, or an ADR's open measurement. An entry citing none of the three comes
-off, and **an attended command is not a reason**: a password prompt at the board is correct.
+→ `deploy/sudoers/README.md` for why each entry is there and which properties are
+deliberate. Read it before changing the file.
 
-| Entry | Source |
-|---|---|
-| `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | `install.sh` |
-| `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
-| `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
-| `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
-| `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
+⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
+ADR's open measurement, and **an attended command is not a reason**: a password prompt at
+the board is correct. → ADR 0018 D1.
 
-`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the unit users
-and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
-0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
-**every** install after #101, so it is not an optional entry.
+⚠️ `BRIEFING_WAKE` expires: it comes off once whether this RTC holds an alarm across a
+power-off is measured and recorded. → ADR 0008 D9.
 
-Deliberate, and kept that way:
+A timer's service is not startable through the allowlist. To run a sleep tick by hand, stop
+the timer and run `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts
+nothing.
+`platform-updates.service` is refused for the other reason — nothing non-interactive starts
+it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
 
-- **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
-  `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
-- **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
-- **`BRIEFING_PROBE` takes no argument restriction**, runs as each unit user, changes nothing.
-  It is how `install.sh` and the preflight ask what a unit user may reach, so it survives
-  any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
-- **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
-  editor as root. `reenable` moves a unit between targets, which `enable` cannot.
-  → #60, ADR 0018 D1.
-- **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
-  `/tmp`, so no other account can swap a staged unit before root installs it.
-- **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
-  unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
-  person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
-- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
-  `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
-  the window is open. To run a sleep tick by hand, stop the timer and run
-  `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
-  `platform-updates.service` is refused for the other reason — nothing non-interactive starts
-  it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
+```bash
+cd /srv/home_monitoring
+HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
+```
 
-  ```bash
-  cd /srv/home_monitoring
-  HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
-  ```
-
-  It prints what a run would read and publishes nothing. A real run needs the broker
-  credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
-  platform-updates.service` with password sudo, and it publishes exactly as the timer's run
-  does, so the notifier relays anything due to Telegram.
-- **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
-  checkout means editing that file too.
+It prints what a run would read and publishes nothing. A real run needs the broker
+credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
+platform-updates.service` with password sudo, and it publishes exactly as the timer's run
+does, so the notifier relays anything due to Telegram.
 
 ⚠️ Installing a unit file as root is root-equivalent, so the allowlist does not stop `michi`
 escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
@@ -758,56 +732,18 @@ ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthenticatio
 
 ### The other five files in `/etc/sudoers.d`
 
-**Recorded under #412, not adopted.** None is this platform's, nothing here manages one, and
-ADR 0018 D6 says recording their effect is worth doing and changing them is not.
+Five vendor files, none of them this platform's, recorded under #412 and not adopted
+(ADR 0018 D6). Each is a conffile of a package the **attended** upgrade moves, so one can
+arrive as a conffile prompt. → `.claude/skills/upgrading-the-pi/SKILL.md`.
 
-**State**, read on 2026-10-24 with `ls -l` and `dpkg -S`:
+⚠️ **`secure_path`** decides the binaries the allowlist spells, `/usr/bin/install` and
+`/usr/bin/systemctl`, so a changed `secure_path` breaks every entry at once.
 
-| File | Size | Shipped by | Conffile |
-|---|---|---|---|
-| `010_at-export` | 36 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_dpkg-threads` | 44 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_global-tty` | 31 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_proxy` | 211 | `raspi-config 20261026` | yes |
-| `README` | 1068 | `sudo 1.9.16p2-3+deb13u2` | yes |
-| `020_briefing-deploy` | 5718 | no package — section 1 above | — |
-
-All six are `-r--r----- root root`. The five vendor files are conffiles of packages the
-**attended** upgrade moves, so one can arrive as a conffile prompt.
-→ `.claude/skills/upgrading-the-pi/SKILL.md`.
-
-Their merged effect is the `Defaults` line of `sudo -n -l`, read the same day (the `\:`
-escapes `sudo -l` prints are plain colons here):
-
-```
-env_reset, mail_badpass,
-secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin, use_pty,
-env_keep+=NO_AT_BRIDGE, env_keep+=DPKG_DEB_THREADS_MAX, timestamp_type=global,
-env_keep+="http_proxy HTTP_PROXY", env_keep+="https_proxy HTTPS_PROXY",
-env_keep+="ftp_proxy FTP_PROXY", env_keep+=RSYNC_PROXY, env_keep+="no_proxy NO_PROXY"
-```
-
-Two of those the deploy path depends on:
-
-- **`secure_path`** decides the binaries the allowlist spells. The entries say `/usr/bin/install`
-  and `/usr/bin/systemctl` because that is what it resolves, so a changed `secure_path` breaks
-  every entry at once rather than one.
-- **`timestamp_type=global`** is the ⚠️ in section 1: one typed password satisfies `sudo -n`
-  until it expires. → #162.
-
-⚠️ **Which file sets which entry is not established.** The four are `-r--r-----`, so reading one
-is an attended `sudo` at the board, and `dpkg --verify` answers `????????? c` for each because
-it cannot read them either — they are not verified unmodified, only recorded as shipped. The
-names say the obvious thing; the `Defaults` line above is the part that was read.
-
-⚠️ The proxy `env_keep` entries carry into a root command. This host sets no proxy, so there is
-nothing to do here — it is worth knowing rather than discovering.
-
-**Verify.** `ls -l /etc/sudoers.d/` and `sudo -n -l`, both the operator's own and neither
-needing a password. **Undo.** Nothing was changed.
+⚠️ **`timestamp_type=global`**: one typed password satisfies `sudo -n` until it expires.
+→ section 1, #162.
 
 → `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
-re-install, and the polkit measurement ADR 0010 D4 was accepted on.
+re-install, the polkit measurement ADR 0010 D4 was accepted on, and the vendor files' reading.
 
 ## One user and one state directory per unit
 
@@ -839,12 +775,6 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Required approvals | 0 | 0 |
 | `require_extra_approval_for_unattributed_changes` | `false` | `false` |
 
-- `production` takes a merge commit only, because promotion merges `main` in as-is; a squash
-  or rebase would make the two branches diverge for good.
-- Approvals are `0` because GitHub does not let an author approve their own PR, so on a
-  one-person repository any higher number is a lock with no key. The ruleset and the
-  required checks are the gate. The same reasoning keeps the unattributed-changes rule off;
-  reopen both if a second person gets push access. → #137.
 - All four required checks are reported by the GitHub Actions app (`integration_id`
   15368); `closing-references` is the job id in `pr-closes.yml` (#304), and `checks / sudoers`
   is a job of its own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
@@ -855,6 +785,9 @@ and `21996108`). Nobody bypasses either, the owner included.
 - **Secret scanning and push protection are not available on this plan.** The `secrets` job
   in `checks.yml` is the substitute: it asks `.gitignore` which tracked files should not be
   there. It catches a committed file, not a key pasted into a source line. → #16.
+
+⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
+access. → `README.md`, *The branch rulesets*; #137.
 
 **Reproduce.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
 in the body, and diff the readback against the state before:

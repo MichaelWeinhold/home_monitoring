@@ -613,6 +613,59 @@ obvious thing; the merged `Defaults` line is the only part that was read.
 `raspberrypi-sys-mods 1:20251028+1` against `1:20260914`, `raspi-config 20251202` against
 `20261026` — so extracting a conffile from one would answer about a version this host is past.
 
+### The other five files in `/etc/sudoers.d`, as `docs/MANUAL_STEPS.md` stated them
+
+Moved verbatim under #549, ADR 0027 D1. The two ⚠️ facts that constrain a command stay
+there.
+
+**Recorded under #412, not adopted.** None is this platform's, nothing here manages one, and
+ADR 0018 D6 says recording their effect is worth doing and changing them is not.
+
+**State**, read on 2026-10-24 with `ls -l` and `dpkg -S`:
+
+| File | Size | Shipped by | Conffile |
+|---|---|---|---|
+| `010_at-export` | 36 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_dpkg-threads` | 44 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_global-tty` | 31 | `raspberrypi-sys-mods 1:20260914` | yes |
+| `010_proxy` | 211 | `raspi-config 20261026` | yes |
+| `README` | 1068 | `sudo 1.9.16p2-3+deb13u2` | yes |
+| `020_briefing-deploy` | 5718 | no package — section 1 above | — |
+
+All six are `-r--r----- root root`. The five vendor files are conffiles of packages the
+**attended** upgrade moves, so one can arrive as a conffile prompt.
+→ `.claude/skills/upgrading-the-pi/SKILL.md`.
+
+Their merged effect is the `Defaults` line of `sudo -n -l`, read the same day (the `\:`
+escapes `sudo -l` prints are plain colons here):
+
+```
+env_reset, mail_badpass,
+secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin, use_pty,
+env_keep+=NO_AT_BRIDGE, env_keep+=DPKG_DEB_THREADS_MAX, timestamp_type=global,
+env_keep+="http_proxy HTTP_PROXY", env_keep+="https_proxy HTTPS_PROXY",
+env_keep+="ftp_proxy FTP_PROXY", env_keep+=RSYNC_PROXY, env_keep+="no_proxy NO_PROXY"
+```
+
+Two of those the deploy path depends on:
+
+- **`secure_path`** decides the binaries the allowlist spells. The entries say `/usr/bin/install`
+  and `/usr/bin/systemctl` because that is what it resolves, so a changed `secure_path` breaks
+  every entry at once rather than one.
+- **`timestamp_type=global`** is the ⚠️ in section 1: one typed password satisfies `sudo -n`
+  until it expires. → #162.
+
+⚠️ **Which file sets which entry is not established.** The four are `-r--r-----`, so reading one
+is an attended `sudo` at the board, and `dpkg --verify` answers `????????? c` for each because
+it cannot read them either — they are not verified unmodified, only recorded as shipped. The
+names say the obvious thing; the `Defaults` line above is the part that was read.
+
+⚠️ The proxy `env_keep` entries carry into a root command. This host sets no proxy, so there is
+nothing to do here — it is worth knowing rather than discovering.
+
+**Verify.** `ls -l /etc/sudoers.d/` and `sudo -n -l`, both the operator's own and neither
+needing a password. **Undo.** Nothing was changed.
+
 ## SSH and sudo on the Pi, before #349 reshaped it
 
 The section's opening, sections 2 and 3, and the passwordless list, verbatim. Section 1's

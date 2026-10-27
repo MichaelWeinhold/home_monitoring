@@ -396,6 +396,40 @@ The old `production` ignores `/etc/credstore`, so nothing running changed. The P
 it validated. Old `production`'s `Config` is `extra="forbid"` with neither table, so those edits
 wait for the promotion.
 
+### The promotion of `556d773`, 2026-10-27
+
+Under #544, PR #543. Before it, `sudo -n -l` listed all seven `platform-metrics.service`
+entries, and the preflight failed only at check 6, on the new `.venv/bin/platform-metrics`.
+
+After `git pull`, `config.toml` was copied with `cp -p` and the three tables were appended by a
+script fed to `.venv/bin/python -I -` over `ssh` stdin. It read both chat IDs from `.env` with
+`dotenv_values`, refused if any table was already there, and printed no value. Both chat IDs
+are the same: in a private chat, the chat ID is the operator's own user ID, whichever bot sends.
+
+```
+appended [telegram], [notifier], [llm.terms]; parses; chat ids differ: False
+```
+
+`install.sh` exited `0` with the two expected notes, `.env` still present and `window unknown`
+from `pi-sleep check-config`, and ended `… installed from /srv/home_monitoring and running`.
+
+At 16:58:02 the link dropped before the units could be read: a rekey handshake failed,
+NetworkManager asked for a new key, `no secrets: No agents were available`, and it never retried
+`Burli-Antenne`. The operator power-cycled the board at 17:01. → #545.
+
+On the boot that followed, every unit was `active`, `Result=success`, `NRestarts=0`, with no
+warning in the journal. The operator then approved `rm .env ~/credstore_move.py` and moving the
+rollback copy out of the checkout to `~/config.toml.before-497`. Preflight after:
+
+```
+4 ok   [operator] /srv/home_monitoring is a clean production checkout at 556d773
+5 ok   [briefing] user briefing exists and can write /var/lib/briefing-agent
+6 ok   [briefing] briefing can traverse /srv/home_monitoring, read config.toml and execute … platform-metrics …
+```
+
+A refused `sudo -n ls -l /etc/credstore` from the session at 16:53 reached the platform chat
+as a sentinel alert; that is the sentinel working, and the store listing needs password sudo.
+
 ## Raspberry Pi host, the opening, before #349 reshaped it
 
 The section's opening and its boxes, verbatim.

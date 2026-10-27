@@ -157,3 +157,17 @@ def test_an_absent_series_is_an_empty_history_and_is_not_created(tmp_path: Path)
 
     assert store.history(START, START + DAY, DAY) == History()
     assert not (tmp_path / "metrics.db").exists()
+
+
+def test_latest_names_each_boots_last_committed_sample(tmp_path: Path) -> None:
+    store = Store(tmp_path / "metrics.db")
+    store.append(minutes(0, 10) + minutes(20, 25, NEXT_BOOT))
+
+    assert store.latest() == {
+        BOOT: START + 9 * INTERVAL,
+        NEXT_BOOT: START + 24 * INTERVAL,
+    }
+
+
+def test_latest_of_a_missing_file_is_empty(tmp_path: Path) -> None:
+    assert Store(tmp_path / "metrics.db").latest() == {}

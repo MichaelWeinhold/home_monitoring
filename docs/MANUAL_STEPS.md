@@ -470,12 +470,11 @@ sudo wc -c /etc/credstore/$S
 **Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
 exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
 
-The five stores `.env` had values for are in place since 2026-10-27; there is no `[broker]`.
-- [ ] **Edit `config.toml` in the promotion carrying #497 and #456**, after `git pull`, before
-      `install.sh` — old `production` refuses unknown tables. Copy it to `config.toml.before-497`
-      (a rollback restores it), then add `[telegram] chat_id` = `TELEGRAM_CHAT_ID`, `[notifier]
-      chat_id` = `PLATFORM_CHAT_ID`, and `[llm.terms] "gemini" = "paid"`. Once it ran clean,
-      `rm .env`. → `docs/pi-history/raspberry-pi-host.md`, *The move to `/etc/credstore`*.
+Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
+- [x] `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
+      "gemini" = "paid"` since the promotion of `556d773`. The copy from before it is
+      `~/config.toml.before-497`, for a rollback past #497.
+      → `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
 
 ### Halt and RTC wake
 

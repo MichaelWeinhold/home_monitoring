@@ -524,6 +524,8 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "journal-archive.service",
         "pi-sleep.service",
         "pi-sleep.timer",
+        "pi-wifi.service",
+        "pi-wifi.timer",
         "platform-metrics.service",
         "platform-notifier.service",
         "platform-sentinel.service",

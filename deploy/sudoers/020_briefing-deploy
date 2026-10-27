@@ -49,6 +49,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-wifi.service \
+    /etc/systemd/system/pi-wifi.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-wifi.timer \
+    /etc/systemd/system/pi-wifi.timer, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
     /etc/systemd/system/platform-updates.service, \
     /usr/bin/install -o root -g root -m 644 \
@@ -97,6 +103,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable pi-wifi.timer, \
+    /usr/bin/systemctl reenable pi-wifi.timer, \
+    /usr/bin/systemctl disable pi-wifi.timer, \
+    /usr/bin/systemctl start pi-wifi.timer, \
+    /usr/bin/systemctl stop pi-wifi.timer, \
+    /usr/bin/systemctl restart pi-wifi.timer, \
     /usr/bin/systemctl enable platform-updates.timer, \
     /usr/bin/systemctl reenable platform-updates.timer, \
     /usr/bin/systemctl disable platform-updates.timer, \

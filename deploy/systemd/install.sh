@@ -8,6 +8,8 @@ SENTINEL_UNIT="platform-sentinel.service"
 METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
+WIFI_UNIT="pi-wifi.service"
+WIFI_TIMER="pi-wifi.timer"
 UPDATES_UNIT="platform-updates.service"
 UPDATES_TIMER="platform-updates.timer"
 ARCHIVE_UNIT="journal-archive.service"
@@ -34,6 +36,7 @@ NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT="$ROOT/.venv/bin/platform-sentinel"
 METRICS_ENTRY_POINT="$ROOT/.venv/bin/platform-metrics"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
+WIFI_ENTRY_POINT="$ROOT/.venv/bin/pi-wifi"
 UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
 ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
@@ -44,6 +47,8 @@ STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
 STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
+STAGED_WIFI_UNIT="$STAGE_DIR/$WIFI_UNIT"
+STAGED_WIFI_TIMER="$STAGE_DIR/$WIFI_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
 STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
@@ -57,6 +62,7 @@ ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
 BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
 CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
 SPLIT='docs/MANUAL_STEPS.md, "One user and one state directory per unit"'
+LINK='docs/MANUAL_STEPS.md, "The link this host is on"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -199,19 +205,19 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
 fi
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
-    "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
+    "$WIFI_UNIT" "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_UNIT" "$UPDATES_TIMER"; do
+    "$WIFI_UNIT" "$WIFI_TIMER" "$UPDATES_UNIT" "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+    "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -236,6 +242,20 @@ fi
 
 grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
     || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
+
+if grep -q "^\[Install\]" "$HERE/$WIFI_UNIT"; then
+    fail "$WIFI_UNIT carries an [Install] section, but $WIFI_TIMER is the only thing that
+may trigger it."
+fi
+
+if grep -q "^User=" "$HERE/$WIFI_UNIT"; then
+    fail "$WIFI_UNIT names a User=, but activating a NetworkManager connection is root, and
+no polkit grant hands it to a service account."
+fi
+
+grep -qx "Unit=$WIFI_UNIT" "$HERE/$WIFI_TIMER" \
+    || fail "$WIFI_TIMER does not name $WIFI_UNIT, so a Wi-Fi NetworkManager gave up on would
+stay down until somebody power-cycles the board"
 
 grep -qx "User=$UPDATES_USER" "$HERE/$UPDATES_UNIT" \
     || fail "$UPDATES_UNIT does not run as $UPDATES_USER. Every reading it takes is readable
@@ -268,6 +288,9 @@ $METRICS_ENTRY_POINT"
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
+
+grep -q "^ExecStart=__ROOT__/.venv/bin/pi-wifi " "$HERE/$WIFI_UNIT" \
+    || fail "$WIFI_UNIT does not start the entry point this script builds at $WIFI_ENTRY_POINT"
 
 grep -q "^ExecStart=__ROOT__/.venv/bin/platform-updates " "$HERE/$UPDATES_UNIT" \
     || fail "$UPDATES_UNIT does not start the entry point this script builds at
@@ -303,6 +326,9 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
 per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-wifi \
+    check-config || fail "the Wi-Fi recovery found nothing to recover. It needs a wifi device
+and a NetworkManager connection on it that autoconnects. See $LINK"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
     check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
@@ -350,6 +376,8 @@ stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
 stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
+stage "$WIFI_UNIT" "$STAGED_WIFI_UNIT"
+stage "$WIFI_TIMER" "$STAGED_WIFI_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
 stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
@@ -377,6 +405,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system
     || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
     || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_WIFI_UNIT" "/etc/systemd/system/$WIFI_UNIT" \
+    || fail "sudo refused the install of $STAGED_WIFI_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_WIFI_TIMER" "/etc/systemd/system/$WIFI_TIMER" \
+    || fail "sudo refused the install of $STAGED_WIFI_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_UNIT" "/etc/systemd/system/$UPDATES_UNIT" \
     || fail "sudo refused the install of $STAGED_UPDATES_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_TIMER" "/etc/systemd/system/$UPDATES_TIMER" \
@@ -388,7 +420,7 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
 that lets $UI_USER start, stop and restart the units the dashboard controls, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -410,6 +442,9 @@ sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
 because starting it by hand is a halt. See $ALLOWLIST"
+sudo -n systemctl reenable "$WIFI_TIMER" \
+    || fail "sudo refused systemctl reenable $WIFI_TIMER. The timer is what gets enabled —
+$WIFI_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
 sudo -n systemctl reenable "$UPDATES_TIMER" \
     || fail "sudo refused systemctl reenable $UPDATES_TIMER. The timer is what gets enabled —
 $UPDATES_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
@@ -431,6 +466,8 @@ sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
 sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
+sudo -n systemctl start "$WIFI_TIMER" \
+    || fail "sudo refused systemctl start $WIFI_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$UPDATES_TIMER" \
     || fail "sudo refused systemctl start $UPDATES_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$ARCHIVE_UNIT" \
@@ -438,11 +475,11 @@ sudo -n systemctl start "$ARCHIVE_UNIT" \
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
 for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
-    "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+    "$SLEEP_TIMER" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $WIFI_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

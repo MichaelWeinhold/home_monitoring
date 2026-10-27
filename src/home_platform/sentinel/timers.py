@@ -10,6 +10,7 @@ from home_platform.systemd import RUNNING, Observed
 
 LIMITS: Final = {
     "pi-sleep.timer": timedelta(minutes=5),
+    "pi-wifi.timer": timedelta(minutes=5),
     "platform-updates.timer": timedelta(hours=26),
 }
 TIMED: Final = tuple(LIMITS)

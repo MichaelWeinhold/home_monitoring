@@ -299,6 +299,18 @@ make the sleep test answerable. If the link is to be fixed rather than worked ar
 its own issue. Nothing above assumes the board or the access point can be moved, because
 nothing says they can.
 
+### The Wi-Fi given up on after a failed rekey, measured 2026-10-27
+
+Three drops in the journal — 10:19, 11:02 and 16:58, each in its own boot, the second leaving the board offline for
+about six hours — share one sequence on NetworkManager 1.52.1:
+`CTRL-EVENT-DISCONNECTED reason=17 locally_generated=1`, then `activated -> need-auth`, then
+`no secrets: No agents were available`, then `failed (no-secrets)`. The PSK is stored
+system-owned, but a rekey asks a secret agent, none runs on a headless host, and the failure
+blocks autoconnect until something activates the connection by hand. No `conf.d` file or
+connection setting changes that. An explicit `nmcli connection up` reads the stored PSK — an
+assumption until the first recovery is in the journal. That activation is what `pi-wifi.timer` performs. Roaming and `power_save` were left
+alone. → #545.
+
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
 The first install needed three console changes that were in no git history. They are kept

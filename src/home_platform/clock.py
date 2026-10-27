@@ -9,8 +9,8 @@ YES: Final = "yes"
 TIMEOUT: Final = 30.0
 
 
-def ask(profile: Profile, command: tuple[str, ...]) -> str:
-    require(Capability.SYSTEMD, profile)
+def ask(profile: Profile, command: tuple[str, ...], needs: Capability = Capability.SYSTEMD) -> str:
+    require(needs, profile)
     try:
         done = subprocess.run(command, capture_output=True, check=True, text=True, timeout=TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:

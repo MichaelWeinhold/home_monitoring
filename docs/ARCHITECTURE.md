@@ -272,14 +272,16 @@ accepted it and Telegram answers, the sentinel once the broker has accepted it a
 has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/telegram`, so until it ran nothing published there reached anyone. Then two
+`home/notify/telegram`, so until it ran nothing published there reached anyone. Then three
 oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
-because writing the RTC alarm is, and `platform-updates.service`, once a day by
+because writing the RTC alarm is, `pi-wifi.service`, every minute by `pi-wifi.timer` and as
+root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
+gave up on after a failed rekey (#545) — and `platform-updates.service`, once a day by
 `platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. A ninth unit, `journal-archive.service`, is a root oneshot that does most of its work in
+about. A tenth unit, `journal-archive.service`, is a root oneshot that does most of its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
@@ -320,6 +322,8 @@ refuses that. So the schedule is read a minute at a time by a unit nobody can tr
 hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
 `pi-sleep.service` that has grown an `[Install]` section or a `User=`, and
 `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
+`pi-wifi.service` is held to the same rule: a by-hand start would only re-activate a
+connection, but one rule for timer-triggered units is the point.
 `platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
 about running the check by hand, and keeping one rule for timer-triggered units is worth more
 than the convenience. It is not the same privilege, though: it runs as `platform-updates`,

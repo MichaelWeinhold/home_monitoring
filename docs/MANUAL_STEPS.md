@@ -515,8 +515,9 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 - **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
-- **Improving the link is not this platform's business.** A watchdog, roaming or turning
-  `power_save` off is each a change to the host's network behaviour, and its own issue.
+- **`pi-wifi.timer` re-activates a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
+  `failed (no-secrets)` with autoconnect blocked for good; a `wifi` device still `disconnected`
+  after 30 s gets `nmcli connection up`, and the journal says `activated again`. → #545.
 
 ⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
 eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never
@@ -592,8 +593,8 @@ Deliberate, and kept that way:
 - **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
   unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
   person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
-- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`
-  and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
+- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
+  `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
   the window is open. To run a sleep tick by hand, stop the timer and run
   `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
   `platform-updates.service` is refused for the other reason — nothing non-interactive starts
@@ -623,7 +624,7 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
 `-r--r----- root root`. Re-installed on 2026-10-27 under #460, `28edea39` off the host; #498
-made it `sha256 5e045d19`. Re-install before the promotion carrying it; record the host's hash.
+and #545 made it `sha256 3b4aacd0`. Re-install before the promotion carrying it; record the host's hash.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

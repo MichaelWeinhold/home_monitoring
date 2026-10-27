@@ -226,25 +226,25 @@ def test_uv_is_reported_as_a_build_time_tool(capsys: pytest.CaptureFixture[str])
     assert "nothing at runtime needs it" in line
 
 
-def test_an_absent_checkout_says_install_has_never_run(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "absent\n")
+@pytest.mark.parametrize(
+    ("reply", "complaint"),
+    [
+        pytest.param("absent\n", "install.sh has never run", id="an absent checkout"),
+        pytest.param("untracked\n", "not a git checkout", id="not a repository"),
+        pytest.param(
+            "branch main\nhead a3bdc3a\ndirty 0\n",
+            "rather than production",
+            id="another branch",
+        ),
+    ],
+)
+def test_a_checkout_that_is_not_production_fails(
+    capsys: pytest.CaptureFixture[str], reply: str, complaint: str
+) -> None:
+    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, reply)
 
     assert run(ssh) == 1
-    assert "install.sh has never run" in capsys.readouterr().err
-
-
-def test_a_checkout_that_is_not_a_repository_fails(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "untracked\n")
-
-    assert run(ssh) == 1
-    assert "not a git checkout" in capsys.readouterr().err
-
-
-def test_a_checkout_on_another_branch_fails(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = Ssh(CONFIG_REPLY, "", UV_REPLY, "branch main\nhead a3bdc3a\ndirty 0\n")
-
-    assert run(ssh) == 1
-    assert "rather than production" in capsys.readouterr().err
+    assert complaint in capsys.readouterr().err
 
 
 def test_a_dirty_checkout_fails_before_anything_else_is_read(

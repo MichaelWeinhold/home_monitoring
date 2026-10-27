@@ -120,19 +120,27 @@ def test_a_malformed_prefix_is_blocked(feature_branch: Path, message: str) -> No
     assert "prefix is malformed" in result.stderr
 
 
-def test_a_multi_line_message_is_blocked(feature_branch: Path) -> None:
-    result = guard("git commit -m 'Chore(#45): a chore\n\nand a body'", feature_branch)
+@pytest.mark.parametrize(
+    ("command", "complaint"),
+    [
+        pytest.param(
+            "git commit -m 'Chore(#45): a chore\n\nand a body'",
+            "more than one line",
+            id="a multi-line message",
+        ),
+        pytest.param(
+            'git commit -m "Chore(#45): a chore" -m "and a body"',
+            "several -m arguments",
+            id="a second message argument",
+        ),
+    ],
+)
+def test_a_message_with_a_body_is_blocked(
+    feature_branch: Path, command: str, complaint: str
+) -> None:
+    result = guard(command, feature_branch)
     assert result.returncode == 2
-    assert "more than one line" in result.stderr
-
-
-def test_a_second_message_argument_is_blocked(feature_branch: Path) -> None:
-    result = guard(
-        'git commit -m "Chore(#45): a chore" -m "and a body"',
-        feature_branch,
-    )
-    assert result.returncode == 2
-    assert "several -m arguments" in result.stderr
+    assert complaint in result.stderr
 
 
 @pytest.mark.parametrize(

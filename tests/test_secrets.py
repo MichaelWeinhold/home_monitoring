@@ -135,10 +135,19 @@ def test_a_unit_outside_the_registry_has_no_credentials() -> None:
         credentials("nowhere.service", (TOKEN,), Profile.DEVELOPMENT)
 
 
-def test_production_describes_a_unit_by_where_its_credentials_are_stored() -> None:
-    assert described("platform-notifier.service", Profile.PRODUCTION) == (
-        "notifier.telegram-bot-token, platform.mqtt-username, platform.mqtt-password"
-    )
+@pytest.mark.parametrize(
+    ("unit", "description"),
+    [
+        pytest.param(
+            "platform-notifier.service",
+            "notifier.telegram-bot-token, platform.mqtt-username, platform.mqtt-password",
+            id="by where its credentials are stored",
+        ),
+        pytest.param("unknown.service", "none", id="a unit without credentials"),
+    ],
+)
+def test_production_describes_a_unit_by_its_credentials(unit: str, description: str) -> None:
+    assert described(unit, Profile.PRODUCTION) == description
 
 
 def test_development_describes_a_unit_by_its_env_keys_and_marks_the_optional() -> None:
@@ -146,10 +155,6 @@ def test_development_describes_a_unit_by_its_env_keys_and_marks_the_optional() -
 
     assert found.startswith("AGENT_TELEGRAM_BOT_TOKEN, ")
     assert "AGENT_ANTHROPIC_API_KEY (optional)" in found
-
-
-def test_a_unit_without_credentials_is_described_as_none() -> None:
-    assert described("unknown.service", Profile.PRODUCTION) == "none"
 
 
 def test_the_required_stores_are_listed_once_each() -> None:

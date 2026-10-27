@@ -258,11 +258,18 @@ GROOMED = (
 )
 
 
-def test_a_groomed_issue_is_judged_on_its_subject_not_its_verbatim_note() -> None:
+@pytest.mark.parametrize(
+    "parent",
+    [
+        pytest.param(8, id="judged on its subject, not its verbatim note"),
+        pytest.param(77, id="a parent named only in the verbatim note is tolerated"),
+    ],
+)
+def test_a_groomed_issue_is_judged_on_its_subject_not_its_verbatim_note(parent: int) -> None:
     groomed = entry(
         100,
         title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
-        parent=8,
+        parent=parent,
         body=GROOMED,
     )
     assert problems(groomed) == []
@@ -279,16 +286,6 @@ def test_a_parent_no_adr_in_the_body_was_researched_in_is_reported() -> None:
     assert len(found) == 1
     assert "#100 has parent #66" in found[0]
     assert "declares #8" in found[0]
-
-
-def test_a_parent_named_only_in_the_verbatim_note_is_tolerated() -> None:
-    groomed = entry(
-        100,
-        title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
-        parent=77,
-        body=GROOMED,
-    )
-    assert problems(groomed) == []
 
 
 FOLLOW_UP = (

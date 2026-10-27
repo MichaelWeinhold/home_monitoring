@@ -312,10 +312,11 @@ def test_a_locked_sync_in_agents_md_fails(tmp_path: Path) -> None:
     assert "must open with 'uv sync'" in found[0]
 
 
-def test_a_missing_workflow_fails(tmp_path: Path) -> None:
+@pytest.mark.parametrize("workflow", ["checks.yml", "pr-closes.yml"])
+def test_a_missing_workflow_fails(tmp_path: Path, workflow: str) -> None:
     root = instruction_tree(tmp_path)
-    (root / ".github" / "workflows" / "checks.yml").unlink()
-    assert "checks.yml is missing" in problems(root)[0]
+    (root / ".github" / "workflows" / workflow).unlink()
+    assert f"{workflow} is missing" in problems(root)[0]
 
 
 def test_the_gate_without_issues_read_fails(tmp_path: Path) -> None:
@@ -331,12 +332,6 @@ def test_the_gate_without_pull_requests_read_fails(tmp_path: Path) -> None:
     root = instruction_tree(tmp_path)
     write_gate(root, ("contents: read", "issues: read"))
     assert "pull-requests: read" in problems(root)[0]
-
-
-def test_a_missing_gate_workflow_fails(tmp_path: Path) -> None:
-    root = instruction_tree(tmp_path)
-    (root / ".github" / "workflows" / "pr-closes.yml").unlink()
-    assert "pr-closes.yml is missing" in problems(root)[0]
 
 
 def test_a_glob_matching_nothing_fails(tmp_path: Path) -> None:

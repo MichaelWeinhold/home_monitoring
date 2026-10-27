@@ -551,6 +551,7 @@ body.fill > main {
 
 .row time {
   color: var(--pico-muted-color);
+  cursor: pointer;
 }
 
 .row .unit {

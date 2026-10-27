@@ -54,7 +54,7 @@ from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, SEARCH, Filter, Include
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Order
 from home_platform.ui.monitor import Monitor, Sources
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
@@ -797,6 +797,41 @@ def test_the_filter_reaches_the_journal_on_every_route() -> None:
     assert journal.filters == [expected, expected, expected]
     assert journal.afters == [make_cursor(1)]
     assert journal.befores == [make_cursor(1)]
+
+
+@pytest.mark.parametrize("order", [Order.OLDEST, Order.NEWEST])
+def test_the_time_of_a_row_redirects_to_every_unit_around_it(order: Order) -> None:
+    params = {"at": AT.isoformat()} | ({"order": order.value} if order is Order.NEWEST else {})
+
+    response = client().get("/logs/around", params=params, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/logs?{Filter.around(AT, order).query()}"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"at": "noon"},
+        {"at": "2026-10-01T07:30:00"},
+        {"at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat()},
+        {"at": [AT.isoformat(), AT.isoformat()]},
+        {"at": AT.isoformat(), "search": "token"},
+    ],
+)
+def test_an_instant_that_is_not_an_aware_past_datetime_is_a_bad_request(
+    params: dict[str, str | list[str]],
+) -> None:
+    response = client().get("/logs/around", params=params, follow_redirects=False)
+
+    assert response.status_code == 400
+
+
+def test_the_time_of_a_row_says_it_opens_the_moment_around_it() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
+
+    assert 'title="everything around this time"' in text
 
 
 def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:

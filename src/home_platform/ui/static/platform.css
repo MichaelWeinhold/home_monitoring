@@ -452,6 +452,25 @@ main h1 {
   font-weight: 600;
 }
 
+.units th[scope="row"] {
+  vertical-align: top;
+}
+
+.units .credentials {
+  margin: 0.25rem 0 0;
+  font-weight: normal;
+}
+
+.units .credentials summary {
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+}
+
+.units .credentials table {
+  margin-top: 0.25rem;
+  font-size: 0.85em;
+}
+
 .units .control form {
   display: inline-block;
   margin: 0 0.25rem 0 0;

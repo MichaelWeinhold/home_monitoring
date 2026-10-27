@@ -32,6 +32,10 @@ class Credential:
         return self.store.partition(".")[0]
 
     @property
+    def shared(self) -> bool:
+        return self.owner == SHARED
+
+    @property
     def env_key(self) -> str:
         return f"{self.owner}_{self.name}".upper().replace("-", "_")
 

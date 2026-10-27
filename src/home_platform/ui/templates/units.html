@@ -12,7 +12,18 @@
         {% for row in units %}
         {% set seen = row.observed %}
         <tr data-reading="{{ row.reading.name | lower }}"{% if row.attention %} data-attention{% endif %}>
-          <th scope="row">{{ row.unit.name }}</th>
+          <th scope="row">{{ row.unit.name }}{% if row.unit.credentials %}
+            <details class="credentials">
+              <summary>{{ row.unit.credentials | length }} credential{{ "s" if row.unit.credentials | length != 1 }}</summary>
+              <table>
+                <thead><tr><th scope="col">Name</th><th scope="col">Store</th><th scope="col">Shared</th><th scope="col">Required</th></tr></thead>
+                <tbody>
+                  {% for credential in row.unit.credentials %}
+                  <tr><td><code>{{ credential.name }}</code></td><td><code>{{ credential.store }}</code></td><td>{{ "shared" if credential.shared else "own" }}</td><td>{{ "required" if credential.required else "optional" }}</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </details>{% endif %}</th>
           <td>{% if seen is none %}—{% elif seen.load != "loaded" %}{{ seen.load }}{% else %}{{ seen.active }} ({{ seen.sub }}){% if seen.restarts %} · {{ seen.restarts }} restart{{ "s" if seen.restarts != 1 }}{% endif %}{% endif %}</td>
           <td>{% if row.unit.bus is none %}—{% elif row.status %}{{ row.status.state.value }}{% else %}absent{% endif %}</td>
           <td>{% if seen is not none and seen.uptime is not none %}{{ seen.uptime | duration }}{% else %}—{% endif %}</td>

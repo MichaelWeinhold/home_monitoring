@@ -277,3 +277,41 @@ def test_the_dashboard_shows_no_audit_rows(tmp_path: Path) -> None:
 
     assert "Recent actions" not in text
     assert "never returned" not in text
+
+
+def test_the_dashboard_shows_each_units_declared_credentials(tmp_path: Path) -> None:
+    text = page(tmp_path, Units()).get("/", headers={HEADER: ME}).text
+
+    for unit in UNITS:
+        for credential in unit.credentials:
+            assert f"<code>{credential.store}</code>" in text
+    assert text.count('class="credentials"') == sum(1 for unit in UNITS if unit.credentials)
+    assert ">shared<" in text
+    assert ">optional<" in text
+
+
+def test_the_dashboard_shows_no_credential_value_and_no_way_to_set_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "credstore"
+    store.mkdir()
+    values: dict[str, str] = {}
+    for unit in UNITS:
+        for credential in unit.credentials:
+            value = f"secret-{credential.store}-value"
+            values[credential.env_key] = value
+            (store / credential.name).write_text(value, encoding="utf-8")
+            monkeypatch.setenv(credential.env_key, value)
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(store))
+
+    text = page(tmp_path, Units()).get("/", headers={HEADER: ME}).text
+
+    assert 'class="credentials"' in text
+    assert not [value for value in values.values() if value in text]
+    assert "credstore" not in text
+    assert not [
+        credential.name
+        for unit in UNITS
+        for credential in unit.credentials
+        if f'name="{credential.name}"' in text
+    ]

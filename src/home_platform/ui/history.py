@@ -10,6 +10,7 @@ from home_platform.boots import ledger
 from home_platform.boots.ledger import WORDS, Ledger, LedgerError, Reason
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.metrics import store
+from home_platform.metrics.forecast import WINDOW, forecast, outlook
 from home_platform.metrics.store import Bucket, Gap, History, Store
 from home_platform.profile import Profile
 
@@ -187,6 +188,13 @@ class Past:
             return {series: Spark(series, span, unread) for series in Series}
         boots = self._ledger()
         return {series: spark(series, span, since, history, boots) for series in Series}
+
+    def outlook(self) -> str | None:
+        try:
+            require(Capability.PI_HARDWARE, self.profile)
+            return outlook(forecast(self._store.trend(WINDOW)))
+        except (CapabilityError, sqlite3.Error):
+            return None
 
     def _ledger(self) -> Ledger:
         try:

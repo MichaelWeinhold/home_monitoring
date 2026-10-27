@@ -11,8 +11,10 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError, describe
 from home_platform.config_file import BrokerTable
 from home_platform.logging import configure_logging, get_logger
+from home_platform.metrics.forecast import DAYS, HORIZON, WINDOW, Alarm
 from home_platform.metrics.sampler import BATCH, SERVICE, UNIT, Pi, Sampler
 from home_platform.metrics.store import INTERVAL, KEPT, Store, path
+from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import ready
@@ -40,6 +42,7 @@ def check_config(profile: Profile, broker: BrokerTable) -> int:
     print(f"series      {path(profile)}")
     print(f"sample      every {int(INTERVAL.total_seconds())} s, committed every {BATCH}")
     print(f"kept        {KEPT.days} days")
+    print(f"forecast    {WINDOW.days} days of storage, {DAYS} at least, warns within {HORIZON:.0f}")
     print(f"host        {describe(profile)}")
     return 0
 
@@ -47,7 +50,8 @@ def check_config(profile: Profile, broker: BrokerTable) -> int:
 async def run(profile: Profile, broker: BrokerSettings) -> int:
     log = get_logger("home_platform.metrics")
     try:
-        sampler = Sampler.started(profile, Store(path(profile)), Pi(profile, layout(profile).state))
+        store = Store(path(profile))
+        sampler = Sampler.started(profile, store, Pi(profile, layout(profile).state))
     except CapabilityError as error:
         log.error("the host cannot be sampled", reason=str(error))
         return 1
@@ -63,7 +67,7 @@ async def run(profile: Profile, broker: BrokerSettings) -> int:
     try:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.ONLINE, "sampling the host once a minute")
-        await sampler.run(stop)
+        await asyncio.gather(sampler.run(stop), Alarm(store, bus, rules_path(profile)).run(stop))
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

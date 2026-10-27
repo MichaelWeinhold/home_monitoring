@@ -20,6 +20,8 @@ BOOT: Final = re.compile(r"[0-9a-f]{32}")
 VOLTAGE_SENSOR: Final = "rpi_volt"
 FAN_SENSOR: Final = "pwmfan"
 KIBIBYTE: Final = 1024
+FULL: Final = 0.8
+EXHAUSTED: Final = 0.9
 
 
 @dataclass(frozen=True, slots=True)

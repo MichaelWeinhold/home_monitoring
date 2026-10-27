@@ -495,6 +495,16 @@ ledger itself it only reads. An unreadable ledger is logged and sends nothing. T
 journal record, so the collapse and the cap do not apply. Its switch is `boot_unexpected` on
 `/config/notifications`. → ADR 0022, D7; #483.
 
+**A card filling within two weeks is one alert, under its own rule, and it is not the
+sentinel's.** `platform-metrics` fits a least-squares line to storage free over the last 7
+days of `metrics.db`, once an hour, and forecasts nothing before 3 distinct days are there.
+When the line crosses `EXHAUSTED` within 14 days it sends one `warning`, and the time of
+the newest sample is the clock, so an unsynchronised boot cannot misjudge it. The last
+send's time is kept in `metrics.db`, so neither a restart nor the nightly boot resends
+inside 24 hours. The three numbers are placeholders until a month of samples has been
+read. The storage gauge on `/monitor` carries the forecast whether it alerts or not. Its
+switch is `storage_forecast` on `/config/notifications`. → ADR 0021, D6; #462.
+
 Hardening directives are in [SECURITY.md](SECURITY.md).
 
 ## Future integration points

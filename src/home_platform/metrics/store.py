@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS samples (
     load              REAL,
     fan               INTEGER
 ) STRICT;
+CREATE TABLE IF NOT EXISTS sent (
+    id  INTEGER PRIMARY KEY CHECK (id = 1),
+    at  INTEGER NOT NULL
+) STRICT;
 """
 INSERT: Final = """
 INSERT OR REPLACE INTO samples (
@@ -48,6 +52,16 @@ SELECT previous, at, previous_boot != boot, boot FROM (
 ) WHERE at - previous > :apart ORDER BY at
 """
 LATEST: Final = "SELECT boot, MAX(at) FROM samples GROUP BY boot"
+NEWEST: Final = """
+SELECT at, storage_total FROM samples
+WHERE storage_free IS NOT NULL AND storage_total IS NOT NULL ORDER BY at DESC LIMIT 1
+"""
+TREND: Final = """
+SELECT COUNT(DISTINCT at / 86400), AVG(at - :since), AVG(storage_free),
+    AVG((at - :since) * (at - :since)), AVG((at - :since) * storage_free)
+FROM samples
+WHERE at > :since AND storage_free IS NOT NULL AND storage_total IS NOT NULL
+"""
 USED: Final = (
     "SELECT (page_count - freelist_count) * page_size "
     "FROM pragma_page_count, pragma_freelist_count, pragma_page_size"
@@ -61,6 +75,15 @@ class Readings:
     storage: Usage | None
     load: float | None
     fan: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Trend:
+    at: datetime
+    days: int
+    free: float
+    slope: float
+    total: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,3 +213,26 @@ class Store:
         with self._reading() as connection:
             rows = connection.execute(LATEST).fetchall()
         return {boot: moment(at) for boot, at in rows}
+
+    def trend(self, length: timedelta) -> Trend | None:
+        if not self._location.exists():
+            return None
+        with self._reading() as connection:
+            latest = connection.execute(NEWEST).fetchone()
+            if latest is None:
+                return None
+            at, total = latest
+            since = at - int(length.total_seconds())
+            days, x, y, xx, xy = connection.execute(TREND, {"since": since}).fetchone()
+        spread = xx - x * x
+        slope = (xy - x * y) / spread if spread > 0 else 0.0
+        return Trend(moment(at), days, y + slope * (at - since - x), slope, total)
+
+    def sent(self) -> datetime | None:
+        with self._writing() as connection:
+            row = connection.execute("SELECT at FROM sent").fetchone()
+        return None if row is None else moment(row[0])
+
+    def mark(self, at: datetime) -> None:
+        with self._writing() as connection:
+            connection.execute("INSERT OR REPLACE INTO sent (id, at) VALUES (1, ?)", (epoch(at),))

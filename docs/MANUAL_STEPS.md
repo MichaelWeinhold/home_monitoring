@@ -948,8 +948,8 @@ lists `log_level` alone. Switching it on is the operator's choice, as `restarts`
       `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
       are in the allowlist. Record it under `docs/pi-history/`.
 
-⚠️ **`boot_unexpected` reads off after the promotion that carries #483**, for the same reason:
-the saved file lists `log_level` alone. Switching it on is the operator's choice.
+⚠️ **`boot_unexpected` (#483) and `storage_forecast` (#462) read off after their promotions**,
+for the same reason: the saved file lists `log_level` alone. Each is the operator's to switch.
 
 - [ ] **See one boot alert, after the promotion that carries #483, with `boot_unexpected`
       on.** Pull the Pi's power while it runs, restore it, and expect exactly one

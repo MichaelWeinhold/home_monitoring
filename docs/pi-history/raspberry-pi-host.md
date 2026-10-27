@@ -510,3 +510,13 @@ of the code and a credential on the machine — and the values only a person can
       cut** — not for the wake itself, which was observed working without a cell on 2026-10-07,
       the RTC having kept correct time across a halt with the PSU live. → *Halt and RTC
       wake* below.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *Raspberry Pi host*, as it stood at `5b15f19`.
+
+Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
+- [x] `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
+      "gemini" = "paid"` since the promotion of `556d773`. The copy from before it is
+      `~/config.toml.before-497`, for a rollback past #497.
+      → `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.

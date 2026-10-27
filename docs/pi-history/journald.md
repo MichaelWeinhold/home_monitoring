@@ -99,3 +99,13 @@ rotated journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderl
       to open a third file. The thirteen boots span Oct 9 to Oct 22 — thirteen in the fifteen
       days to 2026-10-24 — so 14 boots is about two weeks of history, which is what D5 was
       reaching for. → ADR 0011 D5, amended under #431.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *journald settings for the log views*, as it stood at `5b15f19`.
+
+**Sized on 2026-10-24**: `archived 13 boots, 134217728 bytes`, which is 128 MiB exactly — ten
+boots of 8 MiB and three of 16. The quantum is journald's preallocated volatile file, so a
+boot costs 8 MiB whatever it logged, and 16 if it filled the first. 14 boots is therefore
+112 MiB, or 224 MiB at two files each, both inside the ceiling: the **count** binds and the
+256 MB is a backstop. ADR 0011 D5's constants stand, amended there rather than changed.

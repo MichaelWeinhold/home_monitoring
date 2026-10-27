@@ -23,6 +23,7 @@ from home_platform.journal.records import UNITS, Entry, JournalError, Priority, 
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
 from home_platform.systemd import UnitError
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
@@ -271,6 +272,7 @@ def build_app(
     control: Controller,
     monitor: Monitor,
     notifications: Notifications,
+    boots: Boots,
 ) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
@@ -319,6 +321,7 @@ def build_app(
                 "chosen": chosen,
                 "archived": archived,
                 "unavailable": unavailable,
+                "boots": boots.section(),
             },
         )
 

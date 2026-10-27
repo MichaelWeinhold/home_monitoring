@@ -15,7 +15,18 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from home_platform.audit import FILENAME, Audit
-from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row, write
+from home_platform.boots.ledger import (
+    Clock,
+    End,
+    Evidence,
+    Ledger,
+    Reason,
+    Row,
+    Rtc,
+    Shutdown,
+    Source,
+    write,
+)
 from home_platform.bus.contracts import Notification, ServiceState, SystemStatus, service_status
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
@@ -39,6 +50,7 @@ from home_platform.ui.app import (
     since,
     status_strip,
 )
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
 from home_platform.ui.identity import HEADER, privileged
@@ -162,6 +174,7 @@ def client(
     power: Power | None = None,
     units: FakeUnits | None = None,
     monitor: Monitor | None = None,
+    boots: Boots | None = None,
 ) -> TestClient:
     chosen = units or FakeUnits()
     return TestClient(
@@ -173,6 +186,7 @@ def client(
             controller(chosen),
             monitor or Monitor(Profile.DEVELOPMENT),
             settings(),
+            boots or Boots(Profile.DEVELOPMENT),
         )
     )
 
@@ -196,6 +210,7 @@ def test_the_server_binds_loopback_and_nothing_else() -> None:
             controller(units),
             Monitor(Profile.DEVELOPMENT),
             settings(),
+            Boots(Profile.DEVELOPMENT),
         )
     )
 
@@ -1132,3 +1147,151 @@ def test_a_range_defaults_to_a_week() -> None:
 @pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
 def test_a_range_outside_the_allowlist_is_not_found(path: str) -> None:
     assert client().get(path).status_code == 404
+
+
+BOOT_C = "6f708192a3b4c5d6e7f80f3c2a1b4d5e"
+BOOT_D = "c5d6e7f80f3c2a1b4d5e6f708192a3b4"
+FIRST_START = datetime(2026, 10, 20, 8, 0).astimezone()
+FIRST_END = FIRST_START + timedelta(hours=2)
+SECOND_START = FIRST_END + timedelta(hours=1, minutes=30)
+SECOND_END = SECOND_START + timedelta(hours=3, seconds=20)
+THIRD_START = SECOND_END + timedelta(hours=9, minutes=12)
+FOURTH_START = THIRD_START + timedelta(hours=1)
+
+
+def four_boots() -> Ledger:
+    return Ledger(
+        rows=(
+            Row(
+                boot=BOOT_A,
+                reason=Reason.ORDERLY,
+                shutdown=Shutdown(at=FIRST_END, uptime=timedelta(hours=2), archived=True),
+                ended=End(at=FIRST_END, source=Source.ARCHIVE),
+                uptime=timedelta(hours=2),
+                evidence=Evidence(archive=True, clock=Clock(rtc=Rtc.HELD)),
+            ),
+            Row(
+                boot=BOOT_B,
+                predecessor=BOOT_A,
+                started=SECOND_START,
+                reason=Reason.POWER_LOSS,
+                ended=End(at=SECOND_END, source=Source.ANCHOR),
+                evidence=Evidence(archive=False, clock=Clock(rtc=Rtc.LOST, anchor=SECOND_END)),
+            ),
+            Row(
+                boot=BOOT_C,
+                predecessor=BOOT_B,
+                started=THIRD_START,
+                reason=Reason.UNEXPLAINED,
+                evidence=Evidence(archive=False, clock=Clock()),
+            ),
+            Row(boot=BOOT_D, predecessor=BOOT_C, started=FOURTH_START),
+        )
+    )
+
+
+def kept(root: Path, ledger: Ledger | None = None, archived: tuple[str, ...] = ()) -> Boots:
+    archive = root / "journal"
+    for boot in archived:
+        (archive / boot).mkdir(parents=True)
+    if ledger is not None:
+        write(archive / "boot-ledger.json", ledger)
+    return Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json")
+
+
+def test_the_logs_page_lists_every_boot_newest_first_with_its_reason(tmp_path: Path) -> None:
+    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert '<h2 id="boots-heading">Boots</h2>' in text
+    assert text.index("still running") < text.index("unexplained")
+    assert text.index("unexplained") < text.index("a power loss")
+    assert text.index("a power loss") < text.index("an orderly shutdown or reboot")
+    assert f"{SECOND_START:%Y-%m-%d %H:%M}" in text
+    assert "2 h 0 min" in text
+
+
+def test_a_boot_row_bounds_the_gap_it_cannot_measure_exactly(tmp_path: Path) -> None:
+    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert "off for 1 h 30 min" in text
+    assert (
+        f"off for at least 9 h 12 min — last alive {SECOND_END:%H:%M:%S}, "
+        "give or take a few minutes"
+    ) in text
+
+
+def test_an_unexplained_boot_prints_the_evidence_that_was_missing(tmp_path: Path) -> None:
+    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert (
+        "unexplained — no shutdown record, no archive, and the clock evidence for that boot is gone"
+    ) in text
+    assert "a power loss" in text
+
+
+def test_a_boot_row_links_to_its_own_window_and_says_when_the_logs_are_gone(
+    tmp_path: Path,
+) -> None:
+    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert (
+        f'href="/logs?first={SECOND_START:%Y-%m-%d}&amp;last={SECOND_END:%Y-%m-%d}'
+        f"&amp;start={quote(f'{SECOND_START:%H:%M}', safe='')}"
+        f'&amp;end={quote(f"{SECOND_END + timedelta(minutes=1):%H:%M}", safe="")}"' in text
+    )
+    assert f'href="/logs?first={FOURTH_START:%Y-%m-%d}&amp;start=' in text
+    assert text.count("the logs are gone") == 2
+    assert '<th scope="row">—</th>' in text
+
+
+def test_a_boot_row_with_no_start_or_uptime_omits_them(tmp_path: Path) -> None:
+    rows = (
+        Row(
+            boot=BOOT_C, reason=Reason.UNEXPLAINED, evidence=Evidence(archive=False, clock=Clock())
+        ),
+    )
+    boots = kept(tmp_path, Ledger(rows=rows))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert '<th scope="row">—</th>' in text
+    assert "<td>—</td>" in text
+
+
+def test_the_logs_page_on_the_pi_with_no_ledger_says_nothing_is_recorded_yet(
+    tmp_path: Path,
+) -> None:
+    text = client(boots=kept(tmp_path)).get("/logs").text
+
+    assert "no boot has been recorded yet" in text
+
+
+def test_the_logs_page_says_an_unreadable_ledger_is_unreadable(tmp_path: Path) -> None:
+    archive = tmp_path / "journal"
+    archive.mkdir()
+    (archive / "boot-ledger.json").write_text("{", encoding="utf-8")
+
+    text = (
+        client(boots=Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json"))
+        .get("/logs")
+        .text
+    )
+
+    assert "the boot history could not be read" in text
+    assert "no boot has been recorded yet" not in text
+
+
+def test_the_logs_page_off_the_pi_says_why_it_has_no_boots() -> None:
+    text = client().get("/logs").text
+
+    assert (
+        "no boot history — the journal archive is not available on the development profile"
+    ) in text

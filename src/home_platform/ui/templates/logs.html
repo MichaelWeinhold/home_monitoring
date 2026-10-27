@@ -10,6 +10,7 @@
   {% if archived %}With {{ archived }} earlier boot{{ 's' if archived != 1 }} archived at shutdown.{% else %}This boot only — no earlier boot has been archived.{% endif %}
   A crash or a power cut leaves no archive.</p>
 </hgroup>
+{% include "boots.html" %}
 {% include "log_filters.html" %}
 {% if unavailable %}
 <p class="log-unavailable">The journal is not available: {{ unavailable }}</p>

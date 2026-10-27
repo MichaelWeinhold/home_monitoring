@@ -19,6 +19,7 @@ from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.journal import Journalctl
 from home_platform.ui.monitor import Monitor
@@ -69,7 +70,16 @@ async def run(
     units = Systemctl(profile)
     control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus))
     monitor = Monitor(profile)
-    app = build_app(board, Journalctl(profile), power, units, control, monitor, notifications)
+    app = build_app(
+        board,
+        Journalctl(profile),
+        power,
+        units,
+        control,
+        monitor,
+        notifications,
+        Boots(profile),
+    )
 
     async def closing() -> None:
         monitor.close()

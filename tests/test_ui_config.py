@@ -18,6 +18,7 @@ from home_platform.profile import Profile
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
 from home_platform.systemd import Observed
 from home_platform.ui.app import SECTIONS, build_app
+from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
@@ -76,6 +77,7 @@ def client(settings: Notifications) -> TestClient:
             Controller(NoUnits(), Audit(state / AUDIT), Unheard()),
             Monitor(Profile.DEVELOPMENT),
             settings,
+            Boots(Profile.DEVELOPMENT),
         ),
         follow_redirects=False,
     )

@@ -10,6 +10,7 @@ from structlog.testing import capture_logs
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, JournalError, Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import RULES as SWITCHES
@@ -349,3 +350,48 @@ def test_a_refused_power_form_leaves_the_notification_section_saved(tmp_path: Pa
     assert 'class="rail"' in response.text
     form = notify_form(opened.get("/config/notifications").text)
     assert '<option value="error" selected>' in form
+
+
+def test_a_saved_notification_rule_is_logged_with_the_login_and_the_value(
+    tmp_path: Path,
+) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME
+        )
+
+    assert [log for log in logs if log["event"] == Marker.NOTIFICATION_RULES_SAVED] == [
+        {
+            "event": Marker.NOTIFICATION_RULES_SAVED,
+            "log_level": "info",
+            "login": ME[HEADER],
+            "rules": {"level": "error", "allowed": ["log_level"]},
+        }
+    ]
+
+
+def test_a_saved_sleep_schedule_is_logged_with_the_login_and_the_value(tmp_path: Path) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/power",
+            data={"enabled": "on", "day": "friday", "start": "23:00", "end": "06:30"},
+            headers=ME,
+        )
+
+    assert [log for log in logs if log["event"] == Marker.SLEEP_SCHEDULE_SAVED] == [
+        {
+            "event": Marker.SLEEP_SCHEDULE_SAVED,
+            "log_level": "info",
+            "login": ME[HEADER],
+            "schedule": {"sleep": {"days": ["friday"], "start": "23:00:00", "end": "06:30:00"}},
+        }
+    ]
+
+
+def test_a_refused_form_logs_no_save(tmp_path: Path) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME
+        )
+
+    assert all(log["event"] != Marker.NOTIFICATION_RULES_SAVED for log in logs)

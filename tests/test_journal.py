@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal import follow
 from home_platform.journal.follow import BACKLOG, BATCH, arguments, drain
+from home_platform.journal.markers import KINDS, Kind, Marker
 from home_platform.journal.records import (
     MESSAGE_LIMIT,
     UNITS,
@@ -71,6 +72,73 @@ def test_systemd_reporting_on_a_unit_is_attributed_to_that_unit() -> None:
     projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
 
     assert projected.unit == "briefing-agent.service"
+
+
+def test_systemd_reporting_on_a_unit_is_a_lifecycle_marker() -> None:
+    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
+
+    assert projected.kind is Kind.LIFECYCLE
+
+
+def logged(event: object) -> str:
+    return json.dumps({"event": event, "level": "info", "timestamp": "2026-10-27T00:00:00Z"})
+
+
+@pytest.mark.parametrize(
+    ("marker", "kind"),
+    [
+        (Marker.UNIT_CONTROL, Kind.ACTION),
+        (Marker.NOTIFICATION_RULES_SAVED, Kind.ACTION),
+        (Marker.JOURNAL_FAULT, Kind.ALERT),
+        (Marker.CARD_FILLING, Kind.ALERT),
+        (Marker.HALTING, Kind.POWER),
+        (Marker.BOOT_REASONED, Kind.POWER),
+    ],
+)
+def test_a_logged_marker_carries_its_kind(marker: Marker, kind: Kind) -> None:
+    assert entry(line(1, MESSAGE=logged(marker.value))).kind is kind
+
+
+def test_every_marker_has_a_kind() -> None:
+    assert set(KINDS) == set(Marker)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Started platform-ui.service.",
+        logged("staying up"),
+        logged(["unit control"]),
+        json.dumps({"level": "info"}),
+        json.dumps(["unit control"]),
+        json.dumps("unit control"),
+    ],
+)
+def test_anything_but_a_marker_is_a_plain_line(message: str) -> None:
+    assert entry(line(1, MESSAGE=message)).kind is None
+
+
+def test_a_unit_logging_for_itself_is_not_a_lifecycle_marker() -> None:
+    projected = entry(line(1, UNIT="platform-ui.service", MESSAGE=logged(Marker.UNIT_CONTROL)))
+
+    assert projected.kind is Kind.ACTION
+
+
+def test_an_entry_names_its_boot_from_the_cursor() -> None:
+    assert item(1).boot == BOOT
+
+
+def test_every_marker_is_spelled_only_in_the_markers_module() -> None:
+    source = Path(__file__).resolve().parents[1] / "src"
+    spelled = {
+        str(path.relative_to(source))
+        for path in source.rglob("*.py")
+        if path.name != "markers.py"
+        for marker in Marker
+        if f'"{marker.value}"' in path.read_text(encoding="utf-8")
+    }
+
+    assert spelled == set()
 
 
 def test_a_message_that_is_not_utf8_arrives_as_bytes_and_is_kept() -> None:

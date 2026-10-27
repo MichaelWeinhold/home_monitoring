@@ -19,7 +19,9 @@ from starlette.types import Scope
 from home_platform.audit import Result
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
+from home_platform.logging import get_logger
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
 from home_platform.systemd import UnitError
@@ -64,6 +66,8 @@ HEADERS: Final = {
     "X-Content-Type-Options": "nosniff",
 }
 IMMUTABLE: Final = "public, max-age=31536000, immutable"
+
+log: Final = get_logger("home_platform.ui")
 
 
 def top(path: str) -> str:
@@ -419,6 +423,9 @@ def build_app(
         if complaint is not None:
             return power_page(request, schedule, complaint, REFUSED)
         power.store(schedule)
+        log.info(
+            Marker.SLEEP_SCHEDULE_SAVED, login=login, schedule=schedule.model_dump(mode="json")
+        )
         return RedirectResponse(POWER, status_code=303, headers=HEADERS)
 
     async def notifications_set(request: Request, login: str) -> Response:
@@ -432,6 +439,9 @@ def build_app(
         except FormError as error:
             return notifications_page(request, notifications.current(), str(error), REFUSED)
         notifications.store(allowed)
+        log.info(
+            Marker.NOTIFICATION_RULES_SAVED, login=login, rules=allowed.model_dump(mode="json")
+        )
         return RedirectResponse(NOTIFICATIONS, status_code=303, headers=HEADERS)
 
     async def unit_control(request: Request) -> Response:

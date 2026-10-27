@@ -11,6 +11,7 @@ from home_platform.boots.ledger import IDENTITY, WORDS, Gap, LedgerError, Reason
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
+from home_platform.registry import SENTINEL_UNIT
 from home_platform.sentinel.watch import SERVICE
 from home_platform.validation import complaints
 
@@ -27,7 +28,7 @@ class Reported(BaseModel):
 
 
 def path(profile: Profile) -> Path:
-    return layout(profile).state / FILENAME
+    return layout(profile).state(SENTINEL_UNIT) / FILENAME
 
 
 def reported(file: Path) -> str | None:

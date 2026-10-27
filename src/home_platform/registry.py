@@ -17,6 +17,8 @@ VERBS: Final[dict[Control, tuple[str, ...]]] = {
 
 
 SHARED: Final = "platform"
+CHECKOUT: Final = "home-platform"
+JOURNAL: Final = "systemd-journal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,28 +68,70 @@ class Unit:
     shipped: bool = True
     bus: str | None = None
     credentials: tuple[Credential, ...] = ()
+    user: str | None = None
+    state: bool = False
+    groups: tuple[str, ...] = ()
 
     @property
     def verbs(self) -> tuple[str, ...]:
         return VERBS[self.control]
 
+    @property
+    def group(self) -> str:
+        return self.user or CHECKOUT
+
+    @property
+    def directory(self) -> str:
+        return self.name.removesuffix(".service")
+
+
+AGENT_UNIT: Final = Unit(
+    "briefing-agent.service", Control.FULL, credentials=AGENT, user="briefing", state=True
+)
+UI_UNIT: Final = Unit(
+    "platform-ui.service",
+    Control.RESTART,
+    bus="platform-ui",
+    credentials=MQTT,
+    user="platform-ui",
+    state=True,
+    groups=(JOURNAL, "platform-metrics"),
+)
+SENTINEL_UNIT: Final = Unit(
+    "platform-sentinel.service",
+    Control.WATCH,
+    bus="sentinel",
+    credentials=MQTT,
+    user="platform-sentinel",
+    state=True,
+    groups=(JOURNAL, "platform-ui"),
+)
+METRICS_UNIT: Final = Unit(
+    "platform-metrics.service",
+    Control.WATCH,
+    bus="metrics",
+    credentials=MQTT,
+    user="platform-metrics",
+    state=True,
+)
 
 UNITS: Final = (
-    Unit("briefing-agent.service", Control.FULL, credentials=AGENT),
-    Unit("platform-ui.service", Control.RESTART, bus="platform-ui", credentials=MQTT),
+    AGENT_UNIT,
+    UI_UNIT,
     Unit(
         "platform-notifier.service",
         Control.WATCH,
         bus="notifier",
         credentials=(Credential("bot-token", "notifier.telegram-bot-token"), *MQTT),
+        user="platform-notifier",
     ),
-    Unit("platform-sentinel.service", Control.WATCH, bus="sentinel", credentials=MQTT),
-    Unit("platform-metrics.service", Control.WATCH, bus="metrics", credentials=MQTT),
+    SENTINEL_UNIT,
+    METRICS_UNIT,
     Unit("journal-archive.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
-    Unit("pi-sleep.service", Control.WATCH),
+    Unit("pi-sleep.service", Control.WATCH, groups=("platform-ui",)),
     Unit("platform-updates.timer", Control.WATCH),
-    Unit("platform-updates.service", Control.WATCH, credentials=MQTT),
+    Unit("platform-updates.service", Control.WATCH, credentials=MQTT, user="platform-updates"),
     Unit("mosquitto.service", Control.WATCH, shipped=False),
 )
 

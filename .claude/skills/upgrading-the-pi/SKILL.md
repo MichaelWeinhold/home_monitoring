@@ -29,7 +29,7 @@ only here** — the Raspberry Pi archive, the kernel, the firmware, Tailscale, a
 **Check the sleep window before starting** — a `pi-sleep` halt part-way through `dpkg` is
 the one failure this routine can cause by itself. `"sleep": null` in
 `sleep-schedule.json` means nothing will halt the board. Read it with
-`sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json`, which **asks for a
+`sudo -u platform-ui cat /var/lib/platform-ui/sleep-schedule.json`, which **asks for a
 password**: the allowlist refuses that read deliberately, and this routine is already at
 the keyboard that answers it. → ADR 0008, D4; ADR 0018, D3.
 

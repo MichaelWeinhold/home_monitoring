@@ -9,8 +9,8 @@ StartLimitBurst=5
 
 [Service]
 Type=notify
-User=briefing
-Group=briefing
+User=platform-ui
+Group=platform-ui
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 LoadCredential=mqtt-username:platform.mqtt-username
@@ -26,9 +26,11 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-SupplementaryGroups=systemd-journal
+SupplementaryGroups=systemd-journal platform-metrics
 CapabilityBoundingSet=
-ReadWritePaths=__STATE_DIR__
+ReadWritePaths=
+StateDirectory=platform-ui
+StateDirectoryMode=0750
 
 [Install]
 WantedBy=home-monitoring.target

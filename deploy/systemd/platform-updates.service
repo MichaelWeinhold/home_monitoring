@@ -7,8 +7,8 @@ PartOf=home-monitoring.target
 
 [Service]
 Type=oneshot
-User=briefing
-Group=briefing
+User=platform-updates
+Group=platform-updates
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 LoadCredential=mqtt-username:platform.mqtt-username

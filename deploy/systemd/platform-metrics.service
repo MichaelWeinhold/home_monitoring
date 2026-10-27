@@ -9,8 +9,8 @@ StartLimitBurst=5
 
 [Service]
 Type=notify
-User=briefing
-Group=briefing
+User=platform-metrics
+Group=platform-metrics
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 LoadCredential=mqtt-username:platform.mqtt-username
@@ -27,7 +27,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
-ReadWritePaths=__STATE_DIR__
+ReadWritePaths=
+StateDirectory=platform-metrics
+StateDirectoryMode=0750
 
 [Install]
 WantedBy=home-monitoring.target

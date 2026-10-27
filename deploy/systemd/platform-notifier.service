@@ -9,8 +9,8 @@ StartLimitBurst=5
 
 [Service]
 Type=notify
-User=briefing
-Group=briefing
+User=platform-notifier
+Group=platform-notifier
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 LoadCredential=bot-token:notifier.telegram-bot-token

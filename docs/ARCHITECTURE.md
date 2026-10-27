@@ -197,16 +197,26 @@ to an executed side effect that does not pass through Python you wrote.
 
 ## Storage
 
-SQLite, WAL mode, `synchronous=NORMAL`. Three files sit side by side in
-`layout(profile).state` — `/var/lib/briefing-agent/` in production, and a directory under
-your own user account in development, since the dev machines are Windows and macOS where
-`/var` is either wrong or unwritable. See the profile section of the README.
+SQLite, WAL mode, `synchronous=NORMAL`. Each file sits in `layout(profile).state(unit)` for
+the unit that writes it. In production that is `/var/lib/<unit>/`, the unit's own
+`StateDirectory=` (ADR 0024, D5). In development every unit shares one directory under your own
+user account, since the dev machines are Windows and macOS where `/var` is either wrong or
+unwritable. See the profile section of the README.
 
-| File | Whose | What |
-|---|---|---|
-| `state.db` | the briefing agent | the tables below; an explicit `state_db` in `config.toml` overrides its path |
-| `platform-audit.db` | the platform | `home_platform.audit`, the append-only record of UI requests and their outcomes |
-| `metrics.db` | the platform | `home_platform.metrics`, the host's health a minute at a time, kept 90 days (ADR 0021, D1; built under #459) |
+| File | Directory | Read as well by | What |
+|---|---|---|---|
+| `state.db` | `briefing-agent` | — | the tables below; an explicit `state_db` in `config.toml` overrides its path |
+| `platform-audit.db` | `platform-ui` | — | `home_platform.audit`, the append-only record of UI requests and their outcomes |
+| `notification-rules.json` | `platform-ui` | `platform-sentinel` | the alert rules the dashboard edits |
+| `sleep-schedule.json` | `platform-ui` | `pi-sleep` | the sleep window the dashboard edits |
+| `sentinel-cursor.json`, `sentinel-boot.json` | `platform-sentinel` | — | where the sentinel's journal reading stopped |
+| `metrics.db` | `platform-metrics` | `platform-ui` | `home_platform.metrics`, the host's health a minute at a time, kept 90 days (ADR 0021, D1; built under #459) |
+
+A reader is in the writer's group, through `SupplementaryGroups=`. The directory is `0750`
+and each file is `0644`, so the reader can read the file but cannot write it. Because the
+reader may not write, it cannot create `metrics.db`'s `-shm`. So the sampler holds a connection
+open while it runs, and the `-wal` and `-shm` files stay in place. When there is no `-wal`
+file, the writer is not running and the dashboard opens the file `immutable=1`.
 
 State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
 platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
@@ -312,8 +322,8 @@ hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` 
 `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
 `platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
 about running the check by hand, and keeping one rule for timer-triggered units is worth more
-than the convenience. It is not the same privilege, though: it runs as `briefing`, because
-every reading it takes is one that account may take — the apt lists, `/var/log/apt/history.log`,
+than the convenience. It is not the same privilege, though: it runs as `platform-updates`,
+because every reading it takes is one that account may take — the apt lists, `/var/log/apt/history.log`,
 the timer stamp under `/var/lib/systemd/timers/`, and `/proc/device-tree/chosen/bootloader`,
 which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
 `/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
@@ -323,21 +333,32 @@ what distinguishes that from a setting somebody forgot.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
-and, since #210, a `ReadWritePaths=` naming the state directory — the one file the UI writes
-is the sleep schedule, and it keeps nothing else. `briefing-agent.service` carries the same five settings under #158, and it
-is the harder case: it writes state, so its `ReadWritePaths=` names `/var/lib/briefing-agent`
-rather than being empty. Both log to the journal and neither opens a file.
+and `StateDirectory=platform-ui`, which systemd makes writable under `ProtectSystem=strict`
+and nothing else. `briefing-agent.service` carries the same five settings under #158, with
+`StateDirectory=briefing-agent`, and so do the sentinel and the sampler. Each unit that keeps
+state has its own `StateDirectory=` with `StateDirectoryMode=0750`, and its `ReadWritePaths=`
+is empty. Every one of them logs to the journal and opens no log file.
 `pi-sleep.service` carries the same five, with `ReadWritePaths=/run/systemd` so that the
 root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
 `ProtectSystem=strict` leaves the API filesystems writable and the RTC alarm is one file
 under `/sys` that root owns.
 
-**Every unit runs in group `briefing`, the two root oneshots included.** An empty
-`CapabilityBoundingSet=` takes root's permission override away, so a root unit is just uid 0
-in group 0. `/srv/home_monitoring`, `/opt/uv/python` and `/var/lib/briefing-agent` are all
-`750` and group `briefing`, so without `Group=briefing` such a unit cannot enter its own
-`WorkingDirectory=`, exec its interpreter, or read the sleep schedule. → #258.
-`tests/test_install_script.py` asserts the line on every `.service` file.
+**Every long-running unit and the update check runs as its own `nologin` system user, and
+that user's own group is its primary group.** The users are `briefing`, `platform-ui`,
+`platform-notifier`, `platform-sentinel`, `platform-metrics` and `platform-updates`. A process
+can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
+directory can be entered only by its owner and its group, so a compromised UI no longer reads
+the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` declares each
+unit's `user`, whether it has `state`, and the `groups` it joins.
+`tests/test_unit_users.py` holds every unit file equal to that declaration.
+
+**The checkout belongs to group `home-platform`, and every unit user is a member of it.**
+`/srv/home_monitoring`, `config.toml` and `/opt/uv/python` are `750` or `g+r`, with group
+`home-platform`, so every unit can enter its `WorkingDirectory=` and exec its interpreter. The
+group gives access to the code and to nothing else. The two root oneshots run with
+`Group=home-platform`. An empty `CapabilityBoundingSet=` takes away root's permission
+override, so a root unit is just uid 0, and without that group it could not enter the checkout.
+`pi-sleep.service` also joins `platform-ui` to read the sleep schedule. → #258.
 
 **Two units read the journal: the UI and the sentinel, and no others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
@@ -349,10 +370,10 @@ search in the filter bar is `--grep=` on `MESSAGE`, as literal text and ignoring
 page, the paging and the tail all narrow to it; it is in `Filter.query()` like every other
 filter, because a reconnect has only the URL (below). → #448. The
 spawning, batching and teardown of a live follow are `home_platform.journal.follow`, which both
-units use; what each one asks for differs and is its own `flags()`. `briefing` is not in
-`systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each carry
-`SupplementaryGroups=systemd-journal` and the agent's unit does not — a test asserts that
-those two are the only units with the line. → ADR 0015 D1 and D6. Records are projected
+units use; what each one asks for differs and is its own `flags()`. No unit user is in
+`systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each list it in
+`SupplementaryGroups=` and no other unit does — a test asserts that those two are the only
+units that join it. → ADR 0015 D1 and D6. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
 SSE with the last cursor of each batch as the event id (D4), paged backwards with
 `--reverse --after-cursor`, and capped at 2000 rendered rows by `static/logview.js` (D2).
@@ -453,15 +474,16 @@ narrowest screen and widened with `min-width` queries only, and a test refuses a
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
-running unit calls the entry point directly, so the service account needs no `uv`, no
-`$HOME` and no package cache. **The deployment checkout therefore has to be readable by
-the service user**, which a checkout inside a login user's home is not — `install.sh`
-asks the kernel, with `sudo -u briefing test`, before it writes a unit that could only
-fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
+running unit calls the entry point directly, so no unit user needs `uv`, a `$HOME` or a
+package cache. **The deployment checkout therefore has to be readable by every unit
+user**, which a checkout inside a login user's home is not — `install.sh` asks the kernel,
+with `sudo -u <user> test` for each one, before it writes a unit that could only fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
-`install.sh` **provisions** rather than instructs: it creates the service account if it is
-absent, puts the checkout's group and mode where the service user can read it, and creates the
-state and journal archive directories. It never touches `/etc/credstore`, which only the
+`install.sh` **provisions** rather than instructs: it creates the `home-platform` group and
+every unit user that is absent, puts the checkout's group and mode where they can read it, and
+creates the journal archive directory. systemd creates each state directory from the unit's
+`StateDirectory=`. `install.sh` stops if a file that has moved to another unit's directory is
+still in `/var/lib/briefing-agent`. It never touches `/etc/credstore`, which only the
 operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore

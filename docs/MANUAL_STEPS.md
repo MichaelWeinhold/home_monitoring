@@ -85,7 +85,7 @@ is opened.
 **Verify.** `check-broker` asks the broker, not `/etc`, with the units' credential:
 
 ```bash
-sudo systemd-run --pipe --wait -q -p User=briefing \
+sudo systemd-run --pipe --wait -q -p User=platform-notifier \
   -p WorkingDirectory=/srv/home_monitoring -E HOME_PLATFORM_PROFILE=production \
   -p LoadCredential=mqtt-username:platform.mqtt-username \
   -p LoadCredential=mqtt-password:platform.mqtt-password \
@@ -488,7 +488,7 @@ ADR 0008 was accepted on what this host does across a halt.
 - **With the PSU live, a halt keeps the RTC's time and the alarm wakes the board.** By hand on
   2026-10-07, and by `pi-sleep.timer` itself on 2026-10-09, the kernel started about 14 s after
   the alarm epoch, and the alarm cleared itself.
-- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/briefing-agent/sleep-schedule.json`
+- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/platform-ui/sleep-schedule.json`
   the host never sleeps (ADR 0008 D6). The panel at `/config/power` writes that file; no deploy
   writes or clears it.
 
@@ -500,7 +500,7 @@ holds off until it is. → ADR 0008 D8.
 
 ⚠️ `install.sh` runs `pi-sleep check-config` as the operator, who cannot read the schedule, so
 it prints `window      unknown — … [Errno 13] Permission denied` and exits `0`. Never widen the
-file's mode or put the operator in group `briefing` to quiet it. To see the window, run
+file's mode or put the operator in group `platform-ui` to quiet it. To see the window, run
 `sudo .venv/bin/pi-sleep --config config.toml check-config` at the keyboard. → ADR 0008 D10.
 
 **Verify** after any change to the enactor, the timer or the host's boot path:
@@ -571,8 +571,8 @@ off, and **an attended command is not a reason**: a password prompt at the board
 | `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
 | `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
 
-`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the service
-account and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
+`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the unit users
+and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
 0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
 **every** install after #101, so it is not an optional entry.
 
@@ -581,8 +581,8 @@ Deliberate, and kept that way:
 - **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
   `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
 - **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
-- **`BRIEFING_PROBE` takes no argument restriction**, runs as `briefing` and changes nothing.
-  It is how `install.sh` and the preflight ask what the service user may reach, so it survives
+- **`BRIEFING_PROBE` takes no argument restriction**, runs as each unit user, changes nothing.
+  It is how `install.sh` and the preflight ask what a unit user may reach, so it survives
   any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
 - **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
   editor as root. `reenable` moves a unit between targets, which `enable` cannot.
@@ -622,9 +622,8 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
-`-r--r----- root root`. Last re-installed on 2026-10-27 under #460, ahead of the promotion
-that needs `platform-metrics.service`'s lines; `sha256 28edea39`, read off the host, not off
-this page.
+`-r--r----- root root`. Re-installed on 2026-10-27 under #460, `28edea39` off the host; #498
+made it `sha256 5e045d19`. Re-install before the promotion carrying it; record the host's hash.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -708,8 +707,8 @@ ready, not that it stayed up.
 staging-path failure from an allowlist failure.
 
 **Verify.** `sudo -l` lists `(ALL : ALL) ALL`, the `(root) NOPASSWD:` allowlist and
-`(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`, and no `(ALL) NOPASSWD: ALL`. The
-preflight is **7/7**: its gate, `sudo -n -u briefing true`, is in the allowlist.
+`(<user>) NOPASSWD: /usr/bin/true, /usr/bin/test` per unit user, no `(ALL) NOPASSWD: ALL`.
+The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlist.
 
 **Undo.** `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd`, with the password.
 
@@ -820,6 +819,10 @@ needing a password. **Undo.** Nothing was changed.
 → `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
 re-install, and the polkit measurement ADR 0010 D4 was accepted on.
 
+## One user and one state directory per unit
+
+- [ ] **Move each unit's state, once, in the promotion carrying #498.** → `docs/pi-history/unit-users.md`.
+
 ## Retired from the Pi
 
 No `RasperyPi` unit, checkout or credential backup remains on the Pi. → #52, #286.
@@ -902,10 +905,6 @@ is a visible red.
 
 ## The sentinel's sudoers entries and its first alert
 
-Decided in ADR 0015 D4 and D6, applied on 2026-10-22 under #388, verified on 2026-10-24
-under #405. `platform-sentinel.service` was the first new platform unit since the allowlist
-was written, so it needed seven new sudoers lines before the promotion that carried it.
-
 **State.** The seven lines are in the block under *SSH and sudo on the Pi*, where they are
 state: the unit install into `/etc/systemd/system/platform-sentinel.service` plus the six
 verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each pinned to
@@ -960,7 +959,7 @@ for the same reason: the saved file lists `log_level` alone. Each is the operato
 by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
 one `… restarted on its own` message. → #449.
 
-**Verify.** The operator types the freeze — the process is `briefing`'s and the verb is in
+**Verify.** The operator types the freeze — the process is `platform-ui`'s and the verb is in
 no allowlist, and a session's refused attempt is itself an alert:
 
 ```bash
@@ -1253,14 +1252,14 @@ rpi-eeprom-update
 cat /etc/default/rpi-eeprom-update
 ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
 df -h /boot/firmware
-sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json
+sudo -u platform-ui cat /var/lib/platform-ui/sleep-schedule.json
 sudo rpi-eeprom-update -a
 sudo reboot
 ```
 
 Nothing staged, `"sleep": null` and room on `/boot/firmware` are what the reads establish — a
 `halt` from `pi-sleep` part-way through the write is the one interruption it cannot survive
-(ADR 0008 D4). `sudo -u briefing cat` is not in the allowlist, so it prompts: fine at the board,
+(ADR 0008 D4). `sudo -u platform-ui cat` is not in the allowlist, so it prompts: fine at the board,
 and it fails over SSH. → ADR 0018 D3.
 
 **Verify.** `rpi-eeprom-update` reads `CURRENT` at the release above, then the set in

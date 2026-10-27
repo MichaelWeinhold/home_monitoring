@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from home_platform.profile import Layout, Profile, layout
+from home_platform.registry import UI_UNIT
 from home_platform.sleep.schedule import (
     FILENAME,
     Schedule,
@@ -167,7 +168,7 @@ def test_the_file_is_written_into_a_state_directory_that_did_not_exist(tmp_path:
 
 def test_the_schedule_lives_beside_the_rest_of_the_runtime_state() -> None:
     for profile in Profile:
-        assert path(profile) == layout(profile).state / FILENAME
+        assert path(profile) == layout(profile).state(UI_UNIT) / FILENAME
 
 
 def test_a_missing_file_means_never_sleep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

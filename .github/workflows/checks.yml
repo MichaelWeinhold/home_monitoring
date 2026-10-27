@@ -32,6 +32,17 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
 
+      # The key ends in the commit so every run saves, and the restore key finds the
+      # newest cache for the same lock and config. Caches are scoped by ref, so a PR
+      # falls back to its own branch's and then to main's. mypy's own invalidation
+      # keeps a stale cache correct. → ADR 0025, D4.
+      - name: Restore mypy cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
+          restore-keys: mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
+
       - name: Type check
         run: uv run mypy src tests scripts .claude/hooks
 

@@ -1277,6 +1277,77 @@ def test_a_page_with_no_parameters_says_what_it_shows(path: str, says: str) -> N
     assert says in client().get(path).text
 
 
+WINDOW_START = datetime(2026, 10, 20, 9, 0).astimezone()
+SHORT = {"first": "2026-10-20", "last": "2026-10-20", "start": "09:00", "end": "09:30"}
+
+
+def sampled(root: Path, minutes: range) -> Monitor:
+    Store(root / "metrics.db").append(
+        [
+            Sample(
+                WINDOW_START + minute * INTERVAL,
+                BOOT_A,
+                Readings(
+                    temperature=40.0 + minute,
+                    memory=Usage(total=4 * GIB, free=3 * GIB),
+                    storage=Usage(total=58 * GIB, free=45 * GIB),
+                    load=0.5,
+                    fan=3200,
+                ),
+            )
+            for minute in minutes
+        ]
+    )
+    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
+    return Monitor(Profile.PRODUCTION, Sources(storage=root / "absent"), past)
+
+
+def test_a_window_of_an_hour_or_less_shows_each_readings_range(tmp_path: Path) -> None:
+    text = client(monitor=sampled(tmp_path, range(-5, 40))).get("/logs", params=SHORT).text
+
+    assert "40.0 °C to 69.0 °C" in text
+    assert "22%" in text
+    assert "3200 rpm" in text
+    assert 'href="/monitor/temperature?days=7"' not in text
+
+
+def test_an_empty_short_window_names_its_gap(tmp_path: Path) -> None:
+    monitor = sampled(tmp_path, range(-10, -5))
+    Store(tmp_path / "metrics.db").append(
+        [
+            Sample(WINDOW_START + minute * INTERVAL, BOOT_A, Readings(None, None, None, None, None))
+            for minute in range(45, 50)
+        ]
+    )
+
+    text = client(monitor=monitor).get("/logs", params=SHORT).text
+
+    assert text.count("the sampler was not running") == 5
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({}, id="the unfiltered page is the whole of today"),
+        pytest.param({**SHORT, "end": "10:01"}, id="an hour and a minute"),
+    ],
+)
+def test_a_longer_window_links_each_reading_to_its_range_view(
+    tmp_path: Path, params: dict[str, str]
+) -> None:
+    text = client(monitor=sampled(tmp_path, range(0, 40))).get("/logs", params=params).text
+
+    assert 'href="/monitor/temperature?days=7"' in text
+    assert 'href="/monitor/fan?days=7"' in text
+    assert "40.0 °C" not in text
+
+
+def test_a_short_window_off_the_pi_says_why_it_has_no_readings() -> None:
+    text = client().get("/logs", params=SHORT).text
+
+    assert text.count("not available on the development profile") >= 5
+
+
 @pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
 def test_a_range_outside_the_allowlist_is_not_found(path: str) -> None:
     assert client().get(path).status_code == 404

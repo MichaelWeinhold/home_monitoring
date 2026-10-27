@@ -424,6 +424,31 @@ main h1 {
   color: var(--pico-muted-color);
 }
 
+.readings {
+  margin-bottom: 1rem;
+}
+
+.readings h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.readings dl {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.85em;
+}
+
+.readings dt {
+  color: var(--pico-muted-color);
+}
+
+.readings dd {
+  margin: 0;
+}
+
 .units {
   margin-top: 1.5rem;
 }

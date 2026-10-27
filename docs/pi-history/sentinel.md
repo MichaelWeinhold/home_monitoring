@@ -271,3 +271,15 @@ and `sentinel/watch.py` formats with `record.at.astimezone()`. Measured here —
 alert published at 14:42:18 CET read `sentinel · 14:42`, and the sudo refusal at 14:39:48
 CET read `alert · 14:39:47`. Both local, no two-hour offset, so the warning in
 `docs/MANUAL_STEPS.md` went with it.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *The sentinel's sudoers entries and its first alert*, as it stood at `5b15f19`.
+
+**A rules change is picked up without a restart**, proven on 2026-10-26: a switch saved
+on `/config/notifications` at 14:45 had the sentinel log `the notification rules changed,
+so the watch restarts` at 14:45:18 CET, and the unit never restarted.
+
+**The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
+by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
+one `… restarted on its own` message. → #449.

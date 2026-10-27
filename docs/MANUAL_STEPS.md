@@ -45,16 +45,14 @@ only path.
 
 ## Telegram
 
-Both bots are set up; how each box was evidenced → `docs/pi-history/telegram.md`.
+**State.** A bot of its own, separate from the notifier's below: the token in the store
+`agent.telegram-bot-token`, the chat ID in `[telegram] chat_id`, privacy **Enabled** (DMs
+only). `/setcommands` is for a command wanted in the menu; a typed one is answered anyway.
 
-- [x] BotFather → `/newbot` → store the token as `agent.telegram-bot-token`.
-      Use a **separate bot** from the platform notifier's — see below.
-- [x] Send the new bot a message, then read your numeric chat ID from
-      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `[telegram] chat_id`.
-- [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
-      not the planned list up front. The agent answers a typed command either way.
-- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs; no group
-      chat is planned). BotFather → `/setprivacy` → the bot prints the status.
+**Reproduce.** The operator, in BotFather: `/newbot`; message the bot, read the chat ID from
+`https://api.telegram.org/bot<TOKEN>/getUpdates`; `/setprivacy` → **Enable**.
+
+→ `docs/pi-history/telegram.md` for the record.
 
 ## Telegram — platform alerts
 
@@ -62,14 +60,14 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-- [x] BotFather → `/newbot` → store the token as `notifier.telegram-bot-token`.
-- [x] Read the numeric chat ID as above → `[notifier] chat_id`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes.
-- [x] BotFather → `/setprivacy` → **Enable**, as for the agent's bot.
-- [ ] No `/setcommands` — this bot is outbound only and never accepts input.
-- [x] Verify without sending anything: `uv run platform-notifier check-config`. It
-      prints the broker, the chat and the topic, and never the token. `install.sh` runs it
-      under the production profile on every deploy.
+**State.** The token in `notifier.telegram-bot-token`, the chat ID in `[notifier] chat_id` —
+the notifier owns it; a publisher says what happened, never where it goes. Privacy
+**Enabled**, and no `/setcommands`: this bot is outbound only and never accepts input.
+
+**Verify**, sending nothing: `uv run platform-notifier check-config` prints the broker, the
+chat and the topic, never the token. `install.sh` runs it on every deploy.
+
+→ `docs/pi-history/telegram.md` for the record.
 
 ## MQTT broker
 
@@ -248,12 +246,6 @@ journal into `/var/lib/home-platform-journal/<boot-id>/`, `root:systemd-journal 
 
 ⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot's journal is lost.
 
-**Sized on 2026-10-24**: `archived 13 boots, 134217728 bytes`, which is 128 MiB exactly — ten
-boots of 8 MiB and three of 16. The quantum is journald's preallocated volatile file, so a
-boot costs 8 MiB whatever it logged, and 16 if it filled the first. 14 boots is therefore
-112 MiB, or 224 MiB at two files each, both inside the ceiling: the **count** binds and the
-256 MB is a backstop. ADR 0011 D5's constants stand, amended there rather than changed.
-
 **Verify.**
 
 ```bash
@@ -303,11 +295,9 @@ and in no tracked source or config (ADR 0004 D4).
 
       ⚠️ **Give that entry `HostKeyAlias rasperypi5.local`.** A host key is trusted per
       hostname, so the same Pi under its tailnet name is an *unknown host* and
-      `StrictHostKeyChecking=yes` fails rather than prompting. Measured on 2026-10-07 with
-      `ssh-keygen -F`: three entries for `rasperypi5.local`, and **none** for the MagicDNS
-      name or for `100.69.36.62`. `HostKeyAlias` points the check at the name that was
-      already verified at home, which is better than accepting a fresh fingerprint from a
-      network you are not on.
+      `StrictHostKeyChecking=yes` fails rather than prompting. `HostKeyAlias` points the
+      check at the name already verified at home, rather than accepting a fresh
+      fingerprint from a network you are not on.
 - [ ] Two variables in the shell, **neither of which has a default**:
 
       | Variable | What it holds |
@@ -471,10 +461,9 @@ sudo wc -c /etc/credstore/$S
 exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
 
 Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
-- [x] `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
-      "gemini" = "paid"` since the promotion of `556d773`. The copy from before it is
-      `~/config.toml.before-497`, for a rollback past #497.
-      → `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
+`config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
+"gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
+→ `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
 
 ### Halt and RTC wake
 
@@ -930,9 +919,8 @@ per-login `session-8.scope` and `session-24.scope` are one fault. → #360, #422
 same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from
 `journalctl -p crit`, never from the chat it did not reach.
 
-**A rules change is picked up without a restart**, proven on 2026-10-26: a switch saved
-on `/config/notifications` at 14:45 had the sentinel log `the notification rules changed,
-so the watch restarts` at 14:45:18 CET, and the unit never restarted.
+**A rules change is picked up without a restart**: a save on `/config/notifications` is
+logged as `the notification rules changed, so the watch restarts`, and the unit runs on.
 
 ⚠️ **`restarts` is switched off on this host, deliberately. Do not switch it back on.**
 The file did not exist when #449 was promoted, so every rule defaulted on and the
@@ -956,9 +944,8 @@ for the same reason: the saved file lists `log_level` alone. Each is the operato
       `sudo systemctl restart platform-sentinel.service` and expect nothing more. Record it under
       `docs/pi-history/`.
 
-**The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
-by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
-one `… restarted on its own` message. → #449.
+**The watchdog works on this host**: a frozen `platform-ui` is killed inside its
+`WatchdogSec=` and restarted, and that raises one `… restarted on its own`. → #449.
 
 **Verify.** The operator types the freeze — the process is `platform-ui`'s and the verb is in
 no allowlist, and a session's refused attempt is itself an alert:
@@ -986,8 +973,7 @@ pipeline can do.
       read the report it prints. A tick on this box means a report was read,
       never that a command exited `0`.
 
-      Nobody types the command into a session: measured on 2026-10-07 with
-      v2.1.285, the headless run completed without pausing once.
+      Nobody types the command into a session; it runs headless without pausing.
       → `docs/adr/0003-agent-steering.md`, D9.3 and its amendment.
 
       → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
@@ -1144,10 +1130,9 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
   they move **only** through an attended upgrade.
 - The kernel is `6.18.50+rpt-rpi-2712`; `6.12.62` and `6.12.47` stay installed as the
   rollback. `apt autoremove` is left alone, for the reason *The boot target* gives.
-- The last attended run was **2026-10-26 09:16**, under #490: 45 upgraded, nothing newly
-  installed, nothing removed, no conffile prompt, and no reboot owed. It left `tailscale
-  1.104.2` and `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is
-  still the release *The bootloader EEPROM* names.
+- The last attended run, #490, owes no reboot. It left `tailscale 1.104.2` and
+  `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is still the
+  release *The bootloader EEPROM* names.
 - **18 packages are held back, 0 of them security**: the `libcamera`, `rpicam-apps` and
   `pipewire` cluster, which moves only if `libcamera0.6` is removed. `apt upgrade` will
   not take it, and taking it is its own decision. → ADR 0013, D3.
@@ -1351,8 +1336,7 @@ decision: removing them is a large `apt` change to make on its own, package by p
 
 ⚠️ The desktop was never on the critical path, so this does not shorten a wake: both targets
 wait on `NetworkManager-wait-online.service`, the Wi-Fi association (*The link this host is
-on*). Measured at 14.4 s of userspace afterwards against 15.5 s before; a boot well under that
-would reopen the before/after measurement #285 asked for.
+on*). A boot well under 15.5 s of userspace would reopen the measurement #285 asked for.
 
 ⚠️ `tty1` still logs `michi` in automatically
 (`/etc/systemd/system/getty@tty1.service.d/autologin.conf`, `agetty --autologin michi`), so

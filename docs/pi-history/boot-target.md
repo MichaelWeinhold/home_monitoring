@@ -91,3 +91,10 @@ a physical-access question and nobody has asked it yet.
 operator's decision. Nothing starts them on `multi-user.target`, and removing them is a large
 `apt` change best made on its own, read package by package — never as a blanket
 `autoremove`.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *The boot target*, as it stood at `5b15f19`.
+
+on*). Measured at 14.4 s of userspace afterwards against 15.5 s before; a boot well under that
+would reopen the before/after measurement #285 asked for.

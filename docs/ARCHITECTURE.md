@@ -211,9 +211,25 @@ your own user account in development, since the dev machines are Windows and mac
 State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
 platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
 `journal-archive.service` keeps its history under `/var/lib/home-platform-journal/` (ADR
-0011; `docs/pi-history/journald.md`). In production every unit renders
-structlog JSON to stderr and systemd files it in the journal, so `journalctl -u` is how
-production logs are read (ADR 0001, D9). Each production line is prefixed `<N>` with the
+0011; `docs/pi-history/journald.md`).
+
+**The boot ledger is a fourth file, and deliberately not in that directory.**
+`boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
+describes rather than beside `state.db` (ADR 0022, D8). Both its writers are root oneshots
+with an empty `CapabilityBoundingSet=`, and `layout(profile).state` is `briefing:briefing
+0750`, so writing it there would mean widening the agent's state directory or granting a
+root oneshot `CAP_DAC_OVERRIDE`; the journal directory is `root:systemd-journal 2750`,
+which both writers already own. It is JSON and not SQLite — a pydantic model with
+`extra="forbid"`, staged and renamed at `0640`, the shape `sleep-schedule.json` and
+`sentinel-cursor.json` already have. One row per boot carries that boot's reason and the
+evidence it was resolved from, and `KEPT_BOOTS = 64` of them are kept against the archive's
+14 boots of logs, so a reason outlives the logs it describes. `home_platform.boots` is the
+module: `ledger.py` for the file, `evidence.py` for what a boot's journal says,
+`recorder.py` for the writes.
+
+In production every unit renders structlog JSON to stderr and systemd files it in the
+journal, so `journalctl -u` is how production logs are read (ADR 0001, D9). Each
+production line is prefixed `<N>` with the
 syslog priority of its structlog level, because systemd takes a captured stream's priority
 from `SyslogLevel=` — `info` by default, whatever the level was — and strips that prefix in
 favour of it. Without it `journalctl -p` and the UI's level filter see nothing but `info`
@@ -253,7 +269,7 @@ because writing the RTC alarm is, and `platform-updates.service`, once a day by
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. A ninth unit, `journal-archive.service`, is a root oneshot that does its work in
+about. A ninth unit, `journal-archive.service`, is a root oneshot that does most of its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
 (ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
@@ -262,6 +278,17 @@ of the target would archive at that moment, and the real shutdown after it would
 nothing. `platform-notifier.service`, `platform-sentinel.service` and
 `platform-metrics.service` order themselves `After=mosquitto.service`; when the MQTT signal
 source lands, the agent will too.
+
+**The boot ledger is written by the two root units that already run at the two moments**, so
+ADR 0022 shipped no new unit, no sudoers line and no manual step. `journal-archive.service`
+writes at both ends: its `ExecStart=` resolves the previous boot's reason while that boot's
+own clock evidence is still readable and opens a row for this one, and its `ExecStop=`
+appends the shutdown record before it flushes, then marks the row archived once the copy is
+done — so an archive that fails reads as "orderly, logs lost" rather than as a power cut.
+`pi-sleep.service` writes the third record, the halt intent with its wake time, immediately
+before it calls `halt`, which is what tells a scheduled halt from an orderly one. No ledger
+write may block a shutdown or a halt: each logs and returns, and the boot-side one is
+`ExecStart=-`. → ADR 0022, D2 and D3.
 
 **A hung unit is restarted, and a looping one stops.** The five long-running units carry
 `WatchdogSec=`, longer than their `TimeoutStartSec=90` because systemd may count from the
@@ -340,10 +367,23 @@ browser's own reconnect, and so did not meet this. Reading the journal is
 `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
 an empty log. → #61.
 
+**Those same two units are the boot ledger's only readers, and both only read it.** The UI
+renders the Boots section on `/logs`, the sentinel decides its one alert per boot, and
+neither derives a reason: a row was resolved once, by the boot after the one it describes,
+and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
+keeps the reason and loses its log link, and the page says the logs are gone. An absent
+ledger and an unreadable one are different answers, and neither is a default: a missing file
+reads as "no boot has been recorded yet", while one that is not JSON or is refused by the
+model says it could not be read, through `validation.complaints` and never the raw
+`ValidationError`. On a development profile the section says the archive is unavailable,
+because the boot id and `journalctl` are `Capability.SYSTEMD` (ADR 0022, D9).
+
 **The UI is four pages behind one menu.** `/` is the dashboard — the service status, tallied
 and carded, and below it one row per registered unit with systemd's state and the bus's side
-by side, all live over `/status/stream` — `/logs` is the log view above, alone on its
-page, in a box that fills the window and scrolls inside itself while the page does not,
+by side, all live over `/status/stream` — `/logs` is the log view above, in a box that
+fills the window and scrolls inside itself while the page does not, under a `Boots` section
+that is one row per recorded boot with its reason, its uptime and the gap before it
+(ADR 0022, D6; the archive's index and the archive's reader on one address),
 `/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
 ahead of it.

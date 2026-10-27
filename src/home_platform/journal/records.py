@@ -6,6 +6,7 @@ from enum import IntEnum
 from typing import Final
 
 from home_platform import registry
+from home_platform.journal.markers import Kind, classify
 
 UNITS: Final = tuple(
     unit.name for unit in registry.UNITS if unit.shipped and unit.name.endswith(".service")
@@ -14,7 +15,7 @@ FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 MESSAGE_LIMIT: Final = 4096
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 CURSOR: Final = re.compile(
-    r"s=[0-9a-f]{32};i=[0-9a-f]{1,16};b=[0-9a-f]{32};"
+    r"s=[0-9a-f]{32};i=[0-9a-f]{1,16};b=(?P<boot>[0-9a-f]{32});"
     r"m=[0-9a-f]{1,16};t=[0-9a-f]{1,16};x=[0-9a-f]{1,16}"
 )
 
@@ -41,6 +42,14 @@ class Entry:
     unit: str
     priority: Priority
     message: str
+    kind: Kind | None = None
+
+    @property
+    def boot(self) -> str:
+        found = CURSOR.fullmatch(self.cursor)
+        if found is None:
+            raise JournalError("not a journal cursor")
+        return found["boot"]
 
 
 def cursor(value: str) -> str:
@@ -83,6 +92,17 @@ def timestamp(value: object) -> datetime:
     return EPOCH + timedelta(microseconds=int(raw))
 
 
+def kind(record: dict[str, object]) -> Kind | None:
+    unit = text(record.get("UNIT"))
+    if unit and unit != text(record.get("_SYSTEMD_UNIT")):
+        return Kind.LIFECYCLE
+    try:
+        message: object = json.loads(text(record.get("MESSAGE")))
+    except ValueError:
+        return None
+    return classify(message.get("event")) if isinstance(message, dict) else None
+
+
 def entry(line: bytes) -> Entry:
     try:
         record: object = json.loads(line)
@@ -96,4 +116,5 @@ def entry(line: bytes) -> Entry:
         unit=text(record.get("UNIT")) or text(record.get("_SYSTEMD_UNIT")),
         priority=priority(record.get("PRIORITY")),
         message=text(record.get("MESSAGE"))[:MESSAGE_LIMIT],
+        kind=kind(record),
     )

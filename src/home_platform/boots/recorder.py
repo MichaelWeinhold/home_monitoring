@@ -25,6 +25,7 @@ from home_platform.boots.ledger import (
     write,
 )
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
 from home_platform.validation import complaints
@@ -81,7 +82,7 @@ def settled(row: Row, directory: Path, host: Host, clock: Clock) -> Row:
         return row
     archived = logs(row, directory)
     resolved = resolve(row, host.tail(archived) if archived else None, clock)
-    log.info("a boot was given its reason", boot=row.boot, reason=resolved.reason.value)
+    log.info(Marker.BOOT_REASONED, boot=row.boot, reason=resolved.reason.value)
     return resolved
 
 

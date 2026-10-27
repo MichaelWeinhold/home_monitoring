@@ -28,6 +28,7 @@ class Rule(StrEnum):
     RESTARTS = "restarts"
     TIMERS = "timers"
     BOOT_UNEXPECTED = "boot_unexpected"
+    STORAGE_FORECAST = "storage_forecast"
 
     @property
     def label(self) -> str:
@@ -40,6 +41,7 @@ LABELS: Final = {
     Rule.RESTARTS: "A platform service restarting on its own",
     Rule.TIMERS: "A platform timer that stops firing",
     Rule.BOOT_UNEXPECTED: "The Pi came back from a boot that did not end in a shutdown",
+    Rule.STORAGE_FORECAST: "The storage forecast says the card fills within two weeks",
 }
 
 

@@ -15,8 +15,6 @@ from home_platform.ui.history import DAY, Past, Series, Span, Spark
 UNAVAILABLE: Final = "unavailable"
 HOT: Final = 70.0
 CRITICAL: Final = 80.0
-FULL: Final = 0.8
-EXHAUSTED: Final = 0.9
 BUSY: Final = 1.0
 OVERLOADED: Final = 2.0
 UNITS: Final = ("B", "KB", "MB", "GB", "TB")
@@ -85,7 +83,7 @@ def usage(reading: host.Usage, where: str) -> Measure:
     return (
         f"{reading.fraction:.0%}",
         f"{size(reading.free)} free of {size(reading.total)}{where}",
-        above(reading.fraction, FULL, EXHAUSTED),
+        above(reading.fraction, host.FULL, host.EXHAUSTED),
     )
 
 
@@ -145,6 +143,7 @@ SERIES: Final[dict[str, Series]] = {
     "Fan": Series.FAN,
 }
 LABELS: Final = {series: label for label, series in SERIES.items()}
+FORECAST: Final = LABELS[Series.STORAGE]
 
 
 class Monitor:
@@ -158,17 +157,26 @@ class Monitor:
 
     def gauges(self) -> list[Gauge]:
         sparks = self.past.sparks(DAY, datetime.now(UTC))
-        return [self._gauge(label, reader, sparks) for label, reader in READERS]
+        forecast = self.past.outlook()
+        return [
+            self._gauge(label, reader, sparks, forecast if label == FORECAST else None)
+            for label, reader in READERS
+        ]
 
     def history(self, series: Series, span: Span) -> Spark:
         return self.past.sparks(span, datetime.now(UTC))[series]
 
-    def _gauge(self, label: str, reader: Reader, sparks: dict[Series, Spark]) -> Gauge:
+    def _gauge(
+        self, label: str, reader: Reader, sparks: dict[Series, Spark], forecast: str | None
+    ) -> Gauge:
         spark = sparks[SERIES[label]] if label in SERIES else None
         try:
-            return Gauge(label, *reader(self.profile, self.sources), spark)
+            value, detail, level = reader(self.profile, self.sources)
         except CapabilityError as error:
-            return Gauge(label, UNAVAILABLE, str(error), Level.UNKNOWN, spark)
+            value, detail, level = UNAVAILABLE, str(error), Level.UNKNOWN
+        if forecast is not None:
+            detail = f"{detail}; {forecast}"
+        return Gauge(label, value, detail, level, spark)
 
     def close(self) -> None:
         self._closed.set()

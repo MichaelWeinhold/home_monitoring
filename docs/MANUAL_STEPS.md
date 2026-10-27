@@ -470,12 +470,12 @@ sudo wc -c /etc/credstore/$S
 **Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
 exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
 
-- [ ] **Move off `.env`, once** (#497), before the promotion that carries it. Store each value
-      `.env` holds — the bot tokens, the MQTT pair, the API and OAuth keys, and the token
-      encryption key, whose loss makes every stored refresh token unreadable. Move
-      `TELEGRAM_CHAT_ID` to `[telegram] chat_id` and `PLATFORM_CHAT_ID` to `[notifier] chat_id`;
-      add `[broker]` only off `localhost:1883`. Keep `.env` until the promotion has run clean,
-      since a rollback reads it, then `rm .env`; `install.sh` notes it while it stays.
+The five stores `.env` had values for are in place since 2026-10-27; there is no `[broker]`.
+- [ ] **Edit `config.toml` in the promotion carrying #497 and #456**, after `git pull`, before
+      `install.sh` — old `production` refuses unknown tables. Copy it to `config.toml.before-497`
+      (a rollback restores it), then add `[telegram] chat_id` = `TELEGRAM_CHAT_ID`, `[notifier]
+      chat_id` = `PLATFORM_CHAT_ID`, and `[llm.terms] "gemini" = "paid"`. Once it ran clean,
+      `rm .env`. → `docs/pi-history/raspberry-pi-host.md`, *The move to `/etc/credstore`*.
 
 ### Halt and RTC wake
 

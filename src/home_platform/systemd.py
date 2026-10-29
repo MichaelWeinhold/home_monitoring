@@ -20,6 +20,7 @@ PROPERTIES: Final = (
     "LastTriggerUSecMonotonic",
 )
 RUNNING: Final = frozenset({"active", "reloading"})
+REASON_BYTES: Final = 4096
 SPAN: Final = re.compile(r"(\d+(?:\.\d+)?)(y|month|w|d|h|min|s|ms|us|µs|μs)")
 SCALE: Final = {
     "y": timedelta(seconds=31_557_600),
@@ -118,25 +119,34 @@ def parse(output: str, now: float) -> dict[str, Observed]:
     return observed
 
 
-async def run(profile: Profile, argv: list[str]) -> tuple[int, bytes]:
+def reason(error: bytes) -> str:
+    return error[:REASON_BYTES].decode("utf-8", errors="replace").strip()
+
+
+def headline(text: str) -> str:
+    return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
+async def run(profile: Profile, argv: list[str]) -> tuple[int, bytes, str]:
     require(Capability.SYSTEMD, profile)
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
         )
     except OSError as error:
         raise CapabilityError(f"systemctl could not be started: {error}") from error
-    output, _ = await process.communicate()
-    return process.returncode or 0, output
+    output, complaint = await process.communicate()
+    return process.returncode or 0, output, reason(complaint)
 
 
 async def show(
     profile: Profile, names: Iterable[str], clock: Callable[[], float] = time.monotonic
 ) -> dict[str, Observed]:
-    status, output = await run(profile, arguments(names))
+    status, output, complaint = await run(profile, arguments(names))
     if status != 0:
-        raise UnitError(f"systemctl exited with {status}")
+        detail = f": {complaint}" if complaint else ""
+        raise UnitError(f"systemctl exited with {status}{detail}")
     return parse(output.decode("utf-8", errors="replace"), clock())

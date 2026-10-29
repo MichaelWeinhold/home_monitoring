@@ -355,7 +355,9 @@ and `outcomes`, and triggers that refuse every `UPDATE` and `DELETE` on both, so
 is the database's rule and not a habit. Every start, stop or restart asked of the UI is a
 `requests` row — login, or `none` when there was none, the unit and the verb — written
 **before** `systemctl` runs, and an `outcomes` row afterwards with the exit status and the
-`ActiveState` read back. A request with no outcome never returned, and the dashboard shows it
+`ActiveState` read back. Why a verb failed — `systemctl`'s stderr, capped at 4 KiB — is not
+a column: it goes whole into the `unit control` journal line, and its first line onto the
+dashboard. A request with no outcome never returned, and the dashboard shows it
 as such. A refusal is recorded too, whether for a missing login, a request another page sent
 (`Sec-Fetch-Site` other than `same-origin`), or a verb the unit's `Control` does not offer.
 Each row is also announced on `home/notify/telegram`, so a stop nobody meant reaches the

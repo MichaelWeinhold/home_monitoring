@@ -51,8 +51,8 @@ class NoUnits:
     async def observe(self) -> dict[str, Observed]:
         return {}
 
-    async def act(self, unit: str, verb: str) -> int:
-        return 1
+    async def act(self, unit: str, verb: str) -> tuple[int, str]:
+        return 1, ""
 
 
 class Unheard:

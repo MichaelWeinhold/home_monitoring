@@ -241,7 +241,10 @@ and the amendment below says what the first version got wrong by calling itself 
    no such block; an ADR named there is a lineage claim. **Anywhere** is the title plus the
    whole body. An issue that declares nothing is not judged on its lineage at all. One that
    declares an ADR and has no parent is reported; one whose parent researched no ADR named
-   anywhere is reported. The two windows are deliberately different widths — the narrow one
+   anywhere is reported, unless that parent passes the same test one level up — its own
+   parent researched an ADR the parent names. That is the shape ADR 0029, D4 gives a walk:
+   a finding goes under the walk issue and names the ADR it is about, not the walk's ADR,
+   and is defensible because the walk is defensible under #574. The two windows are deliberately different widths — the narrow one
    decides *whether* the issue claims a lineage, the wide one decides whether its parent is
    defensible.
 4. **D6, both directions.** A closed issue with an open sub-issue is reported — it closed

@@ -5,9 +5,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Final
 
+from home_platform.logging import get_logger
+
 VARIABLE: Final = "NOTIFY_SOCKET"
 WATCHDOG: Final = "WATCHDOG_USEC"
 WATCHDOG_PID: Final = "WATCHDOG_PID"
+
+log: Final = get_logger("home_platform.readiness")
 
 
 def address(value: str) -> str:
@@ -18,9 +22,13 @@ def notify(state: str) -> bool:
     target = os.environ.get(VARIABLE)
     if not target:
         return False
-    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
-        channel.connect(address(target))
-        channel.sendall(state.encode("utf-8"))
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+            channel.connect(address(target))
+            channel.sendall(state.encode("utf-8"))
+    except OSError as error:
+        log.warning("systemd was not notified", state=state, error=str(error))
+        return False
     return True
 
 

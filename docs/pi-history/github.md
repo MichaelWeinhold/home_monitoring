@@ -163,6 +163,22 @@ as its only change.
 ignores them, and leaving them in a body that is meant to be the whole ruleset invites the
 next person to believe they were set.
 
+### `dependencies` became required, under #609 on 2026-10-29
+
+`.github/workflows/pr-dependencies.yml` (ADR 0031, D2) first reported on #612 as
+`dependencies`, the job id, with no reusable workflow in front of it. Both rulesets were
+read to a file, the read-only fields stripped, one context inserted, and the readback
+diffed rule by rule the way `checks / sudoers` was:
+
+```
+#   … insert {"context": "dependencies", "integration_id": 15368} …
+gh api repos/:owner/:repo/rulesets/<id> --method PUT --input ruleset-<name>-put.json
+```
+
+Afterwards both ids list five contexts: `checks / check`, `checks / secrets`,
+`checks / sudoers`, `closing-references`, `dependencies`. `required_status_checks` was the
+only rule that differed on either ruleset, and no top-level field changed.
+
 Not available on this plan: **secret scanning** and **push protection** are
 public-repos-only unless the account has Advanced Security, and the API refuses
 to enable them here. The `secrets` job in `checks.yml` is the substitute — it

@@ -124,8 +124,8 @@ uv run python scripts/check_instructions.py
 These are mechanisms, and hold whether or not a procedure is read:
 
 - The branch ruleset blocks a merge until `checks / check`,
-  `checks / secrets`, `checks / sudoers` and `closing-references` are green on
-  an up-to-date branch, and permits no direct push, force push or deletion on
+  `checks / secrets`, `checks / sudoers`, `closing-references` and `dependencies`
+  are green on an up-to-date branch, and permits no direct push, force push or deletion on
   `main` or `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.

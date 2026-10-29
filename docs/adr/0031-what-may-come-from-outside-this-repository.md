@@ -69,13 +69,13 @@ package already present — Dependabot's or anyone's — needs none of this.
 
 ### D2 — A check in CI fails a pull request that adds a package without the section
 
-`checks / dependencies` compares the package names in `pyproject.toml` between the pull
-request's base and head. Each name that is new must have a `## Dependency: <name>` section in
+`dependencies` compares the package names in `pyproject.toml` between the pull request's
+base and head. Each name that is new must have a `## Dependency: <name>` section in
 the PR body, holding an answer to each of D1's six questions. A missing section fails the
 check; a bump, a removal or an unchanged list passes.
 
-It runs on the PR body, like `closing-references`, so it is a workflow on the
-`pull_request` edit events and not a sixth step in `checks.yml`; and the ruleset requires it,
+It runs on the PR body, like `closing-references`, so it is the job id in its own workflow,
+`pr-dependencies.yml`, on the `pull_request` edit events and not a sixth step in `checks.yml`; and the ruleset requires it,
 so a pull request cannot merge around it. Whether the answers are *right* stays a judgement;
 the check makes the judgement happen in writing, every time. → follow-up below.
 
@@ -162,7 +162,7 @@ D3's implementation is the first outside service's own issue, as D3 says.
   time.
 - Moving a D3 service forward is a pull request here, so a deploy of `production` and the
   services it pins are one version of what runs on the Pi.
-- `checks / dependencies` is a fifth required check in the ruleset.
+- `dependencies` is a fifth required check in the ruleset.
 
 ## Alternatives considered
 

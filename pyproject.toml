@@ -72,6 +72,7 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # and asks timedatectl whether the clock is synchronised. Constants plus a listed path.
 "src/home_platform/boots/evidence.py" = ["S603", "S607"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
+"scripts/check_dependencies.py" = ["S603", "S607"]
 "scripts/check_pr_closes.py" = ["S603", "S607"]
 "scripts/next_issue.py" = ["S603", "S607"]
 "scripts/prompt_audit.py" = ["S603", "S607"]

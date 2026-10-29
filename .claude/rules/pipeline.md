@@ -39,11 +39,12 @@ entry points call rather than copy:
 | `main.yml` | push to `main` | The five checks. **Never installs anything.** |
 | `production.yml` | push to `production`, or manual dispatch | The five checks. **No install job**, by ADR 0001 D1. |
 
-A fourth workflow file is **not** an entry point:
+Two more workflow files are **not** entry points:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `pr-closes.yml` | PR into `main` or `production`, including on `edited` | One gate on the PR's closing references. Calls nothing. |
+| `pr-dependencies.yml` | PR into `main` or `production`, including on `edited` | One gate: each package new in `pyproject.toml` has its `## Dependency:` section in the PR body. Calls nothing. → ADR 0031, D2. |
 
 **Adding one of the five means editing `checks.yml` and the `## Tooling` block in
 `AGENTS.md`, in the same commit.**
@@ -52,12 +53,11 @@ Two kinds of check stay out of the five:
 
 - **A check that needs the network or a credential.** `scripts/check_issue_umbrellas.py`
   and `scripts/prompt_audit.py` run on demand. → ADR 0007, D9.
-- **A gate that reads the pull request itself.** `pr-closes.yml` keeps its own file,
-  trigger and `concurrency` group, since `checks.yml` also runs where no PR body exists.
-  → ADR 0009, D3.
+- **A gate that reads the pull request itself.** `pr-closes.yml` and `pr-dependencies.yml`
+  keep their own file, trigger and `concurrency` group: `checks.yml` also runs where no PR
+  body exists. → ADR 0009, D3.
 
-`pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets
-`main`.
+`pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets `main`.
 
 ## Deployment
 

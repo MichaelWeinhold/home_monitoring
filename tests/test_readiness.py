@@ -1,6 +1,5 @@
 import asyncio
 import os
-import platform
 import socket
 import tempfile
 from collections.abc import Callable, Iterator
@@ -23,8 +22,6 @@ from home_platform.readiness import (
     watchdog,
 )
 from home_platform.ui.server import Server
-
-POSIX_ONLY = pytest.mark.skipif(platform.system() == "Windows", reason="AF_UNIX datagrams")
 
 
 @pytest.fixture
@@ -49,13 +46,11 @@ def test_an_abstract_socket_name_is_addressed_with_a_leading_nul() -> None:
     assert address("/run/systemd/notify") == "/run/systemd/notify"
 
 
-@POSIX_ONLY
 def test_ready_sends_exactly_the_readiness_datagram(listener: socket.socket) -> None:
     assert ready() is True
     assert listener.recv(64) == b"READY=1"
 
 
-@POSIX_ONLY
 async def test_the_ui_is_ready_once_it_listens_and_not_before(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -143,7 +138,6 @@ def test_without_a_watchdog_a_beat_sends_nothing(listener: socket.socket) -> Non
     assert Keepalive(limit=None).beat() is False
 
 
-@POSIX_ONLY
 def test_a_beat_is_sent_at_most_once_per_half_interval(listener: socket.socket) -> None:
     now = [100.0]
     keepalive = Keepalive(limit=10.0, clock=lambda: now[0])

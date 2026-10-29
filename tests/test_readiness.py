@@ -9,6 +9,7 @@ import httpx
 import pytest
 import uvicorn
 from starlette.applications import Starlette
+from structlog.testing import capture_logs
 
 from briefing_agent.__main__ import answered
 from briefing_agent.adapters.telegram import TelegramClient
@@ -18,6 +19,7 @@ from home_platform.readiness import (
     WATCHDOG_PID,
     Keepalive,
     address,
+    alive,
     ready,
     watchdog,
 )
@@ -49,6 +51,21 @@ def test_an_abstract_socket_name_is_addressed_with_a_leading_nul() -> None:
 def test_ready_sends_exactly_the_readiness_datagram(listener: socket.socket) -> None:
     assert ready() is True
     assert listener.recv(64) == b"READY=1"
+
+
+def test_a_socket_with_no_listener_is_logged_and_not_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        monkeypatch.setenv(VARIABLE, str(Path(directory) / "gone"))
+        with capture_logs() as logs:
+            signalled = [ready(), alive()]
+
+    assert signalled == [False, False]
+    assert [(entry["log_level"], entry["state"]) for entry in logs] == [
+        ("warning", "READY=1"),
+        ("warning", "WATCHDOG=1"),
+    ]
 
 
 async def test_the_ui_is_ready_once_it_listens_and_not_before(

@@ -32,7 +32,11 @@ for u in $U; do sudo chmod -R u+rwX,g+rX,g-w,o-rwx $u; done
 never existed fails harmlessly. Then run `install.sh` again; it starts both.
 
 **Verify.** The preflight's `[units]` lines are green, and the dashboard still shows its
-metrics history, notification rules and sleep window.
+metrics history, notification rules and sleep window. This promotion also moves the polkit
+rule's subject from `briefing` to `platform-ui`, which ADR 0010 D4 has not measured. So after
+the second `install.sh`, ask the `pkcheck` matrix in `docs/MANUAL_STEPS.md`, *The sudoers
+allowlist*, **Verify**, for `platform-ui.service`'s own `MainPID`. The pass is exit `0` for
+the four granted pairs and `2` for `platform-ui.service stop` and `mosquitto.service stop`.
 
 **Undo.** Move the files back, `chown` them to `briefing:briefing`, and run `install.sh` from
 the previous `production` revision.

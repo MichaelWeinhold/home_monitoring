@@ -74,8 +74,10 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where the state and journal
-   archive directories come from. Never write a POSIX path into code or config.
-   Never put state under `/var/log`. Use `platform.system()`, never `sys.platform`.
+   archive directories come from. Never write a state or config path outside
+   `home_platform.profile`. Read an OS interface path — `/proc`, `/sys`, `/run`,
+   `/var/lib/systemd` — only behind a `Capability`. Never put state under `/var/log`.
+   Use `platform.system()`, never `sys.platform`.
    → README, *Profiles* and *Development*.
 6. **Add a new `SignalSource` for a new input type.** Never special-case a
    source inside the pipeline.

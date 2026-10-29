@@ -247,9 +247,16 @@ stop an agent reaching for prior art is for there to be none within reach.
 
 ## Profiles
 
-The Pi is Linux and I develop on Windows and macOS, so anything that differs between
-the two is derived from one profile rather than hardcoded. `HOME_PLATFORM_PROFILE`
-selects it, and `home_platform.profile` is the only place that reads it.
+The Pi is Linux and I develop on macOS and Linux, so anything that differs between the
+deployed system and a development machine is derived from one profile rather than
+hardcoded. `HOME_PLATFORM_PROFILE` selects it, and `home_platform.profile` is the only
+place that reads it.
+
+A state or config path is written in `home_platform.profile` and nowhere else; every
+other module gets it from `layout(profile)`. A path that is the operating system's own
+interface — a thermal zone under `/sys`, `/proc/device-tree/model`, the journal under
+`/run/log/journal`, a timer stamp under `/var/lib/systemd` — is not a place we choose,
+so it is written where it is read, behind a capability (see *Capabilities* below).
 
 | | `development` | `production` |
 |---|---|---|

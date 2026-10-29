@@ -586,8 +586,9 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
-`-r--r----- root root`. Re-installed on 2026-10-27 under #460, `28edea39` off the host; #498
-and #545 made it `sha256 3b4aacd0`. Re-install before the promotion carrying it; record the host's hash.
+`-r--r----- root root`, `sha256 3b4aacd0`: re-installed on 2026-10-29 under #601, for the
+promotion of `fe85555` that carried #498 and #545. `sudo -n -l` lists `groupadd`, six `useradd`,
+six `usermod` and both `pi-wifi.service` entries.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -747,7 +748,10 @@ re-install, the polkit measurement ADR 0010 D4 was accepted on, and the vendor f
 
 ## One user and one state directory per unit
 
-- [ ] **Move each unit's state, once, in the promotion carrying #498.** → `docs/pi-history/unit-users.md`.
+- [x] **Moved on 2026-10-29, in the promotion of `fe85555`.** Six unit users exist, each
+      writes only its own `/var/lib/<unit>`, and polkit's grant is `platform-ui`'s.
+      → `docs/pi-history/unit-users.md` for how; `docs/pi-history/raspberry-pi-host.md`,
+      *The promotion of `fe85555`, 2026-10-29*, for the run.
 
 ## Retired from the Pi
 

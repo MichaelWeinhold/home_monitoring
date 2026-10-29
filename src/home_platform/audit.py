@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final
 
 from home_platform.profile import Profile, layout
+from home_platform.registry import UI_UNIT
 
 FILENAME: Final = "platform-audit.db"
 NOBODY: Final = "none"
@@ -61,7 +62,7 @@ class Record:
 
 
 def path(profile: Profile) -> Path:
-    return layout(profile).state / FILENAME
+    return layout(profile).state(UI_UNIT) / FILENAME
 
 
 def stamp() -> str:

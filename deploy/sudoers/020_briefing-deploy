@@ -1,16 +1,31 @@
-Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-home \
-    --shell /usr/sbin/nologin briefing
-Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp briefing /srv/home_monitoring, \
+Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform briefing, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-ui, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-notifier, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-sentinel, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-metrics, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-updates, \
+    /usr/sbin/usermod --append --groups home-platform briefing, \
+    /usr/sbin/usermod --append --groups home-platform platform-ui, \
+    /usr/sbin/usermod --append --groups home-platform platform-notifier, \
+    /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
+    /usr/sbin/usermod --append --groups home-platform platform-metrics, \
+    /usr/sbin/usermod --append --groups home-platform platform-updates
+Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
     /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
     /usr/bin/chmod 640 /srv/home_monitoring/.env, \
-    /usr/bin/chgrp briefing /srv/home_monitoring/config.toml, \
+    /usr/bin/chgrp home-platform /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
-Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o briefing -g briefing -m 750 \
-    /var/lib/briefing-agent, \
-    /usr/bin/install -d -o root -g systemd-journal -m 2750 \
+Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o root -g systemd-journal -m 2750 \
     /var/lib/home-platform-journal
-Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g briefing -m 750 \
+Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g home-platform -m 750 \
     /opt/uv /opt/uv/python
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
@@ -33,6 +48,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
     /etc/systemd/system/pi-sleep.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-wifi.service \
+    /etc/systemd/system/pi-wifi.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/pi-wifi.timer \
+    /etc/systemd/system/pi-wifi.timer, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
     /etc/systemd/system/platform-updates.service, \
@@ -82,6 +103,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start pi-sleep.timer, \
     /usr/bin/systemctl stop pi-sleep.timer, \
     /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl enable pi-wifi.timer, \
+    /usr/bin/systemctl reenable pi-wifi.timer, \
+    /usr/bin/systemctl disable pi-wifi.timer, \
+    /usr/bin/systemctl start pi-wifi.timer, \
+    /usr/bin/systemctl stop pi-wifi.timer, \
+    /usr/bin/systemctl restart pi-wifi.timer, \
     /usr/bin/systemctl enable platform-updates.timer, \
     /usr/bin/systemctl reenable platform-updates.timer, \
     /usr/bin/systemctl disable platform-updates.timer, \
@@ -109,3 +136,8 @@ Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
     BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
+michi ALL=(platform-ui) NOPASSWD: BRIEFING_PROBE
+michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE
+michi ALL=(platform-sentinel) NOPASSWD: BRIEFING_PROBE
+michi ALL=(platform-metrics) NOPASSWD: BRIEFING_PROBE
+michi ALL=(platform-updates) NOPASSWD: BRIEFING_PROBE

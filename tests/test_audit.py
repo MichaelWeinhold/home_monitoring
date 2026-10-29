@@ -5,6 +5,7 @@ import pytest
 
 from home_platform.audit import FILENAME, NOBODY, Audit, Result, path
 from home_platform.profile import Profile, layout
+from home_platform.registry import UI_UNIT
 
 
 def audit(tmp_path: Path) -> Audit:
@@ -80,4 +81,4 @@ def test_a_request_gets_one_outcome_and_never_a_second(tmp_path: Path) -> None:
 
 
 def test_the_audit_lives_in_the_profile_s_state_directory() -> None:
-    assert path(Profile.PRODUCTION) == layout(Profile.PRODUCTION).state / FILENAME
+    assert path(Profile.PRODUCTION) == layout(Profile.PRODUCTION).state(UI_UNIT) / FILENAME

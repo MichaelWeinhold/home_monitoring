@@ -10,6 +10,7 @@ from home_platform.bus.contracts import Notification, Severity, telegram_notific
 from home_platform.bus.port import Bus
 from home_platform.bus.topics import BusError
 from home_platform.host import EXHAUSTED
+from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.metrics.store import DAY, Store, Trend
 from home_platform.notify.rules import Rule, loaded
@@ -91,7 +92,7 @@ class Alarm:
             return current
         await self.bus.publish(telegram_notification(), notification(current))
         self.store.mark(current.trend.at)
-        log.warning("the card is filling", forecast=str(current))
+        log.warning(Marker.CARD_FILLING, forecast=str(current))
         return current
 
     async def run(self, stop: asyncio.Event) -> None:

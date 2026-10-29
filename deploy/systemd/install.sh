@@ -8,6 +8,8 @@ SENTINEL_UNIT="platform-sentinel.service"
 METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
 SLEEP_TIMER="pi-sleep.timer"
+WIFI_UNIT="pi-wifi.service"
+WIFI_TIMER="pi-wifi.timer"
 UPDATES_UNIT="platform-updates.service"
 UPDATES_TIMER="platform-updates.timer"
 ARCHIVE_UNIT="journal-archive.service"
@@ -17,7 +19,15 @@ POLKIT_DIR="/etc/polkit-1/rules.d"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
+UI_USER="platform-ui"
+NOTIFIER_USER="platform-notifier"
+SENTINEL_USER="platform-sentinel"
+METRICS_USER="platform-metrics"
+UPDATES_USER="platform-updates"
+UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER")
+CHECKOUT_GROUP="home-platform"
 STATE_DIR="/var/lib/briefing-agent"
+MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
 JOURNAL_DIR="/var/lib/home-platform-journal"
 JOURNAL_GROUP="systemd-journal"
 ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
@@ -26,6 +36,7 @@ NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT="$ROOT/.venv/bin/platform-sentinel"
 METRICS_ENTRY_POINT="$ROOT/.venv/bin/platform-metrics"
 SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
+WIFI_ENTRY_POINT="$ROOT/.venv/bin/pi-wifi"
 UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
 ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
@@ -36,6 +47,8 @@ STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
 STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
 STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
+STAGED_WIFI_UNIT="$STAGE_DIR/$WIFI_UNIT"
+STAGED_WIFI_TIMER="$STAGE_DIR/$WIFI_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
 STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
@@ -48,6 +61,8 @@ STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
 BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
 CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
+SPLIT='docs/MANUAL_STEPS.md, "One user and one state directory per unit"'
+LINK='docs/MANUAL_STEPS.md, "The link this host is on"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -59,7 +74,7 @@ note() {
 }
 
 stage() {
-    sed -e "s|__ROOT__|$ROOT|g" -e "s|__STATE_DIR__|$STATE_DIR|g" -e "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" "$HERE/$1" >"$2"
+    sed -e "s|__ROOT__|$ROOT|g" -e "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" "$HERE/$1" >"$2"
     if grep -qE '__[A-Z_]+__' "$2"; then
         rm -f "$2"
         fail "$1 still holds a placeholder this script does not substitute"
@@ -68,6 +83,16 @@ stage() {
 
 as_service() {
     sudo -n -u "$SERVICE_USER" "$@"
+}
+
+as_user() {
+    local user="$1"
+    shift
+    sudo -n -u "$user" "$@"
+}
+
+is_member() {
+    id -nG "$1" | tr ' ' '\n' | grep -qxF "$CHECKOUT_GROUP"
 }
 
 is_login_home() {
@@ -100,23 +125,42 @@ fi
 
 OWNER="$(stat -c %U "$ROOT")"
 
-if ! id "$SERVICE_USER" >/dev/null 2>&1; then
-    note "creating the service account $SERVICE_USER"
-    sudo -n useradd --system --user-group --no-create-home --shell "$NOLOGIN" "$SERVICE_USER" \
-        || fail "could not create the service account $SERVICE_USER. See $ALLOWLIST"
+if ! getent group "$CHECKOUT_GROUP" >/dev/null; then
+    note "creating the group $CHECKOUT_GROUP, which may read the checkout and nothing else"
+    sudo -n groupadd --system "$CHECKOUT_GROUP" \
+        || fail "could not create the group $CHECKOUT_GROUP. See $ALLOWLIST"
 fi
 
-as_service true || fail "cannot run a command as $SERVICE_USER, so nothing below can be
-proven about the account the unit runs as. sudo asks for a password unless true and test
-as $SERVICE_USER are allowed. See $STEPS and $ALLOWLIST"
+for user in "${UNIT_USERS[@]}"; do
+    if ! id "$user" >/dev/null 2>&1; then
+        note "creating the service account $user"
+        sudo -n useradd --system --user-group --no-create-home --shell "$NOLOGIN" --groups "$CHECKOUT_GROUP" "$user" \
+            || fail "could not create the service account $user. See $ALLOWLIST"
+    elif ! is_member "$user"; then
+        note "adding $user to $CHECKOUT_GROUP, which is how it now reaches the checkout"
+        sudo -n usermod --append --groups "$CHECKOUT_GROUP" "$user" \
+            || fail "could not add $user to $CHECKOUT_GROUP. See $ALLOWLIST"
+    fi
+    as_user "$user" true || fail "cannot run a command as $user, so nothing below can be
+proven about the account its unit runs as. sudo asks for a password unless true and test
+as $user are allowed. See $STEPS and $ALLOWLIST"
+done
+
+for name in $MOVED_STATE; do
+    if as_service test -e "$STATE_DIR/$name"; then
+        fail "$STATE_DIR/$name is still in the agent's directory, and the unit that writes it
+now runs as its own user with its own StateDirectory=. Started like this it would begin again
+from nothing. Move the files once by hand, then run this script again. See $SPLIT"
+    fi
+done
 
 if is_login_home "$ROOT"; then
     fail "$ROOT is a login user's home directory. This script will not widen one — move
 the deployment checkout somewhere the service account may be let into. See $STEPS"
 fi
 
-note "setting $ROOT to group $SERVICE_USER, mode 750 — owner stays $OWNER"
-sudo -n chgrp "$SERVICE_USER" "$ROOT" \
+note "setting $ROOT to group $CHECKOUT_GROUP, mode 750 — owner stays $OWNER"
+sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT" \
     || fail "could not set the group of $ROOT. See $ALLOWLIST"
 sudo -n chmod 750 "$ROOT" \
     || fail "could not set the mode of $ROOT. See $ALLOWLIST"
@@ -132,22 +176,23 @@ the workaround, not the fix. Move the checkout instead. See $STEPS"
 fi
 
 if ! as_service test -r "$ROOT/config.toml"; then
-    note "letting $SERVICE_USER read $ROOT/config.toml"
-    sudo -n chgrp "$SERVICE_USER" "$ROOT/config.toml" \
+    note "letting $CHECKOUT_GROUP read $ROOT/config.toml"
+    sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT/config.toml" \
         || fail "could not set the group of $ROOT/config.toml. See $ALLOWLIST"
     sudo -n chmod g+r "$ROOT/config.toml" \
         || fail "could not set the mode of $ROOT/config.toml. See $ALLOWLIST"
 fi
 
-as_service test -x "$ROOT" \
-    || fail "$SERVICE_USER still cannot traverse $ROOT after repairing it, so the unit would
-be enabled and never start. See $STEPS"
+for user in "${UNIT_USERS[@]}"; do
+    as_user "$user" test -x "$ROOT" \
+        || fail "$user still cannot traverse $ROOT after repairing it, so its unit would be
+enabled and never start. See $STEPS"
+    as_user "$user" test -r "$ROOT/config.toml" \
+        || fail "$user still cannot read $ROOT/config.toml after repairing it. Existence is not
+enough — the owner and the mode have to let $CHECKOUT_GROUP in. See $STEPS"
+done
 
-as_service test -r "$ROOT/config.toml" \
-    || fail "$SERVICE_USER still cannot read $ROOT/config.toml after repairing it. Existence is
-not enough — the owner and the mode have to let $SERVICE_USER in. See $STEPS"
-
-sudo -n install -d -o "$OWNER" -g "$SERVICE_USER" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
+sudo -n install -d -o "$OWNER" -g "$CHECKOUT_GROUP" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
     || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
 live so that it is not inside a home directory. The allowlist pins it argument for
 argument. See $ALLOWLIST"
@@ -160,19 +205,19 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
 fi
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
-    "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
+    "$WIFI_UNIT" "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
     grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_UNIT" "$UPDATES_TIMER"; do
+    "$WIFI_UNIT" "$WIFI_TIMER" "$UPDATES_UNIT" "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
 for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_TIMER" \
-    "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+    "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
@@ -198,8 +243,22 @@ fi
 grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
     || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
-grep -qx "User=$SERVICE_USER" "$HERE/$UPDATES_UNIT" \
-    || fail "$UPDATES_UNIT does not run as $SERVICE_USER. Every reading it takes is readable
+if grep -q "^\[Install\]" "$HERE/$WIFI_UNIT"; then
+    fail "$WIFI_UNIT carries an [Install] section, but $WIFI_TIMER is the only thing that
+may trigger it."
+fi
+
+if grep -q "^User=" "$HERE/$WIFI_UNIT"; then
+    fail "$WIFI_UNIT names a User=, but activating a NetworkManager connection is root, and
+no polkit grant hands it to a service account."
+fi
+
+grep -qx "Unit=$WIFI_UNIT" "$HERE/$WIFI_TIMER" \
+    || fail "$WIFI_TIMER does not name $WIFI_UNIT, so a Wi-Fi NetworkManager gave up on would
+stay down until somebody power-cycles the board"
+
+grep -qx "User=$UPDATES_USER" "$HERE/$UPDATES_UNIT" \
+    || fail "$UPDATES_UNIT does not run as $UPDATES_USER. Every reading it takes is readable
 by that account — the apt lists, /var/log/apt/history.log, the timer stamp and the device
 tree the bootloader timestamps come from — so ADR 0013 D1 gives it no root to hold."
 
@@ -230,6 +289,9 @@ $METRICS_ENTRY_POINT"
 grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
 
+grep -q "^ExecStart=__ROOT__/.venv/bin/pi-wifi " "$HERE/$WIFI_UNIT" \
+    || fail "$WIFI_UNIT does not start the entry point this script builds at $WIFI_ENTRY_POINT"
+
 grep -q "^ExecStart=__ROOT__/.venv/bin/platform-updates " "$HERE/$UPDATES_UNIT" \
     || fail "$UPDATES_UNIT does not start the entry point this script builds at
 $UPDATES_ENTRY_POINT"
@@ -245,12 +307,12 @@ printf '%s\n' "$AGENT_CONFIG"
 STATE_PATH="$(printf '%s\n' "$AGENT_CONFIG" | sed -n 's|^state  *\(.*\) (schema .*$|\1|p')"
 [ -n "$STATE_PATH" ] \
     || fail "check-config printed no state path, so this script cannot tell whether the
-state database is a path $UNIT is allowed to write. Its ReadWritePaths= covers $STATE_DIR
-and nothing else, because ProtectSystem=strict makes the rest of /var read-only."
+state database is a path $UNIT is allowed to write. Its StateDirectory= is $STATE_DIR and
+nothing else, because ProtectSystem=strict makes the rest of /var read-only."
 case "$STATE_PATH" in
     "$STATE_DIR"/*) ;;
     *) fail "the production state database is $STATE_PATH, which is outside $STATE_DIR.
-$UNIT sets ProtectSystem=strict and ReadWritePaths=$STATE_DIR, so the agent would start and
+$UNIT sets ProtectSystem=strict and StateDirectory=${STATE_DIR##*/}, so the agent would start and
 then fail to open its own state. Either drop [general] state_db from $ROOT/config.toml and
 let the profile layout choose the path, or point it inside $STATE_DIR." ;;
 esac
@@ -264,6 +326,9 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
 per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-wifi \
+    check-config || fail "the Wi-Fi recovery found nothing to recover. It needs a wifi device
+and a NetworkManager connection on it that autoconnects. See $LINK"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen journal-archive \
     check-config || fail "journal-archive could not report its archive at $JOURNAL_DIR"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-updates \
@@ -278,24 +343,24 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m 
 /etc/credstore, which this script cannot read. The restart of each unit below is what proves it
 was supplied: a unit missing a required credential exits before it reports ready. See $BROKER"
 
-for entry in "$ENTRY_POINT" "$UI_ENTRY_POINT" "$NOTIFIER_ENTRY_POINT" "$SENTINEL_ENTRY_POINT" "$METRICS_ENTRY_POINT" "$UPDATES_ENTRY_POINT"; do
-    as_service test -x "$entry" \
-        || fail "$SERVICE_USER cannot execute $entry, which is what ExecStart names.
-uv sync built it as $OWNER, and $SERVICE_USER has to be able to run it. See $STEPS"
-done
-
 INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
     || fail "$VENV_PYTHON does not resolve to an interpreter after uv sync"
-as_service test -x "$INTERPRETER" \
-    || fail "$SERVICE_USER cannot execute $INTERPRETER, which is the interpreter
-$ENTRY_POINT names in its shebang. The console script being executable is not enough: exec
-fails with 203/EXEC and systemd reports it as the unit, not as the interpreter. uv keeps a
-managed interpreter under \$HOME unless UV_PYTHON_INSTALL_DIR says otherwise, which this
-script sets to $PYTHON_DIR. See $STEPS"
 
-sudo -n install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR" \
-    || fail "sudo refused install -d for $STATE_DIR, which the allowlist pins argument for
-argument. See $ALLOWLIST"
+for pair in "$SERVICE_USER:$ENTRY_POINT" "$UI_USER:$UI_ENTRY_POINT" \
+    "$NOTIFIER_USER:$NOTIFIER_ENTRY_POINT" "$SENTINEL_USER:$SENTINEL_ENTRY_POINT" \
+    "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT"; do
+    user="${pair%%:*}"
+    entry="${pair#*:}"
+    as_user "$user" test -x "$entry" \
+        || fail "$user cannot execute $entry, which is what its unit's ExecStart names.
+uv sync built it as $OWNER, and $user has to be able to run it. See $STEPS"
+    as_user "$user" test -x "$INTERPRETER" \
+        || fail "$user cannot execute $INTERPRETER, which is the interpreter $entry names in
+its shebang. The console script being executable is not enough: exec fails with 203/EXEC and
+systemd reports it as the unit, not as the interpreter. uv keeps a managed interpreter under
+\$HOME unless UV_PYTHON_INSTALL_DIR says otherwise, which this script sets to $PYTHON_DIR.
+See $STEPS"
+done
 
 sudo -n install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR" \
     || fail "sudo refused install -d for $JOURNAL_DIR, which the allowlist pins argument for
@@ -311,6 +376,8 @@ stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
 stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
 stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
+stage "$WIFI_UNIT" "$STAGED_WIFI_UNIT"
+stage "$WIFI_TIMER" "$STAGED_WIFI_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
 stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
@@ -338,6 +405,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system
     || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
     || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_WIFI_UNIT" "/etc/systemd/system/$WIFI_UNIT" \
+    || fail "sudo refused the install of $STAGED_WIFI_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_WIFI_TIMER" "/etc/systemd/system/$WIFI_TIMER" \
+    || fail "sudo refused the install of $STAGED_WIFI_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_UNIT" "/etc/systemd/system/$UPDATES_UNIT" \
     || fail "sudo refused the install of $STAGED_UPDATES_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_TIMER" "/etc/systemd/system/$UPDATES_TIMER" \
@@ -346,10 +417,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/syst
     || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
-that lets $SERVICE_USER start, stop and restart its own units, and nothing else; polkit reads it
+that lets $UI_USER start, stop and restart the units the dashboard controls, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -371,6 +442,9 @@ sudo -n systemctl reenable "$SLEEP_TIMER" \
     || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
 $SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
 because starting it by hand is a halt. See $ALLOWLIST"
+sudo -n systemctl reenable "$WIFI_TIMER" \
+    || fail "sudo refused systemctl reenable $WIFI_TIMER. The timer is what gets enabled —
+$WIFI_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
 sudo -n systemctl reenable "$UPDATES_TIMER" \
     || fail "sudo refused systemctl reenable $UPDATES_TIMER. The timer is what gets enabled —
 $UPDATES_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
@@ -392,6 +466,8 @@ sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
 sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
 sudo -n systemctl start "$SLEEP_TIMER" \
     || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
+sudo -n systemctl start "$WIFI_TIMER" \
+    || fail "sudo refused systemctl start $WIFI_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$UPDATES_TIMER" \
     || fail "sudo refused systemctl start $UPDATES_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$ARCHIVE_UNIT" \
@@ -399,11 +475,11 @@ sudo -n systemctl start "$ARCHIVE_UNIT" \
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 
 for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
-    "$SLEEP_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+    "$SLEEP_TIMER" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $WIFI_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"

@@ -32,7 +32,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
-ReadWritePaths=__STATE_DIR__
+ReadWritePaths=
+StateDirectory=briefing-agent
+StateDirectoryMode=0750
 
 [Install]
 WantedBy=home-monitoring.target

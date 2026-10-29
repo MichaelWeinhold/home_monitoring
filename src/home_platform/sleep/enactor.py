@@ -9,6 +9,7 @@ from typing import Final, Protocol
 from home_platform.boots.recorder import halting, recorded
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.clock import ask, synchronised
+from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import ScheduleError, loaded, send_at
@@ -87,7 +88,7 @@ class Enactor:
             return self._stay(Decision.PROTECTED)
         if not self._arm(wakes):
             return self._stay(Decision.UNARMED)
-        log.warning("halting until the window ends", wakes=wakes.isoformat(timespec="minutes"))
+        log.warning(Marker.HALTING, wakes=wakes.isoformat(timespec="minutes"))
         self.host.intend(wakes)
         self.host.halt()
         return Decision.SLEEPING

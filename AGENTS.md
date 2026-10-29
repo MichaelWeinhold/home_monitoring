@@ -11,7 +11,7 @@ second place gets a pointer. How it is worded → `.claude/rules/instruction-fil
 | It is… | It goes in |
 |---|---|
 | an invariant, a command, or anything that constrains a change | this file |
-| rationale, narrative, or anything explaining *why* | `README.md` |
+| rationale, narrative, or anything explaining *why* | `README.md`, or one beside the tracked `deploy/` file it explains |
 | a decision, what was rejected, and what would reopen it | `docs/adr/` |
 | a multi-step procedure | `.claude/skills/<name>/SKILL.md` |
 | true only inside one directory | `.claude/rules/<name>.md`, with `paths:` |
@@ -145,9 +145,6 @@ recipients computed from the thread, no send without a tap in Telegram.
 ## Code style
 
 - **Write raw code.** No inline comments, no docstrings, no block comments.
-- **Use the most idiomatic solution for the language.**
-- **Keep it DRY and SOLID**, with standard security and error handling.
-- **Write minimal boilerplate.**
 - **Type strictly, with no half measures.** `mypy` runs `strict` and
   `warn_unreachable`.
 - **Never write `Any` in our own code** — ruff's `ANN401` makes it an error, and

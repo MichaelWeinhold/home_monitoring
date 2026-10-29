@@ -10,6 +10,7 @@ from structlog.testing import capture_logs
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, JournalError, Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import RULES as SWITCHES
@@ -246,15 +247,24 @@ def test_the_form_is_writable_with_an_identity(tmp_path: Path) -> None:
     assert '<button type="submit">Save</button>' in form
 
 
-def test_a_field_this_page_does_not_take_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("field", "value", "complaint"),
+    [
+        pytest.param("silence", "1", "silence", id="a field this page does not take"),
+        pytest.param("rule", "every_poll", "allowed", id="a rule this page does not have"),
+    ],
+)
+def test_a_form_this_page_does_not_accept_is_refused(
+    tmp_path: Path, field: str, value: str, complaint: str
+) -> None:
     settings = place(tmp_path)
 
     response = client(settings).post(
-        "/config/notifications", data={"level": "error", "silence": "1"}, headers=ME
+        "/config/notifications", data={"level": "error", field: value}, headers=ME
     )
 
     assert response.status_code == 422
-    assert "silence" in response.text
+    assert complaint in response.text
     assert not settings.state.exists()
 
 
@@ -268,18 +278,6 @@ def test_a_level_outside_the_syslog_scale_is_refused_without_echoing_it(tmp_path
     assert response.status_code == 422
     assert "not a syslog level" in response.text
     assert NOT_A_LEVEL not in response.text
-    assert not settings.state.exists()
-
-
-def test_a_rule_this_page_does_not_have_is_refused(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    response = client(settings).post(
-        "/config/notifications", data={"level": "error", "rule": "every_poll"}, headers=ME
-    )
-
-    assert response.status_code == 422
-    assert "allowed" in response.text
     assert not settings.state.exists()
 
 
@@ -352,3 +350,48 @@ def test_a_refused_power_form_leaves_the_notification_section_saved(tmp_path: Pa
     assert 'class="rail"' in response.text
     form = notify_form(opened.get("/config/notifications").text)
     assert '<option value="error" selected>' in form
+
+
+def test_a_saved_notification_rule_is_logged_with_the_login_and_the_value(
+    tmp_path: Path,
+) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME
+        )
+
+    assert [log for log in logs if log["event"] == Marker.NOTIFICATION_RULES_SAVED] == [
+        {
+            "event": Marker.NOTIFICATION_RULES_SAVED,
+            "log_level": "info",
+            "login": ME[HEADER],
+            "rules": {"level": "error", "allowed": ["log_level"]},
+        }
+    ]
+
+
+def test_a_saved_sleep_schedule_is_logged_with_the_login_and_the_value(tmp_path: Path) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/power",
+            data={"enabled": "on", "day": "friday", "start": "23:00", "end": "06:30"},
+            headers=ME,
+        )
+
+    assert [log for log in logs if log["event"] == Marker.SLEEP_SCHEDULE_SAVED] == [
+        {
+            "event": Marker.SLEEP_SCHEDULE_SAVED,
+            "log_level": "info",
+            "login": ME[HEADER],
+            "schedule": {"sleep": {"days": ["friday"], "start": "23:00:00", "end": "06:30:00"}},
+        }
+    ]
+
+
+def test_a_refused_form_logs_no_save(tmp_path: Path) -> None:
+    with capture_logs() as logs:
+        client(place(tmp_path)).post(
+            "/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME
+        )
+
+    assert all(log["event"] != Marker.NOTIFICATION_RULES_SAVED for log in logs)

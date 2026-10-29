@@ -99,11 +99,20 @@ def test_a_payload_for_another_quantity_is_refused_on_receive() -> None:
 @pytest.mark.parametrize(
     "raw",
     [
-        b'{"kind": "temperature", "value": 21.4, "unit": "celsius"}',
-        b'{"kind": "temperature", "value": 21.4, "room": "kitchen"}',
+        pytest.param(
+            b'{"kind": "temperature", "value": 21.4, "unit": "celsius"}',
+            id="a field a node invented",
+        ),
+        pytest.param(
+            b'{"kind": "temperature", "value": 21.4, "room": "kitchen"}',
+            id="a field a node invented, in the topic's place",
+        ),
+        pytest.param(b'{"kind": "temperature", "value": NaN}', id="a failed read as NaN"),
+        pytest.param(b'{"kind": "temperature", "value": Infinity}', id="a failed read as +inf"),
+        pytest.param(b'{"kind": "temperature", "value": -Infinity}', id="a failed read as -inf"),
     ],
 )
-def test_a_field_a_node_invented_is_refused(raw: bytes) -> None:
+def test_a_reading_a_node_invented_or_failed_is_refused(raw: bytes) -> None:
     with pytest.raises(BusError, match="not a valid Temperature"):
         decode(contracts.Temperature, raw)
 
@@ -111,19 +120,6 @@ def test_a_field_a_node_invented_is_refused(raw: bytes) -> None:
 def test_a_reading_with_no_kind_is_refused() -> None:
     with pytest.raises(BusError, match="kind: Field required"):
         decode(contracts.Temperature, b'{"value": 21.4}')
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        b'{"kind": "temperature", "value": NaN}',
-        b'{"kind": "temperature", "value": Infinity}',
-        b'{"kind": "temperature", "value": -Infinity}',
-    ],
-)
-def test_a_sensor_that_failed_its_read_is_refused(raw: bytes) -> None:
-    with pytest.raises(BusError, match="not a valid Temperature"):
-        decode(contracts.Temperature, raw)
 
 
 @pytest.mark.parametrize(

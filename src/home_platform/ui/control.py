@@ -7,6 +7,7 @@ from home_platform.audit import NOBODY, Audit, Result
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.registry import BY_NAME, Unit
 from home_platform.systemd import UnitError
@@ -60,7 +61,9 @@ class Controller:
         entry = self.audit.request(login, unit.name, verb)
         if login is None or not same_site or verb not in unit.verbs:
             self.audit.outcome(entry, Result.REFUSED, None, "")
-            log.warning("unit control refused", login=login or NOBODY, unit=unit.name, verb=verb)
+            log.warning(
+                Marker.UNIT_CONTROL_REFUSED, login=login or NOBODY, unit=unit.name, verb=verb
+            )
             await self.announce(login, unit, verb, Result.REFUSED, UNKNOWN)
             return Result.REFUSED
         try:
@@ -72,7 +75,7 @@ class Controller:
         result = Result.DONE if status == 0 else Result.FAILED
         self.audit.outcome(entry, result, status, state)
         log.info(
-            "unit control",
+            Marker.UNIT_CONTROL,
             login=login,
             unit=unit.name,
             verb=verb,

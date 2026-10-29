@@ -12,6 +12,7 @@
   --hue-5: #4338ca;
   --hue-6: #0e7490;
   --hue-7: #6d4c41;
+  --hue-8: #a14a00;
   --touch: 2.75rem;
   --control: 36px;
   --control-text: 14px;
@@ -32,6 +33,7 @@
     --hue-5: #a5b4fc;
     --hue-6: #5fd0e8;
     --hue-7: #d7ae9b;
+    --hue-8: #ffb870;
   }
 }
 
@@ -47,6 +49,7 @@
 [data-hue="5"] { --hue: var(--hue-5); }
 [data-hue="6"] { --hue: var(--hue-6); }
 [data-hue="7"] { --hue: var(--hue-7); }
+[data-hue="8"] { --hue: var(--hue-8); }
 
 body > header.bar {
   position: sticky;
@@ -421,6 +424,31 @@ main h1 {
   color: var(--pico-muted-color);
 }
 
+.readings {
+  margin-bottom: 1rem;
+}
+
+.readings h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.readings dl {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.85em;
+}
+
+.readings dt {
+  color: var(--pico-muted-color);
+}
+
+.readings dd {
+  margin: 0;
+}
+
 .units {
   margin-top: 1.5rem;
 }
@@ -450,6 +478,25 @@ main h1 {
 
 .units tr[data-attention] > td:last-child {
   font-weight: 600;
+}
+
+.units th[scope="row"] {
+  vertical-align: top;
+}
+
+.units .credentials {
+  margin: 0.25rem 0 0;
+  font-weight: normal;
+}
+
+.units .credentials summary {
+  font-size: 0.85em;
+  color: var(--pico-muted-color);
+}
+
+.units .credentials table {
+  margin-top: 0.25rem;
+  font-size: 0.85em;
 }
 
 .units .control form {
@@ -529,6 +576,7 @@ body.fill > main {
 
 .row time {
   color: var(--pico-muted-color);
+  cursor: pointer;
 }
 
 .row .unit {
@@ -565,6 +613,36 @@ body.fill > main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--alarm, inherit);
+}
+
+.row[data-kind] {
+  --marker: var(--pico-muted-color);
+  box-shadow: inset 3px 0 var(--marker);
+}
+
+.row[data-kind="action"] {
+  --marker: var(--hue-5);
+}
+
+.row[data-kind="alert"] {
+  --marker: var(--state-degraded);
+}
+
+.row[data-kind="power"] {
+  --marker: var(--hue-8);
+}
+
+.row[data-kind]:not([data-kind="lifecycle"]) .message {
+  font-weight: 600;
+}
+
+.row[data-boot-start] {
+  border-top: 2px solid var(--pico-primary);
+}
+
+[data-order="newest"] > .row[data-boot-start] {
+  border-top: none;
+  border-bottom: 2px solid var(--pico-primary);
 }
 
 .row[data-priority="0"],

@@ -31,6 +31,7 @@ from home_platform.bus.contracts import Notification, ServiceState, SystemStatus
 from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.host import Usage
+from home_platform.journal.markers import Kind
 from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
 from home_platform.metrics.store import INTERVAL, Readings, Sample, Store
@@ -54,7 +55,7 @@ from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
 from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, SEARCH, Filter, Include
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Order
 from home_platform.ui.monitor import Monitor, Sources
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
@@ -75,19 +76,33 @@ def status(
     return SystemStatus(service=service, state=state, detail=detail, at=AT)
 
 
-def make_cursor(index: int) -> str:
-    boot = "4bfd46c972254952940e0caecfefcba2"
+BOOT = "4bfd46c972254952940e0caecfefcba2"
+NEXT_BOOT = "9c1e0d4f6a7b48c2b3d5e6f708192a3b"
+
+
+def make_cursor(index: int, boot: str = BOOT) -> str:
     return f"s=a468490dd4e24a368a4e1319b6c4fa25;i={index:x};b={boot};m=1;t=2;x=3"
 
 
-def log_entry(index: int, message: str = "", priority: Priority = Priority.INFO) -> Entry:
+def log_entry(
+    index: int,
+    message: str = "",
+    priority: Priority = Priority.INFO,
+    boot: str = BOOT,
+    kind: Kind | None = None,
+) -> Entry:
     return Entry(
-        cursor=make_cursor(index),
+        cursor=make_cursor(index, boot),
         at=AT,
         unit="platform-ui.service",
         priority=priority,
         message=message or f"message {index}",
+        kind=kind,
     )
+
+
+def boot_starts(text: str) -> list[str]:
+    return re.findall(r'data-cursor="([^"]+)"[^>]*data-boot-start', text)
 
 
 class FakeJournal:
@@ -635,6 +650,80 @@ def test_a_record_carries_its_priority_for_the_stylesheet() -> None:
     assert 'data-priority="3"' in client(journal=journal).get("/logs").text
 
 
+def test_a_marker_row_carries_its_kind_and_a_plain_row_none() -> None:
+    journal = FakeJournal(newest=[log_entry(1, kind=Kind.ACTION), log_entry(2)])
+
+    text = client(journal=journal).get("/logs").text
+
+    assert text.count("data-kind=") == 1
+    assert f'data-cursor="{make_cursor(1)}" data-priority="6" data-kind="action">' in text
+
+
+def test_a_fresh_page_marks_the_first_row_of_the_second_boot() -> None:
+    journal = FakeJournal(
+        newest=[
+            log_entry(1),
+            log_entry(2),
+            log_entry(3, boot=NEXT_BOOT),
+            log_entry(4, boot=NEXT_BOOT),
+        ]
+    )
+
+    text = client(journal=journal).get("/logs").text
+
+    assert boot_starts(text) == [make_cursor(3, NEXT_BOOT)]
+
+
+def test_a_full_read_compares_its_first_row_with_the_record_read_past_it() -> None:
+    read = [log_entry(0), *(log_entry(index, boot=NEXT_BOOT) for index in range(1, PAGE + 1))]
+
+    fresh = client(journal=FakeJournal(newest=read)).get("/logs").text
+    older = (
+        client(journal=FakeJournal(older=read))
+        .get("/logs/older", params={"before": make_cursor(900, NEXT_BOOT)})
+        .text
+    )
+
+    for text in (fresh, older):
+        assert f'data-cursor="{make_cursor(0)}"' not in text
+        assert boot_starts(text) == [make_cursor(1, NEXT_BOOT)]
+        assert '<small class="log-start" hidden>' in text
+
+
+def test_an_older_page_marks_its_seam_in_newest_first_order_too() -> None:
+    read = [log_entry(1), log_entry(2, boot=NEXT_BOOT), log_entry(3, boot=NEXT_BOOT)]
+    journal = FakeJournal(older=read)
+
+    text = (
+        client(journal=journal)
+        .get("/logs/older", params={"before": make_cursor(4, NEXT_BOOT), "order": "newest"})
+        .text
+    )
+
+    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT)]
+    assert text.index("message 3") < text.index("message 2") < text.index("message 1")
+
+
+def test_a_short_page_leaves_its_first_row_unmarked() -> None:
+    journal = FakeJournal(newest=[log_entry(1, boot=NEXT_BOOT)])
+
+    assert boot_starts(client(journal=journal).get("/logs").text) == []
+
+
+def test_the_stream_marks_a_seam_against_its_resume_point_and_each_previous_batch() -> None:
+    journal = FakeJournal(
+        batches=[
+            [log_entry(2, boot=NEXT_BOOT), log_entry(3, boot=NEXT_BOOT)],
+            [log_entry(4, boot=NEXT_BOOT)],
+            [log_entry(5)],
+        ]
+    )
+
+    text = client(journal=journal).get("/logs/stream", params={"after": make_cursor(1)}).text
+
+    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT), make_cursor(5)]
+
+
 def test_the_dashboard_carries_no_log() -> None:
     text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/").text
 
@@ -676,7 +765,7 @@ def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:
     assert bar.index('class="burger"') < bar.index('class="brand"')
     assert 'aria-controls="drawer"' in bar
     assert "drawer.js" in text
-    assert "<details" not in text
+    assert "<details" not in bar
 
 
 def test_the_log_page_fills_the_window_and_scrolls_inside_its_box() -> None:
@@ -797,6 +886,41 @@ def test_the_filter_reaches_the_journal_on_every_route() -> None:
     assert journal.filters == [expected, expected, expected]
     assert journal.afters == [make_cursor(1)]
     assert journal.befores == [make_cursor(1)]
+
+
+@pytest.mark.parametrize("order", [Order.OLDEST, Order.NEWEST])
+def test_the_time_of_a_row_redirects_to_every_unit_around_it(order: Order) -> None:
+    params = {"at": AT.isoformat()} | ({"order": order.value} if order is Order.NEWEST else {})
+
+    response = client().get("/logs/around", params=params, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/logs?{Filter.around(AT, order).query()}"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"at": "noon"},
+        {"at": "2026-10-01T07:30:00"},
+        {"at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat()},
+        {"at": [AT.isoformat(), AT.isoformat()]},
+        {"at": AT.isoformat(), "search": "token"},
+    ],
+)
+def test_an_instant_that_is_not_an_aware_past_datetime_is_a_bad_request(
+    params: dict[str, str | list[str]],
+) -> None:
+    response = client().get("/logs/around", params=params, follow_redirects=False)
+
+    assert response.status_code == 400
+
+
+def test_the_time_of_a_row_says_it_opens_the_moment_around_it() -> None:
+    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
+
+    assert 'title="everything around this time"' in text
 
 
 def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:
@@ -1138,10 +1262,90 @@ def test_a_range_renders_on_request_with_its_gaps_listed(
     )
 
 
-def test_a_range_defaults_to_a_week() -> None:
-    text = client().get("/monitor/fan").text
+@pytest.mark.parametrize(
+    ("path", "says"),
+    [
+        pytest.param("/monitor/fan", "The last 7 days", id="a range defaults to a week"),
+        pytest.param(
+            "/logs",
+            "no boot history — the journal archive is not available on the development profile",
+            id="the logs page off the pi says why it has no boots",
+        ),
+    ],
+)
+def test_a_page_with_no_parameters_says_what_it_shows(path: str, says: str) -> None:
+    assert says in client().get(path).text
 
-    assert "The last 7 days" in text
+
+WINDOW_START = datetime(2026, 10, 20, 9, 0).astimezone()
+SHORT = {"first": "2026-10-20", "last": "2026-10-20", "start": "09:00", "end": "09:30"}
+
+
+def sampled(root: Path, minutes: range) -> Monitor:
+    Store(root / "metrics.db").append(
+        [
+            Sample(
+                WINDOW_START + minute * INTERVAL,
+                BOOT_A,
+                Readings(
+                    temperature=40.0 + minute,
+                    memory=Usage(total=4 * GIB, free=3 * GIB),
+                    storage=Usage(total=58 * GIB, free=45 * GIB),
+                    load=0.5,
+                    fan=3200,
+                ),
+            )
+            for minute in minutes
+        ]
+    )
+    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
+    return Monitor(Profile.PRODUCTION, Sources(storage=root / "absent"), past)
+
+
+def test_a_window_of_an_hour_or_less_shows_each_readings_range(tmp_path: Path) -> None:
+    text = client(monitor=sampled(tmp_path, range(-5, 40))).get("/logs", params=SHORT).text
+
+    assert "40.0 °C to 69.0 °C" in text
+    assert "22%" in text
+    assert "3200 rpm" in text
+    assert 'href="/monitor/temperature?days=7"' not in text
+
+
+def test_an_empty_short_window_names_its_gap(tmp_path: Path) -> None:
+    monitor = sampled(tmp_path, range(-10, -5))
+    Store(tmp_path / "metrics.db").append(
+        [
+            Sample(WINDOW_START + minute * INTERVAL, BOOT_A, Readings(None, None, None, None, None))
+            for minute in range(45, 50)
+        ]
+    )
+
+    text = client(monitor=monitor).get("/logs", params=SHORT).text
+
+    assert text.count("the sampler was not running") == 5
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({}, id="the unfiltered page is the whole of today"),
+        pytest.param({**SHORT, "end": "10:01"}, id="an hour and a minute"),
+    ],
+)
+def test_a_longer_window_links_each_reading_to_its_range_view(
+    tmp_path: Path, params: dict[str, str]
+) -> None:
+    text = client(monitor=sampled(tmp_path, range(0, 40))).get("/logs", params=params).text
+
+    assert 'href="/monitor/temperature?days=7"' in text
+    assert 'href="/monitor/fan?days=7"' in text
+    assert "40.0 °C" not in text
+
+
+def test_a_short_window_off_the_pi_says_why_it_has_no_readings() -> None:
+    text = client().get("/logs", params=SHORT).text
+
+    assert text.count("not available on the development profile") >= 5
 
 
 @pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
@@ -1378,11 +1582,3 @@ def test_the_logs_page_says_an_unreadable_ledger_is_unreadable(tmp_path: Path) -
 
     assert "the boot history could not be read" in text
     assert "no boot has been recorded yet" not in text
-
-
-def test_the_logs_page_off_the_pi_says_why_it_has_no_boots() -> None:
-    text = client().get("/logs").text
-
-    assert (
-        "no boot history — the journal archive is not available on the development profile"
-    ) in text

@@ -143,8 +143,19 @@ def mentioned_in(issue: Issue, adrs: dict[str, int]) -> set[int]:
     return {adrs[number] for number in issue.mentioned() if number in adrs} - {issue.number}
 
 
+def placed(issue: Issue | None, adrs: dict[str, int]) -> bool:
+    return (
+        issue is not None and issue.parent is not None and issue.parent in mentioned_in(issue, adrs)
+    )
+
+
+def defensible(issue: Issue, parent: Issue | None, adrs: dict[str, int]) -> bool:
+    return issue.parent in mentioned_in(issue, adrs) or placed(parent, adrs)
+
+
 def lineage_problems(issues: list[Issue], adrs: dict[str, int]) -> list[str]:
     research = set(adrs.values())
+    by_number = {issue.number: issue for issue in issues}
     found: list[str] = []
     for issue in issues:
         if issue.number in research:
@@ -157,7 +168,7 @@ def lineage_problems(issues: list[Issue], adrs: dict[str, int]) -> list[str]:
             found.append(
                 f"#{issue.number} declares an ADR and has no parent; it belongs under {names}"
             )
-        elif issue.parent not in mentioned_in(issue, adrs):
+        elif not defensible(issue, by_number.get(issue.parent), adrs):
             found.append(
                 f"#{issue.number} has parent #{issue.parent}, which researched no ADR its body "
                 f"names; it declares {names}"

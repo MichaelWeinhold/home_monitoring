@@ -7,7 +7,7 @@ RequiresMountsFor=__JOURNAL_DIR__
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Group=briefing
+Group=home-platform
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 ExecStart=-__ROOT__/.venv/bin/journal-archive boot

@@ -8,6 +8,7 @@ from home_platform.metrics.store import (
     DAY,
     INTERVAL,
     KEPT,
+    Extremes,
     Gap,
     History,
     Readings,
@@ -171,3 +172,96 @@ def test_latest_names_each_boots_last_committed_sample(tmp_path: Path) -> None:
 
 def test_latest_of_a_missing_file_is_empty(tmp_path: Path) -> None:
     assert Store(tmp_path / "metrics.db").latest() == {}
+
+
+def read_only(location: Path) -> None:
+    for path in location.parent.iterdir():
+        path.chmod(0o444)
+    location.parent.chmod(0o555)
+
+
+def writable(location: Path) -> None:
+    location.parent.chmod(0o755)
+    for path in location.parent.iterdir():
+        path.chmod(0o644)
+
+
+def test_a_reader_that_may_not_write_reads_while_the_sampler_holds_the_file(
+    tmp_path: Path,
+) -> None:
+    location = tmp_path / "metrics" / "metrics.db"
+    store = Store(location)
+    store.append(minutes(0, 3))
+    with store.held():
+        store.append(minutes(3, 5))
+        read_only(location)
+        try:
+            assert Path(f"{location}-wal").exists()
+            assert Store(location).latest() == {BOOT: START + 4 * INTERVAL}
+        finally:
+            writable(location)
+
+
+def test_a_reader_that_may_not_write_reads_once_the_sampler_has_stopped(
+    tmp_path: Path,
+) -> None:
+    location = tmp_path / "metrics" / "metrics.db"
+    Store(location).append(minutes(0, 5))
+    read_only(location)
+    try:
+        assert not Path(f"{location}-wal").exists()
+        history = Store(location).history(START, START + 5 * INTERVAL, INTERVAL)
+        assert len(history.buckets) == 5
+    finally:
+        writable(location)
+
+
+def test_extremes_are_the_lowest_and_highest_sample_of_each_reading(tmp_path: Path) -> None:
+    store = Store(tmp_path / "metrics.db")
+    store.append(
+        [
+            Sample(START, BOOT, readings(48.5)),
+            Sample(START + INTERVAL, BOOT, readings(None)),
+            Sample(START + 2 * INTERVAL, BOOT, readings(61.0)),
+            Sample(START + 10 * INTERVAL, BOOT, readings(90.0)),
+        ]
+    )
+
+    extremes = store.extremes(START, START + 10 * INTERVAL)
+
+    assert extremes.samples == 3
+    assert extremes.temperature == (48.5, 61.0)
+    assert extremes.storage == (1 - 45 / 58, 1 - 45 / 58)
+    assert extremes.memory == (0.25, 0.25)
+    assert extremes.load == (0.5, 0.5)
+    assert extremes.fan == (3200.0, 3200.0)
+    assert extremes.gap is None
+
+
+def test_an_empty_window_carries_the_gap_its_neighbours_bound(tmp_path: Path) -> None:
+    store = Store(tmp_path / "metrics.db")
+    store.append([*minutes(0, 5), *minutes(30, 35), *minutes(60, 65, NEXT_BOOT)])
+
+    stopped = store.extremes(START + 10 * INTERVAL, START + 20 * INTERVAL)
+    off = store.extremes(START + 40 * INTERVAL, START + 50 * INTERVAL)
+
+    assert stopped.samples == 0
+    assert stopped.temperature is None
+    assert stopped.gap == Gap(START + 4 * INTERVAL, START + 30 * INTERVAL, False, BOOT)
+    assert off.gap == Gap(START + 34 * INTERVAL, START + 60 * INTERVAL, True, NEXT_BOOT)
+
+
+def test_an_empty_window_with_nothing_before_it_was_never_recorded(tmp_path: Path) -> None:
+    store = Store(tmp_path / "metrics.db")
+    store.append(minutes(30, 35))
+
+    before = store.extremes(START, START + 10 * INTERVAL)
+    after = store.extremes(START + 40 * INTERVAL, START + 50 * INTERVAL)
+
+    assert (before.recorded, before.gap) == (False, None)
+    assert (after.recorded, after.gap) == (True, None)
+
+
+def test_an_absent_store_has_no_extremes_and_is_not_created(tmp_path: Path) -> None:
+    assert Store(tmp_path / "metrics.db").extremes(START, START + DAY) == Extremes()
+    assert not (tmp_path / "metrics.db").exists()

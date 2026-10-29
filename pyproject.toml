@@ -19,6 +19,7 @@ dependencies = [
 briefing-agent = "briefing_agent.__main__:main"
 journal-archive = "home_platform.journal.__main__:main"
 pi-sleep = "home_platform.sleep.__main__:main"
+pi-wifi = "home_platform.wifi.__main__:main"
 platform-metrics = "home_platform.metrics.__main__:main"
 platform-notifier = "home_platform.notify.__main__:main"
 platform-sentinel = "home_platform.sentinel.__main__:main"
@@ -34,10 +35,14 @@ packages = ["src/briefing_agent", "src/home_platform"]
 
 [dependency-groups]
 dev = [
+    "coverage>=7.17.0",
     "httpx2>=2.13.1",
     "mypy>=2.3",
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
+    "pytest-randomly>=5.0.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.16.5",
 ]
 
@@ -100,3 +105,10 @@ pythonpath = ["scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["error"]
+addopts = "-n auto --dist worksteal --durations=10"
+timeout = 5
+
+[tool.coverage.run]
+source = ["src", "scripts", ".claude/hooks"]
+dynamic_context = "test_function"
+data_file = ".coverage"

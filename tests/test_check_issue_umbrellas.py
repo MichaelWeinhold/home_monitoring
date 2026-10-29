@@ -258,11 +258,18 @@ GROOMED = (
 )
 
 
-def test_a_groomed_issue_is_judged_on_its_subject_not_its_verbatim_note() -> None:
+@pytest.mark.parametrize(
+    "parent",
+    [
+        pytest.param(8, id="judged on its subject, not its verbatim note"),
+        pytest.param(77, id="a parent named only in the verbatim note is tolerated"),
+    ],
+)
+def test_a_groomed_issue_is_judged_on_its_subject_not_its_verbatim_note(parent: int) -> None:
     groomed = entry(
         100,
         title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
-        parent=8,
+        parent=parent,
         body=GROOMED,
     )
     assert problems(groomed) == []
@@ -279,16 +286,6 @@ def test_a_parent_no_adr_in_the_body_was_researched_in_is_reported() -> None:
     assert len(found) == 1
     assert "#100 has parent #66" in found[0]
     assert "declares #8" in found[0]
-
-
-def test_a_parent_named_only_in_the_verbatim_note_is_tolerated() -> None:
-    groomed = entry(
-        100,
-        title="Chore: ADR 0005 D7 accepts a forgeable header on a false premise",
-        parent=77,
-        body=GROOMED,
-    )
-    assert problems(groomed) == []
 
 
 FOLLOW_UP = (
@@ -342,3 +339,48 @@ def test_an_issue_with_nothing_after_the_verbatim_note_declares_nothing() -> Non
     )
     assert problems(issue) == []
     assert information(issue) == ["#70 Chore: tidy the pipeline steps"]
+
+
+WALK_ADRS = {"0004": 52, "0010": 7, "0024": 476, "0029": 574}
+WALK = (
+    "## Original request\n"
+    "\n"
+    "Follow-up 1 of ADR 0029, D1, under #574.\n"
+    "\n"
+    "## Scope\n"
+    "\n"
+    "**Governed by:** architecture rules 5 and 8; ADR 0010, 0024.\n"
+)
+FINDING = (
+    "## Original request\n"
+    "\n"
+    "Found on the walk.\n"
+    "\n"
+    "## Scope, as investigation found it\n"
+    "\n"
+    "ADR 0024 itself words this correctly.\n"
+)
+
+
+def walk(parent: int | None = 574) -> dict[str, object]:
+    return entry(575, title=f"{ICON}️ Research: walk part 1", parent=parent, body=WALK, total=1)
+
+
+def test_a_finding_under_a_walk_issue_is_not_reported() -> None:
+    finding = entry(593, parent=575, body=FINDING)
+    assert problems(walk(), finding, adrs=WALK_ADRS) == []
+
+
+@pytest.mark.parametrize(
+    "parent",
+    [
+        pytest.param(None, id="the walk has no parent"),
+        pytest.param(52, id="the walk sits under a research issue it does not name"),
+    ],
+)
+def test_a_finding_under_a_misplaced_walk_issue_is_reported(parent: int | None) -> None:
+    finding = entry(593, parent=575, body=FINDING)
+    found = [line for line in problems(walk(parent), finding, adrs=WALK_ADRS) if "#593" in line]
+    assert len(found) == 1
+    assert "#593 has parent #575" in found[0]
+    assert "declares #476" in found[0]

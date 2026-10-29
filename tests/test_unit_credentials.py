@@ -11,7 +11,7 @@ from home_platform.bus.settings import CREDENTIALS as BROKER
 from home_platform.metrics.sampler import UNIT as METRICS_UNIT
 from home_platform.notify.settings import CREDENTIALS as NOTIFIER
 from home_platform.notify.settings import UNIT as NOTIFIER_UNIT
-from home_platform.registry import BY_NAME, SHARED, UNITS, Unit
+from home_platform.registry import BY_NAME, UNITS, Unit
 from home_platform.sentinel.watch import UNIT as SENTINEL_UNIT
 from home_platform.ui.server import UNIT as UI_UNIT
 from home_platform.updates.state import UNIT as UPDATES_UNIT
@@ -56,10 +56,10 @@ def test_a_unit_declares_each_credential_once() -> None:
 
 
 def test_a_store_name_granted_to_more_than_one_unit_is_a_platform_one() -> None:
-    granted = Counter(credential.store for unit in UNITS for credential in unit.credentials)
+    granted = Counter(credential for unit in UNITS for credential in unit.credentials)
 
-    assert {store for store, count in granted.items() if count > 1} == {
-        store for store in granted if store.startswith(f"{SHARED}.")
+    assert {credential for credential, count in granted.items() if count > 1} == {
+        credential for credential in granted if credential.shared
     }
 
 

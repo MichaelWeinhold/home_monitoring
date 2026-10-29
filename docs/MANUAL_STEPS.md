@@ -45,16 +45,14 @@ only path.
 
 ## Telegram
 
-Both bots are set up; how each box was evidenced → `docs/pi-history/telegram.md`.
+**State.** A bot of its own, separate from the notifier's below: the token in the store
+`agent.telegram-bot-token`, the chat ID in `[telegram] chat_id`, privacy **Enabled** (DMs
+only). `/setcommands` is for a command wanted in the menu; a typed one is answered anyway.
 
-- [x] BotFather → `/newbot` → store the token as `agent.telegram-bot-token`.
-      Use a **separate bot** from the platform notifier's — see below.
-- [x] Send the new bot a message, then read your numeric chat ID from
-      `https://api.telegram.org/bot<TOKEN>/getUpdates` → `[telegram] chat_id`.
-- [x] BotFather → `/setcommands`: register a command when you want it in Telegram's menu,
-      not the planned list up front. The agent answers a typed command either way.
-- [x] BotFather → `/setprivacy` → **Enable** (the bot only ever needs your DMs; no group
-      chat is planned). BotFather → `/setprivacy` → the bot prints the status.
+**Reproduce.** The operator, in BotFather: `/newbot`; message the bot, read the chat ID from
+`https://api.telegram.org/bot<TOKEN>/getUpdates`; `/setprivacy` → **Enable**.
+
+→ `docs/pi-history/telegram.md` for the record.
 
 ## Telegram — platform alerts
 
@@ -62,14 +60,14 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-- [x] BotFather → `/newbot` → store the token as `notifier.telegram-bot-token`.
-- [x] Read the numeric chat ID as above → `[notifier] chat_id`. The notifier owns this
-      chat ID; a publisher says what happened, never where it goes.
-- [x] BotFather → `/setprivacy` → **Enable**, as for the agent's bot.
-- [ ] No `/setcommands` — this bot is outbound only and never accepts input.
-- [x] Verify without sending anything: `uv run platform-notifier check-config`. It
-      prints the broker, the chat and the topic, and never the token. `install.sh` runs it
-      under the production profile on every deploy.
+**State.** The token in `notifier.telegram-bot-token`, the chat ID in `[notifier] chat_id` —
+the notifier owns it; a publisher says what happened, never where it goes. Privacy
+**Enabled**, and no `/setcommands`: this bot is outbound only and never accepts input.
+
+**Verify**, sending nothing: `uv run platform-notifier check-config` prints the broker, the
+chat and the topic, never the token. `install.sh` runs it on every deploy.
+
+→ `docs/pi-history/telegram.md` for the record.
 
 ## MQTT broker
 
@@ -85,7 +83,7 @@ is opened.
 **Verify.** `check-broker` asks the broker, not `/etc`, with the units' credential:
 
 ```bash
-sudo systemd-run --pipe --wait -q -p User=briefing \
+sudo systemd-run --pipe --wait -q -p User=platform-notifier \
   -p WorkingDirectory=/srv/home_monitoring -E HOME_PLATFORM_PROFILE=production \
   -p LoadCredential=mqtt-username:platform.mqtt-username \
   -p LoadCredential=mqtt-password:platform.mqtt-password \
@@ -248,12 +246,6 @@ journal into `/var/lib/home-platform-journal/<boot-id>/`, `root:systemd-journal 
 
 ⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot's journal is lost.
 
-**Sized on 2026-10-24**: `archived 13 boots, 134217728 bytes`, which is 128 MiB exactly — ten
-boots of 8 MiB and three of 16. The quantum is journald's preallocated volatile file, so a
-boot costs 8 MiB whatever it logged, and 16 if it filled the first. 14 boots is therefore
-112 MiB, or 224 MiB at two files each, both inside the ceiling: the **count** binds and the
-256 MB is a backstop. ADR 0011 D5's constants stand, amended there rather than changed.
-
 **Verify.**
 
 ```bash
@@ -303,11 +295,9 @@ and in no tracked source or config (ADR 0004 D4).
 
       ⚠️ **Give that entry `HostKeyAlias rasperypi5.local`.** A host key is trusted per
       hostname, so the same Pi under its tailnet name is an *unknown host* and
-      `StrictHostKeyChecking=yes` fails rather than prompting. Measured on 2026-10-07 with
-      `ssh-keygen -F`: three entries for `rasperypi5.local`, and **none** for the MagicDNS
-      name or for `100.69.36.62`. `HostKeyAlias` points the check at the name that was
-      already verified at home, which is better than accepting a fresh fingerprint from a
-      network you are not on.
+      `StrictHostKeyChecking=yes` fails rather than prompting. `HostKeyAlias` points the
+      check at the name already verified at home, rather than accepting a fresh
+      fingerprint from a network you are not on.
 - [ ] Two variables in the shell, **neither of which has a default**:
 
       | Variable | What it holds |
@@ -470,12 +460,10 @@ sudo wc -c /etc/credstore/$S
 **Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
 exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
 
-The five stores `.env` had values for are in place since 2026-10-27; there is no `[broker]`.
-- [ ] **Edit `config.toml` in the promotion carrying #497 and #456**, after `git pull`, before
-      `install.sh` — old `production` refuses unknown tables. Copy it to `config.toml.before-497`
-      (a rollback restores it), then add `[telegram] chat_id` = `TELEGRAM_CHAT_ID`, `[notifier]
-      chat_id` = `PLATFORM_CHAT_ID`, and `[llm.terms] "gemini" = "paid"`. Once it ran clean,
-      `rm .env`. → `docs/pi-history/raspberry-pi-host.md`, *The move to `/etc/credstore`*.
+Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
+`config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
+"gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
+→ `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
 
 ### Halt and RTC wake
 
@@ -489,7 +477,7 @@ ADR 0008 was accepted on what this host does across a halt.
 - **With the PSU live, a halt keeps the RTC's time and the alarm wakes the board.** By hand on
   2026-10-07, and by `pi-sleep.timer` itself on 2026-10-09, the kernel started about 14 s after
   the alarm epoch, and the alarm cleared itself.
-- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/briefing-agent/sleep-schedule.json`
+- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/platform-ui/sleep-schedule.json`
   the host never sleeps (ADR 0008 D6). The panel at `/config/power` writes that file; no deploy
   writes or clears it.
 
@@ -501,7 +489,7 @@ holds off until it is. → ADR 0008 D8.
 
 ⚠️ `install.sh` runs `pi-sleep check-config` as the operator, who cannot read the schedule, so
 it prints `window      unknown — … [Errno 13] Permission denied` and exits `0`. Never widen the
-file's mode or put the operator in group `briefing` to quiet it. To see the window, run
+file's mode or put the operator in group `platform-ui` to quiet it. To see the window, run
 `sudo .venv/bin/pi-sleep --config config.toml check-config` at the keyboard. → ADR 0008 D10.
 
 **Verify** after any change to the enactor, the timer or the host's boot path:
@@ -516,8 +504,9 @@ file's mode or put the operator in group `briefing` to quiet it. To see the wind
 - **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
-- **Improving the link is not this platform's business.** A watchdog, roaming or turning
-  `power_save` off is each a change to the host's network behaviour, and its own issue.
+- **`pi-wifi.timer` re-activates a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
+  `failed (no-secrets)` with autoconnect blocked for good; a `wifi` device still `disconnected`
+  after 30 s gets `nmcli connection up`, and the journal says `activated again`. → #545.
 
 ⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
 eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never
@@ -560,57 +549,31 @@ CI runs `visudo -c -f` on the file as the `checks / sudoers` job. A file in `/et
 that does not parse takes `sudo` down with it, on a host whose recovery path is a physical
 console.
 
-**Why each entry is there**, under ADR 0018 D1 — a tracked non-interactive caller, the Pi
-skill's **Change** set, or an ADR's open measurement. An entry citing none of the three comes
-off, and **an attended command is not a reason**: a password prompt at the board is correct.
+→ `deploy/sudoers/README.md` for why each entry is there and which properties are
+deliberate. Read it before changing the file.
 
-| Entry | Source |
-|---|---|
-| `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | `install.sh` |
-| `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
-| `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
-| `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
-| `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
+⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
+ADR's open measurement, and **an attended command is not a reason**: a password prompt at
+the board is correct. → ADR 0018 D1.
 
-`BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the service
-account and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
-0004 D2's amendment for why that is the resolution and not a widening. `BRIEFING_REPAIR` runs on
-**every** install after #101, so it is not an optional entry.
+⚠️ `BRIEFING_WAKE` expires: it comes off once whether this RTC holds an alarm across a
+power-off is measured and recorded. → ADR 0008 D9.
 
-Deliberate, and kept that way:
+A timer's service is not startable through the allowlist. To run a sleep tick by hand, stop
+the timer and run `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts
+nothing.
+`platform-updates.service` is refused for the other reason — nothing non-interactive starts
+it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
 
-- **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
-  `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
-- **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
-- **`BRIEFING_PROBE` takes no argument restriction**, runs as `briefing` and changes nothing.
-  It is how `install.sh` and the preflight ask what the service user may reach, so it survives
-  any narrowing, or checks 5 and 6 become unaskable. → ADR 0004 D2.
-- **No wildcard on a `systemctl` verb or a unit name**, because `systemctl edit` opens an
-  editor as root. `reenable` moves a unit between targets, which `enable` cannot.
-  → #60, ADR 0018 D1.
-- **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
-  `/tmp`, so no other account can swap a staged unit before root installs it.
-- **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
-  unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
-  person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
-- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`
-  and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt the board when
-  the window is open. To run a sleep tick by hand, stop the timer and run
-  `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts nothing.
-  `platform-updates.service` is refused for the other reason — nothing non-interactive starts
-  it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
+```bash
+cd /srv/home_monitoring
+HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
+```
 
-  ```bash
-  cd /srv/home_monitoring
-  HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
-  ```
-
-  It prints what a run would read and publishes nothing. A real run needs the broker
-  credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
-  platform-updates.service` with password sudo, and it publishes exactly as the timer's run
-  does, so the notifier relays anything due to Telegram.
-- **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
-  checkout means editing that file too.
+It prints what a run would read and publishes nothing. A real run needs the broker
+credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
+platform-updates.service` with password sudo, and it publishes exactly as the timer's run
+does, so the notifier relays anything due to Telegram.
 
 ⚠️ Installing a unit file as root is root-equivalent, so the allowlist does not stop `michi`
 escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
@@ -623,9 +586,8 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
-`-r--r----- root root`. Last re-installed on 2026-10-27 under #460, ahead of the promotion
-that needs `platform-metrics.service`'s lines; `sha256 28edea39`, read off the host, not off
-this page.
+`-r--r----- root root`. Re-installed on 2026-10-27 under #460, `28edea39` off the host; #498
+and #545 made it `sha256 3b4aacd0`. Re-install before the promotion carrying it; record the host's hash.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -709,8 +671,8 @@ ready, not that it stayed up.
 staging-path failure from an allowlist failure.
 
 **Verify.** `sudo -l` lists `(ALL : ALL) ALL`, the `(root) NOPASSWD:` allowlist and
-`(briefing) NOPASSWD: /usr/bin/true, /usr/bin/test`, and no `(ALL) NOPASSWD: ALL`. The
-preflight is **7/7**: its gate, `sudo -n -u briefing true`, is in the allowlist.
+`(<user>) NOPASSWD: /usr/bin/true, /usr/bin/test` per unit user, no `(ALL) NOPASSWD: ALL`.
+The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlist.
 
 **Undo.** `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd`, with the password.
 
@@ -770,56 +732,22 @@ ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthenticatio
 
 ### The other five files in `/etc/sudoers.d`
 
-**Recorded under #412, not adopted.** None is this platform's, nothing here manages one, and
-ADR 0018 D6 says recording their effect is worth doing and changing them is not.
+Five vendor files, none of them this platform's, recorded under #412 and not adopted
+(ADR 0018 D6). Each is a conffile of a package the **attended** upgrade moves, so one can
+arrive as a conffile prompt. → `.claude/skills/upgrading-the-pi/SKILL.md`.
 
-**State**, read on 2026-10-24 with `ls -l` and `dpkg -S`:
+⚠️ **`secure_path`** decides the binaries the allowlist spells, `/usr/bin/install` and
+`/usr/bin/systemctl`, so a changed `secure_path` breaks every entry at once.
 
-| File | Size | Shipped by | Conffile |
-|---|---|---|---|
-| `010_at-export` | 36 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_dpkg-threads` | 44 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_global-tty` | 31 | `raspberrypi-sys-mods 1:20260914` | yes |
-| `010_proxy` | 211 | `raspi-config 20261026` | yes |
-| `README` | 1068 | `sudo 1.9.16p2-3+deb13u2` | yes |
-| `020_briefing-deploy` | 5718 | no package — section 1 above | — |
-
-All six are `-r--r----- root root`. The five vendor files are conffiles of packages the
-**attended** upgrade moves, so one can arrive as a conffile prompt.
-→ `.claude/skills/upgrading-the-pi/SKILL.md`.
-
-Their merged effect is the `Defaults` line of `sudo -n -l`, read the same day (the `\:`
-escapes `sudo -l` prints are plain colons here):
-
-```
-env_reset, mail_badpass,
-secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin, use_pty,
-env_keep+=NO_AT_BRIDGE, env_keep+=DPKG_DEB_THREADS_MAX, timestamp_type=global,
-env_keep+="http_proxy HTTP_PROXY", env_keep+="https_proxy HTTPS_PROXY",
-env_keep+="ftp_proxy FTP_PROXY", env_keep+=RSYNC_PROXY, env_keep+="no_proxy NO_PROXY"
-```
-
-Two of those the deploy path depends on:
-
-- **`secure_path`** decides the binaries the allowlist spells. The entries say `/usr/bin/install`
-  and `/usr/bin/systemctl` because that is what it resolves, so a changed `secure_path` breaks
-  every entry at once rather than one.
-- **`timestamp_type=global`** is the ⚠️ in section 1: one typed password satisfies `sudo -n`
-  until it expires. → #162.
-
-⚠️ **Which file sets which entry is not established.** The four are `-r--r-----`, so reading one
-is an attended `sudo` at the board, and `dpkg --verify` answers `????????? c` for each because
-it cannot read them either — they are not verified unmodified, only recorded as shipped. The
-names say the obvious thing; the `Defaults` line above is the part that was read.
-
-⚠️ The proxy `env_keep` entries carry into a root command. This host sets no proxy, so there is
-nothing to do here — it is worth knowing rather than discovering.
-
-**Verify.** `ls -l /etc/sudoers.d/` and `sudo -n -l`, both the operator's own and neither
-needing a password. **Undo.** Nothing was changed.
+⚠️ **`timestamp_type=global`**: one typed password satisfies `sudo -n` until it expires.
+→ section 1, #162.
 
 → `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
-re-install, and the polkit measurement ADR 0010 D4 was accepted on.
+re-install, the polkit measurement ADR 0010 D4 was accepted on, and the vendor files' reading.
+
+## One user and one state directory per unit
+
+- [ ] **Move each unit's state, once, in the promotion carrying #498.** → `docs/pi-history/unit-users.md`.
 
 ## Retired from the Pi
 
@@ -847,12 +775,6 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Required approvals | 0 | 0 |
 | `require_extra_approval_for_unattributed_changes` | `false` | `false` |
 
-- `production` takes a merge commit only, because promotion merges `main` in as-is; a squash
-  or rebase would make the two branches diverge for good.
-- Approvals are `0` because GitHub does not let an author approve their own PR, so on a
-  one-person repository any higher number is a lock with no key. The ruleset and the
-  required checks are the gate. The same reasoning keeps the unattributed-changes rule off;
-  reopen both if a second person gets push access. → #137.
 - All four required checks are reported by the GitHub Actions app (`integration_id`
   15368); `closing-references` is the job id in `pr-closes.yml` (#304), and `checks / sudoers`
   is a job of its own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
@@ -863,6 +785,9 @@ and `21996108`). Nobody bypasses either, the owner included.
 - **Secret scanning and push protection are not available on this plan.** The `secrets` job
   in `checks.yml` is the substitute: it asks `.gitignore` which tracked files should not be
   there. It catches a committed file, not a key pasted into a source line. → #16.
+
+⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
+access. → `README.md`, *The branch rulesets*; #137.
 
 **Reproduce.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
 in the body, and diff the readback against the state before:
@@ -903,10 +828,6 @@ is a visible red.
 
 ## The sentinel's sudoers entries and its first alert
 
-Decided in ADR 0015 D4 and D6, applied on 2026-10-22 under #388, verified on 2026-10-24
-under #405. `platform-sentinel.service` was the first new platform unit since the allowlist
-was written, so it needed seven new sudoers lines before the promotion that carried it.
-
 **State.** The seven lines are in the block under *SSH and sudo on the Pi*, where they are
 state: the unit install into `/etc/systemd/system/platform-sentinel.service` plus the six
 verbs `enable`, `reenable`, `disable`, `start`, `stop`, `restart`, each pinned to
@@ -931,9 +852,8 @@ per-login `session-8.scope` and `session-24.scope` are one fault. → #360, #422
 same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from
 `journalctl -p crit`, never from the chat it did not reach.
 
-**A rules change is picked up without a restart**, proven on 2026-10-26: a switch saved
-on `/config/notifications` at 14:45 had the sentinel log `the notification rules changed,
-so the watch restarts` at 14:45:18 CET, and the unit never restarted.
+**A rules change is picked up without a restart**: a save on `/config/notifications` is
+logged as `the notification rules changed, so the watch restarts`, and the unit runs on.
 
 ⚠️ **`restarts` is switched off on this host, deliberately. Do not switch it back on.**
 The file did not exist when #449 was promoted, so every rule defaulted on and the
@@ -957,11 +877,10 @@ for the same reason: the saved file lists `log_level` alone. Each is the operato
       `sudo systemctl restart platform-sentinel.service` and expect nothing more. Record it under
       `docs/pi-history/`.
 
-**The watchdog is proven on the Pi since 2026-10-26.** A frozen `platform-ui` was killed
-by systemd inside its `WatchdogSec=`, restarted, and its `NRestarts` rise produced exactly
-one `… restarted on its own` message. → #449.
+**The watchdog works on this host**: a frozen `platform-ui` is killed inside its
+`WatchdogSec=` and restarted, and that raises one `… restarted on its own`. → #449.
 
-**Verify.** The operator types the freeze — the process is `briefing`'s and the verb is in
+**Verify.** The operator types the freeze — the process is `platform-ui`'s and the verb is in
 no allowlist, and a session's refused attempt is itself an alert:
 
 ```bash
@@ -987,8 +906,7 @@ pipeline can do.
       read the report it prints. A tick on this box means a report was read,
       never that a command exited `0`.
 
-      Nobody types the command into a session: measured on 2026-10-07 with
-      v2.1.285, the headless run completed without pausing once.
+      Nobody types the command into a session; it runs headless without pausing.
       → `docs/adr/0003-agent-steering.md`, D9.3 and its amendment.
 
       → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
@@ -1145,10 +1063,9 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
   they move **only** through an attended upgrade.
 - The kernel is `6.18.50+rpt-rpi-2712`; `6.12.62` and `6.12.47` stay installed as the
   rollback. `apt autoremove` is left alone, for the reason *The boot target* gives.
-- The last attended run was **2026-10-26 09:16**, under #490: 45 upgraded, nothing newly
-  installed, nothing removed, no conffile prompt, and no reboot owed. It left `tailscale
-  1.104.2` and `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is
-  still the release *The bootloader EEPROM* names.
+- The last attended run, #490, owes no reboot. It left `tailscale 1.104.2` and
+  `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is still the
+  release *The bootloader EEPROM* names.
 - **18 packages are held back, 0 of them security**: the `libcamera`, `rpicam-apps` and
   `pipewire` cluster, which moves only if `libcamera0.6` is removed. `apt upgrade` will
   not take it, and taking it is its own decision. → ADR 0013, D3.
@@ -1254,14 +1171,14 @@ rpi-eeprom-update
 cat /etc/default/rpi-eeprom-update
 ls -l /boot/firmware/ | grep -iE "pieeprom|recovery"
 df -h /boot/firmware
-sudo -u briefing cat /var/lib/briefing-agent/sleep-schedule.json
+sudo -u platform-ui cat /var/lib/platform-ui/sleep-schedule.json
 sudo rpi-eeprom-update -a
 sudo reboot
 ```
 
 Nothing staged, `"sleep": null` and room on `/boot/firmware` are what the reads establish — a
 `halt` from `pi-sleep` part-way through the write is the one interruption it cannot survive
-(ADR 0008 D4). `sudo -u briefing cat` is not in the allowlist, so it prompts: fine at the board,
+(ADR 0008 D4). `sudo -u platform-ui cat` is not in the allowlist, so it prompts: fine at the board,
 and it fails over SSH. → ADR 0018 D3.
 
 **Verify.** `rpi-eeprom-update` reads `CURRENT` at the release above, then the set in
@@ -1352,8 +1269,7 @@ decision: removing them is a large `apt` change to make on its own, package by p
 
 ⚠️ The desktop was never on the critical path, so this does not shorten a wake: both targets
 wait on `NetworkManager-wait-online.service`, the Wi-Fi association (*The link this host is
-on*). Measured at 14.4 s of userspace afterwards against 15.5 s before; a boot well under that
-would reopen the before/after measurement #285 asked for.
+on*). A boot well under 15.5 s of userspace would reopen the measurement #285 asked for.
 
 ⚠️ `tty1` still logs `michi` in automatically
 (`/etc/systemd/system/getty@tty1.service.d/autologin.conf`, `agetty --autologin michi`), so

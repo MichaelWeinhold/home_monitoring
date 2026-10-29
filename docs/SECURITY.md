@@ -98,9 +98,9 @@ uses it rather than IMAP.
 
 ## systemd sandboxing
 
-What `briefing-agent.service` carries today (#158, ADR 0001 D10). `platform-ui.service`
-carries the same, and `platform-notifier.service` too with an empty `ReadWritePaths=`,
-because it keeps no state:
+What `briefing-agent.service` carries today (#158, ADR 0001 D10). Every other long-running
+unit carries the same under its own user (ADR 0024, D5). A unit that keeps no state, such as
+`platform-notifier.service`, has no `StateDirectory=`:
 
 ```ini
 User=briefing
@@ -110,16 +110,30 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/briefing-agent
+StateDirectory=briefing-agent
+StateDirectoryMode=0750
+ReadWritePaths=
 Restart=on-failure
 ```
+
+**Each unit is its own user, and no state directory is group-writable.** The users are
+`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics` and
+`platform-updates`, all `nologin` system accounts. The kernel lets a process read another's
+`/proc/<pid>/environ` only when both run as the same uid, so one unit no longer reads another
+unit's credentials from its environment. A read across units is a `SupplementaryGroups=` line
+naming the writer's group, and it grants read access only. The UI reads `platform-metrics`;
+the sentinel and `pi-sleep` read `platform-ui`. Nothing joins `briefing`, so no other unit can
+reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
+`config.toml` and the interpreter, and gives every unit read access to the code and nothing
+more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
+preflight asks the kernel on the Pi whether each user can enter each directory.
 
 P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=`,
 `ProtectControlGroups=`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` and a
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**Two units on the box run as root, and both are oneshots.** `pi-sleep.service` is a
+**Three units on the box run as root, and all three are oneshots.** `pi-sleep.service` is a
 oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
 five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
@@ -128,36 +142,46 @@ make it run, and `halt` stays a verb no account on this Pi can reach. It takes n
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
 
+`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every minute, and root because
+activating a NetworkManager connection is and no polkit grant hands it to a service account.
+It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
+`nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it
+reads no file and takes no input but `nmcli`'s own output, parsed field by field and refused
+on a wrong shape. → #545.
+
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
 only account that can add a boot's directory to it — and `CapabilityBoundingSet=` is empty, so
-the root it runs as cannot enter `briefing`'s own `750` directories. Its work is in `ExecStop=`,
+the root it runs as cannot enter any unit's own `750` state directory. Its work is in `ExecStop=`,
 which is the only moment it runs. → ADR 0011 D6.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
 reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the
 `stamp-apt-daily-upgrade.timer` mtime, `/proc/device-tree/chosen/bootloader`, where
 `rpi-eeprom-update` finds the running bootloader's timestamp without opening the root-only
-`/dev/vcio` — was put to the kernel as the service account with `sudo -n -u briefing test -r`
-before the unit was written, and every one answered yes. So it runs as `briefing`, with an empty
+`/dev/vcio` — was put to the kernel as a service account with `sudo -n -u briefing test -r`
+before the unit was written, and every one answered yes. So it runs as its own `platform-updates`
+user, which holds nothing but read access to the code, with an empty
 `ReadWritePaths=`, and it installs nothing: `install.sh` demands that `User=` line the way it
 refuses one on `pi-sleep.service`. → ADR 0013 D1.
 
 ## The polkit grant
 
 `deploy/polkit/50-home-monitoring.rules`, installed by `install.sh` into
-`/etc/polkit-1/rules.d/`, is the one privilege `briefing` holds beyond its own files. It answers
-`YES` for `org.freedesktop.systemd1.manage-units` when the subject is `briefing` and the unit and
+`/etc/polkit-1/rules.d/`, is the one privilege `platform-ui` holds beyond its own files. It
+answers `YES` for `org.freedesktop.systemd1.manage-units` when the subject is `platform-ui` and
+the unit and
 verb are in its table — start, stop and restart on `briefing-agent.service`, restart on
 `platform-ui.service` — and `NOT_HANDLED` for everything else, which leaves polkit's default:
 `auth_admin_keep`, a password nobody in a sandbox can type. The unit name is looked up with
 `hasOwnProperty`, because it is caller-supplied and a plain lookup would also answer for
 `constructor`.
 
-**What it adds, precisely, is a stop that systemd honours, on two units `briefing` already
-runs.** `briefing` owns both processes and could already signal them; `Restart=on-failure` undoes
-a kill, and a start runs fixed code from the checkout under the same uid and sandbox. No unit the
-account does not run is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
+**What it adds, precisely, is a stop that systemd honours, on two platform units.** Since ADR
+0024 D5, `platform-ui` no longer owns the agent's process and cannot signal it. The grant is
+therefore the only way the UI can reach the agent. The reach is the agent's lifecycle and nothing
+inside it, because a start runs fixed code from the checkout under the agent's own uid and
+sandbox. No other unit is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
 held equal to `home_platform.registry` by `tests/test_polkit_rule.py`, so a unit becomes
 controllable in one place and the test refuses the other two drifting from it. Measured on the Pi
 before it was accepted: `docs/pi-history/ssh-and-sudo.md`, *polkit, measured under #7 on
@@ -206,7 +230,7 @@ a forgery gets it is exactly the set the UI is permitted to do.
 first member, and the one that was argued hardest, is writing a **future, bounded,
 validated** power schedule to a file.
 Not halting the host now, not setting an arbitrary alarm, not reaching any privileged verb —
-the UI runs as `briefing` and still has no sudo, and `pi-sleep.service` enforces every bound
+the UI runs as `platform-ui` and still has no sudo, and `pi-sleep.service` enforces every bound
 again as root from a file in `production`. What carries the acceptance is that the realistic
 principal is `briefing`, which **is** the agent: a compromised `briefing` can already stop the
 briefing from happening by not doing its job, and what the schedule adds is that the outage
@@ -233,14 +257,14 @@ edit is a different question from a threshold it can move.
 **Two processes can read the whole system journal.** The log view needs
 `systemd-journal`, which grants every unit's journal and not only the platform's — `sshd`
 and `sudo` included. `SupplementaryGroups=` puts it on `platform-ui.service` and
-`platform-sentinel.service` rather than on the `briefing` account, so the agent's process
-does not hold it, and a test asserts those two are the only units carrying the line. That is
-a narrower grant than it looks and not a boundary: all three units run as the same uid, so a
-compromised agent that can attach to either process reaches what it reads. It is accepted on
-the same ground as the forged header above — `briefing` is already the realistic compromise —
-and the second holder does not widen it, because it is a second process at the same uid rather
-than a new one. What the UI exposes over HTTP is bounded to the platform units by the
-`journalctl` arguments it builds itself. A cursor from the browser — `Last-Event-ID`,
+`platform-sentinel.service` and on no other unit, and a test asserts that. Since ADR 0024 D5
+each of those two runs as its own uid, so a compromised agent cannot attach to either process
+and reach what it reads. A compromised UI or sentinel does hold the whole journal. That is
+accepted, because the log view is what the group is for. What the UI exposes over HTTP is
+bounded to the platform units by the `journalctl` arguments it builds itself. Within them it
+hides nothing from a read-only viewer (ADR 0005 D7): each UI action's line carries the login
+that asked for it, and every viewer reads that login, because ADR 0010 D7 logs it so that the
+log view shows it. A cursor from the browser — `Last-Event-ID`,
 `?after=`, `?before=` — is matched against journald's cursor format before it reaches `argv`,
 and anything else is a 400. A search from `?search=` is at most 64 word or printable ASCII
 characters, and reaches `--grep=` escaped by `re.escape`, so `journalctl` matches it as
@@ -318,7 +342,7 @@ the minimum needed to trust a bot that can send mail, and they land in P5.
 
 **The platform's own audit is built, and it is where the agent's will move.**
 `home_platform.audit` keeps `platform-audit.db` in the profile's state directory —
-`/var/lib/briefing-agent` on the Pi, not the journal, which is volatile. Two tables, `requests`
+`/var/lib/platform-ui` on the Pi, not the journal, which is volatile. Two tables, `requests`
 and `outcomes`, and triggers that refuse every `UPDATE` and `DELETE` on both, so "append-only"
 is the database's rule and not a habit. Every start, stop or restart asked of the UI is a
 `requests` row — login, or `none` when there was none, the unit and the verb — written

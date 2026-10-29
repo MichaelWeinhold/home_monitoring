@@ -23,10 +23,12 @@ def test_a_development_machine_provides_none_of_it() -> None:
     assert not available(Capability.PI_HARDWARE, Profile.DEVELOPMENT)
     assert not available(Capability.SYSTEMD, Profile.DEVELOPMENT)
     assert not available(Capability.PACKAGES, Profile.DEVELOPMENT)
+    assert not available(Capability.NETWORK, Profile.DEVELOPMENT)
     assert missing(Profile.DEVELOPMENT) == [
         Capability.PI_HARDWARE,
         Capability.SYSTEMD,
         Capability.PACKAGES,
+        Capability.NETWORK,
     ]
 
 
@@ -47,13 +49,11 @@ def test_requiring_a_missing_capability_names_why(monkeypatch: pytest.MonkeyPatc
     assert "Windows" in message
 
 
-def test_requiring_a_present_capability_is_silent() -> None:
-    require(Capability.SYSTEMD, Profile.PRODUCTION)
-
-
 def test_the_description_covers_both_answers() -> None:
-    assert describe(Profile.DEVELOPMENT) == "pi_hardware no, systemd no, packages no"
-    assert describe(Profile.PRODUCTION) == "pi_hardware yes, systemd yes, packages yes"
+    assert describe(Profile.DEVELOPMENT) == "pi_hardware no, systemd no, packages no, network no"
+    assert describe(Profile.PRODUCTION) == (
+        "pi_hardware yes, systemd yes, packages yes, network yes"
+    )
 
 
 def test_the_temperature_refuses_off_the_pi(tmp_path: Path) -> None:

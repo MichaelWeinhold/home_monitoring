@@ -59,17 +59,19 @@ def test_memory_is_read_in_bytes(tmp_path: Path) -> None:
     assert reading.fraction == pytest.approx(1 - 3548144 / 4146880)
 
 
-def test_memory_without_an_available_line_is_reported_not_guessed(tmp_path: Path) -> None:
-    source = written(tmp_path / "meminfo", "MemTotal: 4146880 kB\n")
+@pytest.mark.parametrize(
+    ("content", "complaint"),
+    [
+        pytest.param("MemTotal: 4146880 kB\n", "no MemAvailable", id="no available line"),
+        pytest.param("MemTotal: lots\nMemAvailable: some\n", "rather than a size", id="nonsense"),
+    ],
+)
+def test_unreadable_memory_is_reported_not_guessed(
+    tmp_path: Path, content: str, complaint: str
+) -> None:
+    source = written(tmp_path / "meminfo", content)
 
-    with pytest.raises(CapabilityError, match="no MemAvailable"):
-        memory(Profile.PRODUCTION, source)
-
-
-def test_memory_holding_nonsense_is_reported_not_guessed(tmp_path: Path) -> None:
-    source = written(tmp_path / "meminfo", "MemTotal: lots\nMemAvailable: some\n")
-
-    with pytest.raises(CapabilityError, match="rather than a size"):
+    with pytest.raises(CapabilityError, match=complaint):
         memory(Profile.PRODUCTION, source)
 
 

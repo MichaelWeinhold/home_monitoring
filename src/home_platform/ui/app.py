@@ -19,7 +19,9 @@ from starlette.types import Scope
 from home_platform.audit import Result
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
+from home_platform.logging import get_logger
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
 from home_platform.systemd import UnitError
@@ -28,7 +30,17 @@ from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
 from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
 from home_platform.ui.identity import privileged, same_origin, viewer
-from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Journal
+from home_platform.ui.journal import (
+    PAGE,
+    SEARCH,
+    Around,
+    Filter,
+    Include,
+    Journal,
+    Page,
+    paged,
+    starts,
+)
 from home_platform.ui.monitor import LABELS, Gauge, Monitor, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.notifications import submitted as rules_submitted
@@ -40,7 +52,7 @@ from home_platform.ui.units import Row, Units, rows
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
-HUES: Final = 8
+HUES: Final = 9
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
 PAGES: Final = (
@@ -64,6 +76,8 @@ HEADERS: Final = {
     "X-Content-Type-Options": "nosniff",
 }
 IMMUTABLE: Final = "public, max-age=31536000, immutable"
+
+log: Final = get_logger("home_platform.ui")
 
 
 def top(path: str) -> str:
@@ -180,6 +194,7 @@ templates.env.globals["notify_rules"] = RULES
 templates.env.globals["spark_width"] = WIDTH
 templates.env.globals["spark_height"] = HEIGHT
 templates.env.globals["spans"] = SPANS
+templates.env.globals["series_labels"] = LABELS
 
 
 def event(name: str, data: str, identifier: str | None = None) -> str:
@@ -199,8 +214,10 @@ def shown(entries: list[Entry], chosen: Filter) -> list[Entry]:
     return list(reversed(entries)) if chosen.newest_first else entries
 
 
-def log_rows(entries: list[Entry], chosen: Filter) -> str:
-    return templates.get_template("log_rows.html").render(entries=shown(entries, chosen))
+def log_rows(page: Page, chosen: Filter) -> str:
+    return templates.get_template("log_rows.html").render(
+        entries=shown(page.rows, chosen), starts=page.starts
+    )
 
 
 def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
@@ -209,7 +226,7 @@ def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
     )
 
 
-def log_filter(request: Request, *own: str) -> Filter:
+def query_data(request: Request, *own: str) -> dict[str, object]:
     params = request.query_params
     data: dict[str, object] = {}
     for key in dict.fromkeys(params.keys()):
@@ -219,8 +236,12 @@ def log_filter(request: Request, *own: str) -> Filter:
         if key != "unit" and len(values) > 1:
             raise HTTPException(status_code=400)
         data[key] = tuple(values) if key == "unit" else values[0]
+    return data
+
+
+def log_filter(request: Request, *own: str) -> Filter:
     try:
-        return Filter.model_validate(data)
+        return Filter.model_validate(query_data(request, *own))
     except ValidationError:
         raise HTTPException(status_code=400) from None
 
@@ -303,11 +324,11 @@ def build_app(
 
     async def logs(request: Request) -> Response:
         chosen = log_filter(request)
-        entries: list[Entry] = []
+        entries = paged([])
         archived = 0
         unavailable = None
         try:
-            entries = await journal.newest(chosen)
+            entries = paged(await journal.newest(chosen))
             archived = journal.archived()
         except (CapabilityError, JournalError) as error:
             unavailable = str(error)
@@ -315,13 +336,15 @@ def build_app(
             request,
             "logs.html",
             {
-                "entries": shown(entries, chosen),
-                "at_start": len(entries) < PAGE,
-                "stream": stream_url(entries, chosen),
+                "entries": shown(entries.rows, chosen),
+                "starts": entries.starts,
+                "at_start": len(entries.rows) < PAGE,
+                "stream": stream_url(entries.rows, chosen),
                 "chosen": chosen,
                 "archived": archived,
                 "unavailable": unavailable,
                 "boots": boots.section(),
+                "readings": monitor.readings(chosen.since, chosen.until),
             },
         )
 
@@ -419,6 +442,9 @@ def build_app(
         if complaint is not None:
             return power_page(request, schedule, complaint, REFUSED)
         power.store(schedule)
+        log.info(
+            Marker.SLEEP_SCHEDULE_SAVED, login=login, schedule=schedule.model_dump(mode="json")
+        )
         return RedirectResponse(POWER, status_code=303, headers=HEADERS)
 
     async def notifications_set(request: Request, login: str) -> Response:
@@ -432,6 +458,9 @@ def build_app(
         except FormError as error:
             return notifications_page(request, notifications.current(), str(error), REFUSED)
         notifications.store(allowed)
+        log.info(
+            Marker.NOTIFICATION_RULES_SAVED, login=login, rules=allowed.model_dump(mode="json")
+        )
         return RedirectResponse(NOTIFICATIONS, status_code=303, headers=HEADERS)
 
     async def unit_control(request: Request) -> Response:
@@ -473,15 +502,20 @@ def build_app(
 
     async def log_stream(request: Request) -> Response:
         chosen = log_filter(request, "after")
+        after = resume_from(request)
         try:
-            batches = journal.follow(resume_from(request), chosen)
+            batches = journal.follow(after, chosen)
         except CapabilityError:
             raise HTTPException(status_code=404) from None
 
         async def events() -> AsyncIterator[str]:
+            previous = after
             yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for batch in batches:
-                yield event("log", log_rows(batch, chosen), batch[-1].cursor)
+                yield event(
+                    "log", log_rows(Page(batch, starts(batch, previous)), chosen), batch[-1].cursor
+                )
+                previous = batch[-1].cursor
 
         return StreamingResponse(
             events(),
@@ -489,17 +523,24 @@ def build_app(
             headers={**HEADERS, "Cache-Control": "no-store"},
         )
 
+    async def log_around(request: Request) -> Response:
+        try:
+            chosen = Around.model_validate(query_data(request)).window()
+        except ValidationError:
+            raise HTTPException(status_code=400) from None
+        return RedirectResponse(f"/logs?{chosen.query()}", status_code=303, headers=HEADERS)
+
     async def log_older(request: Request) -> Response:
         chosen = log_filter(request, "before")
         before = request.query_params.get("before", "")
         try:
-            entries = await journal.older(cursor(before), chosen)
+            entries = paged(await journal.older(cursor(before), chosen))
         except JournalError:
             raise HTTPException(status_code=400) from None
         except CapabilityError:
             raise HTTPException(status_code=404) from None
         return Response(
-            log_rows(entries, chosen) + log_more(entries, chosen, oob=True),
+            log_rows(entries, chosen) + log_more(entries.rows, chosen, oob=True),
             media_type="text/html",
             headers={**HEADERS, "Cache-Control": "no-store"},
         )
@@ -521,6 +562,7 @@ def build_app(
             Route("/status/stream", status_stream),
             Route("/logs/stream", log_stream),
             Route("/logs/older", log_older),
+            Route("/logs/around", log_around),
             Mount("/static", Assets(directory=STATIC), name="static"),
         ]
     )

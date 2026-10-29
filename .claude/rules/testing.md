@@ -26,7 +26,7 @@ paths:
 - A test that shells out names its binary and gets `S603`/`S607` suppressed for that
   file alone.
 
-## Environment differences
+## Running the suite
 
-Use `platform.system()`, never `sys.platform` — `mypy` narrows `sys.platform` to the
-machine it runs on.
+Replay a red with the `--randomly-seed=<n>` it printed, never a retry. → ADR 0025.
+Debug one test with `-n 0 -p no:randomly`; never pin an order or raise `timeout`.

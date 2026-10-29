@@ -14,6 +14,10 @@
 - **Amended:** 2026-10-22 under #351. **D5's ceiling is `MANUAL_STEPS_CEILING = 1500`**,
   in `scripts/check_instructions.py`: 1,470 lines measured on `main` after the last trim
   merged, rounded up to the next hundred, which leaves 30 lines of headroom.
+- **Amended:** 2026-10-27 by ADR 0027, under #525. Rationale for a tracked file, readings of
+  vendor state and a file's contents leave the file too; each section becomes a file under
+  `docs/manual-steps/`, with this one as the index; D5's single ceiling becomes one per file.
+  D2, the record in `docs/pi-history/`, is unchanged.
 
 ## Context
 

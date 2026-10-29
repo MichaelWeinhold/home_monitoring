@@ -77,14 +77,16 @@ def test_a_pr_closing_its_research_issue_fails(tmp_path: Path) -> None:
     assert "answers issue" in found[0]
 
 
-def test_part_of_an_issue_closes_nothing_and_passes(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("number", "headline"),
+    [
+        pytest.param(214, "Chore(#190): part of the broker work", id="part of an issue"),
+        pytest.param(229, "Chore(#193): accept ADR 0009", id="an ADR pull request"),
+    ],
+)
+def test_a_pr_that_closes_nothing_passes(tmp_path: Path, number: int, headline: str) -> None:
     root = adr_tree(tmp_path)
-    assert run(root, 214, payload(214, [], ["Chore(#190): part of the broker work"])) == 0
-
-
-def test_an_adr_pull_request_that_closes_nothing_passes(tmp_path: Path) -> None:
-    root = adr_tree(tmp_path)
-    assert run(root, 229, payload(229, [], ["Chore(#193): accept ADR 0009"])) == 0
+    assert run(root, number, payload(number, [], [headline])) == 0
 
 
 def test_a_promotion_pull_request_passes(tmp_path: Path) -> None:

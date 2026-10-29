@@ -5,6 +5,8 @@ import re
 import shlex
 from pathlib import Path
 
+from home_platform.registry import UNITS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
 SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_briefing-deploy"
@@ -13,9 +15,9 @@ STEPS = REPO_ROOT / "docs" / "MANUAL_STEPS.md"
 CONTINUATION = re.compile(r"\\\n\s*")
 ESCAPE = re.compile(r"\\(?=[:,=\\])")
 ALIAS = re.compile(r"^Cmnd_Alias\s+(\w+)\s*=\s*(.+)$", re.MULTILINE)
-SPEC = re.compile(r"^\S+\s+ALL=\((\w+)\)\s+NOPASSWD:\s*(.+)$", re.MULTILINE)
+SPEC = re.compile(r"^\S+\s+ALL=\(([\w-]+)\)\s+NOPASSWD:\s*(.+)$", re.MULTILINE)
 AS_ROOT = re.compile(r"^[ \t]*sudo -n (?!-u\b)([^\n\\|]+)", re.MULTILINE)
-AS_SERVICE = re.compile(r"^as_service (\S+)", re.MULTILINE)
+AS_SERVICE = re.compile(r'^[ \t]*as_(?:service|user "\$\w+") (\S+)', re.MULTILINE)
 UNGUARDED = re.compile(r"^[ \t]*sudo (?!-n\b)", re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
@@ -30,12 +32,15 @@ INSTALLED = (
     "platform-metrics.service",
     "pi-sleep.service",
     "pi-sleep.timer",
+    "pi-wifi.service",
+    "pi-wifi.timer",
     "platform-updates.service",
     "platform-updates.timer",
     "journal-archive.service",
     "home-monitoring.target",
 )
 UNRESOLVED = "$"
+ACCOUNTS = sorted({unit.user for unit in UNITS if unit.user})
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
 POWER = frozenset(
     {
@@ -132,19 +137,33 @@ def test_a_reordered_or_retargeted_invocation_is_refused() -> None:
 
 
 def test_every_service_user_verb_install_sh_uses_is_in_the_allowlist() -> None:
-    allowed = {command[0] for command in granted(allowlist(), "briefing")}
     used = set(AS_SERVICE.findall(script()))
 
     assert used
-    assert used <= allowed, f"not in the allowlist: {sorted(used - allowed)}"
+    for account in ACCOUNTS:
+        allowed = {command[0] for command in granted(allowlist(), account)}
+        assert used <= allowed, f"not allowed as {account}: {sorted(used - allowed)}"
 
 
-def test_the_probes_are_allowed_as_the_service_user_and_not_as_root() -> None:
+def test_the_probes_are_allowed_as_every_unit_user_and_not_as_root() -> None:
     text = allowlist()
 
-    assert ["true"] in granted(text, "briefing")
-    assert ["test"] in granted(text, "briefing")
+    assert len(ACCOUNTS) > 1
+    for account in ACCOUNTS:
+        assert ["true"] in granted(text, account)
+        assert ["test"] in granted(text, account)
     assert not {"true", "test"} & {command[0] for command in granted(text, "root")}
+
+
+def test_every_unit_user_can_be_created_and_joined_to_the_checkout_group() -> None:
+    allowed = granted(allowlist(), "root")
+    shell = ["--shell", "/usr/sbin/nologin"]
+
+    assert ["groupadd", "--system", "home-platform"] in allowed
+    for account in ACCOUNTS:
+        created = ["useradd", "--system", "--user-group", "--no-create-home", *shell]
+        assert [*created, "--groups", "home-platform", account] in allowed
+        assert ["usermod", "--append", "--groups", "home-platform", account] in allowed
 
 
 def test_install_sh_asks_for_no_password_it_cannot_answer() -> None:
@@ -196,7 +215,7 @@ def test_the_timer_is_controllable_and_the_unit_it_triggers_is_not() -> None:
 
     assert ["systemctl", "reenable", "pi-sleep.timer"] in allowed
     assert ["systemctl", "start", "pi-sleep.timer"] in allowed
-    for runas in ("root", "briefing"):
+    for runas in ("root", *ACCOUNTS):
         for command in granted(text, runas):
             assert command[0] != "systemctl" or TRIGGERED not in command, (
                 f"granted to {runas}: {shlex.join(command)} — starting it is a halt"
@@ -206,7 +225,7 @@ def test_the_timer_is_controllable_and_the_unit_it_triggers_is_not() -> None:
 def test_no_power_off_verb_is_in_the_allowlist() -> None:
     text = allowlist()
 
-    for runas in ("root", "briefing"):
+    for runas in ("root", *ACCOUNTS):
         for command in granted(text, runas):
             offending = POWER & set(command)
             assert not offending, f"granted to {runas}: {shlex.join(command)}"

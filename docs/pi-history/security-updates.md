@@ -470,3 +470,12 @@ upgrade` with `apt-get -s full-upgrade`. It is still reproducible on the host: r
 `apt-get -s full-upgrade` says `18 upgraded, 4 newly installed, 1 to remove and 0 not
 upgraded`. The 63 from before the run is **not derivable any more**, because 45 of those
 packages have since been installed.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *Security updates*, as it stood at `5b15f19`.
+
+- The last attended run was **2026-10-26 09:16**, under #490: 45 upgraded, nothing newly
+  installed, nothing removed, no conffile prompt, and no reboot owed. It left `tailscale
+  1.104.2` and `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is
+  still the release *The bootloader EEPROM* names.

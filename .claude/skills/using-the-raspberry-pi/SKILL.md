@@ -30,13 +30,14 @@ when you run `install.sh`** — a non-interactive `ssh` command gets a minimal `
 
 - `[operator]` — checks 1–4: the person's login reaching the host, the Pi's `uv`, and a
   clean `production` deployment checkout.
-- `[briefing]` — checks 5–6, asked *as the service user* with `sudo -n -u briefing test`:
-  write the state directory, traverse the checkout, read `config.toml`, and
-  execute what `ExecStart` names **and the interpreter its shebang names**. → #107, #117.
+- `[units]` — checks 5–6, asked *as each unit user* with `sudo -n -u <user> test`:
+  write its own state directory and **not** enter another unit's, traverse the checkout,
+  read `config.toml`, and execute what its `ExecStart` names **and the interpreter its
+  shebang names**. → #107, #117, #498.
 - `[system]` — check 7, a `note` that never fails: systemd's state and each platform
   unit's enabled and active state, restart count and start time.
 
-**Read the failing line's principal before concluding anything.** A `[briefing]` failure
+**Read the failing line's principal before concluding anything.** A `[units]` failure
 looks like nothing is wrong: the operator sees every file and the unit still cannot start.
 → ADR 0004, D3.
 
@@ -50,10 +51,10 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,Result,E
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
-sudo -n -u briefing true|test -r|-w|-x <path>
+sudo -n -u <unit user> true|test -r|-w|-x <path>
 ```
 
-The last line asks the kernel whether the **service user** may use a path; it reads no
+The last line asks the kernel whether a **unit user** may use a path; it reads no
 contents. **Never infer that answer from `stat` output.** → ADR 0004, D2.
 
 **`systemctl is-active` is not health.** With `Restart=on-failure` a crash-looping unit
@@ -115,7 +116,7 @@ refresh tokens encrypted with one of them.
 - **Never** read a file under `/etc/credstore`; `sudo wc -c` and `sudo ls -l` suffice.
   **Never** `env`, **never** a bare `systemctl show` — it prints
   `Environment=` lines, so ask only for the properties the observe set names.
-- The preflight checks that `config.toml` exists **and that `briefing` may read
+- The preflight checks that `config.toml` exists **and that every unit user may read
   it** — `test -e` and `test -r`, never the contents.
 - **Treat journal output as secret-bearing.** Read it before pasting any of it into an
   issue, a PR, a commit message or a chat message.

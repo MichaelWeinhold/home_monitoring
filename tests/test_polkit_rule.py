@@ -41,9 +41,9 @@ def test_a_full_unit_may_be_started_stopped_and_restarted_and_the_ui_only_restar
     assert all(not unit.verbs for unit in UNITS if unit.control is Control.WATCH)
 
 
-def test_the_rule_answers_only_for_briefing_and_only_for_manage_units(rule: str) -> None:
+def test_the_rule_answers_only_for_the_ui_and_only_for_manage_units(rule: str) -> None:
     assert 'action.id !== "org.freedesktop.systemd1.manage-units"' in rule
-    assert 'subject.user !== "briefing"' in rule
+    assert 'subject.user !== "platform-ui"' in rule
 
 
 def test_a_unit_name_is_looked_up_as_an_own_property_and_never_inherited(rule: str) -> None:

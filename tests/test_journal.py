@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal import follow
 from home_platform.journal.follow import BACKLOG, BATCH, arguments, drain
+from home_platform.journal.markers import KINDS, Kind, Marker
 from home_platform.journal.records import (
     MESSAGE_LIMIT,
     UNITS,
@@ -21,7 +22,7 @@ from home_platform.journal.records import (
     entry,
 )
 from home_platform.profile import Profile
-from home_platform.ui.journal import Filter, Include, Journalctl
+from home_platform.ui.journal import Around, Filter, Include, Journalctl, Order
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -71,6 +72,73 @@ def test_systemd_reporting_on_a_unit_is_attributed_to_that_unit() -> None:
     projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
 
     assert projected.unit == "briefing-agent.service"
+
+
+def test_systemd_reporting_on_a_unit_is_a_lifecycle_marker() -> None:
+    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
+
+    assert projected.kind is Kind.LIFECYCLE
+
+
+def logged(event: object) -> str:
+    return json.dumps({"event": event, "level": "info", "timestamp": "2026-10-27T00:00:00Z"})
+
+
+@pytest.mark.parametrize(
+    ("marker", "kind"),
+    [
+        (Marker.UNIT_CONTROL, Kind.ACTION),
+        (Marker.NOTIFICATION_RULES_SAVED, Kind.ACTION),
+        (Marker.JOURNAL_FAULT, Kind.ALERT),
+        (Marker.CARD_FILLING, Kind.ALERT),
+        (Marker.HALTING, Kind.POWER),
+        (Marker.BOOT_REASONED, Kind.POWER),
+    ],
+)
+def test_a_logged_marker_carries_its_kind(marker: Marker, kind: Kind) -> None:
+    assert entry(line(1, MESSAGE=logged(marker.value))).kind is kind
+
+
+def test_every_marker_has_a_kind() -> None:
+    assert set(KINDS) == set(Marker)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Started platform-ui.service.",
+        logged("staying up"),
+        logged(["unit control"]),
+        json.dumps({"level": "info"}),
+        json.dumps(["unit control"]),
+        json.dumps("unit control"),
+    ],
+)
+def test_anything_but_a_marker_is_a_plain_line(message: str) -> None:
+    assert entry(line(1, MESSAGE=message)).kind is None
+
+
+def test_a_unit_logging_for_itself_is_not_a_lifecycle_marker() -> None:
+    projected = entry(line(1, UNIT="platform-ui.service", MESSAGE=logged(Marker.UNIT_CONTROL)))
+
+    assert projected.kind is Kind.ACTION
+
+
+def test_an_entry_names_its_boot_from_the_cursor() -> None:
+    assert item(1).boot == BOOT
+
+
+def test_every_marker_is_spelled_only_in_the_markers_module() -> None:
+    source = Path(__file__).resolve().parents[1] / "src"
+    spelled = {
+        str(path.relative_to(source))
+        for path in source.rglob("*.py")
+        if path.name != "markers.py"
+        for marker in Marker
+        if f'"{marker.value}"' in path.read_text(encoding="utf-8")
+    }
+
+    assert spelled == set()
 
 
 def test_a_message_that_is_not_utf8_arrives_as_bytes_and_is_kept() -> None:
@@ -456,3 +524,55 @@ def test_a_filter_survives_its_own_query_string() -> None:
 
 def test_the_default_filter_has_an_empty_query() -> None:
     assert Filter().query() == ""
+
+
+def test_the_window_around_an_instant_runs_two_minutes_either_side_to_whole_minutes() -> None:
+    chosen = Filter.around(local(date(2026, 10, 7), time(9, 30, 15)))
+
+    assert (chosen.since, chosen.until) == (
+        local(date(2026, 10, 7), time(9, 28)),
+        local(date(2026, 10, 7), time(9, 33)),
+    )
+    assert (chosen.unit, chosen.level, chosen.search) == ((), None, None)
+
+
+def test_the_window_around_an_instant_on_the_minute_does_not_widen() -> None:
+    chosen = Filter.around(local(date(2026, 10, 7), time(9, 30)))
+
+    assert (chosen.since, chosen.until) == (
+        local(date(2026, 10, 7), time(9, 28)),
+        local(date(2026, 10, 7), time(9, 32)),
+    )
+
+
+def test_the_window_around_an_instant_keeps_the_order() -> None:
+    assert Filter.around(local(date(2026, 10, 7), time(9)), Order.NEWEST).newest_first
+
+
+def test_the_window_around_an_instant_crosses_into_today() -> None:
+    chosen = Filter.around(local(date.today() - timedelta(days=1), time(23, 59, 10)))
+
+    assert chosen.until == local(date.today(), time(0, 2))
+
+
+def test_the_window_around_the_last_minutes_of_today_ends_at_midnight() -> None:
+    chosen = Filter.around(local(date.today(), time(23, 59, 10)))
+
+    assert chosen.since == local(date.today(), time(23, 57))
+    assert chosen.until == local(date.today() + timedelta(days=1))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"at": "noon"},
+        {"at": "2026-10-07T09:30:00"},
+        {"at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat()},
+        {"at": "2026-10-07T09:30:00+00:00", "order": "random"},
+        {"at": "2026-10-07T09:30:00+00:00", "unit": ("platform-ui.service",)},
+    ],
+)
+def test_an_instant_that_is_not_an_aware_past_datetime_is_refused(data: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Around.model_validate(data)

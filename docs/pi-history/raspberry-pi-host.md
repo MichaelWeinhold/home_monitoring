@@ -299,6 +299,18 @@ make the sleep test answerable. If the link is to be fixed rather than worked ar
 its own issue. Nothing above assumes the board or the access point can be moved, because
 nothing says they can.
 
+### The Wi-Fi given up on after a failed rekey, measured 2026-10-27
+
+Three drops in the journal — 10:19, 11:02 and 16:58, each in its own boot, the second leaving the board offline for
+about six hours — share one sequence on NetworkManager 1.52.1:
+`CTRL-EVENT-DISCONNECTED reason=17 locally_generated=1`, then `activated -> need-auth`, then
+`no secrets: No agents were available`, then `failed (no-secrets)`. The PSK is stored
+system-owned, but a rekey asks a secret agent, none runs on a headless host, and the failure
+blocks autoconnect until something activates the connection by hand. No `conf.d` file or
+connection setting changes that. An explicit `nmcli connection up` reads the stored PSK — an
+assumption until the first recovery is in the journal. That activation is what `pi-wifi.timer` performs. Roaming and `power_save` were left
+alone. → #545.
+
 ### Hand-applied on 2026-09-30, and undone on 2026-10-01
 
 The first install needed three console changes that were in no git history. They are kept
@@ -396,6 +408,40 @@ The old `production` ignores `/etc/credstore`, so nothing running changed. The P
 it validated. Old `production`'s `Config` is `extra="forbid"` with neither table, so those edits
 wait for the promotion.
 
+### The promotion of `556d773`, 2026-10-27
+
+Under #544, PR #543. Before it, `sudo -n -l` listed all seven `platform-metrics.service`
+entries, and the preflight failed only at check 6, on the new `.venv/bin/platform-metrics`.
+
+After `git pull`, `config.toml` was copied with `cp -p` and the three tables were appended by a
+script fed to `.venv/bin/python -I -` over `ssh` stdin. It read both chat IDs from `.env` with
+`dotenv_values`, refused if any table was already there, and printed no value. Both chat IDs
+are the same: in a private chat, the chat ID is the operator's own user ID, whichever bot sends.
+
+```
+appended [telegram], [notifier], [llm.terms]; parses; chat ids differ: False
+```
+
+`install.sh` exited `0` with the two expected notes, `.env` still present and `window unknown`
+from `pi-sleep check-config`, and ended `… installed from /srv/home_monitoring and running`.
+
+At 16:58:02 the link dropped before the units could be read: a rekey handshake failed,
+NetworkManager asked for a new key, `no secrets: No agents were available`, and it never retried
+`Burli-Antenne`. The operator power-cycled the board at 17:01. → #545.
+
+On the boot that followed, every unit was `active`, `Result=success`, `NRestarts=0`, with no
+warning in the journal. The operator then approved `rm .env ~/credstore_move.py` and moving the
+rollback copy out of the checkout to `~/config.toml.before-497`. Preflight after:
+
+```
+4 ok   [operator] /srv/home_monitoring is a clean production checkout at 556d773
+5 ok   [briefing] user briefing exists and can write /var/lib/briefing-agent
+6 ok   [briefing] briefing can traverse /srv/home_monitoring, read config.toml and execute … platform-metrics …
+```
+
+A refused `sudo -n ls -l /etc/credstore` from the session at 16:53 reached the platform chat
+as a sentinel alert; that is the sentinel working, and the store listing needs password sudo.
+
 ## Raspberry Pi host, the opening, before #349 reshaped it
 
 The section's opening and its boxes, verbatim.
@@ -464,3 +510,13 @@ of the code and a credential on the machine — and the values only a person can
       cut** — not for the wake itself, which was observed working without a cell on 2026-10-07,
       the RTC having kept correct time across a halt with the PSU live. → *Halt and RTC
       wake* below.
+
+## Moved under #548, 2026-10-27
+
+Verbatim from `docs/MANUAL_STEPS.md`, *Raspberry Pi host*, as it stood at `5b15f19`.
+
+Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
+- [x] `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
+      "gemini" = "paid"` since the promotion of `556d773`. The copy from before it is
+      `~/config.toml.before-497`, for a rollback past #497.
+      → `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.

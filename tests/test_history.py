@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row, write
 from home_platform.host import Usage
 from home_platform.metrics.store import INTERVAL, Bucket, Gap, Readings, Sample, Store
@@ -13,6 +15,7 @@ from home_platform.ui.history import (
     QUIET,
     SPANS,
     STOPPED,
+    Extent,
     Past,
     Series,
     label,
@@ -153,3 +156,81 @@ def test_the_long_ranges_are_coarser_than_the_day() -> None:
     assert all(span.width > DAY.width for span in SPANS.values())
     assert all(span.length / span.width <= 400 for span in [DAY, *SPANS.values()])
     assert SPANS[90].length == timedelta(days=90)
+
+
+def test_a_short_window_shows_each_readings_lowest_and_highest_sample(tmp_path: Path) -> None:
+    Store(tmp_path / "metrics.db").append(
+        [Sample(NOW + n * INTERVAL, BOOT, readings(40.0 + n)) for n in range(10)]
+    )
+
+    extents = past(tmp_path).extents(NOW, NOW + 30 * INTERVAL)
+
+    assert extents == [
+        Extent(Series.TEMPERATURE, low="40.0 °C", high="49.0 °C"),
+        Extent(Series.STORAGE, low="22%", high="22%"),
+        Extent(Series.MEMORY, low="25%", high="25%"),
+        Extent(Series.LOAD, low="0.50", high="0.50"),
+        Extent(Series.FAN, low="3200 rpm", high="3200 rpm"),
+    ]
+
+
+def test_a_reading_missing_from_every_sample_says_nothing_was_recorded(tmp_path: Path) -> None:
+    Store(tmp_path / "metrics.db").append(
+        [Sample(NOW + n * INTERVAL, BOOT, readings(None)) for n in range(10)]
+    )
+
+    extents = past(tmp_path).extents(NOW, NOW + 30 * INTERVAL)
+
+    assert extents[0] == Extent(Series.TEMPERATURE, QUIET)
+    assert extents[1].note is None
+
+
+def test_an_empty_window_names_its_gap_for_every_reading(tmp_path: Path) -> None:
+    Store(tmp_path / "metrics.db").append(
+        [*minutes(0, 5), *minutes(30, 35), *minutes(60, 65, NEXT_BOOT)]
+    )
+    write(
+        tmp_path / "boot-ledger.json",
+        Ledger(rows=(resolved(BOOT, Reason.POWER_LOSS), Row(boot=NEXT_BOOT, predecessor=BOOT))),
+    )
+
+    stopped = past(tmp_path).extents(NOW + 10 * INTERVAL, NOW + 20 * INTERVAL)
+    off = past(tmp_path).extents(NOW + 40 * INTERVAL, NOW + 50 * INTERVAL)
+
+    assert {extent.note for extent in stopped} == {STOPPED}
+    assert {extent.note for extent in off} == {f"{OFF} — a power loss"}
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "note"),
+    [
+        pytest.param(-60, -30, EMPTY, id="before the first sample nothing was recorded yet"),
+        pytest.param(30, 31, QUIET, id="after the last sample the window is only quiet"),
+    ],
+)
+def test_an_empty_window_without_two_neighbours_has_no_gap(
+    tmp_path: Path, first: int, last: int, note: str
+) -> None:
+    Store(tmp_path / "metrics.db").append(minutes(0, 5))
+
+    extents = past(tmp_path).extents(NOW + first * INTERVAL, NOW + last * INTERVAL)
+
+    assert {extent.note for extent in extents} == {note}
+
+
+def test_the_development_profile_has_no_extents_and_says_why(tmp_path: Path) -> None:
+    Store(tmp_path / "metrics.db").append(minutes(0, 10))
+
+    extents = past(tmp_path, Profile.DEVELOPMENT).extents(NOW, NOW + 30 * INTERVAL)
+
+    assert {extent.note for extent in extents} == {DEVELOPMENT}
+
+
+def test_an_unreadable_store_says_so_for_every_reading(tmp_path: Path) -> None:
+    (tmp_path / "metrics.db").write_bytes(b"not a database")
+
+    extents = past(tmp_path).extents(NOW, NOW + 30 * INTERVAL)
+
+    assert all(
+        (extent.note or "").startswith("the history could not be read") for extent in extents
+    )

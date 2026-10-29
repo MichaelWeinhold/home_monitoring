@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from home_platform.profile import Layout, Profile, layout
+from home_platform.registry import UI_UNIT
 from home_platform.sleep.schedule import (
     FILENAME,
     Schedule,
@@ -53,24 +54,27 @@ def test_a_daytime_window_is_the_span_from_start_to_end() -> None:
     assert window(start="13:00", end="14:00").length == timedelta(hours=1)
 
 
-def test_being_inside_the_evening_half_wakes_the_next_morning() -> None:
-    assert window().wake_at(at(7, 23, 30)) == at(8, 6, 30)
+@pytest.mark.parametrize(
+    "now",
+    [
+        pytest.param(at(7, 23, 30), id="inside the evening half"),
+        pytest.param(at(8, 2), id="inside the morning half"),
+        pytest.param(at(7, 23), id="the first minute of the window"),
+    ],
+)
+def test_being_inside_the_window_wakes_when_it_ends(now: datetime) -> None:
+    assert window().wake_at(now) == at(8, 6, 30)
 
 
-def test_being_inside_the_morning_half_wakes_the_same_morning() -> None:
-    assert window().wake_at(at(8, 2)) == at(8, 6, 30)
-
-
-def test_the_first_minute_of_a_window_is_inside_it() -> None:
-    assert window().wake_at(at(7, 23)) == at(8, 6, 30)
-
-
-def test_the_minute_a_window_ends_is_outside_it() -> None:
-    assert window().wake_at(at(8, 6, 30)) is None
-
-
-def test_a_time_between_two_windows_sleeps_through_neither() -> None:
-    assert window().wake_at(at(8, 12)) is None
+@pytest.mark.parametrize(
+    "now",
+    [
+        pytest.param(at(8, 6, 30), id="the minute a window ends"),
+        pytest.param(at(8, 12), id="between two windows"),
+    ],
+)
+def test_a_time_outside_every_window_sleeps_through_none(now: datetime) -> None:
+    assert window().wake_at(now) is None
 
 
 def test_a_window_only_starts_on_a_day_it_names() -> None:
@@ -110,20 +114,19 @@ def test_an_unknown_field_is_refused_and_the_refusal_carries_no_input() -> None:
     assert SECRET not in message
 
 
-def test_a_window_ending_ten_minutes_before_the_briefing_is_allowed() -> None:
-    assert window(end="06:35").covers(time(6, 45)) is False
-
-
-def test_a_window_ending_five_minutes_before_the_briefing_covers_it() -> None:
-    assert window(end="06:40").covers(time(6, 45)) is True
-
-
-def test_a_window_holding_the_send_time_covers_the_briefing() -> None:
-    assert window(start="06:00", end="07:00").covers(time(6, 45)) is True
-
-
-def test_the_first_minute_of_a_window_covers_a_briefing_sent_then() -> None:
-    assert window(start="06:45", end="07:00").covers(time(6, 45)) is True
+@pytest.mark.parametrize(
+    ("start", "end", "covered"),
+    [
+        pytest.param("23:00", "06:35", False, id="ending ten minutes before is allowed"),
+        pytest.param("23:00", "06:40", True, id="ending five minutes before covers it"),
+        pytest.param("06:00", "07:00", True, id="holding the send time"),
+        pytest.param("06:45", "07:00", True, id="the first minute of the window"),
+    ],
+)
+def test_a_window_covers_the_briefing_within_the_margin(
+    start: str, end: str, covered: bool
+) -> None:
+    assert window(start=start, end=end).covers(time(6, 45)) is covered
 
 
 def test_a_window_of_nearly_a_whole_day_covers_every_briefing() -> None:
@@ -167,7 +170,7 @@ def test_the_file_is_written_into_a_state_directory_that_did_not_exist(tmp_path:
 
 def test_the_schedule_lives_beside_the_rest_of_the_runtime_state() -> None:
     for profile in Profile:
-        assert path(profile) == layout(profile).state / FILENAME
+        assert path(profile) == layout(profile).state(UI_UNIT) / FILENAME
 
 
 def test_a_missing_file_means_never_sleep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -178,24 +181,20 @@ def test_a_missing_file_means_never_sleep(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert load(Profile.DEVELOPMENT) == Schedule()
 
 
-def test_a_file_that_is_not_json_means_never_sleep(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("sleep from 23:00", id="not json"),
+        pytest.param('{"sleep": {"days": [], "start": "x"}}', id="refused by the model"),
+    ],
+)
+def test_an_unreadable_file_means_never_sleep(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str
 ) -> None:
     monkeypatch.setattr(
         "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
     )
-    (tmp_path / FILENAME).write_text("sleep from 23:00", encoding="utf-8")
-
-    assert load(Profile.DEVELOPMENT) == Schedule()
-
-
-def test_a_file_the_model_refuses_means_never_sleep(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(
-        "home_platform.sleep.schedule.layout", lambda _: Layout(tmp_path, tmp_path / "journal")
-    )
-    (tmp_path / FILENAME).write_text('{"sleep": {"days": [], "start": "x"}}', encoding="utf-8")
+    (tmp_path / FILENAME).write_text(content, encoding="utf-8")
 
     assert load(Profile.DEVELOPMENT) == Schedule()
 
@@ -268,19 +267,23 @@ def test_the_send_time_is_read_from_the_configuration(example_config_path: Path)
     assert send_at(example_config_path) == time(6, 45)
 
 
-def test_a_configuration_without_a_briefing_section_has_no_send_time(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("content", "complaint"),
+    [
+        pytest.param(
+            '[general]\ntimezone = "Europe/Berlin"\n', "no usable", id="no briefing section"
+        ),
+        pytest.param("[briefing]\ninclude_weather = true\n", "no usable", id="no send time"),
+        pytest.param("send_at 06:45\n", "not valid TOML", id="not toml"),
+    ],
+)
+def test_a_configuration_without_a_usable_send_time_has_none(
+    tmp_path: Path, content: str, complaint: str
+) -> None:
     file = tmp_path / "config.toml"
-    file.write_text('[general]\ntimezone = "Europe/Berlin"\n', encoding="utf-8")
+    file.write_text(content, encoding="utf-8")
 
-    with pytest.raises(ScheduleError, match="no usable"):
-        send_at(file)
-
-
-def test_a_configuration_without_a_send_time_has_no_send_time(tmp_path: Path) -> None:
-    file = tmp_path / "config.toml"
-    file.write_text("[briefing]\ninclude_weather = true\n", encoding="utf-8")
-
-    with pytest.raises(ScheduleError, match="no usable"):
+    with pytest.raises(ScheduleError, match=complaint):
         send_at(file)
 
 
@@ -292,14 +295,6 @@ def test_an_unusable_send_time_is_reported_without_the_value_it_held(tmp_path: P
         send_at(file)
 
     assert SECRET not in str(error.value)
-
-
-def test_a_configuration_that_is_not_toml_has_no_send_time(tmp_path: Path) -> None:
-    file = tmp_path / "config.toml"
-    file.write_text("send_at 06:45\n", encoding="utf-8")
-
-    with pytest.raises(ScheduleError, match="not valid TOML"):
-        send_at(file)
 
 
 def test_a_missing_configuration_has_no_send_time(tmp_path: Path) -> None:

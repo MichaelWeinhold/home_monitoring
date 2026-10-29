@@ -30,19 +30,19 @@ def test_a_missing_file_says_how_to_make_one(tmp_path: Path) -> None:
         section(tmp_path / "config.toml", "broker", BrokerTable)
 
 
-def test_invalid_toml_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ConfigFileError, match="not valid TOML"):
-        section(written(tmp_path, b"[broker\n"), "broker", BrokerTable)
-
-
-def test_text_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ConfigFileError, match="not UTF-8"):
-        section(written(tmp_path, b"host = '\xff'\n"), "broker", BrokerTable)
-
-
-def test_a_value_where_a_table_belongs_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ConfigFileError, match="not a table"):
-        section(written(tmp_path, b"broker = 'pi.local'\n"), "broker", BrokerTable)
+@pytest.mark.parametrize(
+    ("content", "complaint"),
+    [
+        pytest.param(b"[broker\n", "not valid TOML", id="invalid toml"),
+        pytest.param(b"host = '\xff'\n", "not UTF-8", id="text that is not utf-8"),
+        pytest.param(b"broker = 'pi.local'\n", "not a table", id="a value where a table belongs"),
+    ],
+)
+def test_a_file_that_is_not_a_table_of_toml_is_refused(
+    tmp_path: Path, content: bytes, complaint: str
+) -> None:
+    with pytest.raises(ConfigFileError, match=complaint):
+        section(written(tmp_path, content), "broker", BrokerTable)
 
 
 def test_a_secret_put_in_a_table_is_refused_without_being_printed(tmp_path: Path) -> None:

@@ -112,9 +112,18 @@ def test_decoding_refuses_a_payload_of_the_wrong_shape() -> None:
         decode(contracts.Notification, encode(status))
 
 
-def test_decoding_refuses_an_unknown_field() -> None:
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(
+            b'{"name": "probe", "at": "2026-09-01T06:45:00Z", "extra": 1}', id="an unknown field"
+        ),
+        pytest.param(b"{not json", id="malformed json"),
+    ],
+)
+def test_decoding_refuses_a_payload_that_is_not_the_model(raw: bytes) -> None:
     with pytest.raises(BusError, match="not a valid Sample"):
-        decode(Sample, b'{"name": "probe", "at": "2026-09-01T06:45:00Z", "extra": 1}')
+        decode(Sample, raw)
 
 
 def test_decoding_a_payload_missing_a_field_does_not_echo_the_payload() -> None:
@@ -125,11 +134,6 @@ def test_decoding_a_payload_missing_a_field_does_not_echo_the_payload() -> None:
     assert "at: " in message
     assert "a-value-from-the-bus" not in message
     assert "input_value" not in message
-
-
-def test_decoding_refuses_malformed_json() -> None:
-    with pytest.raises(BusError, match="not a valid Sample"):
-        decode(Sample, b"{not json")
 
 
 def test_keyed_subscription_returns_the_wildcard_segment() -> None:

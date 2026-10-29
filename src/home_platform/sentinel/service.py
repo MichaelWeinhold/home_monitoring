@@ -15,6 +15,7 @@ from home_platform.bus.port import Bus
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.journal.follow import following
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, JournalError
 from home_platform.logging import get_logger
 from home_platform.notify.rules import Rule, Rules, loaded
@@ -130,7 +131,7 @@ class Sentinel:
             return
         self.checked = now
         for message in self.boots.observe(boot, now):
-            log.warning("the previous boot did not end in a shutdown", title=message.title)
+            log.warning(Marker.UNEXPECTED_BOOT, title=message.title)
             if current.permits(Rule.BOOT_UNEXPECTED):
                 await self.bus.publish(telegram_notification(), message)
         try:
@@ -143,18 +144,18 @@ class Sentinel:
             Rule.RESTARTS,
             self.restarts.observe(observed, now),
             now,
-            "a unit restarted on its own",
+            Marker.UNIT_RESTARTED,
         )
         await self._raise(
             current,
             Rule.TIMERS,
             self.timers.observe(observed, now),
             now,
-            "a timer is not firing",
+            Marker.TIMER_SILENT,
         )
 
     async def _raise(
-        self, current: Rules, rule: Rule, messages: list[Notification], now: datetime, event: str
+        self, current: Rules, rule: Rule, messages: list[Notification], now: datetime, event: Marker
     ) -> None:
         for message in messages:
             log.warning(event, title=message.title)
@@ -170,7 +171,7 @@ class Sentinel:
     async def _publish(self, messages: list[Notification]) -> None:
         for message in messages:
             await self.bus.publish(telegram_notification(), message)
-            log.warning("the journal reported a fault", title=message.title)
+            log.warning(Marker.JOURNAL_FAULT, title=message.title)
 
     async def _announce(self, state: ServiceState, detail: str) -> None:
         with suppress(BusError):

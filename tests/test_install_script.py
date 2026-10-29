@@ -18,13 +18,15 @@ SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
 METRICS_UNIT = DEPLOY / "platform-metrics.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
+WIFI_UNIT = DEPLOY / "pi-wifi.service"
+WIFI_TIMER = DEPLOY / "pi-wifi.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
 UPDATES_TIMER = DEPLOY / "platform-updates.timer"
 ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
 TARGET = DEPLOY / "home-monitoring.target"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
-TRIGGERED = (SLEEP_UNIT.name, UPDATES_UNIT.name)
+TRIGGERED = (SLEEP_UNIT.name, WIFI_UNIT.name, UPDATES_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
 INSTALLED = (
     UNIT,
@@ -34,13 +36,15 @@ INSTALLED = (
     METRICS_UNIT,
     SLEEP_UNIT,
     SLEEP_TIMER,
+    WIFI_UNIT,
+    WIFI_TIMER,
     UPDATES_UNIT,
     UPDATES_TIMER,
     ARCHIVE_UNIT,
     TARGET,
 )
 LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT)
-PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
+PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (WIFI_UNIT, WIFI_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
@@ -130,7 +134,7 @@ def test_the_checkout_group_and_mode_are_set_before_they_are_tested(script: str)
     assert script.index('sudo -n chmod 750 "$ROOT"') < script.index(
         'if ! as_service test -x "$ROOT"'
     )
-    assert script.index('sudo -n chgrp "$SERVICE_USER" "$ROOT"') < script.index(
+    assert script.index('sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT"') < script.index(
         'if ! as_service test -x "$ROOT"'
     )
 
@@ -152,7 +156,7 @@ def test_the_interpreter_is_checked_and_not_only_the_console_script(script: str)
     assert 'readlink -f "$VENV_PYTHON"' in script
     sync = script.index('"$UV" sync')
     assert script.index('rm -rf "$ROOT/.venv"') < sync
-    assert sync < script.rindex('as_service test -x "$INTERPRETER"')
+    assert sync < script.rindex('as_user "$user" test -x "$INTERPRETER"')
 
 
 def test_a_managed_interpreter_is_installed_outside_any_home(script: str) -> None:
@@ -205,6 +209,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "SENTINEL_UNIT",
         "METRICS_UNIT",
         "SLEEP_TIMER",
+        "WIFI_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",
         "TARGET",
@@ -239,15 +244,15 @@ def test_the_sleep_tick_is_root_and_the_update_check_is_not(script: str) -> None
     ticks = SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
 
     assert not any(line.startswith("User=") for line in ticks)
-    assert "User=briefing" in UPDATES_UNIT.read_text(encoding="utf-8").splitlines()
-    assert 'grep -qx "User=$SERVICE_USER" "$HERE/$UPDATES_UNIT"' in script
+    assert "User=platform-updates" in UPDATES_UNIT.read_text(encoding="utf-8").splitlines()
+    assert 'grep -qx "User=$UPDATES_USER" "$HERE/$UPDATES_UNIT"' in script
 
 
 def test_the_update_check_entry_point_is_tested_as_the_service_user(script: str) -> None:
-    loop = re.search(r"for entry in ([^\n]*); do", script)
+    loop = re.search(r"for pair in (.*?); do", script, re.DOTALL)
 
     assert loop is not None
-    assert "$UPDATES_ENTRY_POINT" in loop.group(1)
+    assert '"$UPDATES_USER:$UPDATES_ENTRY_POINT"' in loop.group(1)
 
 
 def test_the_update_check_declares_nothing_writable() -> None:
@@ -260,16 +265,21 @@ def test_the_update_check_declares_nothing_writable() -> None:
     assert writable == [""]
 
 
-def test_the_agent_may_write_exactly_the_directory_the_install_creates(script: str) -> None:
-    writable = [
-        line.removeprefix("ReadWritePaths=")
-        for line in UNIT.read_text(encoding="utf-8").splitlines()
-        if line.startswith("ReadWritePaths=")
-    ]
+def test_the_agent_may_write_exactly_the_directory_systemd_makes_for_it(script: str) -> None:
+    lines = UNIT.read_text(encoding="utf-8").splitlines()
 
-    assert writable == ["__STATE_DIR__"]
-    assert 'install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$STATE_DIR"' in script
-    assert "s|__STATE_DIR__|$STATE_DIR|g" in script
+    assert "ReadWritePaths=" in lines
+    assert f"StateDirectory={named(script, 'STATE_DIR').removeprefix('/var/lib/')}" in lines
+    assert "__STATE_DIR__" not in script
+
+
+def test_state_moved_out_of_the_agents_directory_stops_the_install(script: str) -> None:
+    moved = named(script, "MOVED_STATE").split()
+
+    assert {"metrics.db", "notification-rules.json", "sleep-schedule.json"} <= set(moved)
+    assert 'as_service test -e "$STATE_DIR/$name"' in script
+    assert script.index("for name in $MOVED_STATE") < script.index('"$UV" sync')
+    assert "$SPLIT" in script
 
 
 def test_a_state_db_the_unit_cannot_write_fails_before_any_unit_is_installed(
@@ -309,13 +319,11 @@ def test_the_ui_and_the_sentinel_are_the_only_units_that_read_the_journal(
     readers = {
         name
         for name, body in services.items()
-        if any(line.startswith("SupplementaryGroups=") for line in body.splitlines())
+        for line in body.splitlines()
+        if line.startswith("SupplementaryGroups=") and "systemd-journal" in line.split("=")[1]
     }
 
     assert readers == {UI_UNIT.name, SENTINEL_UNIT.name}
-    for unit in (UI_UNIT, SENTINEL_UNIT):
-        granted = unit.read_text(encoding="utf-8").splitlines()
-        assert "SupplementaryGroups=systemd-journal" in granted, unit.name
 
 
 def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -> None:
@@ -329,7 +337,7 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
     assert "ExecStop=__ROOT__/.venv/bin/journal-archive run" in lines
     assert "After=systemd-journald.service local-fs.target" in lines
     assert not any(line.startswith(("PartOf=", "User=")) for line in lines)
-    assert "Group=briefing" in lines
+    assert "Group=home-platform" in lines
     assert 'sudo -n systemctl start "$ARCHIVE_UNIT"' in script
     assert 'systemctl restart "$ARCHIVE_UNIT"' not in script
 
@@ -358,10 +366,23 @@ def test_the_sleep_tick_may_write_the_halt_intent_beside_the_archive() -> None:
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
-def test_every_unit_runs_in_the_group_that_may_enter_the_checkout(unit: Path) -> None:
+def test_every_unit_runs_with_the_group_that_may_enter_the_checkout(unit: Path) -> None:
     lines = unit.read_text(encoding="utf-8").splitlines()
+    user = next((line.removeprefix("User=") for line in lines if line.startswith("User=")), None)
 
-    assert "Group=briefing" in lines, unit.name
+    if user is None:
+        assert "Group=home-platform" in lines, unit.name
+    else:
+        assert f"Group={user}" in lines, unit.name
+
+
+def test_every_unit_user_joins_the_checkout_group(script: str) -> None:
+    assert named(script, "CHECKOUT_GROUP") == "home-platform"
+    assert '--groups "$CHECKOUT_GROUP" "$user"' in script
+    assert 'usermod --append --groups "$CHECKOUT_GROUP" "$user"' in script
+    assert script.index('sudo -n groupadd --system "$CHECKOUT_GROUP"') < script.index(
+        "sudo -n useradd"
+    )
 
 
 @pytest.mark.parametrize("unit", [UNIT, UI_UNIT, NOTIFIER_UNIT], ids=unit_name)

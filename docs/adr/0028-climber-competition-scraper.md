@@ -54,7 +54,7 @@ project; follow-up 1 shows it before any code relies on it.
 ### D1 — Firestore is the service's sink, and the platform does not depend on it
 
 The maintainer's answer to the issue's Q1 is reading (a): the scraper writes to the site's
-Firestore. *Depend on nothing outside this repository* governs what the Pi needs to be what it
+Firestore. ADR 0004 D2's derivability governs what the Pi needs to be what it
 is — its code, its configuration, its state — and all of that stays derivable from `production`
 plus `docs/MANUAL_STEPS.md`. Firestore is the site's store. **No platform module and no other
 component imports anything that reaches it**, the service's own state (cursors, cache, ledger)

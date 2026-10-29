@@ -187,5 +187,5 @@ and `gh project` needs the `read:project` scope, which the token lacks. **Reopen
 operator adopting a board for planning.
 
 **An external orchestrator** — `claude-squad`, Maestro and the like (ADR 0006, *Context*).
-Rejected: they isolate worktrees and do not pick issues, and `AGENTS.md` permits no
-dependency outside this repository. **Reopened by** nothing short of that rule changing.
+Rejected: they isolate worktrees and do not pick issues. **Reopened by** one that picks
+issues the way `scripts/next_issue.py` does and passes ADR 0031, D1.

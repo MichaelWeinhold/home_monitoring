@@ -375,8 +375,7 @@ also the one that makes the other two comfortable to work on.
 ## Alternatives considered
 
 **A third-party orchestrator** — Maestro, `claude-squad`, `crystal`, `conductor`. Rejected:
-it is an external dependency for a mechanism the client ships, `AGENTS.md` says to depend
-on nothing outside this repository, and the orchestrator would own branch naming, PR
+it is an external dependency for a mechanism the client ships, and the orchestrator would own branch naming, PR
 creation and cleanup — three things the Definition of Done already owns and would then own
 twice. **Reopened by** needing to run agents from several vendors in parallel, or by more
 than about three concurrent sessions, where a supervisor view earns its own dependency.

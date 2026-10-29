@@ -351,8 +351,7 @@ also belongs to no ADR at all: GitHub keys, the tunnel install, the backup delet
 amendment, as ADR 0009's #227 note already does with its arithmetic.
 
 **Put the record in the PR description of the change that made the step.** Rejected: a PR
-body is not in the clone. `AGENTS.md` says to depend on nothing outside this repository,
-and ADR 0004 D2's sources are the tip of `production` plus one file. The PR body was never
+body is not in the clone, and ADR 0004 D2's sources are the tip of `production` plus one file. The PR body was never
 one of them. **Reopened by** PR bodies becoming part of the repository, which on GitHub they
 are not.
 

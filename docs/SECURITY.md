@@ -85,8 +85,16 @@ uses it rather than IMAP.
   `0600` file per store. A unit names each credential it reads with `LoadCredential=`, and
   systemd hands only those to it, in a private `$CREDENTIALS_DIRECTORY`; no unit carries
   an `EnvironmentFile=`, so no secret is in a process environment or in `systemctl show`.
-  `home_platform.secrets` is the only reader, and the registry is the list of who may read
-  what. → ADR 0024, D1 and D2.
+- **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
+  copies only the named files into the unit's private directory, and every unit granted a
+  credential runs as its own system user, so it cannot open another unit's credentials or
+  the credstore. `journal-archive`, `pi-sleep` and `pi-wifi` are granted none and run as
+  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+- **The registry keeps the grants honest; it does not enforce them.** It declares each
+  unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
+  in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
+  check stops honest code asking for a name its unit was not granted — not hostile code,
+  which can `open()` anything systemd copied in. → ADR 0024, D2 and D6.
 - The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
   no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
   → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.

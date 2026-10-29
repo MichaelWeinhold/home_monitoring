@@ -12,9 +12,9 @@ paths:
 - **No test authenticates against the real Gmail, Outlook or Telegram account, and no
   test calls a paid LLM provider.** A test that needs a provider response uses a recorded
   fixture.
-- **Prompt-injection regression tests are mandatory once drafting lands (P4):** a corpus
-  of hostile mails asserting that no recipient escapes the thread and no send happens
-  without a confirm tap.
+- **Land the prompt-injection corpus with the first `MailWriter` adapter or drafting
+  stage**, whichever is first: hostile mails asserting that no recipient escapes the
+  thread and no send happens without a confirm tap. → `docs/ROADMAP.md`, *P4 — Drafts*.
 
 ## Conventions this repository already follows
 

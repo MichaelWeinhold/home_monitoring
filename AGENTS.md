@@ -32,11 +32,14 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
 
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
-- **Write Python, in this repository.** One repo, one language.
-  → README, *One repository, many services*.
-- **Depend on nothing outside this repository.** Everything on the Pi is
-  derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`. If the
-  platform needs a capability, build it here.
+- **Write the platform and every service built here in Python, in this repository.**
+  One repo, one language. → README, *One repository, many services*.
+- **Add a package only when it is worth it.** The PR that adds one answers ADR 0031,
+  D1's six questions in a `## Dependency: <name>` section per package; a version bump
+  needs none.
+- **Run another repository's service on the Pi only at a commit pinned here**, under
+  every condition of ADR 0031, D3. Everything on the Pi is derivable from the tip of
+  `production` plus `docs/MANUAL_STEPS.md`.
 - **`RasperyPi` and `home-utils` are deprecated — do not read them.** What was
   worth taking was taken and is recorded here; never import, call, subscribe to,
   run, or re-clone one.

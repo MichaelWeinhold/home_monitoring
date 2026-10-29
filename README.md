@@ -209,8 +209,8 @@ notifier #21 delivered covers everything but it.
 
 ## One repository, many services
 
-**Every service lives in this repository, as its own small unit.** Each one is an entry
-point in `pyproject.toml` and its own systemd unit, and agents and services never import
+**Every service built for this platform lives in this repository, as its own small
+unit.** Each one is an entry point in `pyproject.toml` and its own systemd unit, and agents and services never import
 one another (architecture rule 7). What they share is one checkout, one `uv.lock` and one
 language, and that is deliberate:
 
@@ -224,10 +224,22 @@ language, and that is deliberate:
   repository. A repository per service would mean a tip, a deploy key and a lockfile each.
 
 A repository per service, shipped as container images, was weighed and rejected in
-ADR 0001, *Alternatives considered*. **It reopens if a second language enters the
-platform, or if a service needs a lifecycle genuinely independent of the rest.** An
+ADR 0001, *Alternatives considered*. **It reopens if a second language enters this
+repository, or if a service needs a lifecycle genuinely independent of the rest.** An
 ESPHome node's YAML is neither: it configures a device that publishes to the bus, and
 nothing of it runs on the Pi.
+
+A service built in another repository, in any language, is not part of this one and
+may still run on the Pi — behind a check rather than a ban (ADR 0031, D3). Its revision
+is pinned in its registry row, `install.sh` fetches exactly that commit, it runs as its
+own unit and user with only its declared credentials, and it reaches the platform only
+over bus contracts defined here. Moving it forward is a pull request here, so the Pi is
+still the tip of `production` plus `docs/MANUAL_STEPS.md`.
+
+A package is the same trade at a smaller scale. One is added when it does something this
+repository should not write itself, and the pull request that adds it says what it
+replaces, who publishes it, whether it is maintained, its licence, what it pulls in and
+whether it runs on the Pi (ADR 0031, D1).
 
 ## Relationship to the other repos
 
@@ -235,8 +247,9 @@ nothing of it runs on the Pi.
 They were read once, as prior art: the `home/system/{service}/*` topic layout was
 worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
 the shape of the Go `telegram/` service is written into #21. That reading is
-finished. Every service this platform needs is rebuilt here, in Python, and nothing
-outside this repository runs on the Pi or may be depended on.
+finished. Every service this platform needed from them is rebuilt here, in Python, and
+neither repository is read, imported, run or admitted as an outside service — the
+check ADR 0031 puts on other repositories is not a way back for these two (D5).
 
 Which is why the agent rule says *do not read them* rather than *read them carefully*.
 A second stack on the Pi is not prevented by the card being full — it has 44 GB free —

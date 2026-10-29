@@ -316,8 +316,7 @@ persistent, which ADR 0011 D1 declined.
 
 **Prometheus and `node_exporter`, or Netdata.** The standard answer, with a query language and
 dashboards for free. Rejected because each is a listening HTTP endpoint, which architecture rule 4
-forbids, a dependency from outside this repository, which `AGENTS.md` forbids, and a second
-store with its own retention on the same card. **Reopens** if the platform ever runs on more than
+forbids, and a second store with its own retention on the same card. **Reopens** if the platform ever runs on more than
 one host and the series has to be collected from several.
 
 **`rrdtool`.** A fixed-size round-robin file is the classical answer to card wear, since it never

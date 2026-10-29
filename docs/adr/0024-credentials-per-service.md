@@ -282,8 +282,8 @@ needs no allowlist line.
 element is fitted, or if a copy of `/etc/` starts leaving the Pi on its own.
 
 **HashiCorp Vault, OpenBao or Infisical.** A secrets server with policies and audit. Rejected: it
-is another daemon with its own unseal secret on the same card, and it violates *Depend on
-nothing outside this repository* for a host with five consumers. **Reopens** if the platform
+is another daemon with its own unseal secret on the same card, for a host with five
+consumers. **Reopens** if the platform
 grows to a second host that needs the same secrets.
 
 **`sops`/`age`-encrypted secrets in the repository.** Makes the Pi rebuildable from `production`

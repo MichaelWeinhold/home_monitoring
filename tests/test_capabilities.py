@@ -38,7 +38,7 @@ def test_every_capability_declares_its_hosts() -> None:
 
 
 def test_requiring_a_missing_capability_names_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("platform.system", lambda: "Windows")
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
 
     with pytest.raises(CapabilityError) as raised:
         require(Capability.PI_HARDWARE, Profile.DEVELOPMENT)
@@ -46,7 +46,7 @@ def test_requiring_a_missing_capability_names_why(monkeypatch: pytest.MonkeyPatc
     message = str(raised.value)
     assert "pi_hardware" in message
     assert "development" in message
-    assert "Windows" in message
+    assert "Darwin" in message
 
 
 def test_the_description_covers_both_answers() -> None:

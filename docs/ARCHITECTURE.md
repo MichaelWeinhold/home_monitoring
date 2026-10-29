@@ -200,7 +200,7 @@ to an executed side effect that does not pass through Python you wrote.
 SQLite, WAL mode, `synchronous=NORMAL`. Each file sits in `layout(profile).state(unit)` for
 the unit that writes it. In production that is `/var/lib/<unit>/`, the unit's own
 `StateDirectory=` (ADR 0024, D5). In development every unit shares one directory under your own
-user account, since the dev machines are Windows and macOS where `/var` is either wrong or
+user account, since on a macOS or Linux development machine `/var` is either wrong or
 unwritable. See the profile section of the README.
 
 | File | Directory | Read as well by | What |

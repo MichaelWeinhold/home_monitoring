@@ -324,8 +324,8 @@ real broker — that is the point of testing in development.
 
 ## Running it locally
 
-systemd starts the platform's processes on the Pi and cannot on Windows or macOS, so
-Docker stands in for it:
+systemd starts the platform's processes on the Pi. A development machine has no systemd
+on macOS, and on Linux its systemd is not the deployed system, so Docker stands in for it:
 
 ```bash
 cp .env.example .env          # fill in both bot tokens
@@ -427,7 +427,7 @@ are green. The commands are in [AGENTS.md](AGENTS.md#tooling), in one place, so
 that adding a sixth cannot leave a stale list behind here.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
-`sys.platform` branch can pass on Windows and fail on the Linux runner. Environment
+`sys.platform` branch can pass on macOS and fail on the Linux runner. Environment
 differences are decided with `platform.system()` for that reason, which mypy treats as
 an ordinary runtime value and checks identically everywhere.
 

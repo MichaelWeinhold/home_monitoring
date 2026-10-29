@@ -3,7 +3,7 @@ import socket
 
 import pytest
 
-from home_platform.runtime import loop_factory, run_until_complete
+from home_platform.runtime import run_until_complete
 
 
 async def readable() -> int:
@@ -35,16 +35,3 @@ def test_an_exception_is_not_swallowed() -> None:
 
     with pytest.raises(RuntimeError, match="boom"):
         run_until_complete(main())
-
-
-def test_windows_gets_a_selector_loop_and_the_others_keep_the_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("platform.system", lambda: "Windows")
-    assert loop_factory() is asyncio.SelectorEventLoop
-
-    monkeypatch.setattr("platform.system", lambda: "Linux")
-    assert loop_factory() is None
-
-    monkeypatch.setattr("platform.system", lambda: "Darwin")
-    assert loop_factory() is None

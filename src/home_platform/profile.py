@@ -56,10 +56,7 @@ def resolve(value: str | None = None) -> Profile:
 
 def user_base() -> Path:
     system = platform.system()
-    if system == "Windows":
-        root = os.environ.get("LOCALAPPDATA")
-        base = Path(root) if root else Path.home() / "AppData" / "Local"
-    elif system == "Darwin":
+    if system == "Darwin":
         base = Path.home() / "Library" / "Application Support"
     else:
         root = os.environ.get("XDG_STATE_HOME")

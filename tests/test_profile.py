@@ -58,7 +58,7 @@ def test_an_unknown_value_is_an_error_not_a_silent_development(
 
 
 def test_production_is_refused_away_from_the_pi(monkeypatch: pytest.MonkeyPatch) -> None:
-    on(monkeypatch, "Windows")
+    on(monkeypatch, "Darwin")
 
     with pytest.raises(ProfileError, match="only valid on the Raspberry Pi"):
         resolve("production")
@@ -93,12 +93,12 @@ def test_development_keeps_every_unit_in_one_directory() -> None:
 
 
 def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    on(monkeypatch, "Windows")
-    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\someone\AppData\Local")
+    on(monkeypatch, "Linux")
+    monkeypatch.setenv("XDG_STATE_HOME", "/home/someone/.state")
 
     places = layout(Profile.DEVELOPMENT)
 
-    assert places.states == Path(r"C:\Users\someone\AppData\Local") / "home_monitoring"
+    assert places.states == Path("/home/someone/.state/home_monitoring")
     assert places.state(AGENT_UNIT) == places.states
     assert "var" not in places.states.parts
     assert places.journal.parent == places.states

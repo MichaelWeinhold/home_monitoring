@@ -90,9 +90,10 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    wrong.
 8. **Put anything only the Pi can do behind a `Capability`.** Hardware reads and
    `systemctl` go through `home_platform.capabilities`, and a caller does
-   `require(...)`. **Never return a plausible default when the capability is
-   absent** — raise. Telegram and MQTT are **not** capabilities: a development
-   run uses the real bot and a real broker. → README, *Capabilities*.
+   `require(...)`, which passes only when the profile allows the capability and a
+   probe finds it on the host. **Never return a plausible default when the
+   capability is absent** — raise. Telegram and MQTT are **not** capabilities: a
+   development run uses the real bot and a real broker. → README, *Capabilities*.
 
 ## Tooling
 

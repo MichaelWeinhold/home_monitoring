@@ -24,7 +24,7 @@ def check_config(profile: Profile) -> int:
     print(f"grace       {int(GRACE.total_seconds())} s")
     print(f"host        {describe(profile)}")
     if not available(Capability.NETWORK, profile):
-        print("wifi        unknown — networkmanager is only asked on the Pi")
+        print("wifi        unknown — networkmanager is asked only where network is yes")
         return 0
     nmcli = Nmcli(profile)
     try:

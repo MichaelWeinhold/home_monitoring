@@ -162,7 +162,7 @@ class FakeUnits:
             raise CapabilityError("systemd needs the Raspberry Pi")
         return self._observed
 
-    async def act(self, unit: str, verb: str) -> int:
+    async def act(self, unit: str, verb: str) -> tuple[int, str]:
         raise CapabilityError("systemd needs the Raspberry Pi")
 
 

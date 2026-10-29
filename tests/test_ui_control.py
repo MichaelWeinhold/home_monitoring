@@ -3,11 +3,13 @@ from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
+from structlog.testing import capture_logs
 
 from home_platform.audit import FILENAME, NOBODY, Audit, Result
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, JournalError
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.profile import Profile
@@ -15,7 +17,7 @@ from home_platform.registry import UNITS, Unit
 from home_platform.systemd import Observed
 from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
-from home_platform.ui.control import ControlError, Controller, requested
+from home_platform.ui.control import ControlError, Controller, Outcome, requested
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.monitor import Monitor
@@ -46,20 +48,27 @@ class NoJournal:
         return 0
 
 
+POLKIT = (
+    "Failed to stop platform-ui.service: Access denied\n"
+    "See system logs and 'systemctl status platform-ui.service' for details.\n"
+)
+
+
 class Units:
-    def __init__(self, status: int = 0, present: bool = True) -> None:
+    def __init__(self, status: int = 0, present: bool = True, reason: str = "") -> None:
         self.status = status
         self.present = present
+        self.reason = reason
         self.acted: list[tuple[str, str]] = []
 
     async def observe(self) -> dict[str, Observed]:
         return {AGENT.name: Observed("loaded", "inactive", "dead", 0, None)}
 
-    async def act(self, unit: str, verb: str) -> int:
+    async def act(self, unit: str, verb: str) -> tuple[int, str]:
         if not self.present:
             raise CapabilityError("systemd needs the Raspberry Pi")
         self.acted.append((unit, verb))
-        return self.status
+        return self.status, self.reason
 
 
 class Announcer:
@@ -133,9 +142,9 @@ async def test_a_stop_is_recorded_run_read_back_and_announced(tmp_path: Path) ->
     units, announcer = Units(), Announcer()
     control = controller(tmp_path, units, announcer)
 
-    result = await control.perform(ME, AGENT, "stop", same_site=True)
+    outcome = await control.perform(ME, AGENT, "stop", same_site=True)
 
-    assert result is Result.DONE
+    assert outcome.result is Result.DONE
     assert units.acted == [(AGENT.name, "stop")]
     [record] = control.audit.recent()
     assert (record.login, record.result, record.status, record.state) == (
@@ -152,8 +161,19 @@ async def test_a_stop_is_recorded_run_read_back_and_announced(tmp_path: Path) ->
 async def test_a_failed_verb_is_recorded_with_its_exit_status(tmp_path: Path) -> None:
     control = controller(tmp_path, Units(status=1))
 
-    assert await control.perform(ME, AGENT, "start", same_site=True) is Result.FAILED
+    assert (await control.perform(ME, AGENT, "start", same_site=True)).result is Result.FAILED
     assert control.audit.recent()[0].status == 1
+
+
+async def test_a_failed_verb_logs_systemctls_whole_reason_and_returns_it(tmp_path: Path) -> None:
+    control = controller(tmp_path, Units(status=4, reason=POLKIT.strip()))
+
+    with capture_logs() as entries:
+        outcome = await control.perform(ME, AGENT, "restart", same_site=True)
+
+    assert outcome == Outcome(Result.FAILED, POLKIT.strip())
+    [entry] = [entry for entry in entries if entry["event"] == Marker.UNIT_CONTROL]
+    assert (entry["status"], entry["reason"]) == (4, POLKIT.strip())
 
 
 @pytest.mark.parametrize(
@@ -171,9 +191,9 @@ async def test_a_request_outside_the_grant_is_refused_before_systemctl_and_audit
     units, announcer = Units(), Announcer()
     control = controller(tmp_path, units, announcer)
 
-    result = await control.perform(login, unit, verb, same_site)
+    outcome = await control.perform(login, unit, verb, same_site)
 
-    assert result is Result.REFUSED
+    assert outcome.result is Result.REFUSED
     assert units.acted == []
     [record] = control.audit.recent()
     assert record.result is Result.REFUSED
@@ -192,7 +212,7 @@ async def test_off_the_pi_the_request_is_audited_as_failed_and_raises(tmp_path: 
 async def test_an_unreachable_bus_does_not_undo_the_record(tmp_path: Path) -> None:
     control = controller(tmp_path, Units(), Announcer(failing=True))
 
-    assert await control.perform(ME, AGENT, "stop", same_site=True) is Result.DONE
+    assert (await control.perform(ME, AGENT, "stop", same_site=True)).result is Result.DONE
     assert control.audit.recent()[0].result is Result.DONE
 
 
@@ -222,6 +242,34 @@ def test_a_stop_from_the_page_redirects_back_to_the_dashboard(tmp_path: Path) ->
 
     assert response.status_code == 303
     assert units.acted == [(AGENT.name, "stop")]
+
+
+def test_a_failed_stop_shows_the_first_line_of_systemctls_reason(tmp_path: Path) -> None:
+    units = Units(status=4, reason=POLKIT.strip())
+
+    response = page(tmp_path, units).post(
+        "/units",
+        content=b"unit=briefing-agent.service&verb=stop",
+        headers={HEADER: ME, "content-type": FORM, "sec-fetch-site": "same-origin"},
+    )
+
+    assert response.status_code == 502
+    assert (
+        "stop briefing-agent.service failed: Failed to stop platform-ui.service: Access denied"
+        in (response.text)
+    )
+    assert "See system logs" not in response.text
+
+
+def test_a_failed_stop_without_a_reason_says_so(tmp_path: Path) -> None:
+    response = page(tmp_path, Units(status=1)).post(
+        "/units",
+        content=b"unit=briefing-agent.service&verb=stop",
+        headers={HEADER: ME, "content-type": FORM, "sec-fetch-site": "same-origin"},
+    )
+
+    assert response.status_code == 502
+    assert "systemctl gave no reason" in response.text
 
 
 @pytest.mark.parametrize(

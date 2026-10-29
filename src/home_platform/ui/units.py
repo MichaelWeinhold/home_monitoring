@@ -43,7 +43,7 @@ class Row:
 class Units(Protocol):
     async def observe(self) -> dict[str, Observed]: ...
 
-    async def act(self, unit: str, verb: str) -> int: ...
+    async def act(self, unit: str, verb: str) -> tuple[int, str]: ...
 
 
 def command(unit: str, verb: str) -> list[str]:
@@ -87,6 +87,6 @@ class Systemctl:
     async def observe(self) -> dict[str, Observed]:
         return await show(self._profile, (unit.name for unit in UNITS), self._clock)
 
-    async def act(self, unit: str, verb: str) -> int:
-        status, _ = await run(self._profile, command(unit, verb))
-        return status
+    async def act(self, unit: str, verb: str) -> tuple[int, str]:
+        status, _, error = await run(self._profile, command(unit, verb))
+        return status, error

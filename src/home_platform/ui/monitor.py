@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final
 
 from home_platform import host
-from home_platform.capabilities import CapabilityError
+from home_platform.capabilities import THERMAL_ZONE, CapabilityError
 from home_platform.profile import Profile, layout
 from home_platform.registry import UI_UNIT
 from home_platform.ui.history import DAY, HOUR, Extent, Past, Series, Span, Spark
@@ -40,7 +40,7 @@ class Gauge:
 
 @dataclass(frozen=True, slots=True)
 class Sources:
-    thermal: Path = host.THERMAL_ZONE
+    thermal: Path = THERMAL_ZONE
     meminfo: Path = host.MEMINFO
     uptime: Path = host.UPTIME
     loadavg: Path = host.LOADAVG

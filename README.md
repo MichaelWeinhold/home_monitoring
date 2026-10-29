@@ -312,9 +312,9 @@ if profile.is_production:
 ### Capabilities
 
 Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
-`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and answers whether the current
-profile has them, so code that needs one asks instead of finding out from a
-`FileNotFoundError`:
+`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and
+answers whether this process has them, so code that needs one asks instead of finding out
+from a `FileNotFoundError`:
 
 ```python
 from home_platform.capabilities import Capability, require
@@ -322,15 +322,34 @@ from home_platform.capabilities import Capability, require
 require(Capability.PI_HARDWARE, profile)
 ```
 
-In development that raises, naming the capability, the profile and the OS. The
-alternative — returning a plausible zero — is the failure worth designing against: a
-temperature of 0 °C looks like a reading, and something downstream will act on it.
-`home_platform.host.temperature()` is the first caller and shows the shape.
+A capability passes two gates, in this order (ADR 0030):
 
-Availability comes from the profile, not from probing the host, so developing *on* the
-Pi still reports `pi_hardware` unavailable. That is deliberate: `development` means "not
-the deployed system", and a dev run should not touch the real hardware just because it
-happens to be within reach.
+1. **The profile allows it.** Every capability needs `production`, so a development run
+   never touches the real hardware just because it happens to be within reach, and
+   developing *on* the Pi still reports every capability unavailable. A Linux laptop has
+   systemd and `/proc` too; reading them would give figures that are real but not the Pi's.
+2. **A probe finds it on the host**, by looking, never by running anything:
+
+| Capability | Present when |
+|---|---|
+| `pi_hardware` | `/proc/device-tree/model` starts with `Raspberry Pi`, and the thermal zone exists |
+| `systemd` | `/run/systemd/system` is a directory, and `systemctl`, `journalctl` and `timedatectl` are on `PATH` |
+| `packages` | `apt`, `dpkg-query` and `rpi-eeprom-update` are on `PATH` |
+| `network` | `nmcli` is on `PATH` |
+
+A probe runs once per process, on the first question about its capability; a deploy
+restarts every unit, so a changed host is seen then.
+
+`require()` raises `CapabilityError` naming the gate that refused — the profile and the OS,
+or the first thing the probe found missing. The alternative — returning a plausible zero —
+is the failure worth designing against: a temperature of 0 °C looks like a reading, and
+something downstream will act on it. `home_platform.host.temperature()` is the first
+caller and shows the shape.
+
+`describe()`, which every `check-config` prints, answers `yes`, `no` (the profile refuses
+it) or `missing` with the probe's sentence. `check-config` still exits 0 on a `missing`:
+no unit needs every capability, and the call that needs one raises the first time it is
+made.
 
 Telegram and MQTT are **not** capabilities. A development run talks to the real bot and a
 real broker — that is the point of testing in development.

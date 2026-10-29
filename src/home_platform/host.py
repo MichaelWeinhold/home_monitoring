@@ -7,10 +7,9 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Final
 
-from home_platform.capabilities import Capability, CapabilityError, require
+from home_platform.capabilities import THERMAL_ZONE, Capability, CapabilityError, require
 from home_platform.profile import Profile
 
-THERMAL_ZONE: Final = Path("/sys/class/thermal/thermal_zone0/temp")
 MEMINFO: Final = Path("/proc/meminfo")
 UPTIME: Final = Path("/proc/uptime")
 LOADAVG: Final = Path("/proc/loadavg")

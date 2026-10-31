@@ -1,5 +1,5 @@
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Protocol
@@ -69,12 +69,13 @@ def reading(unit: Unit, observed: Observed | None, status: SystemStatus | None) 
     return Reading.RUNNING
 
 
-def rows(observed: Mapping[str, Observed] | None, services: Sequence[SystemStatus]) -> list[Row]:
-    bus = {status.service: status for status in services}
+def rows(
+    observed: Mapping[str, Observed] | None, services: Mapping[str, SystemStatus]
+) -> list[Row]:
     table: list[Row] = []
     for unit in UNITS:
         seen = None if observed is None else observed.get(unit.name)
-        status = None if unit.bus is None else bus.get(unit.bus)
+        status = None if unit.bus is None else services.get(unit.bus)
         table.append(Row(unit, seen, status, reading(unit, seen, status)))
     return table
 

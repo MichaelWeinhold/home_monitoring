@@ -162,7 +162,6 @@ def test_development_still_talks_to_an_anonymous_broker() -> None:
 
 def test_the_will_announces_the_service_as_offline() -> None:
     offline = contracts.SystemStatus(
-        service="notifier",
         state=contracts.ServiceState.OFFLINE,
         detail="connection lost",
         at=datetime(2026, 9, 1, 6, 45, tzinfo=UTC),
@@ -181,7 +180,6 @@ async def test_publishing_before_the_broker_answers_is_an_error() -> None:
         await bus.publish(
             contracts.service_status("notifier"),
             contracts.SystemStatus(
-                service="notifier",
                 state=contracts.ServiceState.ONLINE,
                 at=datetime(2026, 9, 1, 6, 45, tzinfo=UTC),
             ),

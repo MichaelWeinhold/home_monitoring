@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from functools import cache
 from hashlib import sha256
@@ -258,7 +258,7 @@ def resume_from(request: Request) -> str | None:
 
 
 def status_strip(
-    services: list[SystemStatus],
+    services: Mapping[str, SystemStatus],
     now: datetime,
     unreachable: str | None = None,
     units: Sequence[Row] = (),
@@ -279,7 +279,9 @@ def gauge_grid(gauges: list[Gauge]) -> str:
     return templates.get_template("gauges.html").render(gauges=gauges)
 
 
-async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[Row], str | None]:
+async def unit_table(
+    units: Units, services: Mapping[str, SystemStatus]
+) -> tuple[list[Row], str | None]:
     try:
         return rows(await units.observe(), services), None
     except (CapabilityError, UnitError) as error:

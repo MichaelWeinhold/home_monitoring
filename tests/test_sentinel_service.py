@@ -12,7 +12,13 @@ import pytest
 from home_platform.boots import ledger
 from home_platform.boots.ledger import FILENAME as LEDGER
 from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row
-from home_platform.bus.contracts import Notification, ServiceState, Severity, SystemStatus
+from home_platform.bus.contracts import (
+    Notification,
+    ServiceState,
+    Severity,
+    SystemStatus,
+    service_status,
+)
 from home_platform.bus.memory import Delivery, MemoryBus
 from home_platform.journal import follow
 from home_platform.journal.records import Priority
@@ -126,7 +132,7 @@ def statuses(bus: MemoryBus) -> list[SystemStatus]:
     return [
         SystemStatus.model_validate_json(each.payload)
         for each in bus.delivered
-        if each.path.endswith("/status")
+        if each.path == service_status("sentinel").path
     ]
 
 
@@ -261,7 +267,6 @@ async def test_the_service_announces_itself_online_with_what_it_watches(
     await drive(service, lambda: bool(statuses(bus)))
 
     first = statuses(bus)[0]
-    assert first.service == "sentinel"
     assert first.state is ServiceState.ONLINE
     assert first.detail == "watching the journal at critical and worse"
 

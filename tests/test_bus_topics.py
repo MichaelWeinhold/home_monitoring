@@ -104,10 +104,14 @@ def test_payload_round_trips_through_json() -> None:
     assert decode(Sample, encode(payload)) == payload
 
 
+def test_a_status_naming_its_service_in_the_payload_is_refused() -> None:
+    payload = b'{"service": "sentinel", "state": "online"}'
+    with pytest.raises(BusError, match="not a valid SystemStatus"):
+        decode(contracts.SystemStatus, payload)
+
+
 def test_decoding_refuses_a_payload_of_the_wrong_shape() -> None:
-    status = contracts.SystemStatus(
-        service="agent", state=contracts.ServiceState.ONLINE, at=datetime.now(UTC)
-    )
+    status = contracts.SystemStatus(state=contracts.ServiceState.ONLINE, at=datetime.now(UTC))
     with pytest.raises(BusError, match="not a valid Notification"):
         decode(contracts.Notification, encode(status))
 

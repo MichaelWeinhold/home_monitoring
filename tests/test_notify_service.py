@@ -105,7 +105,7 @@ async def test_the_notifier_announces_itself_as_online() -> None:
     assert bus.delivered[0].path == "home/system/notifier/status"
     assert bus.delivered[0].retain is True
     status = decode(SystemStatus, bus.delivered[0].payload)
-    assert (status.service, status.state) == ("notifier", ServiceState.ONLINE)
+    assert status.state is ServiceState.ONLINE
 
 
 async def test_a_failing_send_does_not_reach_the_publisher() -> None:

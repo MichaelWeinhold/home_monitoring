@@ -44,10 +44,9 @@ class Credential:
         return f"{self.name}:{self.store}"
 
 
-MQTT: Final = (
-    Credential("mqtt-username", f"{SHARED}.mqtt-username"),
-    Credential("mqtt-password", f"{SHARED}.mqtt-password"),
-)
+def broker(owner: str) -> Credential:
+    return Credential("mqtt-password", f"{owner}.mqtt-password")
+
 
 AGENT: Final = (
     Credential("telegram-bot-token", "agent.telegram-bot-token"),
@@ -96,7 +95,7 @@ UI_UNIT: Final = Unit(
     "platform-ui.service",
     Control.RESTART,
     bus="platform-ui",
-    credentials=MQTT,
+    credentials=(broker("ui"),),
     user="platform-ui",
     state=True,
     groups=(JOURNAL, "platform-metrics"),
@@ -105,7 +104,7 @@ SENTINEL_UNIT: Final = Unit(
     "platform-sentinel.service",
     Control.WATCH,
     bus="sentinel",
-    credentials=MQTT,
+    credentials=(broker("sentinel"),),
     user="platform-sentinel",
     state=True,
     groups=(JOURNAL, "platform-ui"),
@@ -114,7 +113,7 @@ METRICS_UNIT: Final = Unit(
     "platform-metrics.service",
     Control.WATCH,
     bus="metrics",
-    credentials=MQTT,
+    credentials=(broker("metrics"),),
     user="platform-metrics",
     state=True,
 )
@@ -126,7 +125,7 @@ UNITS: Final = (
         "platform-notifier.service",
         Control.WATCH,
         bus="notifier",
-        credentials=(Credential("bot-token", "notifier.telegram-bot-token"), *MQTT),
+        credentials=(Credential("bot-token", "notifier.telegram-bot-token"), broker("notifier")),
         user="platform-notifier",
     ),
     SENTINEL_UNIT,
@@ -137,7 +136,13 @@ UNITS: Final = (
     Unit("pi-wifi.timer", Control.WATCH),
     Unit("pi-wifi.service", Control.WATCH),
     Unit("platform-updates.timer", Control.WATCH),
-    Unit("platform-updates.service", Control.WATCH, credentials=MQTT, user="platform-updates"),
+    Unit(
+        "platform-updates.service",
+        Control.WATCH,
+        bus="updates",
+        credentials=(broker("updates"),),
+        user="platform-updates",
+    ),
     Unit("mosquitto.service", Control.WATCH, shipped=False),
 )
 

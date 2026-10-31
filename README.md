@@ -391,7 +391,7 @@ this against the same token.
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
-- An MQTT broker on the Pi (mosquitto), with a credential for the `platform` account
+- An MQTT broker on the Pi (mosquitto), with an account for each platform unit, named by its bus name
 - **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
 - Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
 

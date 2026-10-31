@@ -13,8 +13,7 @@ User=platform-metrics
 Group=platform-metrics
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
-LoadCredential=mqtt-username:platform.mqtt-username
-LoadCredential=mqtt-password:platform.mqtt-password
+LoadCredential=mqtt-password:metrics.mqtt-password
 ExecStart=__ROOT__/.venv/bin/platform-metrics --config __ROOT__/config.toml run
 Restart=on-failure
 RestartSec=10

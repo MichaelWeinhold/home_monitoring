@@ -334,7 +334,7 @@ def test_the_dashboard_shows_each_units_declared_credentials(tmp_path: Path) -> 
         for credential in unit.credentials:
             assert f"<code>{credential.store}</code>" in text
     assert text.count('class="credentials"') == sum(1 for unit in UNITS if unit.credentials)
-    assert ">shared<" in text
+    assert ">own<" in text
     assert ">optional<" in text
 
 

@@ -1,9 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from home_platform.journal.records import UNITS as JOURNALED
-from home_platform.notify.settings import SERVICE as NOTIFIER
-from home_platform.registry import UNITS, Control
-from home_platform.ui.server import SERVICE
+from home_platform.metrics import sampler
+from home_platform.notify import settings
+from home_platform.registry import BY_NAME, UNITS, Control
+from home_platform.sentinel import watch
+from home_platform.ui import server
+from home_platform.updates import state
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 TARGET = DEPLOY / "home-monitoring.target"
@@ -41,9 +46,26 @@ def test_a_unit_the_repository_does_not_ship_is_only_ever_watched() -> None:
     assert all(unit.control is Control.WATCH for unit in UNITS if not unit.shipped)
 
 
-def test_each_service_on_the_bus_is_registered_under_the_name_it_announces() -> None:
-    assert [unit.bus for unit in UNITS if unit.name == "platform-ui.service"] == [SERVICE]
-    assert [unit.bus for unit in UNITS if unit.name == "platform-notifier.service"] == [NOTIFIER]
+@pytest.mark.parametrize(
+    ("unit", "service"),
+    [
+        (server.UNIT, server.SERVICE),
+        (settings.UNIT, settings.SERVICE),
+        (watch.UNIT, watch.SERVICE),
+        (sampler.UNIT, sampler.SERVICE),
+        (state.UNIT, state.SERVICE),
+    ],
+)
+def test_each_service_on_the_bus_is_registered_under_the_name_it_announces(
+    unit: str, service: str
+) -> None:
+    assert BY_NAME[unit].bus == service
+
+
+def test_every_unit_with_a_broker_password_has_a_bus_name_to_connect_as() -> None:
+    for unit in UNITS:
+        if any(credential.name == "mqtt-password" for credential in unit.credentials):
+            assert unit.bus is not None, unit.name
 
 
 def test_the_log_view_shows_the_shipped_services_in_registry_order() -> None:

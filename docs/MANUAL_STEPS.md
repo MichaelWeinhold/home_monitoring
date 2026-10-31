@@ -935,6 +935,11 @@ is idempotent, before rolling back. → `docs/pi-history/2026-10-09-pi-went-sile
 `install.sh` runs, because the install builds the console script. That is expected and not a
 reason to stop. → `docs/pi-history/update-check.md`.
 
+⚠️ On the deploy that changes a retained payload's shape, the panel drops the old retained
+message as `dropped an invalid payload` until its service publishes again. `install.sh`
+restarts the long-running units, which republish; `platform-updates` publishes only at 06:40,
+so start it once after the install — *SSH and sudo on the Pi*, above, has the command. → #618.
+
 ## Reaching the platform UI
 
 Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).

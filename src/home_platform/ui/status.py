@@ -38,10 +38,10 @@ class StatusBoard:
             self._closed = True
             self._changed.notify_all()
 
-    def snapshot(self) -> list[SystemStatus]:
-        return [self._services[name] for name in sorted(self._services)]
+    def snapshot(self) -> dict[str, SystemStatus]:
+        return {name: self._services[name] for name in sorted(self._services)}
 
-    async def changes(self, every: float) -> AsyncIterator[list[SystemStatus]]:
+    async def changes(self, every: float) -> AsyncIterator[dict[str, SystemStatus]]:
         seen = -1
         while True:
             async with self._changed:

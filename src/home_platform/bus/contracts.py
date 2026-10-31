@@ -22,7 +22,6 @@ class Severity(enum.StrEnum):
 
 
 class SystemStatus(Model):
-    service: str = Field(min_length=1, max_length=64)
     state: ServiceState
     detail: str = Field(default="", max_length=1000)
     at: datetime | None = None

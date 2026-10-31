@@ -1,8 +1,8 @@
 {% if unreachable %}
 <p class="bus-unavailable">The bus is not available, so these states may be stale: {{ unreachable }}</p>
 {% endif %}
-{% set online = services | selectattr("state.value", "equalto", "online") | list | length %}
-{% set degraded = services | selectattr("state.value", "equalto", "degraded") | list | length %}
+{% set online = services.values() | selectattr("state.value", "equalto", "online") | list | length %}
+{% set degraded = services.values() | selectattr("state.value", "equalto", "degraded") | list | length %}
 <dl class="tally">
   <div data-state="online"><dt>Online</dt><dd>{{ online }}</dd></div>
   <div data-state="degraded"><dt>Degraded</dt><dd>{{ degraded }}</dd></div>
@@ -10,9 +10,9 @@
 </dl>
 {% if services %}
 <ul class="services">
-  {% for status in services %}
+  {% for service, status in services.items() %}
   <li class="service" data-state="{{ status.state.value }}">
-    <strong>{{ status.service }}</strong>
+    <strong>{{ service }}</strong>
     <span class="state">{{ status.state.value }}</span>
     {% set reported = status | when(now) %}
     {% if status.at %}<time datetime="{{ status.at.isoformat() }}" title="{{ status.at | local }}">{{ reported }}</time>{% else %}<span class="when">{{ reported }}</span>{% endif %}

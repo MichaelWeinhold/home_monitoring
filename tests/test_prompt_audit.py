@@ -84,7 +84,7 @@ def test_an_absent_claude_is_a_skip(
     assert main(["prompt_audit.py", str(tmp_path)], run) == SKIPPED
     captured = capsys.readouterr()
     assert "not on PATH" in captured.err
-    assert "docs/MANUAL_STEPS.md" in captured.err
+    assert "docs/manual-steps/before-every-promotion-to-production.md" in captured.err
     assert run.calls == []
 
 
@@ -139,7 +139,7 @@ def test_a_failed_run_is_not_a_skip(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert main(["prompt_audit.py", str(tmp_path)], run) == FAILED
     captured = capsys.readouterr()
     assert "failed: Invalid API key" in captured.err
-    assert "MANUAL_STEPS" not in captured.err
+    assert "manual-steps" not in captured.err
 
 
 def test_a_failure_reports_its_cause_rather_than_a_leading_warning(

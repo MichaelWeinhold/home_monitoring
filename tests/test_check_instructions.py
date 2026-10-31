@@ -10,7 +10,9 @@ from check_instructions import (
     GATE_PERMISSIONS,
     LIMIT,
     MANUAL_STEPS,
-    MANUAL_STEPS_CEILING,
+    MANUAL_STEPS_DIR,
+    MANUAL_STEPS_FILE_CEILING,
+    MANUAL_STEPS_INDEX_CEILING,
     ON_DEMAND_LIMIT,
     PROSE_WIDTH,
     RULE_LIMIT,
@@ -530,48 +532,83 @@ def test_the_real_repository_is_inside_the_combined_ceiling(
     assert "over by" not in "\n".join(reported)
     assert any(line.startswith("always-on total ") for line in reported)
     assert any(line.startswith("on-demand total ") for line in reported)
-    assert reported[-1].startswith(f"docs/MANUAL_STEPS.md {line_count(root / MANUAL_STEPS)}/")
-    assert reported[-1].endswith("of headroom)")
+    index = next(line for line in reported if line.startswith("docs/MANUAL_STEPS.md "))
+    assert index.startswith(f"docs/MANUAL_STEPS.md {line_count(root / MANUAL_STEPS)}/")
+    assert reported[-1].startswith("docs/manual-steps/ total ")
 
 
-def write_manual_steps(root: Path, count: int) -> None:
+def write_manual_steps(root: Path, name: str, body: str) -> None:
+    path = root / MANUAL_STEPS_DIR / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+
+
+def write_index(root: Path, count: int) -> None:
     path = root / MANUAL_STEPS
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("x\n" * count, encoding="utf-8")
 
 
-def test_the_gauge_reports_manual_steps_against_its_ceiling(
+def test_the_gauge_reports_each_file_with_its_open_boxes_and_the_total(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = instruction_tree(tmp_path)
-    write_manual_steps(root, MANUAL_STEPS_CEILING - 30)
+    write_index(root, 40)
+    write_manual_steps(root, "broker.md", "# Broker\n- [ ] one\n  - [ ] two\n- [x] done\n")
+    write_manual_steps(root, "host.md", "x\n" * (MANUAL_STEPS_FILE_CEILING - 30))
     assert main(["check_instructions.py", str(root)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        f"docs/MANUAL_STEPS.md {MANUAL_STEPS_CEILING - 30}/{MANUAL_STEPS_CEILING} "
-        "(30 lines of headroom)"
-    )
+    assert capsys.readouterr().out.splitlines()[-4:] == [
+        f"docs/MANUAL_STEPS.md 40/{MANUAL_STEPS_INDEX_CEILING} "
+        f"({MANUAL_STEPS_INDEX_CEILING - 40} lines of headroom)",
+        f"docs/manual-steps/broker.md 4/{MANUAL_STEPS_FILE_CEILING} "
+        f"({MANUAL_STEPS_FILE_CEILING - 4} lines of headroom), 2 open",
+        f"docs/manual-steps/host.md {MANUAL_STEPS_FILE_CEILING - 30}/"
+        f"{MANUAL_STEPS_FILE_CEILING} (30 lines of headroom), 0 open",
+        f"docs/manual-steps/ total {MANUAL_STEPS_FILE_CEILING - 26} lines, 2 open",
+    ]
 
 
-def test_manual_steps_exactly_at_the_ceiling_passes(tmp_path: Path) -> None:
+def test_a_file_exactly_at_the_ceiling_passes(tmp_path: Path) -> None:
     root = instruction_tree(tmp_path)
-    write_manual_steps(root, MANUAL_STEPS_CEILING)
+    write_index(root, MANUAL_STEPS_INDEX_CEILING)
+    write_manual_steps(root, "host.md", "x\n" * MANUAL_STEPS_FILE_CEILING)
     assert problems(root) == []
 
 
-def test_manual_steps_one_line_over_the_ceiling_fails(
+def test_the_total_is_never_failed_on(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    for number in range(10):
+        write_manual_steps(root, f"s{number}.md", "x\n" * MANUAL_STEPS_FILE_CEILING)
+    assert problems(root) == []
+
+
+def test_a_file_one_line_over_the_ceiling_fails_naming_the_moves(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = instruction_tree(tmp_path)
-    write_manual_steps(root, MANUAL_STEPS_CEILING + 1)
+    write_manual_steps(root, "host.md", "x\n" * (MANUAL_STEPS_FILE_CEILING + 1))
     assert main(["check_instructions.py", str(root)]) == 1
     captured = capsys.readouterr()
-    assert "docs/MANUAL_STEPS.md" in captured.out
     assert "over by 1 line)" in captured.out
     assert (
-        f"docs/MANUAL_STEPS.md is {MANUAL_STEPS_CEILING + 1} lines and the ceiling is "
-        f"{MANUAL_STEPS_CEILING}"
+        f"docs/manual-steps/host.md is {MANUAL_STEPS_FILE_CEILING + 1} lines and the ceiling "
+        f"is {MANUAL_STEPS_FILE_CEILING}"
     ) in captured.err
-    assert "docs/pi-history/" in captured.err
+    for move in ("docs/pi-history/", "README.md", "deploy/", "a file of its own"):
+        assert move in captured.err
+    assert "shorten" not in captured.err
+
+
+def test_the_index_one_line_over_its_ceiling_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = instruction_tree(tmp_path)
+    write_index(root, MANUAL_STEPS_INDEX_CEILING + 1)
+    assert main(["check_instructions.py", str(root)]) == 1
+    assert (
+        f"docs/MANUAL_STEPS.md is {MANUAL_STEPS_INDEX_CEILING + 1} lines and the ceiling is "
+        f"{MANUAL_STEPS_INDEX_CEILING}"
+    ) in capsys.readouterr().err
 
 
 def write_long_skill(root: Path, directory: str, body: int) -> Path:

@@ -39,7 +39,7 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
   needs none.
 - **Run another repository's service on the Pi only at a commit pinned here**, under
   every condition of ADR 0031, D3. Everything on the Pi is derivable from the tip of
-  `production` plus `docs/MANUAL_STEPS.md`.
+  `production` plus `docs/MANUAL_STEPS.md` and the files it indexes.
 - **`RasperyPi` and `home-utils` are deprecated — do not read them.** What was
   worth taking was taken and is recorded here; never import, call, subscribe to,
   run, or re-clone one.
@@ -51,9 +51,9 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
 
 ## Read before changing anything
 
-**Read `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md` and
-`docs/MANUAL_STEPS.md` before changing anything they describe.** `README.md`
-says what each one covers.
+**Read `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md`, and
+`docs/MANUAL_STEPS.md` and the files it indexes, before changing anything they
+describe.** `README.md` says what each one covers.
 
 **Read `docs/adr/` for any decision you are about to revisit.** It records what
 was rejected and the condition that would reopen it.

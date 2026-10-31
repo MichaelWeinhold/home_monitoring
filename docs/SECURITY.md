@@ -97,7 +97,7 @@ uses it rather than IMAP.
   which can `open()` anything systemd copied in. → ADR 0024, D2 and D6.
 - The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
   no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
-  → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.
+  → ADR 0024, D8; `docs/manual-steps/raspberry-pi-host.md`, *Setting a credential*.
 - `.env` is a development file only, read for `<OWNER>_<NAME>` keys. Never committed;
   `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
 - OAuth **refresh tokens** are encrypted at rest in SQLite with the
@@ -227,7 +227,7 @@ puts anything on the LAN:
 
 So the exception to "no inbound listener" is one process, on loopback, reachable only by
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
-`docs/MANUAL_STEPS.md`, *Reaching the platform UI*.
+`docs/manual-steps/platform-ui.md`.
 
 **What a forged header buys, and why the bound is what makes it acceptable.** Anything
 that can open a loopback socket on the Pi can send `Tailscale-User-Login` itself. With SSH

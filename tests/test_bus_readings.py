@@ -197,7 +197,7 @@ def test_a_misspelled_topic_parameter_is_a_type_error() -> None:
 
 
 def test_the_acl_sketch_authorises_every_reading_topic() -> None:
-    manual = (REPO_ROOT / "docs" / "MANUAL_STEPS.md").read_text(encoding="utf-8")
+    manual = (REPO_ROOT / "docs" / "manual-steps" / "mqtt-broker.md").read_text(encoding="utf-8")
     missing = [
         pattern.template for pattern in READINGS if as_acl_rule(pattern.template) not in manual
     ]

@@ -41,11 +41,17 @@ UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "system
 ROOT_PLACEHOLDER: Final = "__ROOT__"
 EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
 USER: Final = re.compile(r"^User=(\S+)", re.MULTILINE)
-STEPS: Final = "docs/MANUAL_STEPS.md"
+STEPS: Final = "docs/manual-steps"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
 PI_SECTION: Final = "Raspberry Pi host"
 SUDO_SECTION: Final = "SSH and sudo on the Pi"
 SPLIT_SECTION: Final = "One user and one state directory per unit"
+FILES: Final = {
+    LAPTOP_SECTION: "reaching-the-pi-from-a-laptop.md",
+    PI_SECTION: "raspberry-pi-host.md",
+    SUDO_SECTION: "ssh-and-sudo.md",
+    SPLIT_SECTION: "unit-users.md",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +63,10 @@ class Result:
 
 Runner = Callable[[Sequence[str]], Result]
 Resolver = Callable[[str], str]
+
+
+def cite(section: str) -> str:
+    return f'{STEPS}/{FILES[section]}, "{section}"'
 
 
 class PreflightError(RuntimeError):
@@ -516,7 +526,7 @@ def main(
     if unset or host is None or root is None:
         print(
             f"{' and '.join(unset)} unset and not given as a flag. Neither input has a "
-            f'default, deliberately: see {STEPS}, "{LAPTOP_SECTION}".',
+            f"default, deliberately: see {cite(LAPTOP_SECTION)}.",
             file=sys.stderr,
         )
         return 2
@@ -528,7 +538,7 @@ def main(
         except PreflightError as error:
             sys.stdout.flush()
             print(f"{number} FAIL {principal:<{PRINCIPAL_WIDTH}}{error}", file=sys.stderr)
-            print(f'       fix it under {STEPS}, "{error.section}"', file=sys.stderr)
+            print(f"       fix it under {cite(error.section)}", file=sys.stderr)
             return 1
         print(f"{number} {check.marker:<4} {principal:<{PRINCIPAL_WIDTH}}{line}", flush=True)
     return 0

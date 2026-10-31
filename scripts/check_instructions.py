@@ -9,7 +9,9 @@ LIMIT = 200
 COMBINED_LIMIT = 270
 ALWAYS_ON = ("AGENTS.md", "CLAUDE.md")
 MANUAL_STEPS = Path("docs/MANUAL_STEPS.md")
-MANUAL_STEPS_CEILING = 1500
+MANUAL_STEPS_DIR = Path("docs/manual-steps")
+MANUAL_STEPS_INDEX_CEILING = 100
+MANUAL_STEPS_FILE_CEILING = 250
 SKILL_LIMIT = 500
 RULE_LIMIT = 200
 ON_DEMAND_LIMIT = 1000
@@ -43,6 +45,7 @@ NUMBERED = re.compile(r"^(\d+)\.\s", re.MULTILINE)
 TOOLING = re.compile(r"^##\s+Tooling\s*$.*?^```bash\n(.*?)^```", re.MULTILINE | re.DOTALL)
 CHECK_JOB = re.compile(r"^  check:[ \t]*$\n(.*?)(?=^  \S|\Z)", re.MULTILINE | re.DOTALL)
 RUN_STEP = re.compile(r"^\s+run:[ \t]*(\S.*?)\s*$", re.MULTILINE)
+OPEN_BOX = re.compile(r"^\s*- \[ \]", re.MULTILINE)
 
 
 def frontmatter(text: str) -> str | None:
@@ -200,13 +203,38 @@ def gauge(root: Path) -> list[str]:
     reported.append(
         f"on-demand total {total}/{ON_DEMAND_LIMIT} ({headroom(total, ON_DEMAND_LIMIT)})"
     )
-    manual = root / MANUAL_STEPS
-    if manual.is_file():
-        count = line_count(manual)
+    return reported + manual_steps_gauge(root)
+
+
+def manual_steps_files(root: Path) -> list[Path]:
+    directory = root / MANUAL_STEPS_DIR
+    return sorted(directory.glob("*.md")) if directory.is_dir() else []
+
+
+def open_boxes(path: Path) -> int:
+    return len(OPEN_BOX.findall(path.read_text(encoding="utf-8")))
+
+
+def manual_steps_gauge(root: Path) -> list[str]:
+    reported: list[str] = []
+    index = root / MANUAL_STEPS
+    if index.is_file():
+        count = line_count(index)
         reported.append(
-            f"{MANUAL_STEPS.as_posix()} {count}/{MANUAL_STEPS_CEILING} "
-            f"({headroom(count, MANUAL_STEPS_CEILING)})"
+            f"{MANUAL_STEPS.as_posix()} {count}/{MANUAL_STEPS_INDEX_CEILING} "
+            f"({headroom(count, MANUAL_STEPS_INDEX_CEILING)})"
         )
+    files = manual_steps_files(root)
+    for path in files:
+        count = line_count(path)
+        reported.append(
+            f"{path.relative_to(root).as_posix()} {count}/{MANUAL_STEPS_FILE_CEILING} "
+            f"({headroom(count, MANUAL_STEPS_FILE_CEILING)}), {open_boxes(path)} open"
+        )
+    if files:
+        total = sum(line_count(path) for path in files)
+        boxes = sum(open_boxes(path) for path in files)
+        reported.append(f"{MANUAL_STEPS_DIR.as_posix()}/ total {lines(total)}, {boxes} open")
     return reported
 
 
@@ -273,17 +301,23 @@ def width_problems(root: Path) -> list[str]:
 
 
 def manual_steps_problems(root: Path) -> list[str]:
-    manual = root / MANUAL_STEPS
-    if not manual.is_file():
-        return []
-    count = line_count(manual)
-    if count <= MANUAL_STEPS_CEILING:
-        return []
-    return [
-        f"{MANUAL_STEPS.as_posix()} is {count} lines and the ceiling is "
-        f"{MANUAL_STEPS_CEILING}. It holds the Pi's state; move the record — the runs, "
-        f"the reasoning, the lessons — into docs/pi-history/. → ADR 0016, D2 and D5."
+    found: list[str] = []
+    index = root / MANUAL_STEPS
+    if index.is_file() and (count := line_count(index)) > MANUAL_STEPS_INDEX_CEILING:
+        found.append(
+            f"{MANUAL_STEPS.as_posix()} is {count} lines and the ceiling is "
+            f"{MANUAL_STEPS_INDEX_CEILING}. It holds the rules and one row per file; move "
+            f"anything else into the file for its subsystem. → ADR 0027, D3."
+        )
+    found += [
+        f"{path.relative_to(root).as_posix()} is {count} lines and the ceiling is "
+        f"{MANUAL_STEPS_FILE_CEILING}. Move the record into docs/pi-history/, rationale "
+        "for a tracked file into a README.md beside it, a file's contents into deploy/, "
+        "or a second subsystem into a file of its own. → ADR 0027, D1 and D3."
+        for path in manual_steps_files(root)
+        if (count := line_count(path)) > MANUAL_STEPS_FILE_CEILING
     ]
+    return found
 
 
 def numbering_problems(root: Path) -> list[str]:

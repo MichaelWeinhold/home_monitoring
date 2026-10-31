@@ -61,12 +61,12 @@ STAGED_ACL="$STAGE_DIR/mosquitto.acl"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
-STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
-ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
-BROKER='docs/MANUAL_STEPS.md, "One account per platform unit"'
-CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
-SPLIT='docs/MANUAL_STEPS.md, "One user and one state directory per unit"'
-LINK='docs/MANUAL_STEPS.md, "The link this host is on"'
+STEPS='docs/manual-steps/raspberry-pi-host.md, "Raspberry Pi host"'
+ALLOWLIST='docs/manual-steps/ssh-and-sudo.md, "SSH and sudo on the Pi"'
+BROKER='docs/manual-steps/mqtt-broker.md, "One account per platform unit"'
+CREDENTIALS='docs/manual-steps/raspberry-pi-host.md, "Setting a credential"'
+SPLIT='docs/manual-steps/unit-users.md, "One user and one state directory per unit"'
+LINK='docs/manual-steps/raspberry-pi-host.md, "The link this host is on"'
 
 fail() {
     echo "install failed: $*" >&2

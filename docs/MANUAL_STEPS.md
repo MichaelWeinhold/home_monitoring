@@ -186,24 +186,19 @@ NRestarts` on the platform units: `is-active` is not health.
 ### The ACL
 
 **State.** `/etc/mosquitto/acl` is `deploy/mosquitto/acl`, `root:mosquitto 0640`, installed by
-`install.sh` and nothing else. Each account gets an explicit `user` block: `write` on its own
-status topic, `write` on its own alert topic when the registry marks it `alerts`, and `read`
-on `home/system/+/status` for `platform-ui` and on `home/notify/+/telegram` for `notifier`.
-No `pattern` line, since a pattern grants every account, sensors included. With `acl_file`
-set, an account with no matching line is denied, loopback included. → ADR 0032, D3 and D4.
+`install.sh` alone: an explicit `user` block per account, no `pattern`, since a pattern grants
+every account. With `acl_file` set, an account with no line is denied, loopback included.
+`tests/test_broker_acl.py` holds the file to the registry, and `home_platform.bus.acl.render`
+writes a new unit's block. → ADR 0032, D3 and D4.
 
-`tests/test_broker_acl.py` fails when the file differs from what the registry implies; a unit
-added to the registry gets its block from `home_platform.bus.acl.render`.
-
-**Reproduce.** `install.sh` stages the file, installs it with `install -C -v`, which copies only
-when the content, owner or mode differ, and reloads `mosquitto.service` only when it copied.
-`SIGHUP` rereads the ACL without dropping a client, measured on 2.0.21 under #626. The
-`acl_file` line is the one hand step, in *Authentication* above.
+**Reproduce.** `install.sh` installs it with `install -C -v`, which copies only when content,
+owner or mode differ, and reloads `mosquitto.service` only then: `SIGHUP` rereads the ACL
+without dropping a client, measured on 2.0.21 under #626. `acl_file` is in *Authentication*.
 
 **Verify.** `check-broker --confined` for each unit, `platform-ui` first.
 
-**Undo.** Remove the `acl_file` line from `auth.conf` and restart. The broker then accepts
-every account again without confining any of them.
+**Undo.** Remove the `acl_file` line from `auth.conf` and restart: every account is accepted
+again, and none is confined.
 
 ### The switch to one account per unit
 

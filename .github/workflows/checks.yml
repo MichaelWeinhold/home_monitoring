@@ -83,7 +83,9 @@ jobs:
       - name: Parse the Pi's firewall
         run: sudo nft -c -f deploy/nftables/nftables.conf
       - name: Parse the Pi's sshd hardening
-        run: sudo sshd -t -f deploy/ssh/10-hardening.conf
+        run: |
+          sudo install -d -m 755 /run/sshd
+          sudo sshd -t -f deploy/ssh/10-hardening.conf
       - name: Parse the Pi's apt policy
         run: apt-config --config-file deploy/apt/52home-monitoring dump Unattended-Upgrade
 

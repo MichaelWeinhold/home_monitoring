@@ -8,9 +8,11 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.reasoncodes import ReasonCode
 from structlog.testing import capture_logs
 
+from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings
-from home_platform.bus.topics import BusError
+from home_platform.bus.topics import BusError, decode
+from home_platform.presence import LOST, announce, offline_will
 
 DROPPED = "Disconnected during message iteration"
 REFUSED = "Not authorized"
@@ -97,6 +99,51 @@ class SilentBroker:
 
     async def __aexit__(self, *_: object) -> bool:
         return False
+
+
+class DroppingBroker:
+    def __init__(self) -> None:
+        self.retained: dict[str, bytes] = {}
+        self.drop = asyncio.Event()
+        self.reconnected = asyncio.Event()
+        self._will: aiomqtt.Will | None = None
+        self._connections = 0
+
+    def __call__(self, **options: object) -> Self:
+        will = options.get("will")
+        self._will = will if isinstance(will, aiomqtt.Will) else None
+        return self
+
+    async def __aenter__(self) -> Self:
+        self._connections += 1
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def subscribe(self, *_: object, **__: object) -> None: ...
+
+    async def publish(self, topic: str, payload: bytes, qos: int, retain: bool) -> None:
+        if retain:
+            self.retained[topic] = payload
+
+    @property
+    def messages(self) -> AsyncIterator[aiomqtt.Message]:
+        return self
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> aiomqtt.Message:
+        if self._connections == 1:
+            await self.drop.wait()
+            will = self._will
+            if will is not None and isinstance(will.payload, bytes):
+                self.retained[will.topic] = will.payload
+            raise aiomqtt.MqttError(DROPPED)
+        self.reconnected.set()
+        await asyncio.sleep(3600)
+        raise StopAsyncIteration
 
 
 def refusing(
@@ -227,3 +274,21 @@ async def test_a_connected_bus_tells_the_link_nothing_is_wrong(
     await bus.start()
     await bus.stop()
     assert reported[0] is None
+
+
+async def test_a_dropped_service_republishes_its_own_status_over_its_will_on_reconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = DroppingBroker()
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK, offline_will("metrics"))
+    await bus.start()
+    await announce(bus, "metrics", ServiceState.ONLINE, "sampling the host once a minute")
+    broker.drop.set()
+    async with asyncio.timeout(1):
+        await broker.reconnected.wait()
+    await bus.stop()
+    status = decode(SystemStatus, broker.retained[service_status("metrics").path])
+    assert status.detail != LOST
+    assert status.state is ServiceState.ONLINE
+    assert status.detail == "sampling the host once a minute"

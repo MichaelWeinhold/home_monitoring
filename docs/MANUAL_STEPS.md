@@ -80,8 +80,8 @@ loopback**: `127.0.0.1:1883` and `[::1]:1883`, no `listener` line. Nothing but t
 publishes to it. The sensor nodes are ESP32 / ESPHome / Zigbee class (#183), cannot join the
 tailnet, and reach the broker only once the LAN listener below is opened.
 
-⚠️ **Until the switch below is done**, the Pi runs the one `platform` account for every unit
-and no ACL; the rest of this section describes the state after it.
+Switched to one account per unit, confined by the ACL, on 2026-10-31 under #626, in ADR 0032
+D6's order; the `platform` account is retired.
 
 **Verify**, for each unit. `check-broker` asks the broker, not `/etc`, with that unit's own
 credential. `U` is its credential owner, `N` its unit user:
@@ -139,6 +139,9 @@ reload mosquitto.service`, which rereads `passwd` without dropping a client.
 silently and writes a valid-looking entry that refuses every client.
 
 ⚠️ Never `-c`: it truncates the file, and every other account with it.
+
+⚠️ A rollback past #624 needs a `platform` account in `passwd` and the credstore first: the
+release before it authenticates every unit as `platform`, and it was retired under #626.
 
 **Verify.** `sudo cut -d: -f1 /etc/mosquitto/passwd` lists the five names and nothing else,
 then `check-broker` for each unit, as above.
@@ -199,30 +202,6 @@ without dropping a client, measured on 2.0.21 under #626. `acl_file` is in *Auth
 
 **Undo.** Remove the `acl_file` line from `auth.conf` and restart: every account is accepted
 again, and none is confined.
-
-### The switch to one account per unit
-
-- [ ] **The sitting, in one go, attended**, in ADR 0032 D6's order. No step leaves a unit
-      unable to reach the broker. Before it, `sudo -k` and re-install the sudoers file, which
-      gained `BRIEFING_BROKER` → *1. The sudoers allowlist*.
-  1. **Accounts.** *One account per platform unit*, all five, beside `platform`, then
-     `sudo systemctl reload mosquitto.service`. With no ACL, every account can do
-     everything, so nothing breaks.
-  2. **The release.** Promote `main` with #624, #625 and #626, and run `install.sh`. It
-     restarts every unit under its own account and installs `/etc/mosquitto/acl`, which
-     nothing reads yet. `check-broker` without `--confined` passes for each of the five.
-  3. **The ACL.** Append `acl_file /etc/mosquitto/acl` to `auth.conf`, read it back, and
-     `sudo systemctl restart mosquitto`.
-  4. **Verify.** `check-broker --confined` for each unit, `platform-ui` first; the panel
-     shows five fresh statuses, which proves each account's status write; a restart from
-     the UI's unit control arrives in Telegram, which proves an alert write end to end.
-  5. **Retire `platform`.** `sudo mosquitto_passwd -D /etc/mosquitto/passwd platform`,
-     `sudo rm /etc/credstore/platform.mqtt-username /etc/credstore/platform.mqtt-password`,
-     then `sudo systemctl reload mosquitto.service`, and step 4's `check-broker` once more.
-
-  **Undo** for steps 3 to 5: remove the `acl_file` line and restart. Before step 5 the old
-  release still runs as `platform`; after it, the rollback past #624 needs `platform` back
-  in `passwd` and the credstore first.
 
 ### The password file's ownership
 
@@ -522,7 +501,7 @@ a unit's `check-config` names all of its own. An optional one left absent is rea
 ```bash
 sudo -v
 sudo install -d -m 700 /etc/credstore
-S=platform.mqtt-password
+S=agent.telegram-bot-token
 systemd-ask-password -n "$S:" | sudo tee /etc/credstore/$S >/dev/null
 sudo chmod 600 /etc/credstore/$S
 sudo wc -c /etc/credstore/$S
@@ -531,7 +510,8 @@ sudo wc -c /etc/credstore/$S
 **Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
 exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
 
-Five stores are in place since 2026-10-27; there is no `[broker]`, and no `.env` on the Pi.
+Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
+`<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
 `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
 "gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
 → `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
@@ -656,12 +636,9 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte,
-`-r--r----- root root`. #626 adds `BRIEFING_BROKER` and makes it `sha256 7abfe163`.
-Re-install before the promotion carrying it; record the host's hash. The host's copy is the one
-re-installed on 2026-10-29 under #601, hash `3b4aacd0`, for the promotion of `fe85555` that
-carried #498 and #545. `sudo -n -l` lists `groupadd`, six `useradd`, six `usermod` and both
-`pi-wifi.service` entries.
+byte for byte, `-r--r----- root root`, `sha256 7abfe163`: re-installed on 2026-10-31 under #626,
+before the promotion of `82c72ca`, adding `BRIEFING_BROKER`. `sudo -n -l` lists `groupadd`, six
+`useradd`, six `usermod`, both `pi-wifi.service` entries and the broker's `install` and `reload`.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -698,8 +675,9 @@ install has to come first.
 timestamp — the `sudo -k` above guards a later `sudo -n <command>`, not this listing. It prints
 each `NOPASSWD:` set as **one line**, so `grep -c` returns 1 and reads as a missing entry:
 count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `install` plus six
-verbs. `sudo -n -l <command>` answers for a single exact argument vector without running it,
-which is how a promotion's calls are checked before the deploy. No
+verbs. ⚠️ `sudo -n -l <command>` answers yes when **any** rule permits it, the password rule
+`michi` holds through `sudo` included, so it never proves an entry passwordless: `sudo -k`,
+`sudo -n true` refused, then the command itself under `sudo -n` does. → #626. No
 `systemctl` verb names `pi-sleep.service` or `platform-updates.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
 staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for

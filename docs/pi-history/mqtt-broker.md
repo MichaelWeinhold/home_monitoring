@@ -329,3 +329,50 @@ one component whose entire job is to be trusted.
       *present* stopped being enough — from there on it had to be *right*. The install-time
       check cannot tell the difference, because it never connects; `check-broker` is what
       can, and it reported `as platform refused` until the account was fixed.
+
+## The switch to one account per unit, 2026-10-31
+
+Under #626, attended, in ADR 0032 D6's order. The Pi ran `fe85555` with the one `platform`
+account and no ACL before it, and `82c72ca` with five accounts and `/etc/mosquitto/acl` in
+force after it. All times CET.
+
+**Measured first, on a 2.0.21 built from source** (Docker Desktop crashed on this laptop),
+against the tracked ACL under MQTT 3.1.1: a denied subscribe is answered `Granted QoS 1`,
+because the broker checks read access per message on delivery; a denied publish is answered
+as delivered and logged `Denied PUBLISH` at debug level only. On `home/system/+/status`,
+`platform-ui` was sent three retained statuses and `notifier` and `sentinel` none; without
+`acl_file`, all three were sent all three. `SIGHUP` applied a widened grant without a
+restart. That is why `check-broker --confined` counts deliveries rather than reading a SUBACK.
+
+**Read on the Pi first:** `mosquitto.service` has `ExecReload=/bin/kill -HUP $MAINPID`;
+coreutils `9.7`, whose `install -C -v` prints only when it copies.
+
+0. **Sudoers.** `deploy/sudoers/020_briefing-deploy` from `origin/main` at `3fb8c3b`, `sha256
+   7abfe163` on both ends, `visudo` `parsed OK` for the draft and the whole tree, installed,
+   draft removed, `sudo -k`. ⚠️ `sudo -n -l <command>` answered yes for
+   `systemctl restart mosquitto.service` and for `rm /etc/hostname`, neither in the allowlist:
+   `michi` is in `sudo`, and `-l` counts the password rule. The entry was proven instead by
+   `sudo -n true` refused, then `sudo -n systemctl reload mosquitto.service` succeeding.
+1. **Accounts.** Five `openssl rand -hex 24` passwords, each read back as `48` before
+   `mosquitto_passwd -b`; `passwd` listed `platform` and the five, each credstore entry
+   `49` bytes. Reloaded at 13:03:21 through the allowlist; mosquitto kept its start time, no
+   unit restarted or disconnected.
+2. **The release.** Promotion PR #636, merge commit `82c72ca`. The prompt audit exited `0`,
+   with one finding on `feature-lifecycle`'s claim wording. The first `install.sh` printed
+   `/etc/mosquitto/acl changed — reloading the broker`, then stopped: `briefing-agent.service`
+   logged `telegram did not answer` (`ConnectError`) twice, while `curl` from the Pi reached
+   `api.telegram.org` over both families seconds later, and its third start at 13:08:08 was
+   clean. The link, not the release. The re-run completed, and printed no ACL line, the
+   `-C` no-op. All four long-running units logged `bus connected` at 13:08:39–41.
+   `check-broker` for all five units: `as <account> accepted`, `anonymous refused`, exit `0`.
+3. **The ACL.** `acl_file /etc/mosquitto/acl` appended to `auth.conf`, read back as three
+   lines, mosquitto restarted at 14:03:02. Every unit logged `bus disconnected` with
+   `[code:128]` and `bus connected` within a second; none restarted. The UI dropped the
+   old-shape retained `updates` status, as #618 predicts.
+4. **Verify.** `check-broker --confined`: `platform-ui` `delivered 5 retained`, the other four
+   `delivered nothing`, all exit `0`. `platform-updates.service` started by hand at 14:05:06,
+   `Result=success`, and the UI dropped nothing after it. A restart from the panel's unit
+   control arrived in Telegram.
+5. **Retired `platform`.** `mosquitto_passwd -D`, both `platform.mqtt-*` stores removed; `passwd`
+   lists the five, `root:mosquitto 0640`, and `/etc/credstore` holds eight stores. Reloaded
+   through the allowlist, no unit disconnected, and step 4's `--confined` loop passed again.

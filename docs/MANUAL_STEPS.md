@@ -755,25 +755,21 @@ The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlis
 Decided `no` on 2026-10-01 under #59: root's password is locked, its `authorized_keys` is empty,
 and there is one human account.
 
-**State.** `/etc/ssh/sshd_config.d/10-hardening.conf`, `root:root 644`, 77 bytes,
-`md5 8899386d4501e0ac547a53a84f5a33b8`:
-
-```
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin no
-```
-
+**State.** `/etc/ssh/sshd_config.d/10-hardening.conf` is `deploy/ssh/10-hardening.conf` byte
+for byte, `root:root 644`, `sha256 707ade3a`: `PasswordAuthentication`,
+`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`.
 `KbdInteractiveAuthentication no` is already effective and is written anyway: with `UsePAM yes`
 it is the second route a password takes into `sshd`.
 
 **Reproduce.** The operator's: none of these commands is in the allowlist, nor should be.
-Stage the file from the block above, then:
+Copy the file to `~/10-hardening.conf` from a named revision and compare the `sha256` at both
+ends, as *1. The sudoers allowlist* does, then:
 
 ```bash
 sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
 sudo sshd -t
 sudo systemctl reload ssh
+rm ~/10-hardening.conf
 ```
 
 ⚠️ First confirm key login from **every** machine that needs it: any other reaches the Pi with
@@ -1126,20 +1122,9 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 - `unattended-upgrades 2.12` is installed. It wrote `/etc/apt/apt.conf.d/20auto-upgrades`
   itself, with `Update-Package-Lists "1"` and `Unattended-Upgrade "1"`.
-- `/etc/apt/apt.conf.d/52home-monitoring`, 333 bytes,
-  `md5 3b146597ee3caae1aad4919756b12b54`:
-
-  ```
-  #clear Unattended-Upgrade::Origins-Pattern;
-  Unattended-Upgrade::Origins-Pattern {
-    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
-    "origin=Debian,codename=${distro_codename}-updates,label=Debian";
-  };
-  Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
-  Unattended-Upgrade::Automatic-Reboot "false";
-  ```
-
-  `#clear` empties the list Debian's `50unattended-upgrades` would add the point release to,
+- `/etc/apt/apt.conf.d/52home-monitoring` is `deploy/apt/52home-monitoring` byte for byte,
+  `root:root 644`, `sha256 d4d36497`: two origins, `-security` and `-updates`, the
+  `mosquitto` blacklist and `Automatic-Reboot "false"`. `#clear` empties the list Debian's `50unattended-upgrades` would add the point release to,
   and `52` sorts after `50`. The blacklist is a regular expression, so `libmosquitto1` and
   `mosquitto-clients` are held as well.
 - Most of what looks like security is not on this host: `wpasupplicant`, `openssh-server`,
@@ -1156,22 +1141,25 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 **Reproduce.** The operator's, in their own terminal, **near the board**: `wpasupplicant` is
 among the packages on a Wi-Fi-only host. Take the attended catch-up first, then the policy,
-then the package:
+then the package. Copy the policy to `~/52home-monitoring` from a named revision and compare
+the `sha256` at both ends, as *1. The sudoers allowlist* does, then:
 
 ```bash
 sudo apt update
 sudo apt upgrade
-sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
-<the five lines above>
-EOF
+apt-config --config-file ~/52home-monitoring dump | grep Origins-Pattern
+sudo install -o root -g root -m 644 ~/52home-monitoring /etc/apt/apt.conf.d/52home-monitoring
+rm ~/52home-monitoring
 sudo apt install unattended-upgrades
 ```
 
 ⚠️ The policy before the package, or the package runs on Debian's defaults, the point release
 included.
 
-⚠️ Short lines that cannot wrap. A wrapped one-line `printf` once left the policy at 0 bytes;
-a heredoc works only if its `EOF` line arrives unindented.
+⚠️ Parse the copy before installing it: a file in `/etc/apt/apt.conf.d/` that does not
+parse breaks every `apt` invocation on the host. That parse **layers** the copy on what is
+installed, so a policy already in place shows `Package-Blacklist` twice, while
+`Origins-Pattern` does not — `#clear` empties that list first.
 
 ⚠️ `apt upgrade` is not `apt-get upgrade`: it installs new packages, the kernel among them.
 `apt-get -s full-upgrade` is the simulation that predicts it. Reboot attended afterwards.
@@ -1199,28 +1187,15 @@ for a point release. On this host it reaches neither the kernel nor the firmware
 Raspberry Pi's. The Raspberry Pi archive and Tailscale stay attended, and `mosquitto` stays
 blacklisted — this is the widening that would otherwise newly expose it.
 
-**Reproduce.** The session stages the file into the operator's home; the operator parses and
-installs it, because `sudo install` into `/etc/apt` is not in the allowlist and a
-non-interactive `ssh` has no terminal to type a password into.
-
-```bash
-ssh rp5 'cat > ~/52home-monitoring'
-apt-config --config-file ~/52home-monitoring dump | grep Origins-Pattern
-sudo install -o root -g root -m 644 ~/52home-monitoring /etc/apt/apt.conf.d/52home-monitoring
-```
-
-⚠️ Parse the staged file before installing it: a file in `/etc/apt/apt.conf.d/` that does not
-parse breaks every `apt` invocation on the host.
-⚠️ That parse **layers** the staged file on the installed one, so `Package-Blacklist` appears
-twice in its output while `Origins-Pattern` does not — `#clear` empties that list first.
-⚠️ Staging it beats handing the operator a heredoc, for the reason the ⚠️ above gives: an
-indented `EOF` closes nothing, and this is the file that was left at 0 bytes by it.
+**Reproduce.** `deploy/apt/52home-monitoring` carries both origins, so installing it as
+**Reproduce** above does is the widening. The operator's: `sudo install` into `/etc/apt` is
+not in the allowlist.
 
 **Verify.** `sudo unattended-upgrade --dry-run --debug` → `Allowed origins are:
 origin=Debian,codename=trixie-security,label=Debian-Security,
 origin=Debian,codename=trixie-updates,label=Debian` and `Initial blacklist: mosquitto`. A
 third origin means `#clear` did not run.
-**Undo.** Install the one-suite file over it; nothing else has to be undone.
+**Undo.** Install a copy without the `-updates` line over it; nothing else has to be undone.
 
 ## The bootloader EEPROM
 
@@ -1389,44 +1364,11 @@ preflight resolves `rasperypi5.local` through it), `41641/udp` (tailscaled's dir
 DHCP replies, and drops the rest. It is in place at about 4 s of boot, before
 `NetworkManager`, and tailscaled adds its chains after it.
 
-`/etc/nftables.conf`, indented with two spaces instead of tabs, which `nft` ignores
-(`md5 78e7684cab9a476dd4ccc21712c87de2`):
-
-```
-#!/usr/sbin/nft -f
-
-table inet home_filter
-delete table inet home_filter
-
-table inet home_filter {
-	chain input {
-		type filter hook input priority filter; policy drop;
-		iif "lo" accept
-		ct state established,related accept
-		ct state invalid drop
-		iifname "tailscale0" accept
-		meta l4proto { icmp, ipv6-icmp } accept
-		tcp dport 22 accept
-		udp dport 5353 accept
-		udp dport 41641 accept
-		udp sport 67 udp dport 68 accept
-		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
-	}
-}
-```
-
-The empty `table` line makes the `delete` safe when the table does not exist yet, so a reload
-replaces the table rather than stacking a second one. No `forward` or `output` chain: D9 is
-about inbound only.
-
-`/etc/systemd/system/nftables.service.d/10-home-monitoring.conf`
-(`md5 7a8d0a872b588c651009ca23a1a3b726`):
-
-```
-[Service]
-ExecStop=
-ExecStop=/usr/sbin/nft delete table inet home_filter
-```
+`/etc/nftables.conf` is `deploy/nftables/nftables.conf` byte for byte, `root:root 755`,
+`sha256 873efecd`, and
+`/etc/systemd/system/nftables.service.d/10-home-monitoring.conf` is
+`deploy/nftables/10-home-monitoring.conf`, `root:root 644`, `sha256 743dc6ae`.
+→ `deploy/nftables/README.md` for why each line is there.
 
 ⚠️ **Debian's stock file and stock unit would each delete tailscaled's chains**: the stock
 `/etc/nftables.conf` opens with `flush ruleset`, and the stock `ExecStop=` is
@@ -1455,13 +1397,18 @@ physical console, where `tty1` logs `michi` in by itself (*The boot target*). An
 check the ruleset without `sudo`, in a throwaway namespace that touches nothing on the host:
 
 ```bash
-ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && /usr/sbin/nft list ruleset"' < nftables.conf
+ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && /usr/sbin/nft list ruleset"' < deploy/nftables/nftables.conf
 ```
 
-Loaded twice and one table listed is the pass. Then, in the operator's terminal: write both
-files, then
+Loaded twice and one table listed is the pass. Then copy both files to `~` from a named
+revision and compare the `sha256` at both ends, as *1. The sudoers allowlist* does, and in
+the operator's terminal:
 
 ```bash
+sudo install -o root -g root -m 755 ~/nftables.conf /etc/nftables.conf
+D=/etc/systemd/system/nftables.service.d
+sudo install -D -o root -g root -m 644 ~/10-home-monitoring.conf $D/10-home-monitoring.conf
+rm ~/nftables.conf ~/10-home-monitoring.conf
 sudo systemctl daemon-reload
 sudo nft -c -f /etc/nftables.conf && echo CHECK-OK
 sudo systemd-run --unit=nft-revert --on-active=10min /usr/sbin/nft delete table inet home_filter
@@ -1479,9 +1426,6 @@ and reboot, attended, so the boot order is proved while someone is near the boar
 
 ⚠️ Arm the revert timer before loading: it deletes the table ten minutes later unless
 stopped, which covers a lockout that also loses the first terminal.
-
-⚠️ Short lines that cannot wrap. A pasted heredoc once arrived indented, so neither `EOF`
-was seen; read each file back with `cat -A` before `daemon-reload`.
 
 **Verify**, from the laptop:
 

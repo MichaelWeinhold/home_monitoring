@@ -22,7 +22,7 @@ the tree on 2026-10-11, decide the shape:
    writes undervoltage, OOM kills and filesystem errors; systemd and other daemons write their
    own. All of it is in the journal, and since #254 our own lines carry their real priority
    there too, so `journalctl -p` sees all of it at once.
-3. **The way out already exists.** `platform-notifier` delivers `home/notify/telegram`, and
+3. **The way out already exists.** `platform-notifier` delivers `home/notify/+/telegram`, and
    `platform-updates` publishes on it under ADR 0013 D1 without a new contract.
 
 The owner chose a new service over the two alternatives below on 2026-10-11, in #311's
@@ -115,7 +115,7 @@ crit-level lines rarely carry anything secret. `SECURITY.md` states it.
 
 **When the broker or `platform-notifier` is down, no alert arrives.** A broker that is away is
 covered by D2's cursor; a notifier that is down is not, because nothing retains
-`home/notify/telegram`. The dashboard shows the notifier offline, and the journal keeps the
+`home/notify/+/telegram`. The dashboard shows the notifier offline, and the journal keeps the
 record.
 
 **A crash or a power cut still loses its last boot.** ADR 0011 already accepts this. A fault

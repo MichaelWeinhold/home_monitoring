@@ -55,9 +55,6 @@ class Pattern(Generic[P]):
 
         return Subscription(filter_of(template), self.payload, extract)
 
-    def exact(self) -> Subscription[None, P]:
-        return Subscription(render(self.template, {}), self.payload, lambda _: None)
-
 
 def placeholder(segment: str) -> str | None:
     if len(segment) > 2 and segment.startswith("{") and segment.endswith("}"):

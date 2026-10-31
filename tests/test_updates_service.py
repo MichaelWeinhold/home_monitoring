@@ -94,7 +94,7 @@ def statuses(bus: MemoryBus) -> list[SystemStatus]:
 
 
 def alerts(bus: MemoryBus) -> list[Notification]:
-    path = telegram_notification().path
+    path = telegram_notification(SERVICE).path
     return [decode(Notification, one.payload) for one in bus.delivered if one.path == path]
 
 
@@ -139,7 +139,6 @@ async def test_a_pending_security_update_sends_a_critical_alert(tmp_path: Path) 
     sent = alerts(bus)
     assert len(sent) == 1
     assert sent[0].severity is Severity.CRITICAL
-    assert sent[0].service == SERVICE
     assert Reason.SECURITY.value in sent[0].body
     assert sent[0].at == NOW
 

@@ -65,7 +65,7 @@ one.
 
 `Notifier` and `Conversation` are separate on purpose, and the split has already paid
 off: `platform-notifier` is an outbound-only notifier that owns its own bot token and
-chat ID, and `BusNotifier` publishes to it on `home/notify/telegram` without knowing
+chat ID, and `BusNotifier` publishes to it on `home/notify/{service}/telegram` without knowing
 where the message lands. If the agent's alerts should go out that way too, it swaps its
 `Notifier` adapter and nothing else moves — only `Conversation` needs a direct bot
 connection, because only inbound needs one.
@@ -272,7 +272,7 @@ accepted it and Telegram answers, the sentinel once the broker has accepted it a
 has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/telegram`, so until it ran nothing published there reached anyone. Then three
+`home/notify/+/telegram`, so until it ran nothing published there reached anyone. Then three
 oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
 because writing the RTC alarm is, `pi-wifi.service`, every minute by `pi-wifi.timer` and as
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
@@ -503,7 +503,7 @@ faults that mean the Pi is in trouble are written by the kernel and by daemons, 
 platform's own units, which log at `error` at worst. It reads the level and the on/off switch
 out of `notification-rules.json` on a 30-second tick, follows `-p 0..<level>`, and restarts
 the `journalctl` child when either changes, so a save on `/config/notifications` takes effect
-without a `systemctl restart`. A record becomes a `Notification` on `home/notify/telegram`,
+without a `systemctl restart`. A record becomes a `Notification` on `home/notify/sentinel/telegram`,
 which `platform-notifier` already delivers; no topic was added. → ADR 0015 D1 and D3.
 
 **It resumes from a cursor, and a fault at boot is still sent.** The cursor of the last record

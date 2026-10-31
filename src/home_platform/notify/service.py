@@ -10,6 +10,7 @@ from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import SERVICE
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce
+from home_platform.registry import ALERTERS
 
 
 class NotifierService:
@@ -23,13 +24,20 @@ class NotifierService:
         await announce(self._bus, SERVICE, ServiceState.ONLINE)
         self._log.info("notifier ready")
 
-    async def deliver(self, _: None, notification: Notification) -> None:
+    async def deliver(self, service: str, notification: Notification) -> None:
+        if service not in ALERTERS:
+            self._log.warning(
+                "an alert from an unknown sender was dropped",
+                service=service,
+                title=notification.title,
+            )
+            return
         try:
-            await self._sender.send(render(notification))
+            await self._sender.send(render(service, notification))
         except NotifyError as error:
             self._log.error(
                 "the alert could not be delivered",
-                service=notification.service,
+                service=service,
                 title=notification.title,
                 error=str(error),
             )

@@ -118,7 +118,7 @@ def notifications(bus: MemoryBus) -> list[Notification]:
     return [
         Notification.model_validate_json(each.payload)
         for each in bus.delivered
-        if each.path == "home/notify/telegram"
+        if each.path == "home/notify/sentinel/telegram"
     ]
 
 
@@ -164,7 +164,6 @@ async def test_a_critical_record_becomes_one_telegram_notification(
     assert await drive(service, lambda: bool(notifications(bus)))
 
     [sent] = notifications(bus)
-    assert sent.service == "sentinel"
     assert sent.severity is Severity.CRITICAL
     assert "fault b" in sent.title
 
@@ -320,7 +319,9 @@ def test_the_rule_set_the_sentinel_reads_is_the_one_the_config_page_writes() -> 
 def test_delivery_is_the_one_topic_the_notifier_already_carries() -> None:
     bus = MemoryBus()
 
-    assert Delivery("home/notify/telegram", b"", False).path == "home/notify/telegram"
+    topic = "home/notify/sentinel/telegram"
+
+    assert Delivery(topic, b"", False).path == topic
     assert bus.delivered == []
 
 

@@ -133,7 +133,7 @@ class Sentinel:
         for message in self.boots.observe(boot, now):
             log.warning(Marker.UNEXPECTED_BOOT, title=message.title)
             if current.permits(Rule.BOOT_UNEXPECTED):
-                await self.bus.publish(telegram_notification(), message)
+                await self.bus.publish(telegram_notification(SERVICE), message)
         try:
             observed = await self.units(self.profile, (*WATCHED, *TIMED))
         except (UnitError, CapabilityError) as error:
@@ -161,7 +161,7 @@ class Sentinel:
             log.warning(event, title=message.title)
             if current.permits(rule):
                 for sent in self.watcher.send(message, now):
-                    await self.bus.publish(telegram_notification(), sent)
+                    await self.bus.publish(telegram_notification(SERVICE), sent)
 
     async def _record(self, record: Entry, current: Rules) -> None:
         if current.notifies(record.priority):
@@ -170,7 +170,7 @@ class Sentinel:
 
     async def _publish(self, messages: list[Notification]) -> None:
         for message in messages:
-            await self.bus.publish(telegram_notification(), message)
+            await self.bus.publish(telegram_notification(SERVICE), message)
             log.warning(Marker.JOURNAL_FAULT, title=message.title)
 
     async def _announce(self, state: ServiceState, detail: str) -> None:

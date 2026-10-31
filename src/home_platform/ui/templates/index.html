@@ -5,6 +5,9 @@
   <h1>Dashboard</h1>
   <p>What is running on the Pi, live.</p>
 </hgroup>
+{% if problem %}
+<p class="config-problem" role="alert">{{ problem }}</p>
+{% endif %}
 <div id="status" hx-ext="sse" sse-connect="/status/stream" sse-swap="status">
   {% include "status.html" %}
 </div>

@@ -9,7 +9,6 @@ from home_platform.bus.settings import broker_settings
 from home_platform.bus.topics import BusError
 from home_platform.logging import CAUSES, configure_logging, describe, get_logger
 from home_platform.profile import Profile
-from home_platform.registry import MQTT
 
 
 @pytest.fixture(autouse=True)
@@ -51,16 +50,15 @@ def test_a_chain_is_bounded_so_a_cycle_cannot_hang_the_logger() -> None:
 def test_a_validation_error_in_the_chain_never_carries_the_value_it_was_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for key in (credential.env_key for credential in MQTT):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("PLATFORM_MQTT_PASSWORD", "hunter2")
+    monkeypatch.setenv("UI_MQTT_PASSWORD", "hunter2")
+    monkeypatch.setattr("home_platform.bus.settings.account", lambda _: None)
     with pytest.raises(BusError) as refused:
         broker_settings("ui", Profile.DEVELOPMENT, "platform-ui.service")
 
     described = describe(refused.value)
 
     assert "ValidationError" in described
-    assert "mqtt-username" in described
+    assert "a username and a password, or neither" in described
     assert "hunter2" not in described
     assert "input_value" not in described
 

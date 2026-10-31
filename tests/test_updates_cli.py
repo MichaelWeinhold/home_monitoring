@@ -8,7 +8,7 @@ from home_platform.profile import ENV_KEY
 from home_platform.updates.__main__ import main
 from home_platform.updates.state import STALE_AFTER
 
-CREDENTIAL = "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=secret-not-to-be-printed\n"
+CREDENTIAL = "UPDATES_MQTT_PASSWORD=secret-not-to-be-printed\n"
 
 
 @pytest.fixture(autouse=True)
@@ -77,14 +77,13 @@ def test_check_config_prints_no_credential(
     assert "secret-not-to-be-printed" not in captured.err
 
 
-def test_a_broker_credential_half_given_is_refused_without_leaking_it(
+def test_a_refused_broker_account_is_reported_without_leaking_its_password(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv(ENV_KEY, raising=False)
-    monkeypatch.delenv("PLATFORM_MQTT_USERNAME", raising=False)
-    monkeypatch.delenv("PLATFORM_MQTT_PASSWORD", raising=False)
-    half = env_file(tmp_path, "PLATFORM_MQTT_PASSWORD=secret-not-to-be-printed\n")
-    monkeypatch.setattr("sys.argv", argv(tmp_path, half, "run"))
+    monkeypatch.delenv("UPDATES_MQTT_PASSWORD", raising=False)
+    monkeypatch.setattr("home_platform.bus.settings.account", lambda _: None)
+    monkeypatch.setattr("sys.argv", argv(tmp_path, env_file(tmp_path), "run"))
 
     assert main() == 2
 

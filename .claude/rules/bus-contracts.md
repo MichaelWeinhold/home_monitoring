@@ -35,8 +35,8 @@ invariant.
 - **Alerts are never retained** — a retained alert re-fires on every reconnect.
 - **A sensor reading is never retained either, and its `at` may be `null`.** → ADR 0014,
   D4.
-- **A new sensor quantity is a new `Pattern`, a new model, a new `Quantity` member and a
-  new `topic write` line in the ACL sketch** — and `NumericQuantity` too when it carries
+- **A new sensor quantity is a new `Pattern`, a new model, a new `Quantity` member and
+  a `topic write` line in `deploy/mosquitto/acl`** — and `NumericQuantity` when it has
   a `value`. Never a parameter in the last segment: a rendered parameter cannot change
   the payload type. The topic fixes the unit, so no field carries it. Every numeric
   reading carries **both** range bounds, since a one-sided range lets `NaN` through.

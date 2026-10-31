@@ -85,8 +85,16 @@ uses it rather than IMAP.
   `0600` file per store. A unit names each credential it reads with `LoadCredential=`, and
   systemd hands only those to it, in a private `$CREDENTIALS_DIRECTORY`; no unit carries
   an `EnvironmentFile=`, so no secret is in a process environment or in `systemctl show`.
-  `home_platform.secrets` is the only reader, and the registry is the list of who may read
-  what. → ADR 0024, D1 and D2.
+- **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
+  copies only the named files into the unit's private directory, and every unit granted a
+  credential runs as its own system user, so it cannot open another unit's credentials or
+  the credstore. `journal-archive`, `pi-sleep` and `pi-wifi` are granted none and run as
+  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+- **The registry keeps the grants honest; it does not enforce them.** It declares each
+  unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
+  in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
+  check stops honest code asking for a name its unit was not granted — not hostile code,
+  which can `open()` anything systemd copied in. → ADR 0024, D2 and D6.
 - The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
   no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
   → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.
@@ -197,7 +205,9 @@ unsynchronised clock — and is recorded rather than overridden. → ADR 0010 D4
 there is no webhook endpoint and nothing inbound to it. Every other connection the agent
 makes — Gmail, Graph, Open-Meteo, the LLM providers — is an outbound HTTPS call it
 initiates. The broker is mosquitto on `127.0.0.1:1883`; an MQTT subscriber dials out and
-opens no port.
+opens no port. Each unit authenticates under its own account, and `deploy/mosquitto/acl`
+confines it to its own status and alert topics, so a compromised unit cannot report another
+unit's state or alert in its name. → ADR 0032.
 
 `platform-ui.service` is the one listener, and it binds `127.0.0.1:8080` as a constant
 with no setting that changes it — never `0.0.0.0`, never the LAN address. A test asserts
@@ -347,8 +357,10 @@ and `outcomes`, and triggers that refuse every `UPDATE` and `DELETE` on both, so
 is the database's rule and not a habit. Every start, stop or restart asked of the UI is a
 `requests` row — login, or `none` when there was none, the unit and the verb — written
 **before** `systemctl` runs, and an `outcomes` row afterwards with the exit status and the
-`ActiveState` read back. A request with no outcome never returned, and the dashboard shows it
+`ActiveState` read back. Why a verb failed — `systemctl`'s stderr, capped at 4 KiB — is not
+a column: it goes whole into the `unit control` journal line, and its first line onto the
+dashboard. A request with no outcome never returned, and the dashboard shows it
 as such. A refusal is recorded too, whether for a missing login, a request another page sent
 (`Sec-Fetch-Site` other than `same-origin`), or a verb the unit's `Control` does not offer.
-Each row is also announced on `home/notify/telegram`, so a stop nobody meant reaches the
+Each row is also announced on `home/notify/platform-ui/telegram`, so a stop nobody meant reaches the
 phone. → ADR 0010 D7.

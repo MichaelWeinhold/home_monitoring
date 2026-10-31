@@ -306,8 +306,8 @@ fine for sixty.
 
 **Sub-issues are a GitHub feature, and this repository now depends on one more of them.**
 The dependency is thin — the data is a pair of issue numbers, and losing it costs the
-`n/m` count, not any work — but `AGENTS.md`'s "depend on nothing outside this repository"
-is about the Pi's runtime, not about the tracker, and it is worth stating that this is the
+`n/m` count, not any work — but ADR 0031's rules on outside code govern packages and
+the Pi's runtime, not the tracker, and it is worth stating that this is the
 boundary being drawn rather than pretending no dependency was added.
 
 **Neither half of D6 has a mechanism behind it.** GitHub does not refuse to close a parent

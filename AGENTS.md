@@ -32,11 +32,14 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
 
 - **Put platform code beside the agent, never inside it.** The agent is one
   component, not the product.
-- **Write Python, in this repository.** One repo, one language.
-  → README, *One repository, many services*.
-- **Depend on nothing outside this repository.** Everything on the Pi is
-  derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`. If the
-  platform needs a capability, build it here.
+- **Write the platform and every service built here in Python, in this repository.**
+  One repo, one language. → README, *One repository, many services*.
+- **Add a package only when it is worth it.** The PR that adds one answers ADR 0031,
+  D1's six questions in a `## Dependency: <name>` section per package; a version bump
+  needs none.
+- **Run another repository's service on the Pi only at a commit pinned here**, under
+  every condition of ADR 0031, D3. Everything on the Pi is derivable from the tip of
+  `production` plus `docs/MANUAL_STEPS.md`.
 - **`RasperyPi` and `home-utils` are deprecated — do not read them.** What was
   worth taking was taken and is recorded here; never import, call, subscribe to,
   run, or re-clone one.
@@ -74,8 +77,10 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where the state and journal
-   archive directories come from. Never write a POSIX path into code or config.
-   Never put state under `/var/log`. Use `platform.system()`, never `sys.platform`.
+   archive directories come from. Never write a state or config path outside
+   `home_platform.profile`. Read an OS interface path — `/proc`, `/sys`, `/run`,
+   `/var/lib/systemd` — only behind a `Capability`. Never put state under `/var/log`.
+   Use `platform.system()`, never `sys.platform`.
    → README, *Profiles* and *Development*.
 6. **Add a new `SignalSource` for a new input type.** Never special-case a
    source inside the pipeline.
@@ -85,9 +90,10 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    wrong.
 8. **Put anything only the Pi can do behind a `Capability`.** Hardware reads and
    `systemctl` go through `home_platform.capabilities`, and a caller does
-   `require(...)`. **Never return a plausible default when the capability is
-   absent** — raise. Telegram and MQTT are **not** capabilities: a development
-   run uses the real bot and a real broker. → README, *Capabilities*.
+   `require(...)`, which passes only when the profile allows the capability and a
+   probe finds it on the host. **Never return a plausible default when the
+   capability is absent** — raise. Telegram and MQTT are **not** capabilities: a
+   development run uses the real bot and a real broker. → README, *Capabilities*.
 
 ## Tooling
 
@@ -119,8 +125,8 @@ uv run python scripts/check_instructions.py
 These are mechanisms, and hold whether or not a procedure is read:
 
 - The branch ruleset blocks a merge until `checks / check`,
-  `checks / secrets`, `checks / sudoers` and `closing-references` are green on
-  an up-to-date branch, and permits no direct push, force push or deletion on
+  `checks / secrets`, `checks / sudoers`, `closing-references` and `dependencies`
+  are green on an up-to-date branch, and permits no direct push, force push or deletion on
   `main` or `production`.
 - `main` takes **squash or rebase** merges only; `production` takes a **merge
   commit** only.

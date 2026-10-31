@@ -154,7 +154,7 @@ that gets ignored":
   the UI and anything else can read the current answer without waiting for the next run,
   which is what makes a daily cadence enough. This is what `SERVICE_STATUS` in
   `home_platform.bus.contracts` is already for.
-- a `Notification` on `home/notify/telegram`, **only when something is due**. Nothing due,
+- a `Notification` on `home/notify/updates/telegram`, **only when something is due**. Nothing due,
   nothing sent. `platform-notifier` already delivers that topic and `BusNotifier` already
   publishes to it, so no new bus contract is needed — which keeps the `bus/contracts.py`
   rule satisfied by not touching it.

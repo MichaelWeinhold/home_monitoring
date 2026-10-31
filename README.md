@@ -127,7 +127,7 @@ typed.
 | Topic | Payload | Unit | Retained |
 |---|---|---|---|
 | `home/system/{service}/status` | `SystemStatus` | — | yes |
-| `home/notify/telegram` | `Notification` | — | no |
+| `home/notify/{service}/telegram` | `Notification` | — | no |
 | `home/{room}/{device}/temperature` | `Temperature` | °C | no |
 | `home/{room}/{device}/humidity` | `Humidity` | %RH | no |
 | `home/{room}/{device}/power` | `Power` | W | no |
@@ -179,20 +179,22 @@ Payloads are pydantic models serialised as JSON — validated on receive, and re
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
 
-**The broker needs an ACL before it needs a LAN listener.** It has credentials: since
-2026-10-07 it refuses anonymous clients and every platform service connects as `platform`.
-What it still has is no ACL, and no listener — it is bound to loopback, as it has been
-throughout. The sensor nodes are meant to reach it, and the moment a listener is opened,
-anything on the LAN can publish to `home/notify/telegram` and make the Pi send messages —
-so the ACL goes on in the same sitting as the `listener` line, never after it. It cannot
-go on alone either: with no rule for `platform` it would deny this platform's own services
-everything, and the sensor accounts it exists to confine do not exist yet. ADR 0002 D8,
-its amendment and its split note say why; `docs/MANUAL_STEPS.md` has the steps in order.
+**Each unit speaks only for itself on the broker.** It refuses anonymous clients, and each
+platform unit connects under its own account, named by its `bus` name in the registry, so the
+account and the topic segment it writes cannot drift apart. `deploy/mosquitto/acl` gives each
+account exactly its own status topic, its own alert topic if it sends alerts, and the one
+family it reads, and a test holds the file to the registry. A compromised UI can no longer
+report the sentinel online or alert in its name. The broker is still bound to loopback; the
+ACL had to come before the LAN listener the sensor nodes need, since that listener makes
+`home/notify/{service}/telegram` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
+D8; `docs/MANUAL_STEPS.md`, *MQTT broker*.
 
 ## Alerting
 
-`platform-notifier` is a service of its own: it subscribes to `home/notify/telegram`,
-owns the platform bot token, and performs the HTTP. Nothing else on the Pi holds that
+`platform-notifier` is a service of its own: it subscribes to `home/notify/+/telegram`,
+owns the platform bot token, and performs the HTTP. The sender is the topic segment, never a
+payload field, and the notifier delivers only from units the registry marks `alerts`; any
+other sender is dropped and logged. → ADR 0032, D2. Nothing else on the Pi holds that
 token, and **the notifier owns the chat ID** — a publisher says what happened, never
 where it goes.
 
@@ -209,8 +211,8 @@ notifier #21 delivered covers everything but it.
 
 ## One repository, many services
 
-**Every service lives in this repository, as its own small unit.** Each one is an entry
-point in `pyproject.toml` and its own systemd unit, and agents and services never import
+**Every service built for this platform lives in this repository, as its own small
+unit.** Each one is an entry point in `pyproject.toml` and its own systemd unit, and agents and services never import
 one another (architecture rule 7). What they share is one checkout, one `uv.lock` and one
 language, and that is deliberate:
 
@@ -224,10 +226,22 @@ language, and that is deliberate:
   repository. A repository per service would mean a tip, a deploy key and a lockfile each.
 
 A repository per service, shipped as container images, was weighed and rejected in
-ADR 0001, *Alternatives considered*. **It reopens if a second language enters the
-platform, or if a service needs a lifecycle genuinely independent of the rest.** An
+ADR 0001, *Alternatives considered*. **It reopens if a second language enters this
+repository, or if a service needs a lifecycle genuinely independent of the rest.** An
 ESPHome node's YAML is neither: it configures a device that publishes to the bus, and
 nothing of it runs on the Pi.
+
+A service built in another repository, in any language, is not part of this one and
+may still run on the Pi — behind a check rather than a ban (ADR 0031, D3). Its revision
+is pinned in its registry row, `install.sh` fetches exactly that commit, it runs as its
+own unit and user with only its declared credentials, and it reaches the platform only
+over bus contracts defined here. Moving it forward is a pull request here, so the Pi is
+still the tip of `production` plus `docs/MANUAL_STEPS.md`.
+
+A package is the same trade at a smaller scale. One is added when it does something this
+repository should not write itself, and the pull request that adds it says what it
+replaces, who publishes it, whether it is maintained, its licence, what it pulls in and
+whether it runs on the Pi (ADR 0031, D1).
 
 ## Relationship to the other repos
 
@@ -235,8 +249,9 @@ nothing of it runs on the Pi.
 They were read once, as prior art: the `home/system/{service}/*` topic layout was
 worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
 the shape of the Go `telegram/` service is written into #21. That reading is
-finished. Every service this platform needs is rebuilt here, in Python, and nothing
-outside this repository runs on the Pi or may be depended on.
+finished. Every service this platform needed from them is rebuilt here, in Python, and
+neither repository is read, imported, run or admitted as an outside service — the
+check ADR 0031 puts on other repositories is not a way back for these two (D5).
 
 Which is why the agent rule says *do not read them* rather than *read them carefully*.
 A second stack on the Pi is not prevented by the card being full — it has 44 GB free —
@@ -247,9 +262,16 @@ stop an agent reaching for prior art is for there to be none within reach.
 
 ## Profiles
 
-The Pi is Linux and I develop on Windows and macOS, so anything that differs between
-the two is derived from one profile rather than hardcoded. `HOME_PLATFORM_PROFILE`
-selects it, and `home_platform.profile` is the only place that reads it.
+The Pi is Linux and I develop on macOS and Linux, so anything that differs between the
+deployed system and a development machine is derived from one profile rather than
+hardcoded. `HOME_PLATFORM_PROFILE` selects it, and `home_platform.profile` is the only
+place that reads it.
+
+A state or config path is written in `home_platform.profile` and nowhere else; every
+other module gets it from `layout(profile)`. A path that is the operating system's own
+interface — a thermal zone under `/sys`, `/proc/device-tree/model`, the journal under
+`/run/log/journal`, a timer stamp under `/var/lib/systemd` — is not a place we choose,
+so it is written where it is read, behind a capability (see *Capabilities* below).
 
 | | `development` | `production` |
 |---|---|---|
@@ -292,9 +314,9 @@ if profile.is_production:
 ### Capabilities
 
 Some things only the Pi can do — read a thermal zone, drive GPIO, control units with
-`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and answers whether the current
-profile has them, so code that needs one asks instead of finding out from a
-`FileNotFoundError`:
+`systemctl`, ask `apt` what is still pending. `home_platform.capabilities` names them and
+answers whether this process has them, so code that needs one asks instead of finding out
+from a `FileNotFoundError`:
 
 ```python
 from home_platform.capabilities import Capability, require
@@ -302,23 +324,42 @@ from home_platform.capabilities import Capability, require
 require(Capability.PI_HARDWARE, profile)
 ```
 
-In development that raises, naming the capability, the profile and the OS. The
-alternative — returning a plausible zero — is the failure worth designing against: a
-temperature of 0 °C looks like a reading, and something downstream will act on it.
-`home_platform.host.temperature()` is the first caller and shows the shape.
+A capability passes two gates, in this order (ADR 0030):
 
-Availability comes from the profile, not from probing the host, so developing *on* the
-Pi still reports `pi_hardware` unavailable. That is deliberate: `development` means "not
-the deployed system", and a dev run should not touch the real hardware just because it
-happens to be within reach.
+1. **The profile allows it.** Every capability needs `production`, so a development run
+   never touches the real hardware just because it happens to be within reach, and
+   developing *on* the Pi still reports every capability unavailable. A Linux laptop has
+   systemd and `/proc` too; reading them would give figures that are real but not the Pi's.
+2. **A probe finds it on the host**, by looking, never by running anything:
+
+| Capability | Present when |
+|---|---|
+| `pi_hardware` | `/proc/device-tree/model` starts with `Raspberry Pi`, and the thermal zone exists |
+| `systemd` | `/run/systemd/system` is a directory, and `systemctl`, `journalctl` and `timedatectl` are on `PATH` |
+| `packages` | `apt`, `dpkg-query` and `rpi-eeprom-update` are on `PATH` |
+| `network` | `nmcli` is on `PATH` |
+
+A probe runs once per process, on the first question about its capability; a deploy
+restarts every unit, so a changed host is seen then.
+
+`require()` raises `CapabilityError` naming the gate that refused — the profile and the OS,
+or the first thing the probe found missing. The alternative — returning a plausible zero —
+is the failure worth designing against: a temperature of 0 °C looks like a reading, and
+something downstream will act on it. `home_platform.host.temperature()` is the first
+caller and shows the shape.
+
+`describe()`, which every `check-config` prints, answers `yes`, `no` (the profile refuses
+it) or `missing` with the probe's sentence. `check-config` still exits 0 on a `missing`:
+no unit needs every capability, and the call that needs one raises the first time it is
+made.
 
 Telegram and MQTT are **not** capabilities. A development run talks to the real bot and a
 real broker — that is the point of testing in development.
 
 ## Running it locally
 
-systemd starts the platform's processes on the Pi and cannot on Windows or macOS, so
-Docker stands in for it:
+systemd starts the platform's processes on the Pi. A development machine has no systemd
+on macOS, and on Linux its systemd is not the deployed system, so Docker stands in for it:
 
 ```bash
 cp .env.example .env          # fill in both bot tokens
@@ -352,7 +393,7 @@ this against the same token.
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
-- An MQTT broker on the Pi (mosquitto), with a credential for the `platform` account
+- An MQTT broker on the Pi (mosquitto), with an account for each platform unit, named by its bus name
 - **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
 - Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
 
@@ -399,15 +440,17 @@ is offline on purpose: it says the credential is configured, never that the brok
 accept it. `check-broker` is the one that asks, by connecting twice — once with the
 credential, once without — because **only the anonymous refusal proves anything**. A
 broker with `allow_anonymous true` accepts a credential and ignores it, so a connection
-that works is not evidence that the account exists. It publishes nothing and subscribes to
-nothing, exits `1` when the account is refused and `2` when the broker cannot be reached,
-and the reason it exists is that the install-time check cannot tell a credential that is
-*present* from one that is *right*. Configuring it on the Pi was safe long before mosquitto knew
+that works is not evidence that the account exists. It publishes nothing, and exits `1`
+when the account is refused and `2` when the broker cannot be reached. With `--confined` it
+also subscribes to `home/system/+/status` and exits `3` unless the ACL sends retained statuses
+to `platform-ui` and none to any other account, because a refusal is otherwise silent. It
+exists because the install-time check cannot tell a credential that is *present* from one
+that is *right*. Configuring it on the Pi was safe long before mosquitto knew
 the account, while the broker was anonymous and ignored every credential offered to it. That
 stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
 that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`
 reaches `conf.d` — `platform-ui` restarted six times in the gap where it did not.
-→ `docs/MANUAL_STEPS.md`, *The credential every platform service carries*; #103 and #205.
+→ `docs/MANUAL_STEPS.md`, *One account per platform unit*; #103, #205 and ADR 0032.
 
 ## Development
 
@@ -420,7 +463,7 @@ are green. The commands are in [AGENTS.md](AGENTS.md#tooling), in one place, so
 that adding a sixth cannot leave a stale list behind here.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
-`sys.platform` branch can pass on Windows and fail on the Linux runner. Environment
+`sys.platform` branch can pass on macOS and fail on the Linux runner. Environment
 differences are decided with `platform.system()` for that reason, which mypy treats as
 an ordinary runtime value and checks identically everywhere.
 

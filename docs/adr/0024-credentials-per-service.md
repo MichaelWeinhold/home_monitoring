@@ -4,8 +4,8 @@
 - **Date:** 2026-10-26
 - **Issue:** #476
 - **Supersedes:** the *Secrets* section of `docs/SECURITY.md` as it stands — one `.env`, read by
-  every unit — and its "optional hardening" line about `.env.age`, which D3 answers. It reopens
-  nothing in ADR 0012: the broker keeps one account (D4).
+  every unit — and its "optional hardening" line about `.env.age`, which D3 answers. The broker
+  account is ADR 0032's, one per unit.
 
 ## Context
 
@@ -134,17 +134,17 @@ an encryption step on every rotation.
 The same argument closes `docs/SECURITY.md`'s optional `.env.age`: decrypting at boot needs the
 key on the board.
 
-### D4 — A shared secret is stored once and granted by name, and the broker account stays shared
+### D4 — A shared secret is stored once and granted by name
 
 A secret more than one unit needs lives once in the store as `platform.<name>`, and each unit that
 needs it says so in its own `LoadCredential=` line. There is no "global" credential every unit
 receives: **the grant list is the set of unit files, reviewable in git**, and a unit that does not
 name a credential cannot see it (fact 5).
 
-The broker password is the first and only such secret today, granted to the UI, the notifier, the
-sentinel and the update check. Giving each its own broker account is ADR 0012 D8's reopen
-condition for the ACL ("any second broker account"), and an ACL is what would make separate
-accounts mean anything. That stays where ADR 0012 put it.
+The broker password is the only such secret today, `platform.mqtt-password`, granted to the UI,
+the notifier, the sentinel, metrics and the update check. It stops being shared under ADR 0032:
+each of those units gets its own broker account, confined by an ACL, and its own
+`<owner>.mqtt-password`. The username is not a secret and leaves the store with it.
 
 `TOKEN_ENCRYPTION_KEY` looked like a global candidate and is not one: only the agent encrypts
 refresh tokens. It becomes `agent.token-encryption-key`.
@@ -251,8 +251,8 @@ exists.
 test cannot show a sibling being refused; the unit-file test shows that the grant is what the
 registry says.
 
-**The broker remains one shared credential.** Any unit that holds it can publish to any topic,
-which ADR 0012 accepted and this does not change.
+**The broker credential is the one this ADR left shared**, until ADR 0032 gives each unit its
+own account and confines it with an ACL.
 
 ## Alternatives considered
 
@@ -282,8 +282,8 @@ needs no allowlist line.
 element is fitted, or if a copy of `/etc/` starts leaving the Pi on its own.
 
 **HashiCorp Vault, OpenBao or Infisical.** A secrets server with policies and audit. Rejected: it
-is another daemon with its own unseal secret on the same card, and it violates *Depend on
-nothing outside this repository* for a host with five consumers. **Reopens** if the platform
+is another daemon with its own unseal secret on the same card, for a host with five
+consumers. **Reopens** if the platform
 grows to a second host that needs the same secrets.
 
 **`sops`/`age`-encrypted secrets in the repository.** Makes the Pi rebuildable from `production`
@@ -298,8 +298,8 @@ this host has one.
 root-run writer that the UI asks over a channel that carries the operator's identity — which is
 ADR 0010's unit-control question again, not a form.
 
-**Per-service broker accounts now.** Rejected in D4: without an ACL they separate nothing.
-**Reopens** under ADR 0012 D8's own conditions.
+**Per-service broker accounts in this ADR.** Without an ACL they separate nothing, so they were
+left to ADR 0012 D6. ADR 0032 now decides both together.
 
 ## Sources
 
@@ -320,4 +320,4 @@ ADR 0010's unit-control question again, not a form.
 - `deploy/systemd/*.service`, `deploy/systemd/install.sh`, `deploy/sudoers/020_briefing-deploy`,
   `src/briefing_agent/config.py`, `src/home_platform/notify/settings.py`,
   `src/home_platform/bus/settings.py`, `src/home_platform/registry.py`, `.env.example`.
-- ADR 0005 D6, ADR 0010 *Who can reach what today*, ADR 0012 D8, ADR 0018.
+- ADR 0005 D6, ADR 0010 *Who can reach what today*, ADR 0012 D6, ADR 0018.

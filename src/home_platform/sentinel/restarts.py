@@ -5,7 +5,7 @@ from typing import Final, Protocol
 
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.profile import Profile
-from home_platform.sentinel.watch import REPEAT, SERVICE
+from home_platform.sentinel.watch import REPEAT
 from home_platform.systemd import RUNNING, Observed
 
 WATCHED: Final = (
@@ -25,7 +25,6 @@ def restarted(name: str, unit: Observed, count: int, at: datetime) -> Notificati
     running = unit.active in RUNNING
     times = "once" if count == 1 else f"{count} times"
     return Notification(
-        service=SERVICE,
         severity=Severity.WARNING if running else Severity.CRITICAL,
         title=f"{name} restarted on its own",
         body=(

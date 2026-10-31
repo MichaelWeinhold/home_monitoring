@@ -11,8 +11,7 @@ User=platform-updates
 Group=platform-updates
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
-LoadCredential=mqtt-username:platform.mqtt-username
-LoadCredential=mqtt-password:platform.mqtt-password
+LoadCredential=mqtt-password:updates.mqtt-password
 ExecStart=__ROOT__/.venv/bin/platform-updates --config __ROOT__/config.toml run
 TimeoutStartSec=120
 LogRateLimitIntervalSec=0

@@ -16,6 +16,9 @@ ARCHIVE_UNIT="journal-archive.service"
 TARGET="home-monitoring.target"
 POLKIT_RULE="50-home-monitoring.rules"
 POLKIT_DIR="/etc/polkit-1/rules.d"
+BROKER_ACL="/etc/mosquitto/acl"
+BROKER_GROUP="mosquitto"
+BROKER_UNIT="mosquitto.service"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
@@ -54,12 +57,13 @@ STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
+STAGED_ACL="$STAGE_DIR/mosquitto.acl"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
 ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
-BROKER='docs/MANUAL_STEPS.md, "The credential every platform service carries"'
+BROKER='docs/MANUAL_STEPS.md, "One account per platform unit"'
 CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
 SPLIT='docs/MANUAL_STEPS.md, "One user and one state directory per unit"'
 LINK='docs/MANUAL_STEPS.md, "The link this host is on"'
@@ -382,6 +386,7 @@ stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
 stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
+install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -419,8 +424,21 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
 that lets $UI_USER start, stop and restart the units the dashboard controls, and nothing else; polkit reads it
 without a restart. See $ALLOWLIST"
+getent group "$BROKER_GROUP" >/dev/null \
+    || fail "there is no group $BROKER_GROUP, so mosquitto is not installed and $BROKER_ACL has
+no reader. See $BROKER"
+ACL_INSTALLED="$(
+    sudo -n install -C -v -o root -g "$BROKER_GROUP" -m 640 "$STAGED_ACL" "$BROKER_ACL"
+)" || fail "sudo refused the install of $STAGED_ACL as $BROKER_ACL. See $ALLOWLIST"
+if [ -n "$ACL_INSTALLED" ]; then
+    note "$BROKER_ACL changed — reloading the broker, which rereads it without dropping a client"
+    sudo -n systemctl reload "$BROKER_UNIT" \
+        || fail "sudo refused systemctl reload $BROKER_UNIT, so the broker still enforces the ACL
+it last read, and a unit whose grant changed may be refused without a word. See $ALLOWLIST"
+fi
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE"
+    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE" \
+    "$STAGED_ACL"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from functools import cache
 from hashlib import sha256
@@ -24,7 +24,7 @@ from home_platform.journal.records import UNITS, Entry, JournalError, Priority, 
 from home_platform.logging import get_logger
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
-from home_platform.systemd import UnitError
+from home_platform.systemd import UnitError, headline
 from home_platform.ui.boots import Boots
 from home_platform.ui.control import ControlError, Controller, requested
 from home_platform.ui.forms import LIMIT, FormError
@@ -70,6 +70,7 @@ SECTIONS: Final = (
 MONITOR_SECONDS: Final = 5.0
 DEFAULT_DAYS: Final = "7"
 REFUSED: Final = 422
+UNDONE: Final = 502
 HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
@@ -257,7 +258,7 @@ def resume_from(request: Request) -> str | None:
 
 
 def status_strip(
-    services: list[SystemStatus],
+    services: Mapping[str, SystemStatus],
     now: datetime,
     unreachable: str | None = None,
     units: Sequence[Row] = (),
@@ -278,7 +279,9 @@ def gauge_grid(gauges: list[Gauge]) -> str:
     return templates.get_template("gauges.html").render(gauges=gauges)
 
 
-async def unit_table(units: Units, services: list[SystemStatus]) -> tuple[list[Row], str | None]:
+async def unit_table(
+    units: Units, services: Mapping[str, SystemStatus]
+) -> tuple[list[Row], str | None]:
     try:
         return rows(await units.observe(), services), None
     except (CapabilityError, UnitError) as error:
@@ -307,6 +310,11 @@ def build_app(
         )
 
     async def index(request: Request) -> Response:
+        return await index_page(request)
+
+    async def index_page(
+        request: Request, problem: str | None = None, status: int = 200
+    ) -> Response:
         services = board.snapshot()
         table, unread = await unit_table(units, services)
         return page(
@@ -319,7 +327,9 @@ def build_app(
                 "units": table,
                 "unread": unread,
                 "controls": viewer(request) is not None,
+                "problem": problem,
             },
+            status,
         )
 
     async def logs(request: Request) -> Response:
@@ -472,11 +482,14 @@ def build_app(
         except ControlError:
             raise HTTPException(status_code=400) from None
         try:
-            result = await control.perform(viewer(request), unit, verb, same_origin(request))
+            outcome = await control.perform(viewer(request), unit, verb, same_origin(request))
         except CapabilityError as error:
             return Response(str(error), status_code=409, media_type="text/plain", headers=HEADERS)
-        if result is Result.REFUSED:
+        if outcome.result is Result.REFUSED:
             raise HTTPException(status_code=403)
+        if outcome.result is Result.FAILED:
+            said = headline(outcome.reason) or "systemctl gave no reason"
+            return await index_page(request, f"{verb} {unit.name} failed: {said}", UNDONE)
         return RedirectResponse("/", status_code=303, headers=HEADERS)
 
     async def status_stream(request: Request) -> Response:

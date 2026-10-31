@@ -12,7 +12,6 @@ from home_platform.bus.contracts import Notification, Severity
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
 from home_platform.registry import SENTINEL_UNIT
-from home_platform.sentinel.watch import SERVICE
 from home_platform.validation import complaints
 
 FILENAME: Final = "sentinel-boot.json"
@@ -60,7 +59,6 @@ def off(gap: Gap | None) -> str:
 
 def alert(reason: Reason, gap: Gap | None, now: datetime) -> Notification:
     return Notification(
-        service=SERVICE,
         severity=Severity.WARNING,
         title="The Pi came back from a boot that did not end in a shutdown",
         body=f"The boot before this one ended in {WORDS[reason]}. {off(gap)} "

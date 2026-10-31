@@ -130,11 +130,16 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
 Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/50-home-monitoring.rules \
     /etc/polkit-1/rules.d/50-home-monitoring.rules
+Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
+    /home/michi/.cache/briefing-agent-deploy/mosquitto.acl \
+    /etc/mosquitto/acl, \
+    /usr/bin/systemctl reload mosquitto.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE, \
+    BRIEFING_BROKER
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-ui) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE

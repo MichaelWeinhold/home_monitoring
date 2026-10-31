@@ -439,6 +439,32 @@ differently, but nothing on the Pi compares them before an install — the next 
 whatever `$HOME` holds. What makes a draft safe is being generated from the block in
 `docs/MANUAL_STEPS.md` at the time of use, not having been correct once.
 
+**Re-installed on 2026-10-29 under #601**, for #498's `groupadd`, `useradd` and `usermod`
+entries and #545's `pi-wifi.service`, before the promotion of `fe85555`. The draft was made on the
+laptop with `git show cce43d6:deploy/sudoers/020_briefing-deploy`, sent with `scp` to a `$HOME`
+that held none, and hashed `3b4aacd0a0c0334f1034424f6582d6d43b76d4faa3fab73db1acb1aec2a09a59`
+at both ends. Before it, the host held `28edea39`, and `sudo -n -l` listed one `useradd` and no
+`groupadd`, `usermod` or `pi-wifi.service`. The operator ran the five commands of **Reproduce**
+and then `rm ~/020_briefing-deploy`:
+
+```
+/home/michi/020_briefing-deploy: parsed OK
+/etc/sudoers: parsed OK
+/etc/sudoers.d/010_at-export: parsed OK
+/etc/sudoers.d/010_dpkg-threads: parsed OK
+/etc/sudoers.d/010_global-tty: parsed OK
+/etc/sudoers.d/010_proxy: parsed OK
+/etc/sudoers.d/020_briefing-deploy: parsed OK
+/etc/sudoers.d/README: parsed OK
+```
+
+Afterwards `sudo -n -l` listed `groupadd` once, `useradd` six times, `usermod` six times and
+`pi-wifi.service` twice, as the tracked file does, and the draft was gone. ⚠️ The state move
+that followed took password `sudo`, so the timestamp was warm for the second `install.sh`. That
+run proves the entries for this promotion's commands only in combination with the first
+`install.sh`, which ran before any password was typed and got through all six account
+creations.
+
 ### polkit, measured under #7 on 2026-10-09
 
 ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.

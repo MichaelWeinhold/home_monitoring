@@ -248,3 +248,25 @@ def test_manual_steps_points_at_the_file_and_does_not_carry_it() -> None:
 
     assert "Cmnd_Alias BRIEFING_" not in text
     assert SUDOERS.relative_to(REPO_ROOT).as_posix() in text
+
+
+def test_the_broker_acl_is_installed_from_the_stage_directory_for_the_broker_to_read() -> None:
+    directory = STAGE_DIR.search(script())
+    assert directory is not None
+    [entry] = [
+        command for command in commands(allowlist())["BRIEFING_BROKER"] if "install" in command[0]
+    ]
+
+    assert entry[1:-2] == ["-C", "-v", "-o", "root", "-g", "mosquitto", "-m", "640"]
+    assert entry[-2].endswith(f"{directory.group(1)}/mosquitto.acl".removeprefix("$HOME/"))
+    assert entry[-1] == "/etc/mosquitto/acl"
+
+
+def test_the_broker_may_be_reloaded_and_never_restarted_or_stopped() -> None:
+    text = allowlist()
+
+    for runas in ("root", *ACCOUNTS):
+        for command in granted(text, runas):
+            if command[0] == "systemctl" and "mosquitto.service" in command:
+                assert command == ["systemctl", "reload", "mosquitto.service"], command
+    assert ["systemctl", "reload", "mosquitto.service"] in granted(text, "root")

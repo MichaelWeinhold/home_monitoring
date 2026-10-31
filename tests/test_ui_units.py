@@ -17,8 +17,8 @@ def seen(active: str = "active", sub: str = "running", load: str = "loaded") -> 
     return Observed(load=load, active=active, sub=sub, restarts=0, uptime=None)
 
 
-def online(service: str, state: ServiceState = ServiceState.ONLINE) -> SystemStatus:
-    return SystemStatus(service=service, state=state, at=AT)
+def online(state: ServiceState = ServiceState.ONLINE) -> SystemStatus:
+    return SystemStatus(state=state, at=AT)
 
 
 AGENT = UNITS[0]
@@ -35,9 +35,9 @@ UI = UNITS[1]
         (seen("inactive", "dead"), None, Reading.STOPPED),
         (seen("deactivating", "stop-sigterm"), None, Reading.CHANGING),
         (seen(), None, Reading.OFF_BUS),
-        (seen(), online("platform-ui", ServiceState.OFFLINE), Reading.OFF_BUS),
-        (seen(), online("platform-ui", ServiceState.DEGRADED), Reading.RUNNING),
-        (seen(), online("platform-ui"), Reading.RUNNING),
+        (seen(), online(ServiceState.OFFLINE), Reading.OFF_BUS),
+        (seen(), online(ServiceState.DEGRADED), Reading.RUNNING),
+        (seen(), online(), Reading.RUNNING),
     ],
 )
 def test_a_unit_on_the_bus_reads_as_the_two_sources_together(
@@ -52,16 +52,18 @@ def test_a_unit_that_never_speaks_the_bus_is_not_held_against_it() -> None:
 
 
 def test_the_table_has_one_row_per_registered_unit_and_matches_the_bus_by_name() -> None:
-    table = rows({UI.name: seen()}, [online("platform-ui"), online("notifier")])
+    table = rows(
+        {UI.name: seen()}, {"platform-ui": online(), "notifier": online(ServiceState.OFFLINE)}
+    )
 
     assert [row.unit for row in table] == list(UNITS)
-    assert table[1].status == online("platform-ui")
+    assert table[1].status == online()
     assert table[1].reading is Reading.RUNNING
     assert table[0].reading is Reading.UNREAD
 
 
 def test_off_the_pi_every_row_is_unread_rather_than_guessed() -> None:
-    assert {row.reading for row in rows(None, [])} == {Reading.UNREAD}
+    assert {row.reading for row in rows(None, {})} == {Reading.UNREAD}
 
 
 async def test_without_systemd_the_reader_raises_instead_of_reading_empty() -> None:

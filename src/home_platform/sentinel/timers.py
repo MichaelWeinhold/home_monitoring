@@ -5,7 +5,6 @@ from enum import StrEnum
 from typing import Final
 
 from home_platform.bus.contracts import Notification, Severity
-from home_platform.sentinel.watch import SERVICE
 from home_platform.systemd import RUNNING, Observed
 
 LIMITS: Final = {
@@ -83,9 +82,5 @@ class Timers:
                 continue
             self.told[name] = found
             title, body = described(name, found, unit, limit)
-            alerts.append(
-                Notification(
-                    service=SERVICE, severity=Severity.WARNING, title=title, body=body, at=now
-                )
-            )
+            alerts.append(Notification(severity=Severity.WARNING, title=title, body=body, at=now))
         return alerts

@@ -50,9 +50,8 @@ class UpdatesService:
     async def _alert(self, reading: Reading, now: datetime) -> None:
         reasons = reading.reasons(now)
         await self.bus.publish(
-            telegram_notification(),
+            telegram_notification(SERVICE),
             Notification(
-                service=SERVICE,
                 severity=severity_of(reasons),
                 title=title_of(reasons),
                 body=body_of(reading, reasons, now),

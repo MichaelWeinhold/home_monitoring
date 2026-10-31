@@ -12,7 +12,6 @@ from home_platform.logging import get_logger
 from home_platform.registry import BY_NAME, Unit
 from home_platform.systemd import UnitError
 from home_platform.ui.forms import LIMIT, URLENCODED
-from home_platform.ui.server import SERVICE
 from home_platform.ui.units import Units
 
 VERBS: Final = frozenset({"start", "stop", "restart"})
@@ -51,12 +50,18 @@ def severity(verb: str, result: Result) -> Severity:
 
 
 @dataclass(frozen=True, slots=True)
+class Outcome:
+    result: Result
+    reason: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Controller:
     units: Units
     audit: Audit
     announcer: Announcer
 
-    async def perform(self, login: str | None, unit: Unit, verb: str, same_site: bool) -> Result:
+    async def perform(self, login: str | None, unit: Unit, verb: str, same_site: bool) -> Outcome:
         log = get_logger("home_platform.ui")
         entry = self.audit.request(login, unit.name, verb)
         if login is None or not same_site or verb not in unit.verbs:
@@ -65,9 +70,9 @@ class Controller:
                 Marker.UNIT_CONTROL_REFUSED, login=login or NOBODY, unit=unit.name, verb=verb
             )
             await self.announce(login, unit, verb, Result.REFUSED, UNKNOWN)
-            return Result.REFUSED
+            return Outcome(Result.REFUSED)
         try:
-            status = await self.units.act(unit.name, verb)
+            status, reason = await self.units.act(unit.name, verb)
         except CapabilityError:
             self.audit.outcome(entry, Result.FAILED, None, "")
             raise
@@ -82,9 +87,10 @@ class Controller:
             result=result.value,
             status=status,
             state=state,
+            reason=reason,
         )
         await self.announce(login, unit, verb, result, state)
-        return result
+        return Outcome(result, reason)
 
     async def state(self, name: str) -> str:
         try:
@@ -98,7 +104,6 @@ class Controller:
         self, login: str | None, unit: Unit, verb: str, result: Result, state: str
     ) -> None:
         notification = Notification(
-            service=SERVICE,
             severity=severity(verb, result),
             title=f"{verb} {unit.name}: {result.value}",
             body=f"Asked by {login or NOBODY} from the platform UI. systemd now reads {state}.",

@@ -19,7 +19,7 @@ def test_a_will_carries_no_timestamp_because_it_cannot_know_one() -> None:
 def test_a_status_the_service_publishes_itself_is_stamped() -> None:
     before = datetime.now(UTC)
 
-    status = status_of("notifier", ServiceState.ONLINE)
+    status = status_of(ServiceState.ONLINE)
 
     assert status.at is not None
     assert status.at >= before
@@ -46,7 +46,7 @@ def test_a_payload_without_a_timestamp_round_trips() -> None:
 
 
 def test_a_timestamp_still_round_trips_when_present() -> None:
-    original = status_of("notifier", ServiceState.ONLINE, "up")
+    original = status_of(ServiceState.ONLINE, "up")
 
     restored = decode(SystemStatus, encode(original))
 

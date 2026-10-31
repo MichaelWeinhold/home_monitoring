@@ -67,6 +67,28 @@ jobs:
       - name: Validate the Pi's sudoers allowlist
         run: visudo -c -f deploy/sudoers/020_briefing-deploy
 
+  host-files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Each of these is installed by hand on the Pi, where one that does not parse
+      # breaks apt, the firewall or sshd. The runner is thrown away, so its sudo
+      # can parse them.
+      - name: Install the parsers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nftables openssh-server
+      - name: Parse the Pi's firewall
+        run: sudo nft -c -f deploy/nftables/nftables.conf
+      - name: Parse the Pi's sshd hardening
+        run: |
+          sudo install -d -m 755 /run/sshd
+          sudo sshd -t -f deploy/ssh/10-hardening.conf
+      - name: Parse the Pi's apt policy
+        run: apt-config --config-file deploy/apt/52home-monitoring dump Unattended-Upgrade
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -57,7 +57,6 @@ def headline(record: Entry) -> str:
 def alert(record: Entry, at: datetime) -> Notification:
     when = f"{record.priority.name.lower()} · {record.at.astimezone():%H:%M:%S}"
     return Notification(
-        service=SERVICE,
         severity=severity_of(record.priority),
         title=headline(record),
         body=f"{record.message}\n\n{when}",
@@ -105,7 +104,6 @@ class Watcher:
     def _again(self, repeat: Repeat, now: datetime) -> Notification:
         minutes = int(self.repeat.total_seconds()) // 60
         return Notification(
-            service=SERVICE,
             severity=severity_of(repeat.record.priority),
             title=f"{headline(repeat.record)} — {repeat.seen} more"[:TITLE_LIMIT],
             body=(
@@ -124,7 +122,6 @@ class Watcher:
         minutes = int(self.cap_window.total_seconds()) // 60
         return [
             Notification(
-                service=SERVICE,
                 severity=Severity.WARNING,
                 title=f"{held} more alerts held back",
                 body=(

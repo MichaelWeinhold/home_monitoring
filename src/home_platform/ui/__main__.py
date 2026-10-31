@@ -71,7 +71,7 @@ async def run(
 
     bus = MqttBus(broker, offline_will(SERVICE), link)
     units = Systemctl(profile)
-    control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus))
+    control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus, SERVICE))
     monitor = Monitor(profile)
     app = build_app(
         board,

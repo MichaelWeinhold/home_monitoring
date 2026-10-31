@@ -73,7 +73,6 @@ def test_the_alert_is_a_warning_naming_the_reason_and_the_time_off(tmp_path: Pat
     [sent] = boots(tmp_path).observe(BOOT, NOON)
 
     assert sent.severity is Severity.WARNING
-    assert sent.service == "sentinel"
     assert "a power loss" in sent.body
     assert "off for 47 minutes" in sent.body
 

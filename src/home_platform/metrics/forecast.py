@@ -62,7 +62,6 @@ def outlook(current: Forecast | None) -> str:
 
 def notification(current: Forecast) -> Notification:
     return Notification(
-        service=SERVICE,
         severity=Severity.WARNING,
         title=TITLE,
         body=f"{str(current).capitalize()}, until the card is {EXHAUSTED:.0%} full.",
@@ -90,7 +89,7 @@ class Alarm:
             return current
         if sent is not None and current.trend.at - sent < RESEND:
             return current
-        await self.bus.publish(telegram_notification(), notification(current))
+        await self.bus.publish(telegram_notification(SERVICE), notification(current))
         self.store.mark(current.trend.at)
         log.warning(Marker.CARD_FILLING, forecast=str(current))
         return current

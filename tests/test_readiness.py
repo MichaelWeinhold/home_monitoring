@@ -1,6 +1,5 @@
 import asyncio
 import os
-import platform
 import socket
 import tempfile
 from collections.abc import Callable, Iterator
@@ -10,6 +9,7 @@ import httpx
 import pytest
 import uvicorn
 from starlette.applications import Starlette
+from structlog.testing import capture_logs
 
 from briefing_agent.__main__ import answered
 from briefing_agent.adapters.telegram import TelegramClient
@@ -19,12 +19,11 @@ from home_platform.readiness import (
     WATCHDOG_PID,
     Keepalive,
     address,
+    alive,
     ready,
     watchdog,
 )
 from home_platform.ui.server import Server
-
-POSIX_ONLY = pytest.mark.skipif(platform.system() == "Windows", reason="AF_UNIX datagrams")
 
 
 @pytest.fixture
@@ -49,13 +48,26 @@ def test_an_abstract_socket_name_is_addressed_with_a_leading_nul() -> None:
     assert address("/run/systemd/notify") == "/run/systemd/notify"
 
 
-@POSIX_ONLY
 def test_ready_sends_exactly_the_readiness_datagram(listener: socket.socket) -> None:
     assert ready() is True
     assert listener.recv(64) == b"READY=1"
 
 
-@POSIX_ONLY
+def test_a_socket_with_no_listener_is_logged_and_not_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        monkeypatch.setenv(VARIABLE, str(Path(directory) / "gone"))
+        with capture_logs() as logs:
+            signalled = [ready(), alive()]
+
+    assert signalled == [False, False]
+    assert [(entry["log_level"], entry["state"]) for entry in logs] == [
+        ("warning", "READY=1"),
+        ("warning", "WATCHDOG=1"),
+    ]
+
+
 async def test_the_ui_is_ready_once_it_listens_and_not_before(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -143,7 +155,6 @@ def test_without_a_watchdog_a_beat_sends_nothing(listener: socket.socket) -> Non
     assert Keepalive(limit=None).beat() is False
 
 
-@POSIX_ONLY
 def test_a_beat_is_sent_at_most_once_per_half_interval(listener: socket.socket) -> None:
     now = [100.0]
     keepalive = Keepalive(limit=10.0, clock=lambda: now[0])

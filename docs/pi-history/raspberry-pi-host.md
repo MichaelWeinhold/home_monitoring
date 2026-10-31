@@ -442,6 +442,57 @@ rollback copy out of the checkout to `~/config.toml.before-497`. Preflight after
 A refused `sudo -n ls -l /etc/credstore` from the session at 16:53 reached the platform chat
 as a sentinel alert; that is the sentinel working, and the store listing needs password sudo.
 
+### The promotion of `fe85555`, 2026-10-29
+
+Under #601, PR #600, attended by the operator from the #575 walk. It carried #498 (one
+system user per unit) and #545 (`pi-wifi`). No `config.toml` key changed.
+
+Before it, the preflight at `556d773` passed checks 1–4 and failed check 5 with `rp5 has no
+user platform-metrics`, which the promotion was to create. The sudoers allowlist was
+re-installed first (`docs/pi-history/ssh-and-sudo.md`).
+
+The first `install.sh` created the users and stopped where `docs/pi-history/unit-users.md`
+says it does:
+
+```
+install: creating the group home-platform, which may read the checkout and nothing else
+install: adding briefing to home-platform, which is how it now reaches the checkout
+install: creating the service account platform-ui
+install: creating the service account platform-notifier
+install: creating the service account platform-sentinel
+install: creating the service account platform-metrics
+install: creating the service account platform-updates
+install failed: /var/lib/briefing-agent/metrics.db is still in the agent's directory, …
+```
+
+The operator then ran that file's block at the board, as written, with password `sudo`. Every
+`mv` succeeded, so each of the six files existed. The second `install.sh` ended `… installed
+from /srv/home_monitoring and running`, now including `pi-wifi.timer`. Every unit started at
+14:44 with `NRestarts=0`, under its own `User=`. Preflight after:
+
+```
+4 ok   [operator] /srv/home_monitoring is a clean production checkout at fe85555
+5 ok   [units]    6 unit users exist, each can write its own state directory under /var/lib, and none can enter one not shared with it
+6 ok   [units]    every unit user can traverse /srv/home_monitoring, read config.toml and execute its own entry point … — permissions only, no contents
+```
+
+The polkit matrix from `docs/MANUAL_STEPS.md`, *1. The sudoers allowlist*, **Verify**, was
+asked for `platform-ui.service`'s own `MainPID`. It was run as a copied script, because a
+pasted one-liner wrapped in the operator's terminal:
+
+```
+briefing-agent.service start 0
+briefing-agent.service stop 0
+briefing-agent.service restart 0
+platform-ui.service restart 0
+platform-ui.service stop 2
+mosquitto.service stop 2
+```
+
+That is the pass, and the first measurement of the grant with `platform-ui` as its subject.
+`systemd-analyze security` read the same as before, 5.8–5.9 for the services and 6.2 for the
+root units including `pi-wifi`, because it does not score which non-root user a unit runs as.
+
 ## Raspberry Pi host, the opening, before #349 reshaped it
 
 The section's opening and its boxes, verbatim.

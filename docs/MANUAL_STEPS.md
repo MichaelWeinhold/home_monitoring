@@ -71,38 +71,77 @@ chat and the topic, never the token. `install.sh` runs it on every deploy.
 
 ## MQTT broker
 
-The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in #23.
+The bus every service talks over. Decided in `docs/adr/0002-service-bus.md`, built in #23;
+one account per unit, confined by an ACL, in `docs/adr/0032-one-broker-account-per-service.md`.
 
 **State.** mosquitto `2.0.21-1` from `trixie/main`, `mosquitto.conf` the Debian default and
 unedited (`dpkg -V mosquitto` is silent). It **enforces credentials** and is **bound to
-loopback**: `127.0.0.1:1883` and `[::1]:1883`, no `listener` line, no `/etc/mosquitto/acl`.
-Nothing but this platform publishes to it. The sensor nodes are ESP32 / ESPHome / Zigbee
-class (#183), cannot join the tailnet, and reach the broker only once the LAN listener below
-is opened.
+loopback**: `127.0.0.1:1883` and `[::1]:1883`, no `listener` line. Nothing but this platform
+publishes to it. The sensor nodes are ESP32 / ESPHome / Zigbee class (#183), cannot join the
+tailnet, and reach the broker only once the LAN listener below is opened.
 
-**Verify.** `check-broker` asks the broker, not `/etc`, with the units' credential:
+⚠️ **Until the switch below is done**, the Pi runs the one `platform` account for every unit
+and no ACL; the rest of this section describes the state after it.
+
+**Verify**, for each unit. `check-broker` asks the broker, not `/etc`, with that unit's own
+credential. `U` is its credential owner, `N` its unit user:
 
 ```bash
-sudo systemd-run --pipe --wait -q -p User=platform-notifier \
-  -p WorkingDirectory=/srv/home_monitoring -E HOME_PLATFORM_PROFILE=production \
-  -p LoadCredential=mqtt-username:platform.mqtt-username \
-  -p LoadCredential=mqtt-password:platform.mqtt-password \
-  /srv/home_monitoring/.venv/bin/python -m home_platform.bus check-broker
+U=ui
+N=platform-ui
+sudo systemd-run --pipe --wait -q -p User=$N \
+  -p WorkingDirectory=/srv/home_monitoring \
+  -E HOME_PLATFORM_PROFILE=production \
+  -p LoadCredential=mqtt-password:$U.mqtt-password \
+  /srv/home_monitoring/.venv/bin/python -m home_platform.bus \
+  --unit $N.service --confined check-broker
 ```
 
-`as platform accepted`, `anonymous refused`, `verdict it enforces credentials, and this account
-is accepted`, exit `0`. **Only the anonymous refusal proves enforcement**: a broker with
-`allow_anonymous true` accepts a credential and ignores it. Exit `1` is the account refused,
-which is every platform service locked out, loopback included.
+`N` is `platform-$U` for each of `ui`, `notifier`, `sentinel`, `metrics` and `updates`.
+The pass is `as <account> accepted`, `anonymous refused`, a `confined` line, exit `0`.
+**Only the anonymous refusal proves enforcement**: a broker with `allow_anonymous true`
+accepts a credential and ignores it. Exit `1` is that unit locked out. **`--confined` proves
+the ACL is loaded**: it counts the retained statuses `home/system/+/status` sends it.
+`platform-ui` holds the read grant and must get some, every other account none; exit `3` is
+either one wrong. A refusal is silent everywhere else on 2.0.21 — a denied subscribe is
+acknowledged as granted, a denied publish dropped and acknowledged. Run `platform-ui` first:
+a broker holding no statuses would make every other run pass.
 
 → `docs/pi-history/mqtt-broker.md` for the record.
 
-### The credential every platform service carries
+### One account per platform unit
 
-**State.** `platform.mqtt-username` is `platform` and `platform.mqtt-password` its password, the
-account `mosquitto_passwd` created below → *Setting a credential*. Nothing reconciles the two
-halves: change the broker's password and the credstore in the same sitting, or every platform
-service is locked out. `check-config` names the stores and reads none of them.
+**State.** Each broker unit authenticates as its `bus` name from `home_platform.registry`:
+`platform-ui`, `notifier`, `sentinel`, `metrics`, `updates`. The username is read from the
+registry, not a credential. The password is `<owner>.mqtt-password` in `/etc/credstore` —
+`ui`, `notifier`, `sentinel`, `metrics`, `updates` — 48 hex characters each, generated on
+the Pi. Nothing reconciles a credstore entry with its `passwd` hash: change both in the same
+sitting, or that unit is locked out. `check-config` names the store and reads none of it.
+
+**Reproduce**, an account at a time, short lines only:
+
+```bash
+sudo -v
+U=ui
+A=platform-ui
+openssl rand -hex 24 | sudo tee /etc/credstore/$U.mqtt-password >/dev/null
+sudo chmod 600 /etc/credstore/$U.mqtt-password
+PW=$(sudo cat /etc/credstore/$U.mqtt-password)
+echo ${#PW}
+sudo mosquitto_passwd -b /etc/mosquitto/passwd $A "$PW"
+unset PW
+```
+
+`A` is `U`'s bus name — `platform-ui` for `ui`, the same for the rest. Then `sudo systemctl
+reload mosquitto.service`, which rereads `passwd` without dropping a client.
+
+⚠️ Read the printed length before `mosquitto_passwd`: `48`. `-b` takes an empty password
+silently and writes a valid-looking entry that refuses every client.
+
+⚠️ Never `-c`: it truncates the file, and every other account with it.
+
+**Verify.** `sudo cut -d: -f1 /etc/mosquitto/passwd` lists the five names and nothing else,
+then `check-broker` for each unit, as above.
 
 ### Authentication
 
@@ -110,45 +149,80 @@ The operator's, with a password. ADR 0002 D8 bundles credential, ACL and listene
 change; authentication went first on its own on 2026-10-07, which D8 permits — it forbids
 listening before authenticating, not the reverse. → ADR 0002 D8, *Split under issue 205*.
 
-**State.** `/etc/mosquitto/passwd` holds the `platform` account, `root:mosquitto 0640`.
+**State.** `/etc/mosquitto/passwd` holds the five accounts, `root:mosquitto 0640`.
 `/etc/mosquitto/conf.d/auth.conf` holds exactly:
 
 ```
 allow_anonymous false
 password_file /etc/mosquitto/passwd
+acl_file /etc/mosquitto/acl
 ```
 
-**Reproduce.**
+**Reproduce**, on a new card, after *One account per platform unit* and a first `install.sh`,
+which writes `/etc/mosquitto/acl`:
 
 ```bash
-PW=$(sudo cat /etc/credstore/platform.mqtt-password)
-echo ${#PW}
-sudo mosquitto_passwd -b /etc/mosquitto/passwd platform "$PW"
-unset PW
 sudo chown root:mosquitto /etc/mosquitto/passwd
 sudo chmod 640 /etc/mosquitto/passwd
-sudo sh -c 'printf "allow_anonymous false\npassword_file /etc/mosquitto/passwd\n" > /etc/mosquitto/conf.d/auth.conf'
+sudo sh -c 'printf "allow_anonymous false\n" > /etc/mosquitto/conf.d/auth.conf'
+sudo sh -c 'printf "password_file /etc/mosquitto/passwd\n" >> /etc/mosquitto/conf.d/auth.conf'
+sudo sh -c 'printf "acl_file /etc/mosquitto/acl\n" >> /etc/mosquitto/conf.d/auth.conf'
+sudo cat /etc/mosquitto/conf.d/auth.conf
 sudo systemctl restart mosquitto
 ```
 
-⚠️ Read the printed length before `mosquitto_passwd`, and stop if it is not what `sudo wc -c`
-reports for the store. `-b` takes an empty password silently and writes a valid-looking entry that refuses
-every client.
-
 ⚠️ Short lines only, never a heredoc or a long one-liner: a wrapped paste once fed `-b` an
-empty string, and a heredoc once left a 0-byte `auth.conf`.
+empty string, and a heredoc once left a 0-byte `auth.conf`. Read the `cat` before the
+restart.
 
-⚠️ `mosquitto_passwd` then warns `group is not root`. **Never answer it with
-`chown root:root`**: that takes the read away from the broker. → *The password file's
-ownership* below.
+⚠️ `mosquitto_passwd` warns `group is not root`. **Never answer it with `chown root:root`**:
+that takes the read away from the broker. → *The password file's ownership* below.
 
-⚠️ No `acl_file` here: an ACL with no `platform` rule denies the platform's own services
-everything. It goes on with the listener.
-
-**Verify.** `check-broker`, as above, then `systemctl show -p NRestarts` on the platform units:
-`is-active` is not health.
+**Verify.** `check-broker --confined` for each unit, as above, then `systemctl show -p
+NRestarts` on the platform units: `is-active` is not health.
 
 **Undo.** `sudo rm /etc/mosquitto/conf.d/auth.conf && sudo systemctl restart mosquitto`.
+
+### The ACL
+
+**State.** `/etc/mosquitto/acl` is `deploy/mosquitto/acl`, `root:mosquitto 0640`, installed by
+`install.sh` alone: an explicit `user` block per account, no `pattern`, since a pattern grants
+every account. With `acl_file` set, an account with no line is denied, loopback included.
+`tests/test_broker_acl.py` holds the file to the registry, and `home_platform.bus.acl.render`
+writes a new unit's block. → ADR 0032, D3 and D4.
+
+**Reproduce.** `install.sh` installs it with `install -C -v`, which copies only when content,
+owner or mode differ, and reloads `mosquitto.service` only then: `SIGHUP` rereads the ACL
+without dropping a client, measured on 2.0.21 under #626. `acl_file` is in *Authentication*.
+
+**Verify.** `check-broker --confined` for each unit, `platform-ui` first.
+
+**Undo.** Remove the `acl_file` line from `auth.conf` and restart: every account is accepted
+again, and none is confined.
+
+### The switch to one account per unit
+
+- [ ] **The sitting, in one go, attended**, in ADR 0032 D6's order. No step leaves a unit
+      unable to reach the broker. Before it, `sudo -k` and re-install the sudoers file, which
+      gained `BRIEFING_BROKER` → *1. The sudoers allowlist*.
+  1. **Accounts.** *One account per platform unit*, all five, beside `platform`, then
+     `sudo systemctl reload mosquitto.service`. With no ACL, every account can do
+     everything, so nothing breaks.
+  2. **The release.** Promote `main` with #624, #625 and #626, and run `install.sh`. It
+     restarts every unit under its own account and installs `/etc/mosquitto/acl`, which
+     nothing reads yet. `check-broker` without `--confined` passes for each of the five.
+  3. **The ACL.** Append `acl_file /etc/mosquitto/acl` to `auth.conf`, read it back, and
+     `sudo systemctl restart mosquitto`.
+  4. **Verify.** `check-broker --confined` for each unit, `platform-ui` first; the panel
+     shows five fresh statuses, which proves each account's status write; a restart from
+     the UI's unit control arrives in Telegram, which proves an alert write end to end.
+  5. **Retire `platform`.** `sudo mosquitto_passwd -D /etc/mosquitto/passwd platform`,
+     `sudo rm /etc/credstore/platform.mqtt-username /etc/credstore/platform.mqtt-password`,
+     then `sudo systemctl reload mosquitto.service`, and step 4's `check-broker` once more.
+
+  **Undo** for steps 3 to 5: remove the `acl_file` line and restart. Before step 5 the old
+  release still runs as `platform`; after it, the rollback past #624 needs `platform` back
+  in `passwd` and the credstore first.
 
 ### The password file's ownership
 
@@ -167,8 +241,9 @@ world bits — cannot be met by this arrangement. The `unattended-upgrades` poli
       refusal is enforced, do the migration below in the same sitting as the upgrade, never
       after: `allow_anonymous false` means a broker that cannot load the file locks out every
       client, loopback included.
-- [ ] **After every one**, run `check-broker`. `as platform accepted` and exit `0` is the only
-      proof the file loaded; `Restart=on-failure` makes a moment's `is-active` meaningless.
+- [ ] **After every one**, run `check-broker --confined` for each unit. `as <account>
+      accepted` and exit `0` is the only proof the files loaded; `Restart=on-failure` makes a
+      moment's `is-active` meaningless.
 
 **The migration**, owed only then — before it, it gives up the root ownership and gains nothing:
 
@@ -181,20 +256,22 @@ sudo -u mosquitto mosquitto_passwd -b /etc/mosquitto/auth/passwd <user> "<passwo
 Then `password_file /etc/mosquitto/auth/passwd` in `auth.conf`, a restart and `check-broker`.
 ⚠️ Copy the file, never symlink it: 2.1 opens it with `O_NOFOLLOW`. 2.1 also deprecates
 `password_file` for a plugin, so read whether the option still exists. `/etc/mosquitto/acl`
-takes the same ownership.
+takes the same ownership, and `install.sh`'s `-o root -g mosquitto` and the allowlist line
+change with it.
 
 ### Opening the listener to the LAN
 
 Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (#57). Nothing to
-publish to yet: issue 187. ⚠️ **The listener makes `home/notify/telegram` reachable from the
-LAN**, so every step here goes on before it, in one sitting.
+publish to yet: issue 187. ⚠️ **The listener makes `home/notify/+/telegram` reachable from the
+LAN**, so every step here goes on before it, in one sitting. The platform's accounts, the ACL
+and long passwords are already in place. → ADR 0032, *Consequences*.
 
-- [ ] Create a broker user per sensor node, **without `-c`**, which truncates the file and the
-      `platform` account with it:
+- [ ] Create a broker user per sensor node, **without `-c`**, which truncates the file and
+      every platform account with it:
       `sudo mosquitto_passwd -b /etc/mosquitto/passwd sensor-<name> "<password>"`
-- [ ] Write `/etc/mosquitto/acl`. The one `platform` account covers every platform service; a
-      sensor account gets one `topic write` line per topic its node publishes, never a subtree.
-      The five reading topics are the ones `contracts.py` defines:
+- [ ] Add the node's block to `deploy/mosquitto/acl` and promote it: one `topic write` line
+      per topic its node publishes, never a subtree and never a `pattern`. The five reading
+      topics are the ones `contracts.py` defines:
       ```
       home/<room>/<device>/temperature
       home/<room>/<device>/humidity
@@ -203,32 +280,26 @@ LAN**, so every step here goes on before it, in one sitting.
       home/<room>/<device>/contact
       ```
       ```
-      user platform
-      topic readwrite home/system/#
-      topic readwrite home/notify/#
-      topic read home/#
-
       user sensor-kitchen
       topic write home/kitchen/dht22/temperature
       topic write home/kitchen/dht22/humidity
       ```
-      `topic read home/#` is what lets the platform hear a reading at all. ⚠️ A sensor account
-      that gains a `read` rule could subscribe to `home/notify/telegram`, so an actuated node is
-      a decision, not a line. → ADR 0014, D1 and D5. The file takes the password file's
-      ownership, `root:mosquitto 0640`.
-- [ ] **Lengthen the `platform` password**, in this sitting: it is 8 characters, harmless on
-      loopback and LAN-guessable behind a listener. `mosquitto_passwd -b` without `-c`, then
-      the credstore, then `check-broker` **before** `lan.conf`. → ADR 0012 D6.
+      The platform account that consumes readings gains `topic read` on exactly those
+      topics, through the registry. ⚠️ A sensor account that gains a `read` line could
+      subscribe to `home/notify/+/telegram`, so an actuated node is a decision, not a line.
+      → ADR 0014, D1 and D5; ADR 0032, D4. `tests/test_broker_acl.py` has to learn the
+      sensor blocks in the same change.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last:
       ```
       listener 1883
-      acl_file /etc/mosquitto/acl
       ```
       ⚠️ `listener 1883` with no address binds every interface, loopback included. Do not
       narrow it to the LAN address: the platform connects to `localhost`.
 - [ ] Restart mosquitto and verify all three: `ss -tln | grep 1883` shows the LAN address,
-      `check-broker` passes as above, and a sensor account is **refused** on
-      `home/notify/telegram`. The last needs `sudo apt install mosquitto-clients`, an Ask.
+      `check-broker --confined` passes for each unit as above, and a `mosquitto_pub` as the
+      sensor account to `home/notify/sentinel/telegram` arrives in no Telegram chat. A
+      refused publish is silent on the wire, so the chat is the evidence. The last needs
+      `sudo apt install mosquitto-clients`, an Ask.
 
 ## journald settings for the log views
 
@@ -586,8 +657,11 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
 byte for byte,
-`-r--r----- root root`. Re-installed on 2026-10-27 under #460, `28edea39` off the host; #498
-and #545 made it `sha256 3b4aacd0`. Re-install before the promotion carrying it; record the host's hash.
+`-r--r----- root root`. #626 adds `BRIEFING_BROKER` and makes it `sha256 7abfe163`.
+Re-install before the promotion carrying it; record the host's hash. The host's copy is the one
+re-installed on 2026-10-29 under #601, hash `3b4aacd0`, for the promotion of `fe85555` that
+carried #498 and #545. `sudo -n -l` lists `groupadd`, six `useradd`, six `usermod` and both
+`pi-wifi.service` entries.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -681,25 +755,21 @@ The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlis
 Decided `no` on 2026-10-01 under #59: root's password is locked, its `authorized_keys` is empty,
 and there is one human account.
 
-**State.** `/etc/ssh/sshd_config.d/10-hardening.conf`, `root:root 644`, 77 bytes,
-`md5 8899386d4501e0ac547a53a84f5a33b8`:
-
-```
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin no
-```
-
+**State.** `/etc/ssh/sshd_config.d/10-hardening.conf` is `deploy/ssh/10-hardening.conf` byte
+for byte, `root:root 644`, `sha256 707ade3a`: `PasswordAuthentication`,
+`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`.
 `KbdInteractiveAuthentication no` is already effective and is written anyway: with `UsePAM yes`
 it is the second route a password takes into `sshd`.
 
 **Reproduce.** The operator's: none of these commands is in the allowlist, nor should be.
-Stage the file from the block above, then:
+Copy the file to `~/10-hardening.conf` from a named revision and compare the `sha256` at both
+ends, as *1. The sudoers allowlist* does, then:
 
 ```bash
 sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
 sudo sshd -t
 sudo systemctl reload ssh
+rm ~/10-hardening.conf
 ```
 
 ⚠️ First confirm key login from **every** machine that needs it: any other reaches the Pi with
@@ -747,7 +817,10 @@ re-install, the polkit measurement ADR 0010 D4 was accepted on, and the vendor f
 
 ## One user and one state directory per unit
 
-- [ ] **Move each unit's state, once, in the promotion carrying #498.** → `docs/pi-history/unit-users.md`.
+- [x] **Moved on 2026-10-29, in the promotion of `fe85555`.** Six unit users exist, each
+      writes only its own `/var/lib/<unit>`, and polkit's grant is `platform-ui`'s.
+      → `docs/pi-history/unit-users.md` for how; `docs/pi-history/raspberry-pi-host.md`,
+      *The promotion of `fe85555`, 2026-10-29*, for the run.
 
 ## Retired from the Pi
 
@@ -764,7 +837,7 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Rule | `main` | `production` |
 |---|---|---|
 | Direct push blocked (PR required) | yes | yes |
-| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references` | yes | yes |
+| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`, `dependencies` | yes | yes |
 | Branch must be up to date before merge | yes | yes |
 | Force-push blocked | yes | yes |
 | Branch deletion blocked | yes | yes |
@@ -775,9 +848,10 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Required approvals | 0 | 0 |
 | `require_extra_approval_for_unattributed_changes` | `false` | `false` |
 
-- All four required checks are reported by the GitHub Actions app (`integration_id`
-  15368); `closing-references` is the job id in `pr-closes.yml` (#304), and `checks / sudoers`
-  is a job of its own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
+- All five required checks are reported by the GitHub Actions app (`integration_id`
+  15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
+  job id in `pr-dependencies.yml` (ADR 0031 D2, #609), and `checks / sudoers` is a job of its
+  own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
@@ -805,7 +879,8 @@ gh api repos/:owner/:repo/rulesets/<id> \
         | .parameters.required_status_checks[].context'
 ```
 
-`checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`, on both ids.
+`checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`,
+`dependencies`, on both ids.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 
@@ -929,6 +1004,11 @@ is idempotent, before rolling back. → `docs/pi-history/2026-10-09-pi-went-sile
 `install.sh` runs, because the install builds the console script. That is expected and not a
 reason to stop. → `docs/pi-history/update-check.md`.
 
+⚠️ On the deploy that changes a retained payload's shape, the panel drops the old retained
+message as `dropped an invalid payload` until its service publishes again. `install.sh`
+restarts the long-running units, which republish; `platform-updates` publishes only at 06:40,
+so start it once after the install — *SSH and sudo on the Pi*, above, has the command. → #618.
+
 ## Reaching the platform UI
 
 Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).
@@ -1042,20 +1122,9 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 - `unattended-upgrades 2.12` is installed. It wrote `/etc/apt/apt.conf.d/20auto-upgrades`
   itself, with `Update-Package-Lists "1"` and `Unattended-Upgrade "1"`.
-- `/etc/apt/apt.conf.d/52home-monitoring`, 333 bytes,
-  `md5 3b146597ee3caae1aad4919756b12b54`:
-
-  ```
-  #clear Unattended-Upgrade::Origins-Pattern;
-  Unattended-Upgrade::Origins-Pattern {
-    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
-    "origin=Debian,codename=${distro_codename}-updates,label=Debian";
-  };
-  Unattended-Upgrade::Package-Blacklist { "mosquitto"; };
-  Unattended-Upgrade::Automatic-Reboot "false";
-  ```
-
-  `#clear` empties the list Debian's `50unattended-upgrades` would add the point release to,
+- `/etc/apt/apt.conf.d/52home-monitoring` is `deploy/apt/52home-monitoring` byte for byte,
+  `root:root 644`, `sha256 d4d36497`: two origins, `-security` and `-updates`, the
+  `mosquitto` blacklist and `Automatic-Reboot "false"`. `#clear` empties the list Debian's `50unattended-upgrades` would add the point release to,
   and `52` sorts after `50`. The blacklist is a regular expression, so `libmosquitto1` and
   `mosquitto-clients` are held as well.
 - Most of what looks like security is not on this host: `wpasupplicant`, `openssh-server`,
@@ -1072,22 +1141,25 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 **Reproduce.** The operator's, in their own terminal, **near the board**: `wpasupplicant` is
 among the packages on a Wi-Fi-only host. Take the attended catch-up first, then the policy,
-then the package:
+then the package. Copy the policy to `~/52home-monitoring` from a named revision and compare
+the `sha256` at both ends, as *1. The sudoers allowlist* does, then:
 
 ```bash
 sudo apt update
 sudo apt upgrade
-sudo tee /etc/apt/apt.conf.d/52home-monitoring >/dev/null <<'EOF'
-<the five lines above>
-EOF
+apt-config --config-file ~/52home-monitoring dump | grep Origins-Pattern
+sudo install -o root -g root -m 644 ~/52home-monitoring /etc/apt/apt.conf.d/52home-monitoring
+rm ~/52home-monitoring
 sudo apt install unattended-upgrades
 ```
 
 ⚠️ The policy before the package, or the package runs on Debian's defaults, the point release
 included.
 
-⚠️ Short lines that cannot wrap. A wrapped one-line `printf` once left the policy at 0 bytes;
-a heredoc works only if its `EOF` line arrives unindented.
+⚠️ Parse the copy before installing it: a file in `/etc/apt/apt.conf.d/` that does not
+parse breaks every `apt` invocation on the host. That parse **layers** the copy on what is
+installed, so a policy already in place shows `Package-Blacklist` twice, while
+`Origins-Pattern` does not — `#clear` empties that list first.
 
 ⚠️ `apt upgrade` is not `apt-get upgrade`: it installs new packages, the kernel among them.
 `apt-get -s full-upgrade` is the simulation that predicts it. Reboot attended afterwards.
@@ -1115,28 +1187,15 @@ for a point release. On this host it reaches neither the kernel nor the firmware
 Raspberry Pi's. The Raspberry Pi archive and Tailscale stay attended, and `mosquitto` stays
 blacklisted — this is the widening that would otherwise newly expose it.
 
-**Reproduce.** The session stages the file into the operator's home; the operator parses and
-installs it, because `sudo install` into `/etc/apt` is not in the allowlist and a
-non-interactive `ssh` has no terminal to type a password into.
-
-```bash
-ssh rp5 'cat > ~/52home-monitoring'
-apt-config --config-file ~/52home-monitoring dump | grep Origins-Pattern
-sudo install -o root -g root -m 644 ~/52home-monitoring /etc/apt/apt.conf.d/52home-monitoring
-```
-
-⚠️ Parse the staged file before installing it: a file in `/etc/apt/apt.conf.d/` that does not
-parse breaks every `apt` invocation on the host.
-⚠️ That parse **layers** the staged file on the installed one, so `Package-Blacklist` appears
-twice in its output while `Origins-Pattern` does not — `#clear` empties that list first.
-⚠️ Staging it beats handing the operator a heredoc, for the reason the ⚠️ above gives: an
-indented `EOF` closes nothing, and this is the file that was left at 0 bytes by it.
+**Reproduce.** `deploy/apt/52home-monitoring` carries both origins, so installing it as
+**Reproduce** above does is the widening. The operator's: `sudo install` into `/etc/apt` is
+not in the allowlist.
 
 **Verify.** `sudo unattended-upgrade --dry-run --debug` → `Allowed origins are:
 origin=Debian,codename=trixie-security,label=Debian-Security,
 origin=Debian,codename=trixie-updates,label=Debian` and `Initial blacklist: mosquitto`. A
 third origin means `#clear` did not run.
-**Undo.** Install the one-suite file over it; nothing else has to be undone.
+**Undo.** Install a copy without the `-updates` line over it; nothing else has to be undone.
 
 ## The bootloader EEPROM
 
@@ -1305,44 +1364,11 @@ preflight resolves `rasperypi5.local` through it), `41641/udp` (tailscaled's dir
 DHCP replies, and drops the rest. It is in place at about 4 s of boot, before
 `NetworkManager`, and tailscaled adds its chains after it.
 
-`/etc/nftables.conf`, indented with two spaces instead of tabs, which `nft` ignores
-(`md5 78e7684cab9a476dd4ccc21712c87de2`):
-
-```
-#!/usr/sbin/nft -f
-
-table inet home_filter
-delete table inet home_filter
-
-table inet home_filter {
-	chain input {
-		type filter hook input priority filter; policy drop;
-		iif "lo" accept
-		ct state established,related accept
-		ct state invalid drop
-		iifname "tailscale0" accept
-		meta l4proto { icmp, ipv6-icmp } accept
-		tcp dport 22 accept
-		udp dport 5353 accept
-		udp dport 41641 accept
-		udp sport 67 udp dport 68 accept
-		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
-	}
-}
-```
-
-The empty `table` line makes the `delete` safe when the table does not exist yet, so a reload
-replaces the table rather than stacking a second one. No `forward` or `output` chain: D9 is
-about inbound only.
-
-`/etc/systemd/system/nftables.service.d/10-home-monitoring.conf`
-(`md5 7a8d0a872b588c651009ca23a1a3b726`):
-
-```
-[Service]
-ExecStop=
-ExecStop=/usr/sbin/nft delete table inet home_filter
-```
+`/etc/nftables.conf` is `deploy/nftables/nftables.conf` byte for byte, `root:root 755`,
+`sha256 873efecd`, and
+`/etc/systemd/system/nftables.service.d/10-home-monitoring.conf` is
+`deploy/nftables/10-home-monitoring.conf`, `root:root 644`, `sha256 743dc6ae`.
+→ `deploy/nftables/README.md` for why each line is there.
 
 ⚠️ **Debian's stock file and stock unit would each delete tailscaled's chains**: the stock
 `/etc/nftables.conf` opens with `flush ruleset`, and the stock `ExecStop=` is
@@ -1371,13 +1397,18 @@ physical console, where `tty1` logs `michi` in by itself (*The boot target*). An
 check the ruleset without `sudo`, in a throwaway namespace that touches nothing on the host:
 
 ```bash
-ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && /usr/sbin/nft list ruleset"' < nftables.conf
+ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && printf %s\\\\n \"\$r\" | /usr/sbin/nft -f - && /usr/sbin/nft list ruleset"' < deploy/nftables/nftables.conf
 ```
 
-Loaded twice and one table listed is the pass. Then, in the operator's terminal: write both
-files, then
+Loaded twice and one table listed is the pass. Then copy both files to `~` from a named
+revision and compare the `sha256` at both ends, as *1. The sudoers allowlist* does, and in
+the operator's terminal:
 
 ```bash
+sudo install -o root -g root -m 755 ~/nftables.conf /etc/nftables.conf
+D=/etc/systemd/system/nftables.service.d
+sudo install -D -o root -g root -m 644 ~/10-home-monitoring.conf $D/10-home-monitoring.conf
+rm ~/nftables.conf ~/10-home-monitoring.conf
 sudo systemctl daemon-reload
 sudo nft -c -f /etc/nftables.conf && echo CHECK-OK
 sudo systemd-run --unit=nft-revert --on-active=10min /usr/sbin/nft delete table inet home_filter
@@ -1395,9 +1426,6 @@ and reboot, attended, so the boot order is proved while someone is near the boar
 
 ⚠️ Arm the revert timer before loading: it deletes the table ten minutes later unless
 stopped, which covers a lockout that also loses the first terminal.
-
-⚠️ Short lines that cannot wrap. A pasted heredoc once arrived indented, so neither `EOF`
-was seen; read each file back with `cat -A` before `daemon-reload`.
 
 **Verify**, from the laptop:
 

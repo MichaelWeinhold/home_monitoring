@@ -70,10 +70,8 @@ LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
 IN_TWO_DAYS = LATER_TODAY + timedelta(days=2)
 
 
-def status(
-    service: str, state: ServiceState = ServiceState.ONLINE, detail: str = ""
-) -> SystemStatus:
-    return SystemStatus(service=service, state=state, detail=detail, at=AT)
+def status(state: ServiceState = ServiceState.ONLINE, detail: str = "") -> SystemStatus:
+    return SystemStatus(state=state, detail=detail, at=AT)
 
 
 BOOT = "4bfd46c972254952940e0caecfefcba2"
@@ -162,7 +160,7 @@ class FakeUnits:
             raise CapabilityError("systemd needs the Raspberry Pi")
         return self._observed
 
-    async def act(self, unit: str, verb: str) -> int:
+    async def act(self, unit: str, verb: str) -> tuple[int, str]:
         raise CapabilityError("systemd needs the Raspberry Pi")
 
 
@@ -287,8 +285,8 @@ def test_a_privileged_route_refuses_a_request_another_page_sent(site: str) -> No
 
 async def test_the_status_strip_lists_services_in_order() -> None:
     board = StatusBoard()
-    await board.record("notifier", status("notifier"))
-    await board.record("briefing", status("briefing", ServiceState.DEGRADED, "slow"))
+    await board.record("notifier", status())
+    await board.record("briefing", status(ServiceState.DEGRADED, "slow"))
 
     text = client(board).get("/").text
 
@@ -299,14 +297,14 @@ async def test_the_status_strip_lists_services_in_order() -> None:
 
 
 def test_the_status_strip_escapes_what_a_service_reports() -> None:
-    rendered = status_strip([status("notifier", detail="<script>alert(1)</script>")], AT)
+    rendered = status_strip({"notifier": status(detail="<script>alert(1)</script>")}, AT)
 
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
 
 
 def test_the_status_strip_says_when_nothing_has_reported() -> None:
-    assert "No service has reported" in status_strip([], AT)
+    assert "No service has reported" in status_strip({}, AT)
 
 
 REFUSAL = "broker at localhost:1883 refused this account: MqttCodeError: [code:135] Not authorized"
@@ -314,7 +312,7 @@ REFUSAL = "broker at localhost:1883 refused this account: MqttCodeError: [code:1
 
 async def test_the_dashboard_says_the_states_are_stale_when_the_bus_is_unreachable() -> None:
     board = StatusBoard()
-    await board.record("notifier", status("notifier"))
+    await board.record("notifier", status())
     await board.link(REFUSAL)
 
     text = client(board).get("/").text
@@ -334,7 +332,7 @@ async def test_the_dashboard_drops_the_notice_once_the_bus_is_reached() -> None:
 
 
 def test_the_status_strip_escapes_what_the_broker_said() -> None:
-    rendered = status_strip([], AT, "<script>alert(1)</script>")
+    rendered = status_strip({}, AT, "<script>alert(1)</script>")
 
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
@@ -359,28 +357,39 @@ async def test_the_board_follows_the_retained_status_topics() -> None:
     board = StatusBoard()
     await board.start(bus)
 
-    await bus.publish(service_status("notifier"), status("notifier"))
-    await bus.publish(service_status("notifier"), status("notifier", ServiceState.OFFLINE))
+    await bus.publish(service_status("notifier"), status())
+    await bus.publish(service_status("notifier"), status(ServiceState.OFFLINE))
 
-    assert [(item.service, item.state) for item in board.snapshot()] == [
-        ("notifier", ServiceState.OFFLINE)
-    ]
+    assert {name: item.state for name, item in board.snapshot().items()} == {
+        "notifier": ServiceState.OFFLINE
+    }
+
+
+async def test_the_board_names_a_status_by_its_topic() -> None:
+    bus = MemoryBus()
+    board = StatusBoard()
+    await board.start(bus)
+
+    await bus.publish(service_status("metrics"), status())
+
+    assert list(board.snapshot()) == ["metrics"]
+    assert "<strong>metrics</strong>" in status_strip(board.snapshot(), AT)
 
 
 async def test_a_change_stream_starts_with_the_current_board_and_follows_it() -> None:
     board = StatusBoard()
-    await board.record("notifier", status("notifier"))
+    await board.record("notifier", status())
     changes = board.changes(60)
 
     first = await anext(changes)
     pending = asyncio.ensure_future(anext(changes))
     await asyncio.sleep(0)
     assert not pending.done()
-    await board.record("briefing", status("briefing"))
+    await board.record("briefing", status())
     second = await asyncio.wait_for(pending, timeout=1)
 
-    assert [item.service for item in first] == ["notifier"]
-    assert [item.service for item in second] == ["briefing", "notifier"]
+    assert list(first) == ["notifier"]
+    assert list(second) == ["briefing", "notifier"]
 
 
 def test_an_event_carries_every_line_of_its_data() -> None:
@@ -474,14 +483,14 @@ def test_a_status_says_how_long_ago_it_was_reported(elapsed: timedelta, text: st
 
 
 def test_a_degraded_service_shows_its_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
-    rendered = status_strip([status("notifier", ServiceState.DEGRADED)], AT + timedelta(minutes=12))
+    rendered = status_strip({"notifier": status(ServiceState.DEGRADED)}, AT + timedelta(minutes=12))
 
     assert ">12 min ago</time>" in rendered
     assert 'title="2026-10-01 ' in rendered
 
 
 def test_an_online_service_reads_as_when_it_started_rather_than_as_an_age() -> None:
-    rendered = status_strip([status("notifier")], LATER_TODAY)
+    rendered = status_strip({"notifier": status()}, LATER_TODAY)
 
     assert "ago" not in rendered
     assert f">since {LOCAL_AT:%H:%M}</time>" in rendered
@@ -500,7 +509,7 @@ def test_a_start_time_gains_its_date_once_it_is_not_today(now: datetime, text: s
 
 
 def test_a_status_the_broker_reported_says_its_time_is_unknown() -> None:
-    rendered = status_strip([offline_will("notifier").payload], AT)
+    rendered = status_strip({"notifier": offline_will("notifier").payload}, AT)
 
     assert "time unknown" in rendered
     assert "<time" not in rendered
@@ -508,7 +517,7 @@ def test_a_status_the_broker_reported_says_its_time_is_unknown() -> None:
 
 async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:
     board = StatusBoard()
-    await board.record("notifier", status("notifier"))
+    await board.record("notifier", status())
     changes = board.changes(0.01)
 
     first = await anext(changes)
@@ -734,9 +743,9 @@ def test_the_dashboard_carries_no_log() -> None:
 
 async def test_the_dashboard_tallies_the_services_by_state() -> None:
     board = StatusBoard()
-    await board.record("a", status("a"))
-    await board.record("b", status("b"))
-    await board.record("c", status("c", ServiceState.OFFLINE))
+    await board.record("a", status())
+    await board.record("b", status())
+    await board.record("c", status(ServiceState.OFFLINE))
 
     text = client(board).get("/").text
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Final
 
 from home_platform.bus.mqtt import Attempt, Reach, Verdict, attempt_connection, verdict
-from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
+from home_platform.bus.settings import CREDENTIAL, BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.config_file import BrokerTable
 from home_platform.profile import Profile, ProfileError, resolve
@@ -29,7 +29,7 @@ SUMMARY: Final[dict[Verdict, str]] = {
 BROKER_UNITS: Final = tuple(
     unit.name
     for unit in UNITS
-    if any(credential.name == "mqtt-password" for credential in unit.credentials)
+    if any(credential.name == CREDENTIAL for credential in unit.credentials)
 )
 
 
@@ -53,7 +53,7 @@ def credential_line(broker: BrokerSettings) -> str:
 
 def report(label: str, attempt: Attempt) -> None:
     detail = f" — {attempt.detail}" if attempt.detail else ""
-    print(f"{label:<12}{attempt.reach}{detail}")
+    print(f"{label:<11} {attempt.reach}{detail}")
 
 
 def check_config(profile: Profile, broker: BrokerTable, unit: str) -> int:

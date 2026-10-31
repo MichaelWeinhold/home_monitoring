@@ -2,13 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.bus.__main__ import main
+from home_platform.bus.__main__ import BROKER_UNITS, main
 from home_platform.bus.mqtt import Attempt, Reach
 from home_platform.bus.settings import BrokerSettings
 from home_platform.profile import ENV_KEY
 
-KEYS = ("MQTT_HOST", "MQTT_PORT", "PLATFORM_MQTT_USERNAME", "PLATFORM_MQTT_PASSWORD")
-CREDENTIAL = "PLATFORM_MQTT_USERNAME=platform\nPLATFORM_MQTT_PASSWORD=hunter2\n"
+KEYS = ("MQTT_HOST", "MQTT_PORT", "UI_MQTT_PASSWORD", "NOTIFIER_MQTT_PASSWORD")
+CREDENTIAL = "UI_MQTT_PASSWORD=hunter2\nNOTIFIER_MQTT_PASSWORD=swordfish\n"
 
 
 @pytest.fixture
@@ -17,7 +17,12 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
-def run(monkeypatch: pytest.MonkeyPatch, env_file: Path, command: str = "check-config") -> int:
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    env_file: Path,
+    command: str = "check-config",
+    unit: tuple[str, ...] = (),
+) -> int:
     config = env_file.parent / "config.toml"
     if not config.exists():
         config.write_text("[broker]\nport = 1883\n", encoding="utf-8")
@@ -29,6 +34,7 @@ def run(monkeypatch: pytest.MonkeyPatch, env_file: Path, command: str = "check-c
             str(config),
             "--env-file",
             str(env_file),
+            *unit,
             command,
         ],
     )
@@ -52,7 +58,7 @@ def test_an_anonymous_broker_is_reported_and_accepted_in_development(
     printed = capsys.readouterr().out
     assert "profile     development" in printed
     assert "broker      localhost:1883" in printed
-    assert "credentials PLATFORM_MQTT_USERNAME, PLATFORM_MQTT_PASSWORD" in printed
+    assert "credentials UI_MQTT_PASSWORD" in printed
 
 
 def test_check_config_reads_no_credential_so_production_needs_no_directory(
@@ -65,7 +71,7 @@ def test_check_config_reads_no_credential_so_production_needs_no_directory(
     monkeypatch.setenv(ENV_KEY, "production")
     monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     assert run(monkeypatch, tmp_path / ".env") == 0
-    assert "platform.mqtt-username, platform.mqtt-password" in capsys.readouterr().out
+    assert "credentials ui.mqtt-password" in capsys.readouterr().out
 
 
 def test_check_broker_under_production_needs_the_credentials_systemd_supplies(
@@ -93,34 +99,35 @@ def test_the_password_is_never_printed(
     answer(monkeypatch, unreachable, unreachable)
     assert run(monkeypatch, env_file, "check-broker") == 2
     printed = capsys.readouterr().out
-    assert "platform, with a password of 7 characters" in printed
+    assert "platform-ui, with a password of 7 characters" in printed
     assert "hunter2" not in printed
 
 
-def test_half_a_credential_exits_non_zero(
+def test_check_broker_names_each_unit_by_its_own_account(
     clean_environment: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("PLATFORM_MQTT_USERNAME=platform\n", encoding="utf-8")
-    assert run(monkeypatch, env_file, "check-broker") == 2
-    assert "mqtt-password" in capsys.readouterr().err
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
+    answer(monkeypatch, Attempt(Reach.ACCEPTED), Attempt(Reach.REFUSED, "Not authorized"))
+    unit = ("--unit", "platform-notifier.service")
+    assert run(monkeypatch, env_file, "check-broker", unit) == 0
+    printed = capsys.readouterr().out
+    assert "notifier, with a password of 9 characters" in printed
+    assert "as notifier accepted" in printed
+    assert "swordfish" not in printed
 
 
-def test_a_password_without_a_username_is_refused_without_printing_it(
-    clean_environment: None,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("PLATFORM_MQTT_PASSWORD=hunter2\n", encoding="utf-8")
-    assert run(monkeypatch, env_file, "check-broker") == 2
-    complaint = capsys.readouterr().err
-    assert "mqtt-username" in complaint
-    assert "hunter2" not in complaint
+def test_every_broker_unit_can_be_checked() -> None:
+    assert BROKER_UNITS == (
+        "platform-ui.service",
+        "platform-notifier.service",
+        "platform-sentinel.service",
+        "platform-metrics.service",
+        "platform-updates.service",
+    )
 
 
 def test_an_unknown_profile_exits_non_zero(
@@ -161,7 +168,7 @@ def test_a_credential_an_anonymous_broker_ignored_is_not_a_credential_it_checked
     answer(monkeypatch, accepted, accepted)
     assert run(monkeypatch, env_file, "check-broker") == 0
     printed = capsys.readouterr().out
-    assert "as platform accepted" in printed
+    assert "as platform-ui accepted" in printed
     assert "ignored, not checked" in printed
     assert "hunter2" not in printed
 

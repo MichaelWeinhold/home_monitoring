@@ -1,6 +1,6 @@
 # 32. One broker account per service, each confined by an explicit ACL, before the LAN listener
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-31
 - **Issue:** #587
 - **Supersedes:** ADR 0012 D6's verdict that the ACL waits for the LAN listener, and ADR 0024
@@ -171,14 +171,14 @@ broker accepts every account again without confining any of them.
 
 Filed under #587, which closes when the last of them closes.
 
-1. **Feat** — per-unit broker accounts in code: the registry, `broker_settings`, the five unit
+1. **Feat**, #624 — per-unit broker accounts in code: the registry, `broker_settings`, the five unit
    files, `.env.example` and `check-broker --unit` (D1).
-2. **Feat** — per-sender alert topics: `contracts.py`, the four alert publishers, the
+2. **Feat**, #625 — per-sender alert topics: `contracts.py`, the four alert publishers, the
    notifier's keyed subscription and sender allowlist, and `Notification.service` dropped
    (D2).
-3. **Chore** — the ACL and the switch: `deploy/mosquitto/acl` with its test, `install.sh`
+3. **Chore**, #626 — the ACL and the switch: `deploy/mosquitto/acl` with its test, `install.sh`
    and the allowlist line, a refusal probe in `check-broker`, and `docs/MANUAL_STEPS.md`
-   rewritten for D6 and for the listener section's ACL sketch (D3–D6). Blocked by 1 and 2.
+   rewritten for D6 and for the listener section's ACL sketch (D3–D6). Blocked by #624 and #625.
 
 The rewrite of ADR 0002's D5 and D8 to match is #619's.
 

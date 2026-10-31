@@ -271,7 +271,7 @@ that one.
   7). Not the journal: it is volatile, and an audit that vanishes at the next reboot is not one.
 - **Also logged** as one structlog line, `unit control` or `unit control refused`, so the log view
   shows it in place among the unit's own lines (ADR 0026).
-- **Also announced** as a `Notification` on `home/notify/telegram`, which `platform-notifier` sends to
+- **Also announced** as a `Notification` on `home/notify/platform-ui/telegram`, which `platform-notifier` sends to
   the phone, so a stop nobody meant is seen there.
 
 A restart of `platform-ui` itself is queued with `--no-block`, because a blocking one would kill the

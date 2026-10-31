@@ -262,7 +262,7 @@ from the ledger when #461 renders those gaps, which is what ADR 0021 D5 promises
 
 `Rule.BOOT_UNEXPECTED` in `home_platform.notify.rules`, labelled *"The Pi came back from a boot
 that did not end in a shutdown"*, so `/config/notifications` shows a switch for it (ADR 0015 D3)
-and `Rules.allowed` defaults it on. A `Notification` at `warning` on `home/notify/telegram`,
+and `Rules.allowed` defaults it on. A `Notification` at `warning` on `home/notify/sentinel/telegram`,
 the path ADR 0013 D1 and ADR 0021 D6 already use. `bus/contracts.py` gains nothing.
 
 **The sentinel sends it.** It is already long-running, already holds `systemd-journal` so it can

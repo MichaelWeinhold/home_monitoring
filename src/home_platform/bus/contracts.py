@@ -29,7 +29,6 @@ class SystemStatus(Model):
 
 
 class Notification(Model):
-    service: str = Field(min_length=1, max_length=64)
     severity: Severity
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=3000)
@@ -37,22 +36,24 @@ class Notification(Model):
 
 
 SERVICE_STATUS: Final = Pattern("home/system/{service}/status", SystemStatus, retain=True)
-TELEGRAM_NOTIFICATION: Final = Pattern("home/notify/telegram", Notification)
+TELEGRAM_NOTIFICATION: Final = Pattern("home/notify/{service}/telegram", Notification)
 
 
 def service_status(service: str) -> Topic[SystemStatus]:
     return SERVICE_STATUS.topic(service=service)
 
 
-def telegram_notification() -> Topic[Notification]:
-    return TELEGRAM_NOTIFICATION.topic()
+def telegram_notification(service: str) -> Topic[Notification]:
+    return TELEGRAM_NOTIFICATION.topic(service=service)
 
 
 ALL_SERVICE_STATUS: Final[Subscription[str, SystemStatus]] = SERVICE_STATUS.keyed(
     lambda params: params["service"]
 )
 
-TELEGRAM_NOTIFICATIONS: Final[Subscription[None, Notification]] = TELEGRAM_NOTIFICATION.exact()
+TELEGRAM_NOTIFICATIONS: Final[Subscription[str, Notification]] = TELEGRAM_NOTIFICATION.keyed(
+    lambda params: params["service"]
+)
 
 
 SENSOR_SEGMENT: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")

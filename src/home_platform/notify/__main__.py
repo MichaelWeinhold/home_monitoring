@@ -5,7 +5,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Final, Protocol
 
-from home_platform.bus.contracts import ServiceState
+from home_platform.bus.contracts import TELEGRAM_NOTIFICATIONS, ServiceState
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
@@ -48,7 +48,7 @@ def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) ->
     print(f"identifier  {SERVICE}")
     print(f"telegram    chat {table.chat_id}")
     print(f"credentials {described(UNIT, profile)}")
-    print("topic       home/notify/telegram")
+    print(f"topic       {TELEGRAM_NOTIFICATIONS.filter}")
     print(f"host        {describe(profile)}")
     return 0
 

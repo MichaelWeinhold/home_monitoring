@@ -360,5 +360,5 @@ a column: it goes whole into the `unit control` journal line, and its first line
 dashboard. A request with no outcome never returned, and the dashboard shows it
 as such. A refusal is recorded too, whether for a missing login, a request another page sent
 (`Sec-Fetch-Site` other than `same-origin`), or a verb the unit's `Control` does not offer.
-Each row is also announced on `home/notify/telegram`, so a stop nobody meant reaches the
+Each row is also announced on `home/notify/platform-ui/telegram`, so a stop nobody meant reaches the
 phone. → ADR 0010 D7.

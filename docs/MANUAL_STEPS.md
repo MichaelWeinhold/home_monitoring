@@ -186,7 +186,7 @@ takes the same ownership.
 ### Opening the listener to the LAN
 
 Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (#57). Nothing to
-publish to yet: issue 187. ⚠️ **The listener makes `home/notify/telegram` reachable from the
+publish to yet: issue 187. ⚠️ **The listener makes `home/notify/+/telegram` reachable from the
 LAN**, so every step here goes on before it, in one sitting.
 
 - [ ] Create a broker user per sensor node, **without `-c`**, which truncates the file and the
@@ -213,7 +213,7 @@ LAN**, so every step here goes on before it, in one sitting.
       topic write home/kitchen/dht22/humidity
       ```
       `topic read home/#` is what lets the platform hear a reading at all. ⚠️ A sensor account
-      that gains a `read` rule could subscribe to `home/notify/telegram`, so an actuated node is
+      that gains a `read` rule could subscribe to `home/notify/+/telegram`, so an actuated node is
       a decision, not a line. → ADR 0014, D1 and D5. The file takes the password file's
       ownership, `root:mosquitto 0640`.
 - [ ] **Lengthen the `platform` password**, in this sitting: it is 8 characters, harmless on
@@ -228,7 +228,7 @@ LAN**, so every step here goes on before it, in one sitting.
       narrow it to the LAN address: the platform connects to `localhost`.
 - [ ] Restart mosquitto and verify all three: `ss -tln | grep 1883` shows the LAN address,
       `check-broker` passes as above, and a sensor account is **refused** on
-      `home/notify/telegram`. The last needs `sudo apt install mosquitto-clients`, an Ask.
+      `home/notify/sentinel/telegram`. The last needs `sudo apt install mosquitto-clients`, an Ask.
 
 ## journald settings for the log views
 

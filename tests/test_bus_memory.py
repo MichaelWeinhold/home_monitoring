@@ -17,7 +17,6 @@ def status(service: str) -> contracts.SystemStatus:
 
 def notification() -> contracts.Notification:
     return contracts.Notification(
-        service="briefing-agent",
         severity=contracts.Severity.CRITICAL,
         title="readiness timed out",
         body="no READY=1 before the timeout",
@@ -56,7 +55,7 @@ async def test_a_subscriber_of_another_topic_is_not_called() -> None:
     bus = MemoryBus()
     calls: list[contracts.Notification] = []
 
-    async def handle(_: None, payload: contracts.Notification) -> None:
+    async def handle(_: str, payload: contracts.Notification) -> None:
         calls.append(payload)
 
     await bus.subscribe(contracts.TELEGRAM_NOTIFICATIONS, handle)
@@ -65,15 +64,15 @@ async def test_a_subscriber_of_another_topic_is_not_called() -> None:
     assert calls == []
 
 
-async def test_notifications_reach_the_exact_subscriber() -> None:
+async def test_notifications_reach_the_wildcard_subscriber() -> None:
     bus = MemoryBus()
     calls: list[contracts.Notification] = []
 
-    async def handle(_: None, payload: contracts.Notification) -> None:
+    async def handle(_: str, payload: contracts.Notification) -> None:
         calls.append(payload)
 
     await bus.subscribe(contracts.TELEGRAM_NOTIFICATIONS, handle)
-    await bus.publish(contracts.telegram_notification(), notification())
+    await bus.publish(contracts.telegram_notification("metrics"), notification())
 
     assert calls == [notification()]
 
@@ -81,11 +80,11 @@ async def test_notifications_reach_the_exact_subscriber() -> None:
 async def test_the_retain_policy_travels_with_the_topic() -> None:
     bus = MemoryBus()
     await bus.publish(contracts.service_status("briefing-agent"), status("briefing-agent"))
-    await bus.publish(contracts.telegram_notification(), notification())
+    await bus.publish(contracts.telegram_notification("metrics"), notification())
 
     assert [(delivery.path, delivery.retain) for delivery in bus.delivered] == [
         ("home/system/briefing-agent/status", True),
-        ("home/notify/telegram", False),
+        ("home/notify/metrics/telegram", False),
     ]
 
 
@@ -93,15 +92,15 @@ async def test_every_subscriber_of_a_topic_is_called() -> None:
     bus = MemoryBus()
     calls: list[str] = []
 
-    async def first(_: None, __: contracts.Notification) -> None:
+    async def first(_: str, __: contracts.Notification) -> None:
         calls.append("first")
 
-    async def second(_: None, __: contracts.Notification) -> None:
+    async def second(_: str, __: contracts.Notification) -> None:
         calls.append("second")
 
     await bus.subscribe(contracts.TELEGRAM_NOTIFICATIONS, first)
     await bus.subscribe(contracts.TELEGRAM_NOTIFICATIONS, second)
-    await bus.publish(contracts.telegram_notification(), notification())
+    await bus.publish(contracts.telegram_notification("metrics"), notification())
 
     assert calls == ["first", "second"]
 
@@ -109,10 +108,10 @@ async def test_every_subscriber_of_a_topic_is_called() -> None:
 async def test_a_payload_the_subscriber_cannot_read_is_reported() -> None:
     bus = MemoryBus()
     wrong_topic = Topic(
-        contracts.telegram_notification().path, contracts.SystemStatus, retain=False
+        contracts.telegram_notification("metrics").path, contracts.SystemStatus, retain=False
     )
 
-    async def handle(_: None, __: contracts.Notification) -> None:
+    async def handle(_: str, __: contracts.Notification) -> None:
         raise AssertionError("the handler must not be reached")
 
     await bus.subscribe(contracts.TELEGRAM_NOTIFICATIONS, handle)

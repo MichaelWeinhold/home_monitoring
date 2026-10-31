@@ -127,7 +127,7 @@ typed.
 | Topic | Payload | Unit | Retained |
 |---|---|---|---|
 | `home/system/{service}/status` | `SystemStatus` | — | yes |
-| `home/notify/telegram` | `Notification` | — | no |
+| `home/notify/{service}/telegram` | `Notification` | — | no |
 | `home/{room}/{device}/temperature` | `Temperature` | °C | no |
 | `home/{room}/{device}/humidity` | `Humidity` | %RH | no |
 | `home/{room}/{device}/power` | `Power` | W | no |
@@ -183,7 +183,7 @@ rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
 2026-10-07 it refuses anonymous clients and every platform service connects as `platform`.
 What it still has is no ACL, and no listener — it is bound to loopback, as it has been
 throughout. The sensor nodes are meant to reach it, and the moment a listener is opened,
-anything on the LAN can publish to `home/notify/telegram` and make the Pi send messages —
+anything on the LAN can publish to `home/notify/{service}/telegram` and make the Pi send messages —
 so the ACL goes on in the same sitting as the `listener` line, never after it. It cannot
 go on alone either: with no rule for `platform` it would deny this platform's own services
 everything, and the sensor accounts it exists to confine do not exist yet. ADR 0002 D8,
@@ -191,8 +191,10 @@ its amendment and its split note say why; `docs/MANUAL_STEPS.md` has the steps i
 
 ## Alerting
 
-`platform-notifier` is a service of its own: it subscribes to `home/notify/telegram`,
-owns the platform bot token, and performs the HTTP. Nothing else on the Pi holds that
+`platform-notifier` is a service of its own: it subscribes to `home/notify/+/telegram`,
+owns the platform bot token, and performs the HTTP. The sender is the topic segment, never a
+payload field, and the notifier delivers only from units the registry marks `alerts`; any
+other sender is dropped and logged. → ADR 0032, D2. Nothing else on the Pi holds that
 token, and **the notifier owns the chat ID** — a publisher says what happened, never
 where it goes.
 

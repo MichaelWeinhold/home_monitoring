@@ -322,7 +322,7 @@ correction to the platform's own rule.** A reading lives under neither `home/sys
 `home/notify/#`, so the `platform` account as sketched could send alerts and **not read a
 thermometer**. It gains `topic read home/#`: the platform writes only its own two subtrees
 and reads everything on the bus; a node writes its own topics and reads nothing. A sensor
-account that gained a `read` rule would be able to subscribe to `home/notify/telegram` and
+account that gained a `read` rule would be able to subscribe to `home/notify/+/telegram` and
 learn what the Pi reports, so an actuated node — a relay, a valve — is a decision rather
 than a line to add.
 

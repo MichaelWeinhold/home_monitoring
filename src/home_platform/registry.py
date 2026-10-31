@@ -70,6 +70,7 @@ class Unit:
     control: Control
     shipped: bool = True
     bus: str | None = None
+    alerts: bool = False
     credentials: tuple[Credential, ...] = ()
     user: str | None = None
     state: bool = False
@@ -95,6 +96,7 @@ UI_UNIT: Final = Unit(
     "platform-ui.service",
     Control.RESTART,
     bus="platform-ui",
+    alerts=True,
     credentials=(broker("ui"),),
     user="platform-ui",
     state=True,
@@ -104,6 +106,7 @@ SENTINEL_UNIT: Final = Unit(
     "platform-sentinel.service",
     Control.WATCH,
     bus="sentinel",
+    alerts=True,
     credentials=(broker("sentinel"),),
     user="platform-sentinel",
     state=True,
@@ -113,6 +116,7 @@ METRICS_UNIT: Final = Unit(
     "platform-metrics.service",
     Control.WATCH,
     bus="metrics",
+    alerts=True,
     credentials=(broker("metrics"),),
     user="platform-metrics",
     state=True,
@@ -140,6 +144,7 @@ UNITS: Final = (
         "platform-updates.service",
         Control.WATCH,
         bus="updates",
+        alerts=True,
         credentials=(broker("updates"),),
         user="platform-updates",
     ),
@@ -147,3 +152,4 @@ UNITS: Final = (
 )
 
 BY_NAME: Final = {unit.name: unit for unit in UNITS}
+ALERTERS: Final = frozenset(unit.bus for unit in UNITS if unit.alerts and unit.bus is not None)

@@ -380,36 +380,26 @@ than this decision accounts for, which is #64's precedent again.
 > found. It is not revoked, and that is the operator's call. → `docs/MANUAL_STEPS.md`,
 > *Retired from the Pi*.
 
-### D6 — The owed MQTT ACL is accepted, not fixed, and the password length is a listener precondition
+### D6 — The MQTT ACL goes on before the listener, under ADR 0032, and a broker password is never short
 
-**Verdict: accept, and ADR 0002 D8's ordering already handles it. One addition.**
+**Verdict: amend. The ACL is ADR 0032's, on loopback, before the LAN listener.**
 
-This is the item the audit expected to be a finding and the readings say is not, so the
-reasoning matters more than the verdict.
+`/etc/mosquitto/acl` is **absent**, and the one `platform` account every platform unit
+shares is unconfined. With one account, an ACL confines nothing: the account needs every
+status topic and the alert topic. With one account per unit, each confined to its own
+status and alert topics, an ACL removes what the shared account allows today. Any unit can
+publish another's status or an alert in another's name, and the most exposed one is the UI,
+which the tunnel reaches. The accounts, the ACL and the order of the switch are decided in
+ADR 0032.
 
-`/etc/mosquitto/acl` is **absent**, which #195 read as the single `platform` account being
-unconfined. It is. But the ACL D8 specifies grants `platform` `readwrite` on `home/system/#`
-**and** `home/notify/#` — and `home/notify/telegram`, the topic whose reachability is the
-whole threat in D8, is *inside* `home/notify/#`. **So writing the ACL today would not
-remove a single thing the `platform` account can currently do.** It confines sensor
-accounts, there are no sensor accounts, and the topic they would be confined to does not
-exist yet (issue 187). D8 said exactly this when it split on 2026-10-07; the readings
-confirm it rather than overturn it.
+The surface is local while the broker listens on loopback. Five units hold the broker
+password, delivered by systemd from `/etc/credstore` (ADR 0024). The agent holds none.
 
-The surface that does exist is local: any process that can read `.env` can publish to
-`home/notify/telegram`. That is `briefing`, which **is** the agent, and `docs/SECURITY.md`
-has already accepted that principal twice on the ground that a compromised `briefing` can
-do worse by simply not doing its job. An ACL does not change it.
-
-**The one addition this audit makes to D8's still-owed second half:** the credential is
-`platform, with a password of 8 characters`. On loopback that is unreachable by anything
-that is not already on the host. The moment the `listener` line lands it becomes a
-LAN-guessable secret, so **a longer password is a precondition of opening the listener, in
-the same sitting as the ACL and the `listener` line**, and it goes on that checklist in
-`docs/MANUAL_STEPS.md` beside them.
-
-**What would reopen the ACL as a fix in its own right:** the first sensor account, or any
-second broker account — because from that point the ACL confines something that exists.
+**A broker password is long.** `platform`'s is 8 characters. On loopback nothing that is
+not already on the host can reach it. Behind a `listener` line it becomes a LAN-guessable
+secret. So every account's password is generated long when it is created, and **no short
+password is left in `passwd` when the listener opens**. The check goes on the checklist in
+`docs/MANUAL_STEPS.md`, *Opening the listener to the LAN*.
 
 ### D7 — SSH is accepted as it stands, with nothing to do
 
@@ -639,10 +629,10 @@ headless host is an outage of the only off-LAN path, at a time nobody chose. **R
 the tailnet gaining a second person, where the lifetime of a device's authorisation starts
 to matter more than the continuity of this one's.
 
-**Writing the MQTT ACL now, decoupled from the LAN listener.** Rejected in D6 on the
-readings: the ACL D8 specifies grants `platform` the topics that matter, including
-`home/notify/#`, so it removes nothing the account can do today. **Reopened by** the first
-sensor account or any second broker account.
+**Keeping the ACL until the LAN listener.** This ADR's first verdict in D6, on the
+ground that the ACL it would write grants the one `platform` account every topic that
+matters. Rejected by ADR 0032, which gives each unit its own account. **Reopens** under ADR
+0032's own conditions.
 
 **Unattended upgrades across every suite, not only security.** Rejected in D2: 494 packages
 across a Raspberry Pi OS desktop stack, with `rpt`-suffixed packages that have moved desktop

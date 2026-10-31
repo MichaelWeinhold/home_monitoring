@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 
 from home_platform.bus.__main__ import BROKER_UNITS, main
-from home_platform.bus.mqtt import Attempt, Reach
+from home_platform.bus.contracts import service_status
+from home_platform.bus.mqtt import Attempt, Delivery, Reach
 from home_platform.bus.settings import BrokerSettings
 from home_platform.profile import ENV_KEY
 
@@ -46,6 +47,26 @@ def answer(monkeypatch: pytest.MonkeyPatch, offered: Attempt, without: Attempt) 
         return without if anonymous else offered
 
     monkeypatch.setattr("home_platform.bus.__main__.attempt_connection", attempt)
+
+
+def deliver(monkeypatch: pytest.MonkeyPatch, delivery: Delivery) -> list[str]:
+    asked: list[str] = []
+
+    async def read(_: BrokerSettings, subscription_filter: str) -> Delivery:
+        asked.append(subscription_filter)
+        return delivery
+
+    monkeypatch.setattr("home_platform.bus.__main__.attempt_read", read)
+    return asked
+
+
+RETAINED = Delivery(
+    Reach.ACCEPTED, tuple(service_status(name).path for name in ("sentinel", "metrics"))
+)
+EMPTY = Delivery(Reach.ACCEPTED)
+ENFORCED = (Attempt(Reach.ACCEPTED), Attempt(Reach.REFUSED, "Not authorized"))
+UI = ("--unit", "platform-ui.service")
+NOTIFIER = ("--unit", "platform-notifier.service")
 
 
 def test_an_anonymous_broker_is_reported_and_accepted_in_development(
@@ -215,3 +236,93 @@ def test_a_broker_that_cannot_be_reached_exits_two_and_claims_nothing(
     assert run(monkeypatch, tmp_path / ".env", "check-broker") == 2
     printed = capsys.readouterr().out
     assert "verdict     it could not be reached, so nothing is proven" in printed
+
+
+@pytest.mark.parametrize(
+    ("unit", "delivery", "code", "said"),
+    [
+        (UI, RETAINED, 0, "delivered 2 retained, as this account's grant says"),
+        (UI, EMPTY, 3, "delivered nothing, though this account holds a read grant"),
+        (NOTIFIER, EMPTY, 0, "delivered nothing, as this account holds no grant for it"),
+        (NOTIFIER, RETAINED, 3, "delivered 2 retained to an account with no grant for it"),
+    ],
+)
+def test_confined_holds_each_account_to_its_read_grant(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    unit: tuple[str, ...],
+    delivery: Delivery,
+    code: int,
+    said: str,
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
+    answer(monkeypatch, *ENFORCED)
+    asked = deliver(monkeypatch, delivery)
+
+    assert run(monkeypatch, env_file, "check-broker", (*unit, "--confined")) == code
+    assert asked == ["home/system/+/status"]
+    assert f"confined    home/system/+/status {said}" in capsys.readouterr().out
+
+
+def test_an_unreadable_probe_is_not_confinement(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
+    answer(monkeypatch, *ENFORCED)
+    deliver(monkeypatch, Delivery(Reach.UNREACHABLE, detail="no answer in 10 seconds"))
+
+    assert run(monkeypatch, env_file, "check-broker", (*NOTIFIER, "--confined")) == 3
+    assert "could not be read — no answer in 10 seconds" in capsys.readouterr().out
+
+
+def test_without_confined_no_read_is_attempted(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
+    answer(monkeypatch, *ENFORCED)
+    asked = deliver(monkeypatch, RETAINED)
+
+    assert run(monkeypatch, env_file, "check-broker", NOTIFIER) == 0
+    assert asked == []
+    assert "confined" not in capsys.readouterr().out
+
+
+def test_a_broker_that_enforces_nothing_confines_nobody(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    accepted = Attempt(Reach.ACCEPTED)
+    answer(monkeypatch, accepted, accepted)
+    asked = deliver(monkeypatch, EMPTY)
+
+    assert run(monkeypatch, tmp_path / ".env", "check-broker", (*NOTIFIER, "--confined")) == 3
+    assert asked == []
+    assert "since the broker accepts anonymous clients" in capsys.readouterr().out
+
+
+def test_confined_keeps_the_exit_of_a_broker_that_refuses_the_account(
+    clean_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(CREDENTIAL, encoding="utf-8")
+    refused = Attempt(Reach.REFUSED, "Not authorized")
+    answer(monkeypatch, refused, refused)
+    asked = deliver(monkeypatch, EMPTY)
+
+    assert run(monkeypatch, env_file, "check-broker", (*NOTIFIER, "--confined")) == 1
+    assert asked == []

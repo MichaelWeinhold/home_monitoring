@@ -205,7 +205,9 @@ unsynchronised clock — and is recorded rather than overridden. → ADR 0010 D4
 there is no webhook endpoint and nothing inbound to it. Every other connection the agent
 makes — Gmail, Graph, Open-Meteo, the LLM providers — is an outbound HTTPS call it
 initiates. The broker is mosquitto on `127.0.0.1:1883`; an MQTT subscriber dials out and
-opens no port.
+opens no port. Each unit authenticates under its own account, and `deploy/mosquitto/acl`
+confines it to its own status and alert topics, so a compromised unit cannot report another
+unit's state or alert in its name. → ADR 0032.
 
 `platform-ui.service` is the one listener, and it binds `127.0.0.1:8080` as a constant
 with no setting that changes it — never `0.0.0.0`, never the LAN address. A test asserts

@@ -7,11 +7,14 @@ import pytest
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.reasoncodes import ReasonCode
 
+from home_platform.bus.contracts import ALL_SERVICE_STATUS, service_status
 from home_platform.bus.mqtt import (
     Attempt,
+    Delivery,
     Reach,
     Verdict,
     attempt_connection,
+    attempt_read,
     probe_identifier,
     verdict,
 )
@@ -159,3 +162,96 @@ def test_both_refused_means_the_services_are_locked_out() -> None:
 )
 def test_an_unreachable_probe_proves_nothing(credential: Reach, anonymous: Reach) -> None:
     assert verdict(Attempt(credential), Attempt(anonymous)) is Verdict.UNREACHABLE
+
+
+@dataclass
+class RetainingClient:
+    topics: tuple[str, ...]
+    subscribed: list[str] = field(default_factory=list)
+
+    def __call__(self, **_: object) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    async def subscribe(self, subscription_filter: str, **_: object) -> None:
+        self.subscribed.append(subscription_filter)
+
+    @property
+    def messages(self) -> Self:
+        return self
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> aiomqtt.Message:
+        if not self.topics:
+            await asyncio.sleep(3600)
+        topic, *rest = self.topics
+        self.topics = tuple(rest)
+        return aiomqtt.Message(topic, b"{}", qos=1, retain=True, mid=1, properties=None)
+
+
+@pytest.fixture
+def quick_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("home_platform.bus.mqtt.RETAINED_WINDOW_SECONDS", 0.05)
+
+
+async def test_a_read_reports_every_retained_topic_the_broker_delivers(
+    settings: BrokerSettings, monkeypatch: pytest.MonkeyPatch, quick_window: None
+) -> None:
+    statuses = tuple(service_status(name).path for name in ("sentinel", "metrics"))
+    client = RetainingClient(statuses)
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", client)
+
+    delivery = await attempt_read(settings, ALL_SERVICE_STATUS.filter)
+
+    assert delivery == Delivery(Reach.ACCEPTED, statuses)
+    assert client.subscribed == [ALL_SERVICE_STATUS.filter]
+
+
+async def test_a_read_the_broker_withholds_reports_nothing_delivered(
+    settings: BrokerSettings, monkeypatch: pytest.MonkeyPatch, quick_window: None
+) -> None:
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", RetainingClient(()))
+
+    assert await attempt_read(settings, ALL_SERVICE_STATUS.filter) == Delivery(Reach.ACCEPTED)
+
+
+async def test_a_read_offers_the_account_under_its_own_identifier(
+    settings: BrokerSettings, monkeypatch: pytest.MonkeyPatch, quick_window: None
+) -> None:
+    calls = install(monkeypatch, Calls(error=aiomqtt.MqttError("[Errno 61] Connection refused")))
+
+    delivery = await attempt_read(settings, ALL_SERVICE_STATUS.filter)
+
+    assert delivery.reach is Reach.UNREACHABLE
+    assert "Errno 61" in delivery.detail
+    [offered] = calls.captured
+    assert offered["username"] == "platform"
+    assert offered["identifier"] == "check-broker-read"
+    assert "will" not in offered
+
+
+@pytest.mark.parametrize("code", REFUSALS)
+async def test_a_read_refused_at_connect_reports_refused(
+    settings: BrokerSettings, monkeypatch: pytest.MonkeyPatch, code: int | ReasonCode
+) -> None:
+    install(monkeypatch, Calls(error=aiomqtt.MqttCodeError(code, "refused")))
+
+    assert (await attempt_read(settings, ALL_SERVICE_STATUS.filter)).reach is Reach.REFUSED
+
+
+async def test_a_read_from_a_broker_that_never_answers_reports_the_timeout(
+    settings: BrokerSettings, monkeypatch: pytest.MonkeyPatch, quick_window: None
+) -> None:
+    install(monkeypatch, Calls(delay=5.0))
+
+    delivery = await attempt_read(settings, ALL_SERVICE_STATUS.filter)
+
+    assert delivery.reach is Reach.UNREACHABLE
+    assert "0.05 seconds" in delivery.detail

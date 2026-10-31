@@ -179,15 +179,15 @@ Payloads are pydantic models serialised as JSON — validated on receive, and re
 in `mosquitto_sub` when something is wrong at 07:00. The reasoning, and what was
 rejected, is in [docs/adr/0002-service-bus.md](docs/adr/0002-service-bus.md).
 
-**The broker needs an ACL before it needs a LAN listener.** It has credentials: since
-2026-10-07 it refuses anonymous clients and every platform service connects as `platform`.
-What it still has is no ACL, and no listener — it is bound to loopback, as it has been
-throughout. The sensor nodes are meant to reach it, and the moment a listener is opened,
-anything on the LAN can publish to `home/notify/{service}/telegram` and make the Pi send messages —
-so the ACL goes on in the same sitting as the `listener` line, never after it. It cannot
-go on alone either: with no rule for `platform` it would deny this platform's own services
-everything, and the sensor accounts it exists to confine do not exist yet. ADR 0002 D8,
-its amendment and its split note say why; `docs/MANUAL_STEPS.md` has the steps in order.
+**Each unit speaks only for itself on the broker.** It refuses anonymous clients, and each
+platform unit connects under its own account, named by its `bus` name in the registry, so the
+account and the topic segment it writes cannot drift apart. `deploy/mosquitto/acl` gives each
+account exactly its own status topic, its own alert topic if it sends alerts, and the one
+family it reads, and a test holds the file to the registry. A compromised UI can no longer
+report the sentinel online or alert in its name. The broker is still bound to loopback; the
+ACL had to come before the LAN listener the sensor nodes need, since that listener makes
+`home/notify/{service}/telegram` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
+D8; `docs/MANUAL_STEPS.md`, *MQTT broker*.
 
 ## Alerting
 
@@ -440,15 +440,17 @@ is offline on purpose: it says the credential is configured, never that the brok
 accept it. `check-broker` is the one that asks, by connecting twice — once with the
 credential, once without — because **only the anonymous refusal proves anything**. A
 broker with `allow_anonymous true` accepts a credential and ignores it, so a connection
-that works is not evidence that the account exists. It publishes nothing and subscribes to
-nothing, exits `1` when the account is refused and `2` when the broker cannot be reached,
-and the reason it exists is that the install-time check cannot tell a credential that is
-*present* from one that is *right*. Configuring it on the Pi was safe long before mosquitto knew
+that works is not evidence that the account exists. It publishes nothing, and exits `1`
+when the account is refused and `2` when the broker cannot be reached. With `--confined` it
+also subscribes to `home/system/+/status` and exits `3` unless the ACL sends retained statuses
+to `platform-ui` and none to any other account, because a refusal is otherwise silent. It
+exists because the install-time check cannot tell a credential that is *present* from one
+that is *right*. Configuring it on the Pi was safe long before mosquitto knew
 the account, while the broker was anonymous and ignored every credential offered to it. That
 stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
 that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`
 reaches `conf.d` — `platform-ui` restarted six times in the gap where it did not.
-→ `docs/MANUAL_STEPS.md`, *The credential every platform service carries*; #103 and #205.
+→ `docs/MANUAL_STEPS.md`, *One account per platform unit*; #103, #205 and ADR 0032.
 
 ## Development
 

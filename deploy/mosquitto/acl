@@ -1,0 +1,20 @@
+user platform-ui
+topic write home/system/platform-ui/status
+topic write home/notify/platform-ui/telegram
+topic read home/system/+/status
+
+user notifier
+topic write home/system/notifier/status
+topic read home/notify/+/telegram
+
+user sentinel
+topic write home/system/sentinel/status
+topic write home/notify/sentinel/telegram
+
+user metrics
+topic write home/system/metrics/status
+topic write home/notify/metrics/telegram
+
+user updates
+topic write home/system/updates/status
+topic write home/notify/updates/telegram

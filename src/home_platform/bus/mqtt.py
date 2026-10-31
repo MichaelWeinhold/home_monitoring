@@ -123,6 +123,7 @@ class MqttBus:
     ) -> None:
         self._settings = settings
         self._will = None if will is None else will_message(will)
+        self._standing: bytes | None = None
         self._link = link
         self._registrations: list[Registration] = []
         self._client: aiomqtt.Client | None = None
@@ -180,10 +181,19 @@ class MqttBus:
             await self._link(unreachable)
 
     async def publish(self, topic: Topic[P], payload: P) -> None:
+        raw = encode(payload)
+        if self._will is not None and topic.path == self._will.topic:
+            self._standing = raw
         client = self._client
         if client is None:
             raise BusError(f"not connected to the broker, cannot publish to {topic.path}")
-        await client.publish(topic.path, payload=encode(payload), qos=QOS, retain=topic.retain)
+        await client.publish(topic.path, payload=raw, qos=QOS, retain=topic.retain)
+
+    async def _stand(self, client: aiomqtt.Client) -> None:
+        will = self._will
+        if will is None or self._standing is None:
+            return
+        await client.publish(will.topic, payload=self._standing, qos=QOS, retain=will.retain)
 
     async def subscribe(self, subscription: Subscription[K, P], handler: Handler[K, P]) -> None:
         async def deliver(path: str, raw: bytes) -> None:
@@ -210,6 +220,7 @@ class MqttBus:
                     self._client = client
                     for registration in self._registrations:
                         await client.subscribe(registration.filter, qos=QOS)
+                    await self._stand(client)
                     delay = self._settings.reconnect_min_seconds
                     self._failure = None
                     self._connected.set()

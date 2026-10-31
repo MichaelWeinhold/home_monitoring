@@ -579,7 +579,8 @@ Hardening directives are in [SECURITY.md](SECURITY.md).
 
 **Server monitoring.** Every service on the platform announces itself with
 `SystemStatus` on `home/system/{service}/status`, retained, with a Last Will that flips
-it to `offline` when the broker loses the connection. `platform-notifier` does this
+it to `offline` when the broker loses the connection; `MqttBus` republishes the last
+status a service announced over that Will on every reconnect. `platform-notifier` does this
 today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
 remaining work — `type = "service_status"` beside the readings source, which is why the

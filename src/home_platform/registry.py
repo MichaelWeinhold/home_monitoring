@@ -16,6 +16,11 @@ VERBS: Final[dict[Control, tuple[str, ...]]] = {
 }
 
 
+class Feed(StrEnum):
+    STATUS = "status"
+    ALERTS = "alerts"
+
+
 SHARED: Final = "platform"
 CHECKOUT: Final = "home-platform"
 JOURNAL: Final = "systemd-journal"
@@ -71,6 +76,7 @@ class Unit:
     shipped: bool = True
     bus: str | None = None
     alerts: bool = False
+    reads: tuple[Feed, ...] = ()
     credentials: tuple[Credential, ...] = ()
     user: str | None = None
     state: bool = False
@@ -97,6 +103,7 @@ UI_UNIT: Final = Unit(
     Control.RESTART,
     bus="platform-ui",
     alerts=True,
+    reads=(Feed.STATUS,),
     credentials=(broker("ui"),),
     user="platform-ui",
     state=True,
@@ -129,6 +136,7 @@ UNITS: Final = (
         "platform-notifier.service",
         Control.WATCH,
         bus="notifier",
+        reads=(Feed.ALERTS,),
         credentials=(Credential("bot-token", "notifier.telegram-bot-token"), broker("notifier")),
         user="platform-notifier",
     ),

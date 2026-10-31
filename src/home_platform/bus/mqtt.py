@@ -23,6 +23,7 @@ from home_platform.logging import describe, get_logger
 
 QOS: Final = 1
 AUTH_REFUSALS: Final = frozenset({4, 5, 134, 135})
+RETAINED_WINDOW_SECONDS: Final = 2.0
 
 
 class Reach(enum.StrEnum):
@@ -46,6 +47,13 @@ class ReasonCodeLike(Protocol):
 @dataclass(frozen=True, slots=True)
 class Attempt:
     reach: Reach
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    reach: Reach
+    topics: tuple[str, ...] = ()
     detail: str = ""
 
 
@@ -77,6 +85,35 @@ async def attempt_connection(settings: BrokerSettings, *, anonymous: bool = Fals
         return Attempt(Reach.UNREACHABLE, describe(error))
     except TimeoutError:
         return Attempt(Reach.UNREACHABLE, f"no answer in {timeout:g} seconds")
+
+
+async def attempt_read(settings: BrokerSettings, subscription_filter: str) -> Delivery:
+    timeout = settings.connect_timeout_seconds
+    topics: list[str] = []
+    try:
+        async with asyncio.timeout(timeout + RETAINED_WINDOW_SECONDS):
+            async with aiomqtt.Client(
+                hostname=settings.host,
+                port=settings.port,
+                username=settings.username,
+                password=settings.password,
+                identifier=f"{settings.identifier}-read",
+                keepalive=max(1, int(timeout)),
+                timeout=timeout,
+            ) as client:
+                await client.subscribe(subscription_filter, qos=QOS)
+                with suppress(TimeoutError):
+                    async with asyncio.timeout(RETAINED_WINDOW_SECONDS):
+                        async for message in client.messages:
+                            topics.append(message.topic.value)
+    except aiomqtt.MqttCodeError as error:
+        reach = Reach.REFUSED if is_auth_refusal(error) else Reach.UNREACHABLE
+        return Delivery(reach, detail=describe(error))
+    except aiomqtt.MqttError as error:
+        return Delivery(Reach.UNREACHABLE, detail=describe(error))
+    except TimeoutError:
+        return Delivery(Reach.UNREACHABLE, detail=f"no answer in {timeout:g} seconds")
+    return Delivery(Reach.ACCEPTED, tuple(topics))
 
 
 def probe_identifier(identifier: str, *, anonymous: bool) -> str:

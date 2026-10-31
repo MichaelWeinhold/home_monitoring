@@ -430,3 +430,14 @@ def test_the_sentinel_counts_the_restarts_of_exactly_the_units_that_restart() ->
     restarting = {unit.name for unit in SERVICES if settings_of(unit).get("Restart")}
 
     assert restarting == set(WATCHED) == {unit.name for unit in LONG_RUNNING}
+
+
+def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(script: str) -> None:
+    installed = script.index('sudo -n install -C -v -o root -g "$BROKER_GROUP" -m 640')
+    guard = script.index('if [ -n "$ACL_INSTALLED" ]; then')
+    reload = script.index('sudo -n systemctl reload "$BROKER_UNIT"')
+
+    assert installed < guard < reload
+    assert script.count("sudo -n systemctl reload") == 1
+    assert 'install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"' in script
+    assert named(script, "BROKER_ACL") == "/etc/mosquitto/acl"

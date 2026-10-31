@@ -493,7 +493,7 @@ still in `/var/lib/briefing-agent`. It never touches `/etc/credstore`, which onl
 operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore
-a clone plus one command, and `docs/MANUAL_STEPS.md` carries only what a script cannot do:
+a clone plus one command, and `docs/manual-steps/` carries only what a script cannot do:
 the first copy of the code, the credential that fetches it, and the values a person
 decides. → #95.
 

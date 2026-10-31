@@ -15,8 +15,8 @@ from `main`.
 ## Before promoting
 
 1. **`main` is green**, and the change is ready to run on the Pi — not merely merged.
-2. **Check `docs/MANUAL_STEPS.md`.** A config change or console action the promotion
-   needs is written there *before* the promotion.
+2. **Check `docs/MANUAL_STEPS.md` and the files it indexes.** A config change or
+   console action the promotion needs is written there *before* the promotion.
 3. **Run `scripts/pi_preflight.py`** and keep its output. The deployment checkout must be
    clean and on `production` before anything is pulled into it.
    → `.claude/skills/using-the-raspberry-pi/SKILL.md` for reaching the Pi.
@@ -43,8 +43,8 @@ from `main`.
 ## The promotion
 
 Open a PR from `main` into `production` and merge it with a **merge commit**, so `main`'s
-history is not rewritten. → `AGENTS.md`, *How work happens here*; `docs/MANUAL_STEPS.md`
-for the console table.
+history is not rewritten. → `AGENTS.md`, *How work happens here*;
+`docs/manual-steps/before-every-promotion-to-production.md`.
 
 ## Deploying
 

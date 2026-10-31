@@ -9,7 +9,7 @@ The timer takes Debian's security and `-updates` suites by itself; **everything 
 only here** — the Raspberry Pi archive, the kernel, the firmware, Tailscale, and anything
 `full-upgrade` would remove. → ADR 0013, D3 to D5.
 
-**Record every run in `docs/MANUAL_STEPS.md`, *Security updates*, and in
+**Record every run in `docs/manual-steps/security-updates.md` and in
 `docs/pi-history/security-updates.md`.** → ADR 0004, D2; ADR 0016, D2.
 
 ## When it runs, and who runs it
@@ -88,7 +88,7 @@ Watch it, against the `apt-get -s upgrade` count step 1 wrote down.
 ## 4. A conffile prompt is answered by keeping the installed file
 
 **Keep the installed one** — `N`, the default. Every `/etc` file this platform depends on
-was written by a step in `docs/MANUAL_STEPS.md`.
+was written by a step in `docs/manual-steps/`.
 
 **Never let `dpkg` take the maintainer's version** on `/etc/mosquitto`, `/etc/ssh` or
 `/etc/NetworkManager`. They hold `allow_anonymous false` and the broker's password file,
@@ -112,7 +112,7 @@ stays `default`.** → ADR 0013, D3.
 
 **`-a` flashes this board during the command — it stages nothing**, so there is no
 checkpoint to stop at and `-r` cancels nothing. **Reboot anyway**: `CURRENT` reads the
-running bootloader. → #308; `docs/MANUAL_STEPS.md`, *The bootloader EEPROM*.
+running bootloader. → #308; `docs/manual-steps/bootloader-eeprom.md`.
 
 ## 6. The reboot
 
@@ -137,7 +137,7 @@ active between attempts. → `using-the-raspberry-pi`, *Observe*; ADR 0013, D5.
 
 In one change, in two places:
 
-- **`docs/MANUAL_STEPS.md`, *Security updates*** — what is now true: the versions a later
+- **`docs/manual-steps/security-updates.md`** — what is now true: the versions a later
   step depends on, every conffile kept, any hold, and each surprise as one ⚠️ line beside
   the command it constrains.
 - **`docs/pi-history/security-updates.md`** — the run, in the shape the #281 record uses:
@@ -151,7 +151,7 @@ There are **no filesystem snapshots**: `/` is `ext4` on `/dev/mmcblk0p2`.
 | "It broke after an upgrade" | What gets us back |
 |---|---|
 | a package misbehaves | `/var/log/apt/history.log` names every version that moved in that run. `sudo apt install <pkg>=<version>` puts one back and `sudo apt-mark hold <pkg>` keeps it there. Read `apt-mark showhold` first, so the hold you add is the only one you did not expect |
-| the kernel misbehaves | older kernels stay installed beside the running one — `dpkg -l 'linux-image-*'` lists them, and the last run's record in `docs/MANUAL_STEPS.md`, *Security updates*, says which were kept. **Leave `apt autoremove` alone** |
+| the kernel misbehaves | older kernels stay installed beside the running one — `dpkg -l 'linux-image-*'` lists them, and the last run's record in `docs/manual-steps/security-updates.md` says which were kept. **Leave `apt autoremove` alone** |
 | the bootloader misbehaves | **nothing on the host.** `-a` keeps no copy of the old image, and `/var/lib/raspberrypi/bootloader/backup` holds the bootloader *config*. The route is a rescue image written with Raspberry Pi Imager to an SD card, never exercised here — #308 |
 | the host does not come back at all | the physical console, and the SD card in another machine |
 

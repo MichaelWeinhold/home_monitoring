@@ -88,7 +88,7 @@ reproduces nothing. Commit the test and the fix together, in **one** commit.
   account, which `AGENTS.md` forbids.
 - It happens only on the Pi. First look for the part testable here, the way
   `tests/test_install_script.py` covers the install path. Only when nothing is left does
-  the check go in `scripts/pi_preflight.py` or `docs/MANUAL_STEPS.md`.
+  the check go in `scripts/pi_preflight.py` or `docs/manual-steps/`.
 
 ## 4. It is committed
 

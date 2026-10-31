@@ -10,7 +10,7 @@ from home_platform.registry import UNITS
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
 SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_briefing-deploy"
-STEPS = REPO_ROOT / "docs" / "MANUAL_STEPS.md"
+STEPS = REPO_ROOT / "docs" / "manual-steps" / "ssh-and-sudo.md"
 
 CONTINUATION = re.compile(r"\\\n\s*")
 ESCAPE = re.compile(r"\\(?=[:,=\\])")

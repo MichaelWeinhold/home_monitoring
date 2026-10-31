@@ -31,7 +31,7 @@ SETTINGS: Final = (
     Path(".claude") / "settings.local.json",
 )
 SHORTEST_REPORT: Final = 10
-STEPS: Final = "docs/MANUAL_STEPS.md"
+STEPS: Final = "docs/manual-steps/before-every-promotion-to-production.md"
 SECTION: Final = "Before every promotion to `production`"
 
 

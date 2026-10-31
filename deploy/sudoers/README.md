@@ -1,7 +1,7 @@
 # `020_briefing-deploy`
 
 Why each entry of this file is there, and which of its properties are deliberate. What is
-installed on the Pi, and how, is `docs/MANUAL_STEPS.md`, *1. The sudoers allowlist*. Moved
+installed on the Pi, and how, is `docs/manual-steps/ssh-and-sudo.md`, *1. The sudoers allowlist*. Moved
 from there under #549. → ADR 0027 D1.
 
 ## Why each entry is there
@@ -42,7 +42,7 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
 - **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
   `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt
   the board when the window is open, and nothing non-interactive starts
-  `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/MANUAL_STEPS.md`.
+  `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/manual-steps/ssh-and-sudo.md`.
 - **`BRIEFING_BROKER` grants `reload` on `mosquitto.service` and no other verb.** `SIGHUP`
   rereads the ACL without dropping a client; a `restart` or a `stop` takes the bus away from
   every unit. `-C` makes an unchanged ACL a no-op, so a deploy reloads the broker only when

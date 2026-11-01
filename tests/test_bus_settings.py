@@ -176,7 +176,7 @@ def test_the_will_announces_the_service_as_offline() -> None:
 
 async def test_publishing_before_the_broker_answers_is_an_error() -> None:
     bus = MqttBus(broker_settings("notifier", Profile.DEVELOPMENT, UNIT))
-    with pytest.raises(BusError, match="not connected"):
+    with pytest.raises(BusError, match="not started"):
         await bus.publish(
             contracts.service_status("notifier"),
             contracts.SystemStatus(

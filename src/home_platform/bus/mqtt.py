@@ -1,5 +1,6 @@
 import asyncio
 import enum
+from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from home_platform.logging import describe, get_logger
 QOS: Final = 1
 AUTH_REFUSALS: Final = frozenset({4, 5, 134, 135})
 RETAINED_WINDOW_SECONDS: Final = 2.0
+OUTBOX_DEPTH: Final = 100
 
 
 class Reach(enum.StrEnum):
@@ -149,6 +151,13 @@ class Registration:
     deliver: Callable[[str, bytes], Awaitable[None]]
 
 
+@dataclass(frozen=True, slots=True)
+class Outgoing:
+    path: str
+    payload: bytes
+    retain: bool
+
+
 def will_message(will: Will[P]) -> aiomqtt.Will:
     return aiomqtt.Will(
         topic=will.topic.path,
@@ -171,6 +180,7 @@ class MqttBus:
         self._persistent = persistent
         self._will = None if will is None else will_message(will)
         self._standing: bytes | None = None
+        self._outbox: deque[Outgoing] = deque()
         self._link = link
         self._registrations: list[Registration] = []
         self._client: aiomqtt.Client | None = None
@@ -204,6 +214,9 @@ class MqttBus:
         self._task = None
         self._client = None
         self._connected.clear()
+        if self._outbox:
+            self._log.error("the bus stopped with messages it never sent", unsent=len(self._outbox))
+            self._outbox.clear()
         if task is None:
             return
         task.cancel()
@@ -228,13 +241,38 @@ class MqttBus:
             await self._link(unreachable)
 
     async def publish(self, topic: Topic[P], payload: P) -> None:
-        raw = encode(payload)
-        if self._will is not None and topic.path == self._will.topic:
-            self._standing = raw
+        if self._task is None:
+            raise BusError(f"the bus is not started, cannot publish to {topic.path}")
+        message = Outgoing(topic.path, encode(payload), topic.retain)
         client = self._client
-        if client is None:
-            raise BusError(f"not connected to the broker, cannot publish to {topic.path}")
-        await client.publish(topic.path, payload=raw, qos=QOS, retain=topic.retain)
+        if self._will is not None and topic.path == self._will.topic:
+            self._standing = message.payload
+            if client is not None:
+                with suppress(aiomqtt.MqttError):
+                    await self._send(client, message)
+            return
+        if client is None or self._outbox:
+            self._hold(message)
+            return
+        try:
+            await self._send(client, message)
+        except aiomqtt.MqttError:
+            self._hold(message)
+
+    def _hold(self, message: Outgoing) -> None:
+        if len(self._outbox) >= OUTBOX_DEPTH:
+            raise BusError(
+                f"the outbox is full at {OUTBOX_DEPTH}, cannot publish to {message.path}"
+            )
+        self._outbox.append(message)
+
+    async def _send(self, client: aiomqtt.Client, message: Outgoing) -> None:
+        await client.publish(message.path, payload=message.payload, qos=QOS, retain=message.retain)
+
+    async def _flush(self, client: aiomqtt.Client) -> None:
+        while self._outbox:
+            await self._send(client, self._outbox[0])
+            self._outbox.popleft()
 
     async def _stand(self, client: aiomqtt.Client) -> None:
         will = self._will
@@ -277,6 +315,7 @@ class MqttBus:
                     for registration in self._registrations:
                         await client.subscribe(registration.filter, qos=QOS)
                     await self._stand(client)
+                    await self._flush(client)
                     delay = self._settings.reconnect_min_seconds
                     self._failure = None
                     self._connected.set()

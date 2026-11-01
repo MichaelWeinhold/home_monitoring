@@ -30,7 +30,7 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 7 | [raspberry-pi-host.md](manual-steps/raspberry-pi-host.md) | The checkout, the credstore, halt and wake, the Wi-Fi link |
 | 8 | [ssh-and-sudo.md](manual-steps/ssh-and-sudo.md) | The sudoers allowlist, `sshd` hardening, the vendor sudoers files |
 | 9 | [unit-users.md](manual-steps/unit-users.md) | One system user and state directory per unit |
-| 10 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the LAN listener |
+| 10 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
 | 11 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
 | 12 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
 | 13 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind and the Tailscale tunnel |

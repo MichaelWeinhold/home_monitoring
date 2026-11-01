@@ -16,7 +16,7 @@ ADR's open measurement. An entry citing none of the three comes off, and **an at
 | `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
 | `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
 | `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
-| `BRIEFING_BROKER` | `install.sh`: the broker ACL with a reload, and its systemd drop-in with a restart, each only when `install -C -v` reports a copy. ADR 0032 D5; #629 |
+| `BRIEFING_BROKER` | `install.sh`: the broker ACL with a reload, and its systemd drop-in and its log destination with a restart, each only when `install -C -v` reports a copy. ADR 0032 D5; #629, #630 |
 
 `BRIEFING_USER` and `BRIEFING_REPAIR` are there because `install.sh` creates the unit users
 and repairs the checkout itself rather than asking a person to — #95 and #101, and ADR
@@ -44,8 +44,8 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   the board when the window is open, and nothing non-interactive starts
   `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/manual-steps/ssh-and-sudo.md`.
 - **`BRIEFING_BROKER` grants `reload` and `restart` on `mosquitto.service`, never `stop`.**
-  `SIGHUP` rereads the ACL without dropping a client. The drop-in takes effect only on a
-  restart, which drops every client until `install.sh` restarts the units right after it.
+  `SIGHUP` rereads the ACL without dropping a client. The drop-in and `log.conf` take effect
+  only on a restart, which drops every client until `install.sh` restarts the units right after it.
   `-C` makes an unchanged file a no-op, so a deploy reloads or restarts the broker only when
   that file moved.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment

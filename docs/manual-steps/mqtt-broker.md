@@ -162,6 +162,21 @@ sudo systemctl restart mosquitto.service
 Debian's unit then recreates its directories as root. The next `install.sh` puts the drop-in
 back unless `deploy/mosquitto/hardening.conf` is gone from `production`.
 
+## The log
+
+**State.** `/etc/mosquitto/conf.d/log.conf` is `deploy/mosquitto/log.conf`, `root:root 0644`,
+installed by `install.sh` alone. `log_dest none` drops Debian's `file` destination, read before
+`conf.d`; `log_dest syslog` keeps mosquitto's priorities, so `journalctl -u mosquitto` and the
+archive hold connects and refused logins at `notice`, unstamped since the journal stamps them.
+An ACL denial logs at `debug` only, which stays off. `/var/log/mosquitto` stays for the undo.
+
+**Reproduce.** `install.sh`, as for the drop-in above: `install -C -v`, a restart only on a copy.
+
+**Verify.** `check-broker` for one unit, then `journalctl -u mosquitto -o verbose -n 8`: `New
+client connected … u'<account>'`, `not authorised`, each `PRIORITY=5`, `SYSLOG_IDENTIFIER=mosquitto`.
+
+**Undo.** `sudo rm /etc/mosquitto/conf.d/log.conf && sudo systemctl restart mosquitto.service`.
+
 ## The password file's ownership
 
 **State.** `root:mosquitto 0640` is correct while the Pi runs 2.0.x, settled under #213 from
@@ -209,14 +224,9 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
       `sudo mosquitto_passwd -b /etc/mosquitto/passwd sensor-<name> "<password>"`
 - [ ] Add the node's block to `deploy/mosquitto/acl` and promote it: one `topic write` line
       per topic its node publishes, never a subtree and never a `pattern`. The five reading
-      topics are the ones `contracts.py` defines:
-      ```
-      home/<room>/<device>/temperature
-      home/<room>/<device>/humidity
-      home/<room>/<device>/power
-      home/<room>/<device>/energy
-      home/<room>/<device>/contact
-      ```
+      topics are the ones `contracts.py` defines: `home/<room>/<device>/temperature`,
+      `home/<room>/<device>/humidity`, `home/<room>/<device>/power`,
+      `home/<room>/<device>/energy` and `home/<room>/<device>/contact`. For example:
       ```
       user sensor-kitchen
       topic write home/kitchen/dht22/temperature
@@ -230,10 +240,7 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
 - [ ] Widen `IPAddressAllow=localhost` in `deploy/mosquitto/hardening.conf` to the LAN's
       subnet and promote it. ⚠️ Without it the listener below binds, and systemd drops every
       packet from a sensor node in silence. → *The unit's confinement*.
-- [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last:
-      ```
-      listener 1883
-      ```
+- [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last, holding the one line `listener 1883`.
       ⚠️ `listener 1883` with no address binds every interface, loopback included. Do not
       narrow it to the LAN address: the platform connects to `localhost`.
 - [ ] Restart mosquitto and verify all three: `ss -tln | grep 1883` shows the LAN address,

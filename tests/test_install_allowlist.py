@@ -285,6 +285,18 @@ def test_the_broker_files_are_installed_from_the_stage_directory() -> None:
             f"/home/michi/{stage}/mosquitto-hardening.conf",
             "/etc/systemd/system/mosquitto.service.d/hardening.conf",
         ],
+        [
+            "-C",
+            "-v",
+            "-o",
+            "root",
+            "-g",
+            "root",
+            "-m",
+            "644",
+            f"/home/michi/{stage}/mosquitto-log.conf",
+            "/etc/mosquitto/conf.d/log.conf",
+        ],
     ]
 
 

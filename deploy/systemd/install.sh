@@ -21,6 +21,7 @@ BROKER_GROUP="mosquitto"
 BROKER_UNIT="mosquitto.service"
 BROKER_DROPIN_DIR="/etc/systemd/system/mosquitto.service.d"
 BROKER_DROPIN="/etc/systemd/system/mosquitto.service.d/hardening.conf"
+BROKER_LOG="/etc/mosquitto/conf.d/log.conf"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
@@ -61,6 +62,7 @@ STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
 STAGED_ACL="$STAGE_DIR/mosquitto.acl"
 STAGED_DROPIN="$STAGE_DIR/mosquitto-hardening.conf"
+STAGED_LOG="$STAGE_DIR/mosquitto-log.conf"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
@@ -391,6 +393,7 @@ stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"
 install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"
+install -m 600 "$ROOT/deploy/mosquitto/log.conf" "$STAGED_LOG"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -445,9 +448,12 @@ sudo -n install -d -o root -g root -m 755 "$BROKER_DROPIN_DIR" \
 DROPIN_INSTALLED="$(
     sudo -n install -C -v -o root -g root -m 644 "$STAGED_DROPIN" "$BROKER_DROPIN"
 )" || fail "sudo refused the install of $STAGED_DROPIN as $BROKER_DROPIN. See $ALLOWLIST"
+LOG_INSTALLED="$(
+    sudo -n install -C -v -o root -g root -m 644 "$STAGED_LOG" "$BROKER_LOG"
+)" || fail "sudo refused the install of $STAGED_LOG as $BROKER_LOG. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
     "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE" \
-    "$STAGED_ACL" "$STAGED_DROPIN"
+    "$STAGED_ACL" "$STAGED_DROPIN" "$STAGED_LOG"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -486,8 +492,8 @@ when the unit exits or times out first — read the status above. A credential m
 /etc/credstore shows there as one systemd did not supply; see $CREDENTIALS. A restart sudo
 refused prints 'a password is required' instead; see $ALLOWLIST"
 }
-if [ -n "$DROPIN_INSTALLED" ]; then
-    note "$BROKER_DROPIN changed — restarting the broker, which drops every client until the units below restart"
+if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then
+    note "$BROKER_DROPIN or $BROKER_LOG changed — restarting the broker, which drops every client until the units below restart"
     sudo -n systemctl restart "$BROKER_UNIT" || not_ready "$BROKER_UNIT"
 fi
 sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"

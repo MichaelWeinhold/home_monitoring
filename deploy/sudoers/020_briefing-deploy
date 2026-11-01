@@ -137,6 +137,9 @@ Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 
     /usr/bin/install -C -v -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/mosquitto-hardening.conf \
     /etc/systemd/system/mosquitto.service.d/hardening.conf, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/mosquitto-log.conf \
+    /etc/mosquitto/conf.d/log.conf, \
     /usr/bin/systemctl reload mosquitto.service, \
     /usr/bin/systemctl restart mosquitto.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test

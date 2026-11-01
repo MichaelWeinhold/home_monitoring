@@ -132,6 +132,36 @@ without dropping a client, measured on 2.0.21 under #626. `acl_file` is in *Auth
 **Undo.** Remove the `acl_file` line from `auth.conf` and restart: every account is accepted
 again, and none is confined.
 
+## The unit's confinement
+
+**State.** `/etc/systemd/system/mosquitto.service.d/hardening.conf` is
+`deploy/mosquitto/hardening.conf`, `root:root 0644`, installed by `install.sh` alone. Debian's
+unit is never edited, so the drop-in survives an `apt upgrade`. The broker starts as
+`mosquitto` rather than root and dropping later; Debian's root `ExecStartPre=` lines are reset,
+and systemd creates `/var/lib/mosquitto` (`0700`), `/var/log/mosquitto` and `/run/mosquitto`
+(`0750`), all `mosquitto:mosquitto`. `/etc/mosquitto` is read-only to it, and it reaches
+`localhost` only. `systemd-analyze security mosquitto.service` reads **0.9 SAFE**, from 9.6
+UNSAFE without it. Applied on 2026-11-01 under #629.
+
+**Reproduce.** `install.sh` installs it with `install -C -v` and, only when that copies,
+restarts `mosquitto.service` after `daemon-reload` and before the platform units, which drops
+every client for about a second. The allowlist grants `restart` for this and no `stop`.
+
+**Verify.** `systemd-analyze security mosquitto.service | tail -1`, then `ps -o user= -C
+mosquitto` reads `mosquitto`, `ss -tln | grep 1883` shows loopback only, and
+`check-broker --confined` passes for each unit, as above.
+
+**Undo.**
+
+```bash
+sudo rm /etc/systemd/system/mosquitto.service.d/hardening.conf
+sudo systemctl daemon-reload
+sudo systemctl restart mosquitto.service
+```
+
+Debian's unit then recreates its directories as root. The next `install.sh` puts the drop-in
+back unless `deploy/mosquitto/hardening.conf` is gone from `production`.
+
 ## The password file's ownership
 
 **State.** `root:mosquitto 0640` is correct while the Pi runs 2.0.x, settled under #213 from
@@ -197,6 +227,9 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
       subscribe to `home/notify/+/telegram`, so an actuated node is a decision, not a line.
       → ADR 0014, D1 and D5; ADR 0032, D4. `tests/test_broker_acl.py` has to learn the
       sensor blocks in the same change.
+- [ ] Widen `IPAddressAllow=localhost` in `deploy/mosquitto/hardening.conf` to the LAN's
+      subnet and promote it. ⚠️ Without it the listener below binds, and systemd drops every
+      packet from a sensor node in silence. → *The unit's confinement*.
 - [ ] Write `/etc/mosquitto/conf.d/lan.conf`, last:
       ```
       listener 1883

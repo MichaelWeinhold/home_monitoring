@@ -68,9 +68,10 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 7abfe163`: re-installed on 2026-10-31 under #626,
-before the promotion of `82c72ca`, adding `BRIEFING_BROKER`. `sudo -n -l` lists `groupadd`, six
-`useradd`, six `usermod`, both `pi-wifi.service` entries and the broker's `install` and `reload`.
+byte for byte, `-r--r----- root root`, `sha256 181a31cf`: re-installed on 2026-11-01 under #629,
+adding the broker's drop-in and `restart` to `BRIEFING_BROKER`. `sudo -n -l` lists `groupadd`,
+six `useradd`, six `usermod`, both `pi-wifi.service` entries, the broker's two `install -C -v`
+lines, its drop-in directory, `reload` and `restart`.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

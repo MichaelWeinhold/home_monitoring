@@ -1,4 +1,4 @@
-# 20. Model access is one shared module reached by a function call, and MQTT request/response is what it becomes if a second process ever needs it
+# 20. Model access is one shared module reached by a function call, and a typed request over a Unix socket is what it becomes if a second process ever needs it
 
 - **Status:** Accepted
 - **Date:** 2026-10-24
@@ -14,7 +14,7 @@
   still not a backend for mail. What changes is that the per-payload exception stops being a
   sentence in an ADR and becomes a declared, enforced property, because the mail consumer is
   coming back and `AGENTS.md`, *Validation at the security boundary*, wants an allowlist
-  rather than a convention. Nothing else moves: D1's one shared module, D2's unbuilt MQTT
+  rather than a convention. Nothing else moves: D1's one shared module, D2's unbuilt
   wire, D3's no streaming, D5's single OpenAI-shaped adapter and D6's "no model on this Pi
   until one is measured" all stand.
 
@@ -132,24 +132,24 @@ nobody has measured and that the measurement above makes unlikely to hold.
 
 ### What a transport would have to be, if there were one
 
-Architecture rule 4 permits **no inbound listener beyond the platform UI**, which binds
+Architecture rule 4 permits **no network listener beyond the platform UI**, which binds
 loopback and is reached through a tunnel. ADR 0002 D1 already records that an MQTT subscriber
 dials out and opens no port, and ADR 0012 D9 put a default-drop firewall on the host, so a new
 TCP port is now two decisions to reopen rather than one.
 
 | Option | Listener | Contract | Auth | Verdict |
 |---|---|---|---|---|
-| MQTT 5 req/rep | none — dials out | `bus/contracts.py`, where ADR 0002 D3 requires it | the broker's password file; the ACL is still owed under ADR 0002 D8 | the one that fits |
+| MQTT 5 req/rep | none — dials out | `bus/contracts.py`, where ADR 0002 D3 requires it | the broker account and its ACL (ADR 0032) | a request waits in the broker while its callee is down, and QoS 1 can duplicate a paid call |
 | REST over TCP | a port | OpenAPI or nothing | invented from scratch | reopens rule 4 |
 | gRPC over TCP | a port | `.proto` plus codegen in CI, which ADR 0002 D4 already rejected | invented from scratch | reopens rule 4 and D4 |
 | GraphQL | a port | a schema layer over a single verb | invented from scratch | one `complete` call is not a graph |
-| REST or gRPC over a Unix socket | **none** | its own | filesystem permissions | real, and a second IPC mechanism |
+| HTTP and JSON over a Unix socket | **none** — a file under `/run` | `calls/contracts.py` (ADR 0033 D3) | the socket's group and mode | **the one that fits**, ADR 0033 |
 
-Latency decides nothing: a loopback broker hop is sub-millisecond against a generation that
+Latency decides nothing: a loopback hop is sub-millisecond against a generation that
 ADR-level estimates put at 30–60 seconds locally and hundreds of milliseconds to seconds
 remotely. Payload size decides nothing either — a fenced mail body and a JSON schema are
-kilobytes. What does decide it is that one option adds no listener *and* has somewhere the
-contract is already required to live.
+kilobytes. What decides it is that the socket adds no network listener, fails at once when the
+callee is gone, and delivers a call at most once. → ADR 0033.
 
 ## Decision
 
@@ -190,19 +190,17 @@ UI, the sentinel, or a second agent. That is the condition, and it is about proc
 about backends: a model on another host is a backend, reached outbound by an adapter, and does
 not reopen this.
 
-### D2 — If that day comes, it is MQTT 5 request/response on the existing bus, and nothing listens
+### D2 — If that day comes, it is a typed request over the model service's Unix socket
 
-A `Request`/`Response` pair in `home_platform.bus.contracts`, the response addressed by MQTT
-5's Response Topic and matched by Correlation Data, on a broker that already speaks 5.0 and a
-client that already exposes it. `MqttBus` would connect with `protocol=ProtocolVersion.V5`,
-which is the only client change.
+A completion is a request, not an event: one callee, and a caller that waits for the answer.
+So it goes over the model service's Unix socket as ADR 0033 decides — `POST /complete`, an
+`Endpoint` in `home_platform.calls.contracts` with a strict request and response model, a
+contract timeout, and a socket only units in the service's callers group can open.
 
-Three things hold with it and are stated now so they are not rediscovered later: **a response
-is never retained** — ADR 0002 D6's rule for alerts applies with more force to a reply that
-would re-fire on every reconnect; **QoS 1 is at-least-once, so a duplicate request is a
-duplicate paid call**, and the correlation id is what the responder deduplicates on; and the
-ACL that ADR 0002 D8 still owes has to name these topics before the broker is ever opened to
-the LAN, because a LAN-reachable request topic is an unauthenticated way to spend money.
+Two things hold with it and are stated now so they are not rediscovered later: **a timed-out
+completion may still have been paid for**, so the request carries an ID the service
+deduplicates on (ADR 0033 D2); and **a model on another host stays a backend**, reached
+outbound by an adapter inside the service, never by a caller.
 
 **No TCP listener, in any option, ever** — that is rule 4 and this ADR does not reopen it.
 
@@ -365,8 +363,9 @@ Filed later, by the #455 amendment:
    free tier out of the route table and the paid Gemini entries in `config.example.toml` had
    nothing asking for them. The amendment gives them a consumer.
 
-D2 is deliberately **not** filed. It is a decision about a day that has not come, and filing
-it would be the placeholder D9 refuses.
+D2 is built only with its first caller: #648, under ADR 0033 and blocked by walk part 3
+(#577), which decides whether that day has come. Building it sooner would be the placeholder
+D9 refuses.
 
 ## Consequences
 
@@ -386,7 +385,7 @@ it would be the placeholder D9 refuses.
 
 ## Alternatives considered
 
-**A separate LLM service now, on MQTT.** What the request asked for literally. Rejected
+**A separate LLM service now.** What the request asked for literally. Rejected
 because every benefit it has is unclaimable today — one consumer, keys already pooled in that
 consumer, one deployable version — while every cost is immediate. **Reopens** the moment a
 process other than `briefing-agent` needs a completion.
@@ -407,13 +406,13 @@ schema layer would be the second strict schema in the path for no gain. **Reopen
 platform ever exposes a graph of related resources to a client that picks fields — which is a
 UI question, not this one.
 
-**REST or gRPC over a Unix domain socket.** The strongest runner-up, and it survives the rule
-4 objection honestly: a filesystem socket is no inbound network listener, and its permissions
-are a real authentication story on a single host. Rejected because it would be a **second**
-IPC mechanism beside a bus that already exists, with its own contract convention outside
-`bus/contracts.py`, and because it cannot reach a model on another Pi — the case D5 exists for.
-**Reopens** if a boundary is ever needed between two processes on this host where the broker
-is in the data path's way, measurably.
+**MQTT 5 request/response on the bus.** The response addressed by Response Topic and matched
+by Correlation Data, with no listener and the contract in `bus/contracts.py`. Rejected under
+ADR 0033: a request waits in the broker while its callee is down instead of failing, QoS 1
+makes a duplicate request a duplicate paid call, and every caller needs a response topic, a
+correlation scheme and ACL lines. A model on another Pi is not a reason for it either, since
+that is a backend the service reaches outbound. **Reopens** if a caller of the model service
+is off this host.
 
 **Ollama as the named local runtime.** The config and `.env` already assumed it. Rejected as a
 *name* rather than as a tool: D5's OpenAI-shaped adapter runs against Ollama, `llama-server` or

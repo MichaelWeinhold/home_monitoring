@@ -86,12 +86,16 @@ on a bad value passes whether or not the leak is fixed. → #116.
 long-polling; every other connection is outbound, including the MQTT subscribers,
 which dial the broker. The platform UI is the one exception, and #8 decided how far
 the exception goes: it binds loopback and is reached through a tunnel, so nothing on
-the LAN or the WAN can reach this platform unasked.
-→ `docs/adr/0005-platform-ui-frontend.md`, D6.
+the LAN or the WAN can reach this platform unasked. A request from one service to
+another goes over a Unix socket under `/run`, which has no network address at all, and
+only the units in the callee's callers group can open it.
+→ `docs/adr/0005-platform-ui-frontend.md`, D6; `docs/adr/0033-requests-over-unix-sockets.md`.
 
 ## The bus
 
-Services talk to each other over MQTT, and **every topic carries its payload type**.
+Services announce events to each other over MQTT, and **every topic carries its payload
+type**. A request that needs an answer from one service is not an event; it goes over that
+service's Unix socket instead (ADR 0033).
 Topics and their payload models are defined together in one module,
 `src/home_platform/bus/contracts.py`. If a topic is not in that module it is not on
 the bus — no service builds a topic string by hand.

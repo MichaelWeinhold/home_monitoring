@@ -48,6 +48,9 @@ Pi, decided in ADR 0010, with the UI in ADR 0005). → README, the opening secti
   `src/home_platform/bus/contracts.py`.** A topic that is not in that module is
   not on the bus. Never build a topic string anywhere else.
   → `.claude/rules/bus-contracts.md`, `docs/adr/0002-service-bus.md`, #23.
+- **Publish an event on the bus; send a request over the callee's Unix socket.**
+  A request has one receiver and a caller that needs the answer.
+  → `docs/adr/0033-requests-over-unix-sockets.md`.
 
 ## Read before changing anything
 
@@ -70,10 +73,13 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    Python performs the action.
 3. **Compute recipients from the thread.** No model emits one. The drafting
    schema has no recipient field.
-4. **Add no inbound listener beyond the platform UI**, which binds loopback and
-   is reached through a tunnel. Telegram is long-polling, outbound only; an
-   MQTT subscriber dials the broker and opens no port.
-   → README, *Design commitments*, for 2, 3 and 4; ADR 0005, D6, for the UI.
+4. **Listen on no network socket beyond the platform UI**, which binds loopback
+   and is reached through a tunnel. **Take a request only on a Unix socket** that
+   the unit's `.socket` holds under `/run/home-platform/`. Telegram is
+   long-polling, outbound only; an MQTT subscriber dials the broker and opens no
+   port.
+   → README, *Design commitments*, for 2, 3 and 4; ADR 0005, D6, for the UI;
+   ADR 0033 for the sockets.
 5. **Take every environment difference from the profile, never from a literal
    path.** `home_platform.profile` is the only module that reads
    `HOME_PLATFORM_PROFILE`; `layout(profile)` is where the state and journal

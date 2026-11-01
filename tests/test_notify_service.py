@@ -1,9 +1,15 @@
+import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Self
 from urllib.parse import parse_qs
 
+import aiomqtt
 import httpx
+import pytest
 from structlog.testing import capture_logs
 
+from home_platform.bus.__main__ import build_parser
 from home_platform.bus.contracts import (
     Notification,
     ServiceState,
@@ -13,11 +19,15 @@ from home_platform.bus.contracts import (
     telegram_notification,
 )
 from home_platform.bus.memory import MemoryBus
-from home_platform.bus.topics import decode
+from home_platform.bus.mqtt import MqttBus, probe_identifier, read_identifier
+from home_platform.bus.settings import BrokerSettings
+from home_platform.bus.topics import decode, encode
 from home_platform.metrics.forecast import SERVICE as METRICS
+from home_platform.metrics.sampler import SERVICE as SAMPLER
+from home_platform.notify.__main__ import run
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.service import NotifierService
-from home_platform.notify.settings import NotifierSettings
+from home_platform.notify.settings import SERVICE, NotifierSettings
 from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import offline_will
 from home_platform.registry import ALERTERS
@@ -26,6 +36,45 @@ from home_platform.ui.server import SERVICE as UI
 from home_platform.updates.state import SERVICE as UPDATES
 
 AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)
+QUICK = BrokerSettings(identifier=SERVICE, connect_timeout_seconds=0.05, reconnect_min_seconds=0.01)
+
+
+class QueueingBroker:
+    def __init__(self, *queued: aiomqtt.Message) -> None:
+        self.options: dict[str, object] = {}
+        self._queued = list(queued)
+
+    def __call__(self, **options: object) -> Self:
+        self.options = options
+        return self
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def subscribe(self, *_: object, **__: object) -> None: ...
+
+    async def publish(self, *_: object, **__: object) -> None: ...
+
+    @property
+    def messages(self) -> AsyncIterator[aiomqtt.Message]:
+        return self
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> aiomqtt.Message:
+        if self._queued:
+            return self._queued.pop(0)
+        await asyncio.sleep(3600)
+        raise StopAsyncIteration
+
+
+class RefusingBroker(QueueingBroker):
+    async def __aenter__(self) -> Self:
+        raise aiomqtt.MqttCodeError(135, "Not authorized")
 
 
 def alert() -> Notification:
@@ -43,6 +92,12 @@ def sender(handler: object) -> TelegramSender:
     return TelegramSender(settings, httpx.AsyncClient(transport=transport))
 
 
+async def serving(bus: MemoryBus, telegram: TelegramSender) -> None:
+    service = NotifierService(bus, telegram)
+    await service.listen()
+    await service.start()
+
+
 async def test_a_published_alert_reaches_telegram() -> None:
     sent: list[bytes] = []
 
@@ -51,7 +106,7 @@ async def test_a_published_alert_reaches_telegram() -> None:
         return httpx.Response(200, json={"ok": True})
 
     bus = MemoryBus()
-    await NotifierService(bus, sender(handler)).start()
+    await serving(bus, sender(handler))
     await BusNotifier(bus, "metrics").notify(alert())
 
     assert len(sent) == 1
@@ -66,7 +121,7 @@ async def test_an_alert_is_formatted_with_the_sender_its_topic_names() -> None:
         return httpx.Response(200, json={"ok": True})
 
     bus = MemoryBus()
-    await NotifierService(bus, sender(handler)).start()
+    await serving(bus, sender(handler))
     await bus.publish(telegram_notification("metrics"), alert())
 
     assert len(sent) == 1
@@ -81,7 +136,7 @@ async def test_an_alert_from_a_sender_the_registry_does_not_name_is_dropped() ->
         return httpx.Response(200, json={"ok": True})
 
     bus = MemoryBus()
-    await NotifierService(bus, sender(handler)).start()
+    await serving(bus, sender(handler))
     with capture_logs() as logs:
         await bus.publish(telegram_notification("intruder"), alert())
 
@@ -100,7 +155,7 @@ async def test_the_notifier_announces_itself_as_online() -> None:
         return httpx.Response(200, json={"ok": True})
 
     bus = MemoryBus()
-    await NotifierService(bus, sender(handler)).start()
+    await serving(bus, sender(handler))
 
     assert bus.delivered[0].path == "home/system/notifier/status"
     assert bus.delivered[0].retain is True
@@ -113,7 +168,7 @@ async def test_a_failing_send_does_not_reach_the_publisher() -> None:
         return httpx.Response(400, text="rejected")
 
     bus = MemoryBus()
-    await NotifierService(bus, sender(handler)).start()
+    await serving(bus, sender(handler))
     with capture_logs() as logs:
         await BusNotifier(bus, "metrics").notify(alert())
 
@@ -134,3 +189,67 @@ async def test_the_will_marks_the_service_offline_on_its_own_status_topic() -> N
     assert will.topic == service_status("notifier")
     assert will.topic.retain is True
     assert will.payload.state is ServiceState.OFFLINE
+
+
+async def test_an_alert_queued_while_the_notifier_was_away_reaches_telegram_on_connect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[bytes] = []
+    arrived = asyncio.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        arrived.set()
+        return httpx.Response(200, json={"ok": True})
+
+    path = telegram_notification(SAMPLER).path
+    broker = QueueingBroker(aiomqtt.Message(path, encode(alert()), 1, False, 1, None))
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK, persistent=True)
+    await NotifierService(bus, sender(handler)).listen()
+    await bus.start()
+    async with asyncio.timeout(1):
+        await arrived.wait()
+    await bus.stop()
+
+    assert broker.options["clean_session"] is False
+    assert len(sent) == 1
+    assert b"readiness+timed+out" in sent[0]
+
+
+async def test_the_notifier_connects_with_a_session_the_broker_keeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = RefusingBroker()
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+
+    assert await run(QUICK, NotifierSettings(bot_token="not-a-token", chat_id=1)) == 1
+    assert broker.options["clean_session"] is False
+    assert broker.options["identifier"] == SERVICE
+
+
+async def test_every_other_bus_connects_with_a_clean_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = QueueingBroker()
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK.model_copy(update={"identifier": SAMPLER}))
+    await bus.start()
+    await bus.stop()
+
+    assert broker.options["clean_session"] is True
+
+
+def test_no_other_client_connects_under_the_notifier_session() -> None:
+    probe = build_parser().parse_args(["check-broker"]).command
+    others = {
+        UI,
+        SENTINEL,
+        SAMPLER,
+        UPDATES,
+        probe,
+        probe_identifier(probe, anonymous=True),
+        read_identifier(probe),
+    }
+
+    assert SERVICE not in others

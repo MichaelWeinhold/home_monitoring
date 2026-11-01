@@ -19,8 +19,10 @@ class NotifierService:
         self._sender = sender
         self._log = get_logger("home_platform.notify")
 
-    async def start(self) -> None:
+    async def listen(self) -> None:
         await self._bus.subscribe(TELEGRAM_NOTIFICATIONS, self.deliver)
+
+    async def start(self) -> None:
         await announce(self._bus, SERVICE, ServiceState.ONLINE)
         self._log.info("notifier ready")
 

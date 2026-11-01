@@ -156,8 +156,11 @@ itself instead of an adapter normalising ESPHome's, is in
 
 **Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
 current state; alerts never are, because a retained alert re-fires on every reconnect.
-Every service connects with a **Last Will** that publishes `offline` on its own status
-topic, so the broker announces a service that died without any heartbeat loop.
+Every long-running service connects with a **Last Will** that publishes `offline` on its
+own status topic, so the broker announces a service that died without any heartbeat loop;
+the bus republishes the service's current status on every reconnect. The notifier holds a persistent
+session, so the broker queues alerts for it while it is away, and a publisher holds what
+it publishes during a drop until it reconnects. The limits of both are ADR 0002, D6.
 
 **A Last Will has no timestamp — `at` is `null`, on purpose.** MQTT fixes the will
 payload at connect time and the broker republishes those exact bytes later, so any

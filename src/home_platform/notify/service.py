@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from datetime import UTC, datetime
+
 from home_platform.bus.contracts import (
     TELEGRAM_NOTIFICATIONS,
     Notification,
@@ -13,10 +16,17 @@ from home_platform.presence import announce
 from home_platform.registry import ALERTERS
 
 
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
 class NotifierService:
-    def __init__(self, bus: Bus, sender: TelegramSender) -> None:
+    def __init__(
+        self, bus: Bus, sender: TelegramSender, clock: Callable[[], datetime] = now_utc
+    ) -> None:
         self._bus = bus
         self._sender = sender
+        self._clock = clock
         self._log = get_logger("home_platform.notify")
 
     async def listen(self) -> None:
@@ -35,7 +45,7 @@ class NotifierService:
             )
             return
         try:
-            await self._sender.send(render(service, notification))
+            await self._sender.send(render(service, notification, self._clock()))
         except NotifyError as error:
             self._log.error(
                 "the alert could not be delivered",

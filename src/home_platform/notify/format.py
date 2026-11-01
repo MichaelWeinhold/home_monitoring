@@ -1,5 +1,6 @@
 import html
 import re
+from datetime import datetime
 from typing import Final
 
 from home_platform.bus.contracts import Notification, Severity
@@ -24,10 +25,17 @@ def clip(text: str, limit: int) -> str:
     return PARTIAL_ENTITY.sub("", text[:limit])
 
 
-def render(service: str, notification: Notification) -> str:
+def raised(at: datetime, delivered: datetime) -> str:
+    local = at.astimezone()
+    if local.date() == delivered.astimezone().date():
+        return f"{local:%H:%M}"
+    return f"{local:%Y-%m-%d %H:%M}"
+
+
+def render(service: str, notification: Notification, delivered: datetime) -> str:
     head = (
         f"{MARKERS[notification.severity]} <b>{escape(notification.title)}</b>\n"
-        f"<i>{escape(service)} · {notification.at.astimezone():%H:%M}</i>"
+        f"<i>{escape(service)} · {raised(notification.at, delivered)}</i>"
     )
     if not notification.body:
         return clip(head, LIMIT)

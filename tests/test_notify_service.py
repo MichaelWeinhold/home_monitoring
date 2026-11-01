@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Self
 from urllib.parse import parse_qs
 
@@ -92,8 +92,8 @@ def sender(handler: object) -> TelegramSender:
     return TelegramSender(settings, httpx.AsyncClient(transport=transport))
 
 
-async def serving(bus: MemoryBus, telegram: TelegramSender) -> None:
-    service = NotifierService(bus, telegram)
+async def serving(bus: MemoryBus, telegram: TelegramSender, delivered: datetime = AT) -> None:
+    service = NotifierService(bus, telegram, lambda: delivered)
     await service.listen()
     await service.start()
 
@@ -126,6 +126,20 @@ async def test_an_alert_is_formatted_with_the_sender_its_topic_names() -> None:
 
     assert len(sent) == 1
     assert f"<i>metrics · {AT.astimezone():%H:%M}</i>" in sent[0]
+
+
+async def test_an_alert_delivered_a_day_late_names_the_day_it_was_raised() -> None:
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(parse_qs(request.content.decode())["text"][0])
+        return httpx.Response(200, json={"ok": True})
+
+    bus = MemoryBus()
+    await serving(bus, sender(handler), AT + timedelta(days=1))
+    await bus.publish(telegram_notification("metrics"), alert())
+
+    assert f"<i>metrics · {AT.astimezone():%Y-%m-%d %H:%M}</i>" in sent[0]
 
 
 async def test_an_alert_from_a_sender_the_registry_does_not_name_is_dropped() -> None:

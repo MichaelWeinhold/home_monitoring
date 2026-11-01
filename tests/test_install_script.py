@@ -441,3 +441,20 @@ def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(scrip
     assert script.count("sudo -n systemctl reload") == 1
     assert 'install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"' in script
     assert named(script, "BROKER_ACL") == "/etc/mosquitto/acl"
+
+
+def test_the_broker_restarts_only_when_its_drop_in_changed_and_before_the_units(
+    script: str,
+) -> None:
+    installed = script.index('sudo -n install -C -v -o root -g root -m 644 "$STAGED_DROPIN"')
+    reloaded = script.index("sudo -n systemctl daemon-reload")
+    guard = script.index('if [ -n "$DROPIN_INSTALLED" ]; then')
+    restart = script.index('sudo -n systemctl restart "$BROKER_UNIT"')
+    units = script.index('sudo -n systemctl restart "$UNIT"')
+
+    assert installed < reloaded < guard < restart < units
+    assert script.count('systemctl restart "$BROKER_UNIT"') == 1
+    assert 'install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"' in script
+    assert named(script, "BROKER_DROPIN") == (
+        "/etc/systemd/system/mosquitto.service.d/hardening.conf"
+    )

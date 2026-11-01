@@ -133,7 +133,12 @@ Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
 Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
     /home/michi/.cache/briefing-agent-deploy/mosquitto.acl \
     /etc/mosquitto/acl, \
-    /usr/bin/systemctl reload mosquitto.service
+    /usr/bin/install -d -o root -g root -m 755 /etc/systemd/system/mosquitto.service.d, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/mosquitto-hardening.conf \
+    /etc/systemd/system/mosquitto.service.d/hardening.conf, \
+    /usr/bin/systemctl reload mosquitto.service, \
+    /usr/bin/systemctl restart mosquitto.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 

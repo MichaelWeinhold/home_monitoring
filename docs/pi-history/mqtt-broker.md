@@ -376,3 +376,36 @@ coreutils `9.7`, whose `install -C -v` prints only when it copies.
 5. **Retired `platform`.** `mosquitto_passwd -D`, both `platform.mqtt-*` stores removed; `passwd`
    lists the five, `root:mosquitto 0640`, and `/etc/credstore` holds eight stores. Reloaded
    through the allowlist, no unit disconnected, and step 4's `--confined` loop passed again.
+
+## The unit confined by a drop-in, 2026-11-01
+
+Under #629, from walk part 2 (#576), Stage 3. `production` at `82c72ca` throughout; the files
+came from `chore/mosquitto-hardening` at `238b959`.
+
+**Scored offline first.** `systemd-analyze security --offline=true` on the Pi, against a copy of
+Debian's unit with the draft's lines appended to `[Service]`: **0.9 SAFE**. What it still marks
+is `RootDirectory=`, the `AF_UNIX` and `AF_INET`/`AF_INET6` families, `PrivateNetwork=`, the
+`char-rtc` device and the `localhost` allow list, each one the broker needs.
+
+0. **Before**, at 10:35:47. `systemd-analyze security mosquitto.service`: **9.6 UNSAFE**. All
+   five units `active running`; `NRestarts` 0, except `platform-notifier` at 2, both from boot
+   at 00:31. mosquitto as `mosquitto`, PID 1108, on `127.0.0.1:1883` and `[::1]:1883`.
+   `/var/lib/mosquitto` `mosquitto:root 0755`, `/var/log/mosquitto` `mosquitto:mosquitto 0755`,
+   `/run/mosquitto` `0740`.
+1. **Sudoers.** `deploy/sudoers/020_briefing-deploy` at `238b959`, `sha256 181a31cf` on both
+   ends, `visudo` `parsed OK` for the draft and the whole tree, installed by the operator, draft
+   removed, `sudo -k`. `sudo -n -l` listed the drop-in directory, its `install -C -v` and
+   `restart mosquitto.service`.
+2. **The drop-in.** `hardening.conf`, `sha256 6ebe46f3` on both ends, staged at `0600`.
+   `install -d` of the directory, `install -C -v` printed the copy, `daemon-reload`.
+   `systemctl show` read `User=mosquitto`, no `ExecStartPre`, the three directories, and the
+   drop-in path; the score already read 0.9 before the restart.
+3. **The restart**, at 10:35:59, through the allowlist: exit `0`, `Result=success`,
+   `NRestarts` 0, PID 2116 as `mosquitto`, loopback only. `platform-ui`, `-notifier`,
+   `-sentinel` and `-metrics` each logged one `bus disconnected` and one `bus connected`; none
+   restarted, and four clients were connected. The directories now read `/var/lib/mosquitto`
+   `mosquitto:mosquitto 0700`, `/var/log/mosquitto` and `/run/mosquitto` `0750`, so the operator's
+   login can no longer list them.
+4. **After.** `systemd-analyze security mosquitto.service`: **0.9 SAFE**. `check-broker
+   --confined` for all five units: `as <account> accepted`, `anonymous refused`, `platform-ui`
+   `delivered 5 retained` and the other four `delivered nothing`, all exit `0`.

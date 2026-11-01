@@ -36,15 +36,17 @@ nothing connects them. Publishing a `SystemLog` on a sensor topic type-checks fi
 
 ## Decision
 
-### D1 — MQTT is the transport for service-to-service communication
+### D1 — MQTT is the transport for events between services
 
-Services publish and subscribe; they do not call each other over HTTP. Producers are
-decoupled from consumers, a restarted consumer does not break a producer, and no
-producer needs a credential belonging to a consumer.
+An event — a status, a Last Will, an alert, a reading — is published on the bus, and
+whoever needs it subscribes. Producers are decoupled from consumers, a restarted consumer
+does not break a producer, and no producer needs a credential belonging to a consumer.
+
+A request, where one callee must answer, does not go on the bus. It goes over the callee's
+Unix socket as typed HTTP and JSON. → ADR 0033.
 
 An MQTT subscriber opens no listening port — it makes an outbound connection to the
-broker. Architecture rule 4 in `AGENTS.md` is intact, and this ADR records that so it is
-not re-argued.
+broker, so architecture rule 4 does not apply to it.
 
 ### D2 — The topic carries its payload type
 
@@ -311,7 +313,7 @@ publishes to it until the LAN listener is open (#187).
 **Dependencies.** #23 builds this. #21 is its first consumer. #7 should read status and
 liveness from here rather than inventing its own.
 
-**The LAN listener is the one inbound socket beyond the platform UI this platform plans
+**The LAN listener is the one network listener beyond the platform UI this platform plans
 to open.** Architecture rule 4 names the UI as its only exception, so the change that
 opens the listener rewords the rule with it. It is the only exception that accepts traffic
 from a device this repository does not build, which is the whole reason D8 puts the ACL
@@ -328,9 +330,12 @@ a cross-repo dependency this platform explicitly does not want.
 **Revisit if** a second language returns to the platform, or if a Go service has to keep
 running permanently rather than being rebuilt.
 
-**Direct HTTP between services.** Simpler with two services and worse with five: every
-producer needs to know where every consumer lives and what to do when it is down, and a
-restart becomes an error path for everyone holding a reference.
+**Direct HTTP between services, for events.** Simpler with two services and worse with
+five: every producer needs to know where every consumer lives and what to do when it is
+down, and a restart becomes an error path for everyone holding a reference. For a request,
+whose caller needs the answer and has to know when there is none, that cost is the point,
+and ADR 0033 takes it. **Revisit if** an event ever has exactly one consumer whose answer
+the producer needs, which makes it a request.
 
 **In-process function calls, no bus at all.** Correct for a single process, and the
 platform is explicitly not one — services are separate systemd units with separate

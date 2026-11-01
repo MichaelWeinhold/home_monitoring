@@ -225,9 +225,15 @@ puts anything on the LAN:
   From the LAN without Tailscale, 8080 and 443 both refuse the connection and the MagicDNS
   name does not resolve. Never `tailscale funnel`, which publishes to the internet.
 
-So the exception to "no inbound listener" is one process, on loopback, reachable only by
+So the exception to "no network listener" is one process, on loopback, reachable only by
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
 `docs/manual-steps/platform-ui.md`.
+
+**A request socket is not a network listener.** A service that takes requests does so on a
+Unix socket under `/run/home-platform/`, held by its `.socket` unit, mode `0660`, group
+`<unit>-callers`. Another local account is refused at `connect()`. What a compromised caller
+gains is the callee's endpoints, never its state directory, and no endpoint sends mail.
+→ ADR 0033, D4, D5 and D7.
 
 **What a forged header buys, and why the bound is what makes it acceptable.** Anything
 that can open a loopback socket on the Pi can send `Tailscale-User-Login` itself. With SSH

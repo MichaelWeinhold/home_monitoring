@@ -27,7 +27,7 @@ listener, so it has its own subsection.
       default. That is the mosquitto 2.x default — no listener configured means loopback
       only, with anonymous connections permitted, so `allow_anonymous` is in fact **on**.
       The old `radio-listener` reached the broker from the same host, which is why
-      nobody noticed. → ADR 0002's amendment, #57.
+      nobody noticed. → #57.
 - [x] Re-measure it rather than citing the box above, which is what #183 asked for.
       Done on 2026-10-06, and nothing has moved: the same two loopback listeners,
       `conf.d` still holding only the packaged `README`, and only the package's
@@ -110,8 +110,8 @@ The broker **enforces credentials**, and **the listener is still closed** — it
 to `127.0.0.1:1883` and `[::1]:1883`. ADR 0002 D8 bundles the credential, the ACL and the
 listener into "one console change"; this sitting deliberately took the first half alone,
 which is the direction D8 exists to protect. It forbids a broker that listens before it
-authenticates, not one that authenticates before it listens. → ADR 0002 D8, *Split under
-issue 205*.
+authenticates, not one that authenticates before it listens. → ADR 0002, D8; issue
+205.
 
 - [x] Create the `platform` account. `-b` takes the password as an argument, which is how it
       comes out of `.env` without being retyped:

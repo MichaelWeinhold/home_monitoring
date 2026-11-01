@@ -16,8 +16,8 @@ from home_platform.notify.rules import load
 from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.readiness import ready
-from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.readiness import Keepalive, ready
+from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
 from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.boots import path as boot_path
@@ -81,9 +81,12 @@ async def run(profile: Profile, broker: BrokerSettings) -> int:
         rules=rules_path(profile),
         resume=resume_path(profile),
         boots=Boots(ledger_path(profile), boot_path(profile)),
+        keepalive=Keepalive(holds=lambda: bus.running),
     )
     try:
-        await sentinel.run(stop, signal_ready)
+        if not await supervised(bus, stop, sentinel.run(stop, signal_ready)):
+            log.error("the bus loop ended, so the sentinel stops for systemd to restart it")
+            return 1
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

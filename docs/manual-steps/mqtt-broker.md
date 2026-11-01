@@ -77,9 +77,9 @@ then `check-broker` for each unit, as above.
 
 ## Authentication
 
-The operator's, with a password. ADR 0002 D8 bundles credential, ACL and listener into one
-change; authentication went first on its own on 2026-10-07, which D8 permits — it forbids
-listening before authenticating, not the reverse. → ADR 0002 D8, *Split under issue 205*.
+The operator's, with a password. Authentication and the ACL are on and the listener is not,
+which is the order ADR 0002 D8 requires: it forbids a broker that listens before it
+authenticates and confines. → ADR 0002, D8.
 
 **State.** `/etc/mosquitto/passwd` holds the five accounts, `root:mosquitto 0640`.
 `/etc/mosquitto/conf.d/auth.conf` holds exactly:

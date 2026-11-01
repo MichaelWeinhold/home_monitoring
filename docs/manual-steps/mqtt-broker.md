@@ -165,15 +165,15 @@ back unless `deploy/mosquitto/hardening.conf` is gone from `production`.
 ## The log
 
 **State.** `/etc/mosquitto/conf.d/log.conf` is `deploy/mosquitto/log.conf`, `root:root 0644`,
-installed by `install.sh` alone. `log_dest none` drops Debian's `file` destination, read before
-`conf.d`; `log_dest syslog` keeps mosquitto's priorities, so `journalctl -u mosquitto` and the
-archive hold connects and refused logins at `notice`, unstamped since the journal stamps them.
-An ACL denial logs at `debug` only, which stays off. `/var/log/mosquitto` stays for the undo.
+applied on 2026-11-01 under #630. `log_dest none` drops Debian's `file` line, read before
+`conf.d`; `log_dest syslog` keeps mosquitto's priorities, so the journal and the archive hold
+connects and refused logins at `notice`, unstamped. A refusal names the client ID, not the
+account; an ACL denial logs at `debug` only, kept off. `/var/log/mosquitto` stays for the undo.
 
-**Reproduce.** `install.sh`, as for the drop-in above: `install -C -v`, a restart only on a copy.
+**Reproduce.** `install.sh` alone, as for the drop-in above: `install -C -v`, a restart only on a copy.
 
 **Verify.** `check-broker` for one unit, then `journalctl -u mosquitto -o verbose -n 8`: `New
-client connected … u'<account>'`, `not authorised`, each `PRIORITY=5`, `SYSLOG_IDENTIFIER=mosquitto`.
+client connected … u'<account>'` and `not authorised`, each `PRIORITY=5`, `_TRANSPORT=syslog`.
 
 **Undo.** `sudo rm /etc/mosquitto/conf.d/log.conf && sudo systemctl restart mosquitto.service`.
 

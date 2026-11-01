@@ -55,9 +55,10 @@ class Keepalive:
     limit: float | None = field(default_factory=watchdog)
     clock: Callable[[], float] = time.monotonic
     last: float | None = None
+    holds: Callable[[], bool] = lambda: True
 
     def beat(self) -> bool:
-        if self.limit is None:
+        if self.limit is None or not self.holds():
             return False
         now = self.clock()
         if self.last is not None and now - self.last < self.limit / 2:

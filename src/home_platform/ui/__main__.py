@@ -17,7 +17,8 @@ from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.readiness import Keepalive
+from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
 from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
@@ -95,7 +96,10 @@ async def run(
         if unreachable is not None:
             log.warning("the bus could not be reached", error=unreachable)
         log.info("platform ui ready", host=HOST, port=PORT)
-        await serve(Server(server_config(app)), stop, closing)
+        server = Server(server_config(app), Keepalive(holds=lambda: bus.running))
+        if not await supervised(bus, stop, serve(server, stop, closing)):
+            log.error("the bus loop ended, so the ui stops for systemd to restart it")
+            return 1
     finally:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")

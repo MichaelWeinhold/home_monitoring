@@ -309,7 +309,10 @@ interval from `WATCHDOG_USEC` and sends at most once per half of it, from the lo
 the unit does its job. For the agent that is each finished Telegram poll, for the UI uvicorn's
 own tick, and for the notifier its bus loop being alive, connected or retrying, since a broker
 outage is not the notifier's to fix. For the sentinel it is its 30-second tick, and for the
-metrics sampler its one-minute sample. A
+metrics sampler its one-minute sample. In the four units on the bus, the beat holds only while
+the bus loop runs, and the unit exits 1 when that loop ends on anything but a broker error, so
+`Restart=on-failure` brings it back — `watched` and `supervised` in `home_platform.runtime`.
+→ #631. A
 `journalctl` child that wedges without exiting is indistinguishable from a quiet journal, and
 is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
 instead of a restart every ten seconds for as long as the Pi is up. → #449.

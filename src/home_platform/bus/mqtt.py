@@ -252,6 +252,14 @@ class MqttBus:
             await client.subscribe(subscription.filter, qos=QOS)
 
     async def _run(self) -> None:
+        try:
+            await self._loop()
+        except Exception:
+            self._client = None
+            self._connected.clear()
+            self._log.exception("the bus loop ended")
+
+    async def _loop(self) -> None:
         delay = self._settings.reconnect_min_seconds
         while True:
             try:

@@ -172,21 +172,66 @@ deprecated Go notifier's `telegram/out/+/message`. The prefix says what the mess
 for, and the last segment says the channel, which is what lets a second channel be added
 later without the topic lying about itself.
 
-### D6 — QoS 1; status retained, alerts not
+### D6 — QoS 1, a persistent session for the notifier; status retained, alerts not
 
 QoS 1 throughout. A duplicate notification is cheap; a lost one is the failure this
 platform exists to report.
 
+QoS 1 alone covers a message in flight between two connected parties. It does not cover a
+subscriber that is away, because a clean session leaves the broker nothing to queue for,
+nor a publisher that is away, because there is no connection to send on. The bus closes
+both gaps for alerts, and only for alerts:
+
+- **The notifier holds a persistent session.** It connects as client ID `notifier`, held
+  by it alone, with `clean_session=False`, so the broker queues every alert published
+  while it is restarting, stopped by a deploy, or dropped. A clean connect under that ID
+  discards the queue, so no probe or second client ever uses it.
+- **The notifier subscribes before it connects.** The broker sends the queue straight
+  after the connect is accepted and the client acknowledges a QoS 1 message on receipt, so
+  a queued alert dispatched before its handler exists is gone.
+- **A publisher holds what it publishes while disconnected.** `MqttBus.publish` puts a
+  message it cannot send on an outbox in memory, at most 100 deep, and sends it in order
+  on the next connect, after the standing status (D7). It raises `BusError` only before
+  `start`, after `stop`, or on a full outbox, and a publish the drop interrupts
+  mid-flight goes on the outbox too rather than raising `aiomqtt`'s error past a caller
+  that catches `BusError`. The outbox dies with the process; the Will reports that
+  death.
+
+The queue is mosquitto's, as configured by Debian: `persistence true`, the default
+`max_queued_messages` of 1000 per client and the default `autosave_interval` of 30
+minutes. Nothing is tuned. The platform raises a few alerts a day, so a thousand is an
+outage of weeks; past it, the broker drops the newest. A clean broker restart writes the
+queue to disk and reads it back; a broker crash or a power cut loses what arrived since
+the last save, which is accepted.
+
+**A queued alert is delivered however late, never dropped by age.** Late is still news to
+the operator. The rendered message names the day it was raised when that is not the day it
+is delivered, so a late alert reads as late.
+
+QoS 1 ends at the notifier. The client acknowledges an alert before the notifier sends
+it, so a notifier killed mid-send loses that one, and a send Telegram refuses is logged
+and not retried.
+
 Status topics are retained, so a subscriber that connects late still learns the current
-state of every service. **Alert topics are never retained** — a retained alert re-fires
-on every reconnect, and a channel that cries wolf on reconnect is a channel that gets
-muted.
+state of every service, and needs no session. **Alert topics are never retained** — a
+retained alert re-fires on every reconnect, and a channel that cries wolf on reconnect is
+a channel that gets muted.
 
 ### D7 — Liveness comes from the Last Will, not from heartbeats
 
-Every service connects with an LWT that publishes `offline`, retained, on its own status
-topic. If a service dies or its connection drops, the broker publishes that on its
-behalf.
+Every **long-running** service connects with an LWT that publishes `offline`, retained, on
+its own status topic. If a service dies or its connection drops, the broker publishes that
+on its behalf. A Will carries no timestamp: the broker sends the bytes fixed at connect,
+so any time inside it would be the connect's.
+
+**On every connect, not only the first, the bus republishes the last status the service
+announced** over that Will, its current state rather than a blanket `online`: the sentinel
+may be `degraded`, and metrics carries a detail. `MqttBus` does it, so no service can
+forget it.
+
+A oneshot carries no Will. `platform-updates` connects for one run and is not running
+between runs, so its retained status is the result of its last run, not liveness. Whether
+its timer still fires is the sentinel's to watch, not the bus's.
 
 This is most of what #7 needs for liveness, with no heartbeat loop, no timeout table,
 and no polling — and it works for the case a heartbeat handles worst, a process killed
@@ -248,8 +293,9 @@ every caller.
 **A new runtime dependency.** The broker is now a dependency of platform alerting, which
 is why #21 cannot rest on the bus alone: a deploy stops `home-monitoring.target`, so the
 notifier is killed with everything else exactly when a failed release is what most needs
-reporting, and an alert published to the bus then has no subscriber. That case needs a
-path bypassing both the bus and the platform's Python.
+reporting. The persistent session (D6) queues an alert until the notifier is back, and a
+failed release is the case where it may not come back. That case needs a path bypassing
+both the bus and the platform's Python.
 
 **Contracts change in one commit.** Extending a payload means extending the model in the
 contracts module, and every publisher and subscriber is type-checked against it in the
@@ -296,3 +342,30 @@ neither is worth a second broker.
 **Topic strings with runtime validation** — a registry checked at startup instead of by
 the type checker. Catches the same mistakes one process-start later, in an environment
 where the feedback loop is a deploy to a Pi rather than a save in an editor.
+
+**A persistent session for every subscriber.** Rejected: the notifier is the only consumer
+whose missed message is an alert. The UI and every other status reader learn the current
+state from the retained topic, and a sensor reading is superseded by the next one.
+
+**Revisit if** a consumer other than the notifier subscribes to a topic that is not
+retained and whose every message matters.
+
+**MQTT 5 and a message expiry on each alert**, so a queued alert dies after a set age.
+Rejected: it moves the whole bus to another protocol version for one property, and an
+expired alert is one the operator never hears of. A late alert renders its date instead
+(D6).
+
+**Revisit if** an alert ever asks for an action that is harmful when taken late.
+
+**An outbox on disk**, so a publisher's held messages survive its own death. Rejected: the
+outbox only fills during a drop of a second or two, and a process that dies inside one is
+reported by its Will.
+
+**Revisit if** an alert is found lost to a publisher dying while disconnected.
+
+**Raising `max_queued_messages` or shortening `autosave_interval`.** Rejected: a thousand
+alerts is weeks of this platform's traffic, and a broker crash between saves has not
+happened.
+
+**Revisit if** mosquitto logs that it is dropping messages queued for `notifier`, or a
+broker crash loses a queued alert.

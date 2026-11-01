@@ -70,10 +70,12 @@ async def watched(bus: Looping, stop: asyncio.Event, keepalive: Keepalive) -> bo
 
 async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
     log = get_logger("home_platform.notify")
-    bus = MqttBus(broker, offline_will(SERVICE))
+    bus = MqttBus(broker, offline_will(SERVICE), persistent=True)
     sender = TelegramSender(settings)
+    service = NotifierService(bus, sender)
     stop = asyncio.Event()
     install_signal_handlers(stop)
+    await service.listen()
     try:
         await bus.start()
     except BusError as error:
@@ -85,7 +87,7 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         if unanswered is not None:
             log.error("telegram did not answer, so the notifier is not ready", error=unanswered)
             return 1
-        await NotifierService(bus, sender).start()
+        await service.start()
         ready()
         if not await watched(bus, stop, Keepalive()):
             log.error("the bus loop ended, so the notifier stops for systemd to restart it")

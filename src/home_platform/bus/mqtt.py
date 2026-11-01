@@ -97,7 +97,7 @@ async def attempt_read(settings: BrokerSettings, subscription_filter: str) -> De
                 port=settings.port,
                 username=settings.username,
                 password=settings.password,
-                identifier=f"{settings.identifier}-read",
+                identifier=read_identifier(settings.identifier),
                 keepalive=max(1, int(timeout)),
                 timeout=timeout,
             ) as client:
@@ -118,6 +118,10 @@ async def attempt_read(settings: BrokerSettings, subscription_filter: str) -> De
 
 def probe_identifier(identifier: str, *, anonymous: bool) -> str:
     return f"{identifier}-anonymous" if anonymous else identifier
+
+
+def read_identifier(identifier: str) -> str:
+    return f"{identifier}-read"
 
 
 def verdict(credential: Attempt, anonymous: Attempt) -> Verdict:
@@ -156,9 +160,15 @@ def will_message(will: Will[P]) -> aiomqtt.Will:
 
 class MqttBus:
     def __init__(
-        self, settings: BrokerSettings, will: Will[P] | None = None, link: Link | None = None
+        self,
+        settings: BrokerSettings,
+        will: Will[P] | None = None,
+        link: Link | None = None,
+        *,
+        persistent: bool = False,
     ) -> None:
         self._settings = settings
+        self._persistent = persistent
         self._will = None if will is None else will_message(will)
         self._standing: bytes | None = None
         self._link = link
@@ -253,6 +263,7 @@ class MqttBus:
                     identifier=self._settings.identifier,
                     keepalive=self._settings.keepalive,
                     will=self._will,
+                    clean_session=not self._persistent,
                 ) as client:
                     self._client = client
                     for registration in self._registrations:

@@ -24,6 +24,7 @@ UPDATES_UNIT = DEPLOY / "platform-updates.service"
 UPDATES_TIMER = DEPLOY / "platform-updates.timer"
 ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
 TARGET = DEPLOY / "home-monitoring.target"
+BROKER_LOG = DEPLOY.parent / "mosquitto" / "log.conf"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
 TRIGGERED = (SLEEP_UNIT.name, WIFI_UNIT.name, UPDATES_UNIT.name)
@@ -443,18 +444,27 @@ def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(scrip
     assert named(script, "BROKER_ACL") == "/etc/mosquitto/acl"
 
 
-def test_the_broker_restarts_only_when_its_drop_in_changed_and_before_the_units(
+def test_the_broker_restarts_only_when_its_drop_in_or_log_changed_and_before_the_units(
     script: str,
 ) -> None:
     installed = script.index('sudo -n install -C -v -o root -g root -m 644 "$STAGED_DROPIN"')
+    logged = script.index('sudo -n install -C -v -o root -g root -m 644 "$STAGED_LOG"')
     reloaded = script.index("sudo -n systemctl daemon-reload")
-    guard = script.index('if [ -n "$DROPIN_INSTALLED" ]; then')
+    guard = script.index('if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then')
     restart = script.index('sudo -n systemctl restart "$BROKER_UNIT"')
     units = script.index('sudo -n systemctl restart "$UNIT"')
 
-    assert installed < reloaded < guard < restart < units
+    assert installed < logged < reloaded < guard < restart < units
     assert script.count('systemctl restart "$BROKER_UNIT"') == 1
     assert 'install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"' in script
     assert named(script, "BROKER_DROPIN") == (
         "/etc/systemd/system/mosquitto.service.d/hardening.conf"
     )
+    assert 'install -m 600 "$ROOT/deploy/mosquitto/log.conf" "$STAGED_LOG"' in script
+    assert named(script, "BROKER_LOG") == "/etc/mosquitto/conf.d/log.conf"
+
+
+def test_the_broker_logs_to_the_journal_with_its_own_priorities_and_no_timestamp() -> None:
+    lines = BROKER_LOG.read_text(encoding="utf-8")
+
+    assert lines.splitlines() == ["log_dest none", "log_dest syslog", "log_timestamp false"]

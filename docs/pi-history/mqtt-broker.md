@@ -409,3 +409,31 @@ is `RootDirectory=`, the `AF_UNIX` and `AF_INET`/`AF_INET6` families, `PrivateNe
 4. **After.** `systemd-analyze security mosquitto.service`: **0.9 SAFE**. `check-broker
    --confined` for all five units: `as <account> accepted`, `anonymous refused`, `platform-ui`
    `delivered 5 retained` and the other four `delivered nothing`, all exit `0`.
+
+## The log sent to the journal, 2026-11-01
+
+Under #630, from walk part 2 (#576). `production` at `82c72ca` throughout; the files came from
+`chore/broker-log-journal` at `be9e35e`.
+
+0. **Before.** `journalctl -u mosquitto` held systemd's lines and one stderr line per start;
+   `conf.d` held `auth.conf` alone. mosquitto PID 2116, `NRestarts` 0, since 10:35:59.
+   `platform-ui` 1096, `-notifier` 1274 (`NRestarts` 2, from boot), `-sentinel` 1112,
+   `-metrics` 1110.
+1. **Sudoers.** `deploy/sudoers/020_briefing-deploy`, `sha256 91089528` on both ends, `visudo`
+   `parsed OK`, installed by the operator at 11:23, draft removed, `sudo -k`. `sudo -n -l`
+   listed the `mosquitto-log.conf` install.
+2. **`log.conf`.** `sha256 fb2ff379` on both ends, staged at `0600`, `install -C -v` printed
+   the copy, `root:root 0644`.
+3. **The restart**, at 11:23:52, through the allowlist: exit `0`, `Result=success`, `NRestarts`
+   0, PID 4773 as `mosquitto`, loopback only. The two `Loading config file` lines still came
+   through stdout with an epoch prefix, since they print before `log.conf` is read; every line
+   after came through `_TRANSPORT=syslog` under `mosquitto.service`, unstamped: `notice` (5) for
+   connections, `warning` (4) for the two `owner is not mosquitto` lines and local-only mode,
+   `info` (6) for the rest. All four long-running clients reconnected within a second, and each
+   unit kept its PID and restart count.
+4. **After.** `check-broker --confined` for all five units: accepted, anonymous refused,
+   `platform-ui` `delivered 5 retained` and the other four `delivered nothing`, all exit `0`.
+   `platform-ui` with a wrong 16-character password through `SetCredential=`: refused, exit
+   `1`, logged as `Client check-broker disconnected, not authorised.` at priority 5. A refusal
+   names the client ID and not the account; the anonymous ones read
+   `Client check-broker-anonymous disconnected, not authorised.`

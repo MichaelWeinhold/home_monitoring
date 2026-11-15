@@ -19,6 +19,7 @@ from home_platform.llm import (
     LLMRouter,
     PayloadRefusedError,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
     Terms,
     Untrusted,
@@ -210,6 +211,27 @@ async def test_three_failures_open_the_breaker_and_it_recovers_after_the_cooldow
     assert len(first.seen) == 4
     assert open_answer.provider == "second"
     assert recovered.provider == "first"
+
+
+async def test_a_spent_quota_skips_the_entry_without_counting_on_the_breaker(
+    router: Router,
+) -> None:
+    pacific = ZoneInfo("America/Los_Angeles")
+    clock = Clock(datetime(2026, 10, 27, 6, 58, tzinfo=UTC))
+    down = ProviderError("down")
+    first = FakeProvider("first", replies=[down, down, QuotaExhaustedError("spent", pacific)])
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")), clock=clock)
+
+    for _ in range(2):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+    clock.now += timedelta(minutes=1)
+    spent = await llm.complete("triage", "Classify.", MAIL, Verdict)
+    skipped = await llm.complete("triage", "Classify.", MAIL, Verdict)
+    clock.now += timedelta(minutes=1)
+    reset = await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert (spent.provider, skipped.provider, reset.provider) == ("second", "second", "first")
+    assert len(first.seen) == 4
 
 
 async def test_an_exhausted_route_degrades(router: Router) -> None:

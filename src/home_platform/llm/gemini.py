@@ -2,6 +2,7 @@ import json
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Final
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -11,6 +12,7 @@ from home_platform.llm.port import (
     LLMMessage,
     LLMResult,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
     Terms,
 )
@@ -21,6 +23,9 @@ FAMILY: Final = "gemini"
 BASE_URL: Final = "https://generativelanguage.googleapis.com/v1beta/"
 TIMEOUT_SECONDS: Final = 120.0
 MILLION: Final = Decimal(1_000_000)
+QUOTA_FAILURE: Final = "type.googleapis.com/google.rpc.QuotaFailure"
+PER_DAY: Final = "PerDay"
+QUOTA_RESETS: Final = ZoneInfo("America/Los_Angeles")
 USD_PER_MTOK: Final[Mapping[str, tuple[Decimal, Decimal]]] = {
     "gemini-flash-latest": (Decimal("1.50"), Decimal("7.50")),
     "gemini-pro-latest": (Decimal("2.00"), Decimal("12.00")),
@@ -60,6 +65,35 @@ class Reply(Envelope):
     prompt_feedback: Feedback | None = None
     usage_metadata: Usage
     model_version: str
+
+
+class Violation(Envelope):
+    quota_id: str = ""
+
+
+class Detail(Envelope):
+    type: str = Field(alias="@type")
+    violations: list[Violation] = Field(default_factory=list)
+
+
+class Failure(Envelope):
+    status: str = ""
+    details: list[Detail] = Field(default_factory=list)
+
+
+class Refusal(Envelope):
+    error: Failure
+
+
+def daily_quota_spent(response: httpx.Response) -> bool:
+    try:
+        refusal = Refusal.model_validate_json(response.content)
+    except ValidationError:
+        return False
+    return any(
+        detail.type == QUOTA_FAILURE and any(PER_DAY in v.quota_id for v in detail.violations)
+        for detail in refusal.error.details
+    )
 
 
 def reason(error: httpx.HTTPError) -> str:
@@ -114,6 +148,8 @@ class GeminiProvider:
             response = await self._client.post(f"models/{self._model}:generateContent", json=body)
         except httpx.HTTPError as error:
             raise ProviderError(f"{label} {reason(error)}") from None
+        if response.status_code == httpx.codes.TOO_MANY_REQUESTS and daily_quota_spent(response):
+            raise QuotaExhaustedError(f"{label} spent its daily quota", QUOTA_RESETS)
         if response.is_error:
             raise ProviderError(f"{label} status {response.status_code}")
         try:

@@ -145,8 +145,12 @@ is fenced, and the classify step sends a page's title and a bounded excerpt only
 
 Defect 1's second half is fixed in the shared module, for every caller: the Gemini adapter
 raises **`QuotaExhaustedError`, a `ProviderError`**, when a 429 carries a daily quota failure,
-and the router marks that provider spent for the rest of the local day rather than counting it
-on the breaker. A per-minute 429 stays an ordinary `ProviderError`. The quota identifiers are
+and the router marks that route entry spent until the quota resets rather than counting it on
+the breaker. Gemini's per-day quotas reset at midnight Pacific time, 09:00 in Berlin, so the
+error carries the reset zone and the mark holds until the next midnight there. The mark is per
+entry because the quota is per project per model: a spent model moves the call to the route's
+next entry, which may be another model of the same family. Only the route names which models
+may serve a task. A per-minute 429 stays an ordinary `ProviderError`. The quota identifiers are
 read from a recorded real response, kept as a test fixture, before the code relies on them.
 
 ### D6 — It fetches public HTTPS only, through one guarded client, and says who it is

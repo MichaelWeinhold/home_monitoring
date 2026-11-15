@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,6 +15,12 @@ class LLMError(RuntimeError):
 
 class ProviderError(LLMError):
     pass
+
+
+class QuotaExhaustedError(ProviderError):
+    def __init__(self, message: str, resets: ZoneInfo) -> None:
+        super().__init__(message)
+        self.resets = resets
 
 
 class DegradedModeError(LLMError):

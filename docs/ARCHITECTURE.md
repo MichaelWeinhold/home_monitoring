@@ -170,7 +170,9 @@ LLMRouter.complete(task="draft", instructions, material, schema)
   → for each provider in order:
       skip if daily budget spent (counters in SQLite)
       skip if circuit breaker open (3 consecutive failures → 15 min)
+      skip if the entry's provider quota is spent (until the provider's reset)
       try; on success record tokens + cost, return
+      on a spent provider quota mark the entry, continue
       on error record failure, continue
   → all exhausted → raise DegradedMode, pipeline continues without this stage
 ```

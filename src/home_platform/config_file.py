@@ -23,6 +23,18 @@ class NotifierTable(Table):
     chat_id: int
 
 
+class GiveawaysTable(Table):
+    client_id: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    mailbox: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
+    root: str = Field(
+        default="Giveaways", min_length=1, max_length=100, pattern=r"^[^/]+(/[^/]+)*$"
+    )
+    body_max_chars: int = Field(default=6000, ge=500, le=50000)
+    grace_days: int = Field(default=14, ge=0, le=365)
+
+
 def document(path: Path) -> dict[str, object]:
     try:
         text = path.read_bytes().decode("utf-8-sig")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -684,6 +685,15 @@ def test_the_on_demand_ceiling_fails_while_every_skill_is_under_its_limit(
     found = problems(root)
     assert len(found) == 1
     assert f"the on-demand ceiling is {ON_DEMAND_LIMIT}" in found[0]
+
+
+def test_a_skill_git_ignores_is_not_measured(tmp_path: Path) -> None:
+    root = instruction_tree(tmp_path)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "info" / "exclude").write_text(".claude/skills/personal/\n", encoding="utf-8")
+    write_long_skill(root, "personal", ON_DEMAND_LIMIT + 1)
+    assert problems(root) == []
 
 
 def test_a_prose_line_over_the_width_fails_and_names_its_line(tmp_path: Path) -> None:

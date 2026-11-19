@@ -12,7 +12,13 @@ from pydantic import (
 )
 
 from home_platform.bus.contracts import NumericQuantity
-from home_platform.config_file import BrokerTable, ConfigFileError, NotifierTable, document
+from home_platform.config_file import (
+    BrokerTable,
+    ConfigFileError,
+    GiveawaysTable,
+    NotifierTable,
+    document,
+)
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
 from home_platform.registry import AGENT_UNIT, BY_NAME
@@ -146,6 +152,7 @@ class Config(Section):
     telegram: TelegramConfig
     broker: BrokerTable = Field(default_factory=BrokerTable)
     notifier: NotifierTable | None = None
+    giveaways: GiveawaysTable | None = None
     sources: list[SourceConfig] = Field(default_factory=list)
     triage: TriageConfig = Field(default_factory=TriageConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)

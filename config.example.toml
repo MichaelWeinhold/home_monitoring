@@ -207,3 +207,17 @@ nudge_after_days = 4
 
 [knowledge]
 backend = "null"
+
+# ── Giveaways ───────────────────────────────────────────────
+# The giveaway-mail triage behind `uv run giveaways` and the triage-giveaways skill.
+# client_id is the Azure app registration's Application (client) ID — public, not a
+# secret; docs/manual-steps/microsoft.md says how to register one.
+
+[giveaways]
+client_id = "00000000-0000-0000-0000-000000000000"
+mailbox = "you@outlook.com"
+# Parent of Bestätigen, Teilgenommen, Gewonnen and Nicht gewonnen; "A/B" nests.
+root = "Giveaways"
+body_max_chars = 6000
+# Days after a giveaway's end date before no win counts as not won.
+grace_days = 14

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ SKILL_LIMIT = 500
 RULE_LIMIT = 200
 ON_DEMAND_LIMIT = 1000
 PROSE_WIDTH = 90
+GIT = "git"
 RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
 SETTINGS = Path(".claude/settings.json")
@@ -119,9 +121,29 @@ def rule_files(root: Path) -> list[Path]:
     return sorted(rules.rglob("*.md")) if rules.is_dir() else []
 
 
+def ignored(root: Path, paths: list[Path]) -> set[Path]:
+    if not paths:
+        return set()
+    try:
+        result = subprocess.run(
+            [GIT, "check-ignore", "--", *(str(path) for path in paths)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return set()
+    if result.returncode not in {0, 1}:
+        return set()
+    return {Path(line) for line in result.stdout.splitlines()}
+
+
 def skill_files(root: Path) -> list[Path]:
     skills = root / SKILLS
-    return sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+    found = sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+    hidden = ignored(root, found)
+    return [skill for skill in found if skill not in hidden]
 
 
 def always_on_files(root: Path) -> list[Path]:

@@ -81,7 +81,8 @@ def test_a_message_decided_twice_fails_the_plan(tmp_path: Path) -> None:
 def test_each_category_has_its_folder() -> None:
     assert target(Category.MARKETING, "Giveaways") == "deleteditems"
     assert target(Category.SCAM, "Giveaways") == "junkemail"
-    assert target(Category.CONFIRM_ENTRY, "Giveaways") == "Giveaways/Bestätigen"
+    assert target(Category.CONFIRM_ENTRY, "Giveaways") == "junkemail"
+    assert target(Category.ENTERED, "Giveaways") == "Giveaways/Teilgenommen"
     assert target(Category.WON, "Home/Giveaways") == "Home/Giveaways/Gewonnen"
     assert target(Category.OTHER, "Giveaways") is None
 
@@ -96,6 +97,16 @@ def test_a_status_only_moves_forward_and_a_win_outranks_a_loss(tmp_path: Path) -
     entry = Tracker(tmp_path).ledger.entries["shop-tv"]
     assert entry.status is Status.WON
     assert entry.messages == ("1", "2", "3", "4")
+
+
+def test_a_confirmation_mail_counts_as_entered(tmp_path: Path) -> None:
+    tracker = Tracker(tmp_path)
+    tracker.record(decision("1", Category.CONFIRM_ENTRY, ref("click", date(2026, 12, 24))), AT)
+
+    result = report(Tracker(tmp_path).ledger, date(2026, 11, 19), grace_days=14)
+
+    assert [entry.key for entry in result.running] == ["click"]
+    assert result.running[0].first is Status.ENTERED
 
 
 def test_every_recorded_message_is_seen_even_when_it_stays(tmp_path: Path) -> None:
@@ -118,7 +129,6 @@ def test_an_entry_past_its_end_and_grace_counts_as_not_won(tmp_path: Path) -> No
     tracker = Tracker(tmp_path)
     tracker.record(decision("1", Category.ENTERED, ref("old", date(2026, 10, 1))), AT)
     tracker.record(decision("2", Category.ENTERED, ref("recent", date(2026, 11, 10))), AT)
-    tracker.record(decision("3", Category.CONFIRM_ENTRY, ref("click", date(2026, 12, 24))), AT)
     tracker.record(decision("4", Category.WON, ref("tv")), AT)
     tracker.record(decision("5", Category.LOST, ref("car")), AT)
 
@@ -126,7 +136,6 @@ def test_an_entry_past_its_end_and_grace_counts_as_not_won(tmp_path: Path) -> No
 
     assert [entry.key for entry in result.lapsed] == ["old"]
     assert [entry.key for entry in result.running] == ["recent"]
-    assert [entry.key for entry in result.to_confirm] == ["click"]
     assert [entry.key for entry in result.won] == ["tv"]
     assert [entry.key for entry in result.lost] == ["car"]
     assert lines(result)[0] == "Won (1)"

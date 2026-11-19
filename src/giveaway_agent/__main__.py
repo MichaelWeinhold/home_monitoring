@@ -23,13 +23,13 @@ SIGN_IN: Final = "token.json"
 DASHBOARD: Final = "dashboard.html"
 TIMEOUT: Final = 30.0
 SUBFOLDERS: Final = {
-    Category.CONFIRM_ENTRY: "Bestätigen",
     Category.ENTERED: "Teilgenommen",
     Category.WON: "Gewonnen",
     Category.LOST: "Nicht gewonnen",
 }
 FIXED: Final = {
     Category.MARKETING: "deleteditems",
+    Category.CONFIRM_ENTRY: "junkemail",
     Category.SCAM: "junkemail",
 }
 

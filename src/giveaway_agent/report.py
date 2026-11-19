@@ -9,7 +9,6 @@ class Report:
     won: tuple[Entry, ...]
     lost: tuple[Entry, ...]
     lapsed: tuple[Entry, ...]
-    to_confirm: tuple[Entry, ...]
     running: tuple[Entry, ...]
 
 
@@ -27,11 +26,6 @@ def report(ledger: Ledger, today: date, grace_days: int) -> Report:
         won=tuple(entry for entry in entries if entry.status is Status.WON),
         lost=tuple(entry for entry in entries if entry.status is Status.LOST),
         lapsed=tuple(entry for entry in open_ if ended(entry, today, grace)),
-        to_confirm=tuple(
-            entry
-            for entry in open_
-            if entry.status is Status.PENDING_CONFIRMATION and not ended(entry, today, grace)
-        ),
         running=tuple(
             entry
             for entry in open_
@@ -56,7 +50,6 @@ def lines(result: Report) -> list[str]:
         ("Won", result.won),
         ("Not won — told so", result.lost),
         ("Not won — ended without a result", result.lapsed),
-        ("Waiting for your confirmation click", result.to_confirm),
         ("Entered, still running", result.running),
     )
     out: list[str] = []

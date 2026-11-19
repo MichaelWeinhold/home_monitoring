@@ -49,15 +49,14 @@ def test_a_value_from_a_mail_is_escaped() -> None:
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
 
 
-def test_confirmations_come_nearest_deadline_first_and_a_missed_one_says_so() -> None:
+def test_a_win_comes_first_with_its_claim_date() -> None:
     html = page(
-        entry("later", Status.PENDING_CONFIRMATION, sponsor="Später", deadline=date(2026, 12, 1)),
-        entry("sooner", Status.PENDING_CONFIRMATION, sponsor="Bald", deadline=date(2026, 11, 20)),
-        entry("missed", Status.PENDING_CONFIRMATION, sponsor="Vorbei", deadline=date(2026, 11, 2)),
+        entry("running", Status.ENTERED, sponsor="Offen"),
+        entry("tv", Status.WON, sponsor="Gewinner", deadline=date(2026, 12, 1)),
     )
 
-    assert html.index("Vorbei") < html.index("Bald") < html.index("Später")
-    assert "Frist verpasst</span><span>Vorbei — Fernseher, war bis 02.11.2026" in html
+    assert "Gewinn</span><span>Gewinner — Fernseher, einfordern bis 01.12.2026" in html
+    assert "Bestätigen" not in html
 
 
 def test_a_finished_giveaway_asks_for_its_newsletter_to_be_cancelled() -> None:

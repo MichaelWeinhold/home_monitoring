@@ -8,13 +8,13 @@ from giveaway_agent.tracker import Entry
 STYLE: Final = """
 :root {
   --bg: #f6f7f4; --panel: #ffffff; --fg: #1d2420; --muted: #5f6b64; --line: #dde2dc;
-  --ok: #1f7a4d; --warn: #9a5b00; --bad: #b3261e;
+  --ok: #1f7a4d;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #141816; --panel: #1c211e; --fg: #e6ebe7; --muted: #9aa69f; --line: #2d3530;
-    --ok: #5cc28d; --warn: #e0a34a; --bad: #f08a80;
+    --ok: #5cc28d;
     color-scheme: dark;
   }
 }
@@ -38,8 +38,6 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .tile span { color: var(--muted); font-size: 0.85rem; }
 .tile b { font-size: 2rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .ok b, .ok .tag { color: var(--ok); }
-.warn b, .warn .tag { color: var(--warn); }
-.bad .tag { color: var(--bad); }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 li:last-child { border-bottom: 0; }
@@ -69,20 +67,11 @@ def item(tag: str, tone: str, text: str) -> str:
     return f'<li class="{tone}"><span class="tag">{tag}</span><span>{text}</span></li>'
 
 
-def todo(result: Report, today: date) -> list[str]:
+def todo(result: Report) -> list[str]:
     out: list[str] = []
     for entry in result.won:
         when = f", einfordern bis {day(entry.deadline)}" if entry.deadline else ""
         out.append(item("Gewinn", "ok", named(entry) + when))
-    waiting = sorted(result.to_confirm, key=lambda entry: (entry.deadline or date.max, entry.key))
-    for entry in waiting:
-        if entry.deadline is not None and entry.deadline < today:
-            late = f"{named(entry)}, war bis {day(entry.deadline)}"
-            out.append(item("Frist verpasst", "bad", late))
-        elif entry.deadline is not None:
-            out.append(item("Bestätigen", "warn", f"{named(entry)}, bis {day(entry.deadline)}"))
-        else:
-            out.append(item("Bestätigen", "warn", f"{named(entry)}, keine Frist genannt"))
     for entry in (*result.won, *result.lost, *result.lapsed):
         out.append(item("Abmelden", "", f"Newsletter von {escape(entry.sponsor)}, Giveaway vorbei"))
     return out
@@ -105,12 +94,11 @@ def table(title: str, entries: tuple[Entry, ...]) -> str:
 
 
 def render(result: Report, today: date) -> str:
-    tasks = todo(result, today)
+    tasks = todo(result)
     listed = f"<ul>{''.join(tasks)}</ul>" if tasks else '<p class="empty">Nichts offen.</p>'
     tiles = "".join(
         (
             tile("Gewonnen", len(result.won), "ok"),
-            tile("Bestätigen", len(result.to_confirm), "warn"),
             tile("Läuft", len(result.running), ""),
             tile("Nicht gewonnen", len(result.lost) + len(result.lapsed), ""),
         )
@@ -118,7 +106,6 @@ def render(result: Report, today: date) -> str:
     sections = "".join(
         (
             table("Gewonnen", result.won),
-            table("Wartet auf Bestätigung", result.to_confirm),
             table("Läuft", result.running),
             table("Nicht gewonnen", result.lost),
             table("Beendet ohne Ergebnis", result.lapsed),

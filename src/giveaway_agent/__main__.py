@@ -189,6 +189,8 @@ def main() -> int:
                 auth.logout()
                 return 0
             print(f"mailbox     {checked(graph, table)}")
+            if arguments.command == "whoami":
+                return 0
             if arguments.command == "folders":
                 return folders(graph, table, arguments.setup)
             if arguments.command == "fetch":

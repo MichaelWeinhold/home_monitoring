@@ -46,6 +46,7 @@ class Entry(Model):
     sponsor: str
     prize: str
     status: Status
+    first: Status
     ends_on: date | None = None
     deadline: date | None = None
     first_seen: datetime
@@ -67,6 +68,7 @@ def merged(
             sponsor=ref.sponsor,
             prize=ref.prize,
             status=status,
+            first=status,
             ends_on=ref.ends_on,
             deadline=ref.deadline,
             first_seen=at,

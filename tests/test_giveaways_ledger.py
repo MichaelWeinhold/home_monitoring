@@ -130,3 +130,15 @@ def test_an_entry_past_its_end_and_grace_counts_as_not_won(tmp_path: Path) -> No
     assert [entry.key for entry in result.won] == ["tv"]
     assert [entry.key for entry in result.lost] == ["car"]
     assert lines(result)[0] == "Won (1)"
+
+
+def test_a_win_without_an_entry_on_record_is_flagged(tmp_path: Path) -> None:
+    tracker = Tracker(tmp_path)
+    tracker.record(decision("1", Category.WON, ref("surprise")), AT)
+    tracker.record(decision("2", Category.ENTERED, ref("known")), AT)
+    tracker.record(decision("3", Category.WON, ref("known")), AT)
+
+    shown = lines(report(tracker.ledger, date(2026, 11, 19), grace_days=14))
+
+    flagged = [row for row in shown if "check it is genuine" in row]
+    assert flagged == ["  surprise: Shop — Fernseher, no entry on record — check it is genuine"]

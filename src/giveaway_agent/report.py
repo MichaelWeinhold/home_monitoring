@@ -46,6 +46,8 @@ def line(entry: Entry) -> str:
         parts.append(f"ends {entry.ends_on.isoformat()}")
     if entry.deadline is not None:
         parts.append(f"act by {entry.deadline.isoformat()}")
+    if entry.status is Status.WON and entry.first is Status.WON:
+        parts.append("no entry on record — check it is genuine")
     return "  " + ", ".join(parts)
 
 

@@ -67,6 +67,10 @@ def target(category: Category, root: str) -> str | None:
     return None
 
 
+def shown(message: str) -> None:
+    print(message, flush=True)
+
+
 def checked(graph: Graph, table: GiveawaysTable) -> str:
     address = graph.me().address
     if address != table.mailbox.lower():
@@ -178,7 +182,7 @@ def main() -> int:
         graph = Graph(client, auth.access_token)
         try:
             if arguments.command == "login":
-                auth.login(print)
+                auth.login(shown)
                 print(f"signed in   {graph.me().address}")
                 return 0
             if arguments.command == "logout":

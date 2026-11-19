@@ -9,6 +9,7 @@ from typing import Final
 import httpx
 
 from giveaway_agent.auth import Authenticator, AuthError, TokenStore, private
+from giveaway_agent.dashboard import render
 from giveaway_agent.graph import Graph, GraphError, Message
 from giveaway_agent.plan import Category, PlanError, plan
 from giveaway_agent.report import lines, report
@@ -19,6 +20,7 @@ from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import ProfileError, resolve
 
 SIGN_IN: Final = "token.json"
+DASHBOARD: Final = "dashboard.html"
 TIMEOUT: Final = 30.0
 SUBFOLDERS: Final = {
     Category.CONFIRM_ENTRY: "Bestätigen",
@@ -56,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("plan", type=Path)
     apply.add_argument("--dry-run", action="store_true")
     commands.add_parser("report")
+    commands.add_parser("dashboard")
     return parser
 
 
@@ -92,6 +95,11 @@ def record(message: Message, body_max_chars: int) -> dict[str, object]:
         "list_unsubscribe": message.unsubscribe,
         "body": " ".join(body.split())[:body_max_chars],
     }
+
+
+def published(tracker: Tracker, page: Path, grace_days: int) -> None:
+    private(page, render(report(tracker.ledger, date.today(), grace_days), date.today()))
+    print(f"dashboard   {page}")
 
 
 def folders(graph: Graph, table: GiveawaysTable, setup: bool) -> int:
@@ -177,6 +185,10 @@ def main() -> int:
     if arguments.command == "report":
         print("\n".join(lines(report(tracker.ledger, date.today(), table.grace_days))))
         return 0
+    page = state(profile) / DASHBOARD
+    if arguments.command == "dashboard":
+        published(tracker, page, table.grace_days)
+        return 0
     with httpx.Client(timeout=TIMEOUT) as client:
         auth = Authenticator(client, table.client_id, TokenStore(state(profile) / SIGN_IN))
         graph = Graph(client, auth.access_token)
@@ -195,7 +207,10 @@ def main() -> int:
                 return folders(graph, table, arguments.setup)
             if arguments.command == "fetch":
                 return fetch(graph, table, tracker, arguments)
-            return apply(graph, table, tracker, arguments)
+            outcome = apply(graph, table, tracker, arguments)
+            if not arguments.dry_run:
+                published(tracker, page, table.grace_days)
+            return outcome
         except (AuthError, GraphError, PlanError, WrongMailboxError) as error:
             print(error, file=sys.stderr)
             return 1

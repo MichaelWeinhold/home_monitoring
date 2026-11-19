@@ -17,20 +17,18 @@ class TrackerError(ValueError):
 
 
 class Status(StrEnum):
-    PENDING_CONFIRMATION = "pending_confirmation"
     ENTERED = "entered"
     LOST = "lost"
     WON = "won"
 
 
 RANK: Final = {
-    Status.PENDING_CONFIRMATION: 0,
-    Status.ENTERED: 1,
-    Status.LOST: 2,
-    Status.WON: 3,
+    Status.ENTERED: 0,
+    Status.LOST: 1,
+    Status.WON: 2,
 }
 STATUS_OF: Final = {
-    Category.CONFIRM_ENTRY: Status.PENDING_CONFIRMATION,
+    Category.CONFIRM_ENTRY: Status.ENTERED,
     Category.ENTERED: Status.ENTERED,
     Category.LOST: Status.LOST,
     Category.WON: Status.WON,

@@ -26,12 +26,14 @@ SUBFOLDERS: Final = {
     Category.ENTERED: "Teilgenommen",
     Category.WON: "Gewonnen",
     Category.LOST: "Nicht gewonnen",
+    Category.OTHER: "Sonstiges",
 }
 FIXED: Final = {
     Category.MARKETING: "deleteditems",
-    Category.CONFIRM_ENTRY: "junkemail",
-    Category.SCAM: "junkemail",
+    Category.CONFIRM_ENTRY: "deleteditems",
+    Category.SCAM: "deleteditems",
 }
+EMPTIED: Final = frozenset({"inbox", "junkemail"})
 
 log = get_logger(__name__)
 
@@ -62,12 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def target(category: Category, root: str) -> str | None:
+def target(category: Category, root: str) -> str:
     if category in FIXED:
         return FIXED[category]
-    if category in SUBFOLDERS:
-        return f"{root}/{SUBFOLDERS[category]}"
-    return None
+    return f"{root}/{SUBFOLDERS[category]}"
 
 
 def shown(message: str) -> None:
@@ -121,7 +121,7 @@ def fetch(
     picked: list[dict[str, object]] = []
     skipped = 0
     for message in graph.messages(source):
-        if tracker.seen(message.id):
+        if source not in EMPTIED and tracker.seen(message.id):
             skipped += 1
             continue
         picked.append(record(message, table.body_max_chars))
@@ -141,17 +141,15 @@ def apply(
     failed = 0
     for decision in decided.decisions:
         destination = target(decision.category, table.root)
-        where = destination or "stays"
         if arguments.dry_run:
-            print(f"{decision.category.value:<14} {where:<28} {decision.subject[:60]}")
+            print(f"{decision.category.value:<14} {destination:<28} {decision.subject[:60]}")
             counts[decision.category.value] += 1
             continue
         try:
-            if destination is not None:
-                folder = graph.folder(destination, create=True)
-                if folder is None:
-                    raise GraphError(404, f"no folder {destination!r}")
-                graph.move(decision.id, folder)
+            folder = graph.folder(destination, create=True)
+            if folder is None:
+                raise GraphError(404, f"no folder {destination!r}")
+            graph.move(decision.id, folder)
         except GraphError as error:
             log.warning("giveaways.move_failed", category=decision.category.value, error=str(error))
             print(f"failed      {decision.subject[:60]} — {error}", file=sys.stderr)

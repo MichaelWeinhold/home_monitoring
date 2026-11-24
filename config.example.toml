@@ -216,7 +216,7 @@ backend = "null"
 [giveaways]
 client_id = "00000000-0000-0000-0000-000000000000"
 mailbox = "you@outlook.com"
-# Parent of Teilgenommen, Gewonnen and Nicht gewonnen; "A/B" nests.
+# Parent of Teilgenommen, Gewonnen, Nicht gewonnen and Sonstiges; "A/B" nests.
 root = "Giveaways"
 body_max_chars = 6000
 # Days after a giveaway's end date before no win counts as not won.

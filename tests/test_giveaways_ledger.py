@@ -80,11 +80,16 @@ def test_a_message_decided_twice_fails_the_plan(tmp_path: Path) -> None:
 
 def test_each_category_has_its_folder() -> None:
     assert target(Category.MARKETING, "Giveaways") == "deleteditems"
-    assert target(Category.SCAM, "Giveaways") == "junkemail"
-    assert target(Category.CONFIRM_ENTRY, "Giveaways") == "junkemail"
+    assert target(Category.SCAM, "Giveaways") == "deleteditems"
+    assert target(Category.CONFIRM_ENTRY, "Giveaways") == "deleteditems"
     assert target(Category.ENTERED, "Giveaways") == "Giveaways/Teilgenommen"
     assert target(Category.WON, "Home/Giveaways") == "Home/Giveaways/Gewonnen"
-    assert target(Category.OTHER, "Giveaways") is None
+    assert target(Category.OTHER, "Giveaways") == "Giveaways/Sonstiges"
+
+
+@pytest.mark.parametrize("category", list(Category))
+def test_no_category_leaves_a_mail_in_the_inbox_or_junk(category: Category) -> None:
+    assert target(category, "Giveaways") not in {"inbox", "junkemail"}
 
 
 def test_a_status_only_moves_forward_and_a_win_outranks_a_loss(tmp_path: Path) -> None:

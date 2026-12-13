@@ -15,6 +15,7 @@ from home_platform.llm.port import (
     QuotaExhaustedError,
     SchemaViolationError,
     Terms,
+    Tokens,
 )
 from home_platform.llm.settings import LLMConfig, family
 from home_platform.validation import complaints
@@ -156,12 +157,18 @@ class GeminiProvider:
             reply = Reply.model_validate_json(response.content)
         except ValidationError as error:
             raise ProviderError(f"{label} answered out of shape: {complaints(error)}") from None
+        usage = reply.usage_metadata
+        tokens = Tokens(
+            model=reply.model_version,
+            input_tokens=usage.prompt_token_count,
+            output_tokens=usage.candidates_token_count + usage.thoughts_token_count,
+        )
         if not reply.candidates:
             blocked = reply.prompt_feedback.block_reason if reply.prompt_feedback else None
-            raise ProviderError(f"{label} answered no candidate ({blocked})")
+            raise ProviderError(f"{label} answered no candidate ({blocked})", tokens)
         candidate = reply.candidates[0]
         if candidate.finish_reason != "STOP":
-            raise ProviderError(f"{label} stopped on {candidate.finish_reason}")
+            raise ProviderError(f"{label} stopped on {candidate.finish_reason}", tokens)
         parts = candidate.content.parts if candidate.content else []
         text = "".join(part.text for part in parts if part.text is not None and not part.thought)
         try:
@@ -169,14 +176,13 @@ class GeminiProvider:
         except json.JSONDecodeError:
             content = None
         if not isinstance(content, dict):
-            raise SchemaViolationError(f"{label} answered without a JSON object")
-        usage = reply.usage_metadata
+            raise SchemaViolationError(f"{label} answered without a JSON object", tokens)
         return LLMResult(
             provider=FAMILY,
-            model=reply.model_version,
+            model=tokens.model,
             content=content,
-            input_tokens=usage.prompt_token_count,
-            output_tokens=usage.candidates_token_count + usage.thoughts_token_count,
+            input_tokens=tokens.input_tokens,
+            output_tokens=tokens.output_tokens,
         )
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> Decimal:

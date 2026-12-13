@@ -144,6 +144,37 @@ async def test_a_failed_call_is_a_provider_error(handler: Handler, why: str) -> 
         await provider(handler).complete([LLMMessage(role="user", content="hi")], {})
 
 
+async def test_an_answer_without_a_json_object_is_recorded_and_counted_before_it_raises(
+    ledger: UsageLedger,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=completion("not json"))
+
+    llm = router(answer, ledger)
+
+    for _ in range(3):
+        with pytest.raises(SchemaViolationError, match="without a JSON object"):
+            await llm.complete("triage", "Classify.", MAIL, Verdict)
+    with pytest.raises(DegradedModeError):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert len(seen) == 3
+    assert ledger.spent(EVENING.date(), "pi") == Spent(requests=3, eur=Decimal(0))
+
+
+async def test_an_answer_cut_short_is_recorded_and_falls_through(ledger: UsageLedger) -> None:
+    reply = completion('{"impor', "length")
+    llm = router(lambda _: httpx.Response(200, json=reply), ledger)
+
+    with pytest.raises(DegradedModeError):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert ledger.spent(EVENING.date(), "pi") == Spent(requests=1, eur=Decimal(0))
+
+
 async def test_a_failed_call_falls_through_and_counts_against_the_breaker(
     ledger: UsageLedger,
 ) -> None:

@@ -18,6 +18,7 @@ from home_platform.llm.port import (
     ProviderError,
     QuotaExhaustedError,
     SchemaViolationError,
+    Tokens,
     permits,
 )
 from home_platform.llm.settings import LLMConfig
@@ -119,18 +120,22 @@ class LLMRouter:
                 log.warning("provider quota exhausted", task=task, entry=entry, reason=str(error))
                 continue
             except ProviderError as error:
+                self._record(day, task, provider, error.tokens)
                 breaker.failed(now)
                 log.warning("provider failed", task=task, entry=entry, reason=str(error))
                 continue
-            self._ledger.record(
+            except SchemaViolationError as error:
+                self._record(day, task, provider, error.tokens)
+                breaker.failed(now)
+                raise
+            self._record(
                 day,
-                Usage(
-                    provider=provider.name,
+                task,
+                provider,
+                Tokens(
                     model=result.model,
-                    task=task,
                     input_tokens=result.input_tokens,
                     output_tokens=result.output_tokens,
-                    cost=provider.estimate_cost(result.input_tokens, result.output_tokens),
                 ),
             )
             try:
@@ -143,6 +148,21 @@ class LLMRouter:
             breaker.succeeded()
             return Completion(value=value, provider=result.provider, model=result.model)
         raise DegradedModeError(f"every provider for {task!r} is unavailable")
+
+    def _record(self, day: date, task: str, provider: LLMProvider, tokens: Tokens | None) -> None:
+        if tokens is None:
+            return
+        self._ledger.record(
+            day,
+            Usage(
+                provider=provider.name,
+                model=tokens.model,
+                task=task,
+                input_tokens=tokens.input_tokens,
+                output_tokens=tokens.output_tokens,
+                cost=provider.estimate_cost(tokens.input_tokens, tokens.output_tokens),
+            ),
+        )
 
     def _exhausted(self, day: date, provider: str) -> bool:
         budget = self._config.budget.get(provider)

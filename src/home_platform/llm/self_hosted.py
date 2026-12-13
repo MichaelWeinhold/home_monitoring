@@ -11,6 +11,7 @@ from home_platform.llm.port import (
     ProviderError,
     SchemaViolationError,
     Terms,
+    Tokens,
 )
 from home_platform.llm.settings import LLMConfig, LLMEndpoint, family
 from home_platform.validation import complaints
@@ -86,22 +87,27 @@ class SelfHostedProvider:
             reply = Reply.model_validate_json(response.content)
         except ValidationError as error:
             raise ProviderError(f"{label} answered out of shape: {complaints(error)}") from None
+        tokens = Tokens(
+            model=reply.model,
+            input_tokens=reply.usage.prompt_tokens,
+            output_tokens=reply.usage.completion_tokens,
+        )
         choice = reply.choices[0]
         if choice.finish_reason != "stop":
-            raise ProviderError(f"{label} stopped on {choice.finish_reason}")
+            raise ProviderError(f"{label} stopped on {choice.finish_reason}", tokens)
         text = choice.message.content
         try:
             content: object = json.loads(text) if text is not None else None
         except json.JSONDecodeError:
             content = None
         if not isinstance(content, dict):
-            raise SchemaViolationError(f"{label} answered without a JSON object")
+            raise SchemaViolationError(f"{label} answered without a JSON object", tokens)
         return LLMResult(
             provider=self._endpoint,
-            model=reply.model,
+            model=tokens.model,
             content=content,
-            input_tokens=reply.usage.prompt_tokens,
-            output_tokens=reply.usage.completion_tokens,
+            input_tokens=tokens.input_tokens,
+            output_tokens=tokens.output_tokens,
         )
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> Decimal:

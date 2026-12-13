@@ -22,6 +22,7 @@ from home_platform.llm import (
     QuotaExhaustedError,
     SchemaViolationError,
     Terms,
+    Tokens,
     Untrusted,
     UsageLedger,
 )
@@ -54,7 +55,9 @@ class Clock:
 class FakeProvider:
     name: str
     terms: Terms = "paid"
-    replies: list[Mapping[str, object] | ProviderError] = field(default_factory=list)
+    replies: list[Mapping[str, object] | ProviderError | SchemaViolationError] = field(
+        default_factory=list
+    )
     cost: Decimal = Decimal("0.10")
     seen: list[Sequence[LLMMessage]] = field(default_factory=list)
 
@@ -65,7 +68,7 @@ class FakeProvider:
     ) -> LLMResult:
         self.seen.append(messages)
         reply = self.replies.pop(0) if self.replies else {"important": True}
-        if isinstance(reply, ProviderError):
+        if isinstance(reply, ProviderError | SchemaViolationError):
             raise reply
         return LLMResult(
             provider=self.name,
@@ -232,6 +235,39 @@ async def test_a_spent_quota_skips_the_entry_without_counting_on_the_breaker(
 
     assert (spent.provider, skipped.provider, reset.provider) == ("second", "second", "first")
     assert len(first.seen) == 4
+
+
+async def test_an_answer_without_a_json_object_is_recorded_and_counted_before_it_raises(
+    router: Router, ledger: UsageLedger
+) -> None:
+    paid = Tokens(model="first-model", input_tokens=100, output_tokens=10)
+    down = ProviderError("down")
+    first = FakeProvider(
+        "first", replies=[SchemaViolationError("no JSON object", paid), down, down]
+    )
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")))
+
+    with pytest.raises(SchemaViolationError, match="no JSON object"):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+    spent = ledger.spent(EVENING.date(), "first")
+    for _ in range(3):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert spent == Spent(requests=1, eur=Decimal("0.10"))
+    assert len(first.seen) == 3
+
+
+async def test_a_refused_answer_that_was_paid_for_is_recorded_and_falls_through(
+    router: Router, ledger: UsageLedger
+) -> None:
+    paid = Tokens(model="first-model", input_tokens=100, output_tokens=10)
+    first = FakeProvider("first", replies=[ProviderError("stopped on max_tokens", paid)])
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")))
+
+    completion = await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert completion.provider == "second"
+    assert ledger.spent(EVENING.date(), "first") == Spent(requests=1, eur=Decimal("0.10"))
 
 
 async def test_an_exhausted_route_degrades(router: Router) -> None:

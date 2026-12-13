@@ -173,7 +173,11 @@ def hang(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout("slow", request=request)
 
 
-BLOCKED = {"promptFeedback": {"blockReason": "SAFETY"}, "usageMetadata": {}, "modelVersion": "m"}
+BLOCKED = {
+    "promptFeedback": {"blockReason": "SAFETY"},
+    "usageMetadata": {"promptTokenCount": 900},
+    "modelVersion": "gemini-3.8-flash",
+}
 
 
 @pytest.mark.parametrize(
@@ -191,6 +195,50 @@ BLOCKED = {"promptFeedback": {"blockReason": "SAFETY"}, "usageMetadata": {}, "mo
 async def test_a_failed_call_is_a_provider_error(handler: Handler, why: str) -> None:
     with pytest.raises(ProviderError, match=why):
         await provider(handler).complete(HI, {})
+
+
+async def test_an_answer_without_a_json_object_is_recorded_and_counted_before_it_raises(
+    ledger: UsageLedger,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=generated("not json"))
+
+    llm = router(answer, ledger)
+
+    for _ in range(3):
+        with pytest.raises(SchemaViolationError, match="without a JSON object"):
+            await llm.complete("triage", "Classify.", MAIL, Verdict)
+    with pytest.raises(DegradedModeError):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert len(seen) == 3
+    cost = 3 * (900 * Decimal("1.50") + 100 * Decimal("7.50")) / 1_000_000
+    assert ledger.spent(EVENING.date(), "gemini") == Spent(requests=3, eur=cost)
+
+
+@pytest.mark.parametrize(
+    ("reply", "cost"),
+    [
+        pytest.param(
+            generated('{"im', "MAX_TOKENS"),
+            (900 * Decimal("1.50") + 100 * Decimal("7.50")) / 1_000_000,
+            id="cut short",
+        ),
+        pytest.param(BLOCKED, 900 * Decimal("1.50") / 1_000_000, id="blocked"),
+    ],
+)
+async def test_a_refused_answer_is_recorded_and_falls_through(
+    ledger: UsageLedger, reply: dict[str, object], cost: Decimal
+) -> None:
+    llm = router(lambda _: httpx.Response(200, json=reply), ledger)
+
+    with pytest.raises(DegradedModeError):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert ledger.spent(EVENING.date(), "gemini") == Spent(requests=1, eur=cost)
 
 
 async def test_a_per_minute_rate_limit_falls_through_and_counts_against_the_breaker(

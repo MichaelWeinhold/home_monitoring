@@ -103,5 +103,5 @@ def anthropic_providers(
     }
     if not entries or api_key is None:
         return {}
-    shared = client or AsyncAnthropic(api_key=api_key, timeout=TIMEOUT_SECONDS)
+    shared = client or AsyncAnthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0)
     return {entry: AnthropicProvider(entry.partition(":")[2], shared) for entry in sorted(entries)}

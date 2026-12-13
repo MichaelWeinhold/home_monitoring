@@ -9,12 +9,22 @@ type Terms = Literal["unpaid", "paid", "self_hosted"]
 type Payload = Literal["personal", "nonpersonal"]
 
 
+class Tokens(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
 class LLMError(RuntimeError):
     pass
 
 
 class ProviderError(LLMError):
-    pass
+    def __init__(self, message: str, tokens: Tokens | None = None) -> None:
+        super().__init__(message)
+        self.tokens = tokens
 
 
 class QuotaExhaustedError(ProviderError):
@@ -32,7 +42,9 @@ class PayloadRefusedError(LLMError):
 
 
 class SchemaViolationError(LLMError):
-    pass
+    def __init__(self, message: str, tokens: Tokens | None = None) -> None:
+        super().__init__(message)
+        self.tokens = tokens
 
 
 class LLMMessage(BaseModel):

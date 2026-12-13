@@ -168,12 +168,18 @@ ADR 0020 D1 decided.
 LLMRouter.complete(task="draft", instructions, material, schema)
   → read config [[llm.route]] where task == "draft"
   → for each provider in order:
-      skip if daily budget spent (counters in SQLite)
+      skip if the entry has no configured provider
+      raise PayloadRefused if the route's payload is not allowed on the entry's terms
       skip if circuit breaker open (3 consecutive failures → 15 min)
       skip if the entry's provider quota is spent (until the provider's reset)
-      try; on success record tokens + cost, return
-      on a spent provider quota mark the entry, continue
-      on error record failure, continue
+      skip if daily budget spent (counters in SQLite)
+      try:
+        on a spent provider quota mark the entry, continue
+        on an answer refused or cut short record tokens + cost, count a failure, continue
+        on any other provider error count a failure, continue
+        on an answer that is no JSON object or breaks the schema
+          record tokens + cost, count a failure, raise SchemaViolation
+        on success record tokens + cost, return
   → all exhausted → raise DegradedMode, pipeline continues without this stage
 ```
 

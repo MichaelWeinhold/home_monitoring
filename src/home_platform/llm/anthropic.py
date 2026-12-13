@@ -12,6 +12,7 @@ from home_platform.llm.port import (
     ProviderError,
     SchemaViolationError,
     Terms,
+    Tokens,
 )
 from home_platform.llm.settings import LLMConfig, family
 
@@ -71,21 +72,28 @@ class AnthropicProvider:
             )
         except APIError as error:
             raise ProviderError(f"{FAMILY} {self._model} {reason(error)}") from None
+        tokens = Tokens(
+            model=response.model,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+        )
         if response.stop_reason != "end_turn":
-            raise ProviderError(f"{FAMILY} {self._model} stopped on {response.stop_reason}")
+            raise ProviderError(f"{FAMILY} {self._model} stopped on {response.stop_reason}", tokens)
         text = next((block.text for block in response.content if block.type == "text"), None)
         try:
             content: object = json.loads(text) if text is not None else None
         except json.JSONDecodeError:
             content = None
         if not isinstance(content, dict):
-            raise SchemaViolationError(f"{FAMILY} {self._model} answered without a JSON object")
+            raise SchemaViolationError(
+                f"{FAMILY} {self._model} answered without a JSON object", tokens
+            )
         return LLMResult(
             provider=FAMILY,
-            model=response.model,
+            model=tokens.model,
             content=content,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            input_tokens=tokens.input_tokens,
+            output_tokens=tokens.output_tokens,
         )
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> Decimal:

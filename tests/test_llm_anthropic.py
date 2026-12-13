@@ -119,13 +119,33 @@ async def test_an_answer_that_is_not_an_object_fails_hard() -> None:
         await provider.complete([LLMMessage(role="user", content="hi")], {})
 
 
+async def test_an_answer_without_a_json_object_is_recorded_and_counted_before_it_raises(
+    ledger: UsageLedger,
+) -> None:
+    seen: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=message("not json"))
+
+    llm = router(answer, ledger)
+
+    for _ in range(3):
+        with pytest.raises(SchemaViolationError, match="without a JSON object"):
+            await llm.complete("triage", "Classify.", MAIL, Verdict)
+    with pytest.raises(DegradedModeError):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert len(seen) == 3
+    assert ledger.spent(EVENING.date(), "anthropic") == Spent(requests=3, eur=Decimal("0.0033"))
+
+
 @pytest.mark.parametrize(
     "response",
     [
         failure(429, "rate_limit_error"),
         failure(500, "api_error"),
         failure(529, "overloaded_error"),
-        httpx2.Response(200, json=message('{"important": tr', "max_tokens")),
     ],
 )
 async def test_a_failed_call_falls_through_rather_than_answering(
@@ -135,6 +155,15 @@ async def test_a_failed_call_falls_through_rather_than_answering(
         await router(lambda _: response, ledger).complete("triage", "Classify.", MAIL, Verdict)
 
     assert ledger.spent(EVENING.date(), "anthropic") == Spent(requests=0, eur=Decimal(0))
+
+
+async def test_an_answer_cut_short_is_recorded_and_falls_through(ledger: UsageLedger) -> None:
+    response = httpx2.Response(200, json=message('{"important": tr', "max_tokens"))
+
+    with pytest.raises(DegradedModeError):
+        await router(lambda _: response, ledger).complete("triage", "Classify.", MAIL, Verdict)
+
+    assert ledger.spent(EVENING.date(), "anthropic") == Spent(requests=1, eur=Decimal("0.0011"))
 
 
 async def test_a_timeout_is_a_provider_error() -> None:

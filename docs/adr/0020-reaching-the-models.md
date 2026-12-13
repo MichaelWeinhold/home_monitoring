@@ -281,7 +281,9 @@ with a different host — which is precisely the indistinguishability #343 asked
 for free. `OLLAMA_HOST` in `.env.example` becomes a runtime-neutral key.
 
 A remote one is an **outbound** HTTPS call over the tailnet, so rule 4 holds and ADR 0012's
-firewall needs no hole.
+firewall needs no hole. Since `self_hosted` terms let a route carry `personal` payload, the
+base URL is checked when the config loads: `https`, or plain `http` only to a loopback address
+or to the tailnet (`100.64.0.0/10`, `*.ts.net`). A LAN address over plain `http` is refused.
 
 ### D6 — No model runs on this Pi until one has been measured on it
 

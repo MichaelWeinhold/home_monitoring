@@ -161,7 +161,10 @@ providers = ["anthropic:claude-haiku-4-5"]
 # A self-hosted model: any server speaking /v1/chat/completions with a JSON
 # schema. The name is yours and becomes the route prefix ("pi:qwen3:1.7b"),
 # the budget key and the breaker key; it may not be "anthropic" or "gemini".
-# A remote host is an outbound call over the tailnet. ADR 0020, D5 and D6.
+# A remote host is an outbound call over the tailnet. The base_url is https,
+# or plain http to loopback or the tailnet (100.64.0.0/10, *.ts.net); any
+# other plain-http host, a LAN address included, fails at load.
+# ADR 0020, D5 and D6.
 # [llm.endpoint.pi]
 # base_url = "http://localhost:8080/v1"
 # timeout_seconds = 120

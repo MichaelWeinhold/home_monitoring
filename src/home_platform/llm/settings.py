@@ -1,13 +1,15 @@
+import ipaddress
 import re
 from typing import Final, Self
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from home_platform.llm.port import Payload, Terms, permits
 
 HOSTED: Final = frozenset({"anthropic", "gemini"})
 DECLARED: Final = frozenset({"gemini"})
 ENDPOINT_NAME: Final = re.compile(r"[a-z0-9][a-z0-9_-]*")
+TAILNET: Final = ipaddress.ip_network("100.64.0.0/10")
 
 
 class Section(BaseModel):
@@ -16,6 +18,19 @@ class Section(BaseModel):
 
 def family(entry: str) -> str:
     return entry.partition(":")[0]
+
+
+def private(url: AnyHttpUrl) -> bool:
+    if url.scheme == "https":
+        return True
+    host = (url.host or "").strip("[]").lower()
+    if host == "localhost" or host.endswith(".ts.net"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address in TAILNET
 
 
 class LLMRoute(Section):
@@ -32,6 +47,13 @@ class LLMBudget(Section):
 class LLMEndpoint(Section):
     base_url: AnyHttpUrl
     timeout_seconds: float = Field(default=120.0, gt=0.0)
+
+    @field_validator("base_url")
+    @classmethod
+    def cleartext_stays_private(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+        if not private(url):
+            raise ValueError("a plain-http base_url is neither loopback nor on the tailnet")
+        return url
 
 
 class LLMConfig(Section):

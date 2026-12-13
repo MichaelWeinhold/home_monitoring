@@ -3,6 +3,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -11,6 +12,7 @@ import pytest
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel, ConfigDict
 
+import home_platform.llm.anthropic
 from home_platform.llm import (
     DegradedModeError,
     LLMConfig,
@@ -155,6 +157,29 @@ def test_the_rates_are_the_published_ones() -> None:
 def test_a_model_without_a_rate_is_refused() -> None:
     with pytest.raises(ValueError, match="no published rate"):
         AnthropicProvider("claude-unknown", client(lambda _: httpx2.Response(500)))
+
+
+async def test_the_built_client_leaves_retries_to_the_router(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[httpx2.Request] = []
+
+    def overloaded(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        response = failure(529, "overloaded_error")
+        response.headers["retry-after-ms"] = "1"
+        return response
+
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(overloaded))
+    monkeypatch.setattr(
+        home_platform.llm.anthropic, "AsyncAnthropic", partial(AsyncAnthropic, http_client=http)
+    )
+    provider = anthropic_providers(config(), "test-key")[HAIKU]
+
+    with pytest.raises(ProviderError, match="status 529"):
+        await provider.complete([LLMMessage(role="user", content="hi")], {})
+
+    assert len(seen) == 1
 
 
 def test_no_key_builds_no_provider() -> None:

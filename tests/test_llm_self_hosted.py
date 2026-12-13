@@ -62,7 +62,7 @@ def config(**endpoint: object) -> LLMConfig:
     return LLMConfig.model_validate(
         {
             "route": [{"task": "triage", "providers": [LOCAL]}],
-            "endpoint": {"pi": {"base_url": "http://pi.tailnet:8080/v1", **endpoint}},
+            "endpoint": {"pi": {"base_url": "http://pi.tail1234.ts.net:8080/v1", **endpoint}},
         }
     )
 
@@ -93,7 +93,7 @@ async def test_the_route_entry_reaches_the_endpoint_base_url(ledger: UsageLedger
     assert result.value == Verdict(important=True)
     assert result.provider == "pi"
     assert result.model == "qwen3:1.7b"
-    assert str(seen[0].url) == "http://pi.tailnet:8080/v1/chat/completions"
+    assert str(seen[0].url) == "http://pi.tail1234.ts.net:8080/v1/chat/completions"
     body = json.loads(seen[0].content)
     assert body["model"] == "qwen3:1.7b"
     assert "tools" not in body
@@ -206,7 +206,7 @@ def test_two_hosts_are_the_same_class() -> None:
             "route": [{"task": "triage", "providers": ["pi:qwen3:1.7b", "desk:qwen3:8b"]}],
             "endpoint": {
                 "pi": {"base_url": "http://localhost:8080/v1"},
-                "desk": {"base_url": "http://desk.tailnet:11434/v1"},
+                "desk": {"base_url": "http://desk.tail1234.ts.net:11434/v1"},
             },
         }
     )

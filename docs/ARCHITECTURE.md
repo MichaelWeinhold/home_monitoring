@@ -167,6 +167,7 @@ ADR 0020 D1 decided.
 ```
 LLMRouter.complete(task="draft", instructions, material, schema)
   → read config [[llm.route]] where task == "draft"
+  → raise PayloadRefused if the material is over MAX_MATERIAL_CHARS
   → for each provider in order:
       skip if the entry has no configured provider
       raise PayloadRefused if the route's payload is not allowed on the entry's terms
@@ -186,6 +187,24 @@ LLMRouter.complete(task="draft", instructions, material, schema)
 Budgets are per provider per local day, expressed as either euros or request
 count. Cost estimation uses current published rates — Haiku 4.5 at $1/$5 per
 million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
+
+A budget is checked before a call and never during one, so one call's size limits bound
+what it can cost. Every hosted request carries `MAX_OUTPUT_TOKENS` (16,000, thinking
+included) in `home_platform.llm.port`, as `max_tokens` to Anthropic and
+`maxOutputTokens` to Gemini. The untrusted material of one call is at most
+`MAX_MATERIAL_CHARS` (40,000 characters) in `home_platform.llm.fence`, each item and all
+of them together, and more is refused before dispatch, never truncated. That is about
+10k tokens of ordinary text, and at most 160k tokens, since no tokenizer spends more
+than one token per UTF-8 byte. The limit is an assumption until a stage measures what it
+sends: it allows about seven times the ~1.5k tokens a mail the volume estimate below
+implies. The worst case of one call, with the instructions on top:
+
+| Model | Input / output per Mtok | Worst case of one call |
+|---|---|---|
+| `claude-haiku-4-5` | $1 / $5 | $0.24 |
+| `claude-sonnet-5` | $2 / $10 | $0.48 |
+| `gemini-flash-latest` | $1.50 / $7.50 | $0.36 |
+| `gemini-pro-latest` | $2 / $12 | $0.51 |
 
 A self-hosted model is a named `[llm.endpoint.<name>]` with a `base_url` and a
 `timeout_seconds`, and a route entry `<name>:<model>`. `SelfHostedProvider` speaks

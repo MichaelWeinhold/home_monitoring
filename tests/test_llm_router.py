@@ -326,6 +326,21 @@ async def test_untrusted_material_reaches_the_provider_fenced(router: Router) ->
     assert MAIL[0].content in user.content
 
 
+async def test_material_past_the_limit_is_refused_before_any_provider_sees_it(
+    router: Router,
+) -> None:
+    first = FakeProvider("first")
+    second = FakeProvider("second")
+    llm = router(config(), ("first:a", first), ("second:b", second))
+    material = [Untrusted(label="mail", content="x" * 40_000), *MAIL]
+
+    with pytest.raises(PayloadRefusedError, match="limit is 40000"):
+        await llm.complete("triage", "Classify.", material, Verdict)
+
+    assert first.seen == []
+    assert second.seen == []
+
+
 async def test_a_personal_route_refuses_an_unpaid_provider_in_the_router(router: Router) -> None:
     unpaid = FakeProvider("first", terms="unpaid")
     second = FakeProvider("second")

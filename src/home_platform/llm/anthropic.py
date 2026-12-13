@@ -7,6 +7,7 @@ from anthropic import APIError, APIStatusError, APITimeoutError, AsyncAnthropic
 from anthropic.types import MessageParam
 
 from home_platform.llm.port import (
+    MAX_OUTPUT_TOKENS,
     LLMMessage,
     LLMResult,
     ProviderError,
@@ -17,7 +18,6 @@ from home_platform.llm.port import (
 from home_platform.llm.settings import LLMConfig, family
 
 FAMILY: Final = "anthropic"
-MAX_TOKENS: Final = 16000
 TIMEOUT_SECONDS: Final = 120.0
 MILLION: Final = Decimal(1_000_000)
 USD_PER_MTOK: Final[Mapping[str, tuple[Decimal, Decimal]]] = {
@@ -65,7 +65,7 @@ class AnthropicProvider:
         try:
             response = await self._client.messages.create(
                 model=self._model,
-                max_tokens=MAX_TOKENS,
+                max_tokens=MAX_OUTPUT_TOKENS,
                 system=system,
                 messages=turns,
                 output_config={"format": {"type": "json_schema", "schema": dict(schema)}},

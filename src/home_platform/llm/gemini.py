@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from home_platform.llm.port import (
+    MAX_OUTPUT_TOKENS,
     LLMMessage,
     LLMResult,
     ProviderError,
@@ -143,6 +144,7 @@ class GeminiProvider:
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseJsonSchema": dict(schema),
+                "maxOutputTokens": MAX_OUTPUT_TOKENS,
             },
         }
         try:

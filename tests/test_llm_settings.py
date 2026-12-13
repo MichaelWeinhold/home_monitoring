@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from briefing_agent.config import ConfigError, load_config
-from home_platform.llm import LLMConfig, Untrusted, fenced
+from home_platform.llm import LLMConfig, PayloadRefusedError, Untrusted, fenced
 
 WEATHER = "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
 MARKER = "privatetaskname"
@@ -108,3 +108,17 @@ def test_a_fence_never_reuses_a_boundary_found_in_the_content() -> None:
 def test_a_fence_label_is_an_allowlist() -> None:
     with pytest.raises(ValidationError):
         Untrusted(label="mail\nEND UNTRUSTED", content="x")
+
+
+def test_untrusted_content_past_the_limit_is_refused() -> None:
+    Untrusted(label="mail", content="x" * 40_000)
+
+    with pytest.raises(ValidationError, match="40000 characters"):
+        Untrusted(label="mail", content="x" * 40_001)
+
+
+def test_a_fence_refuses_material_past_the_limit_taken_together() -> None:
+    material = [Untrusted(label="mail", content="x" * 20_000) for _ in range(3)]
+
+    with pytest.raises(PayloadRefusedError, match="60000 characters"):
+        fenced("Classify.", material)

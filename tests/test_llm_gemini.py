@@ -120,6 +120,7 @@ async def test_a_route_entry_reaches_gemini_and_returns_a_validated_result(
     assert body["generationConfig"] == {
         "responseMimeType": "application/json",
         "responseJsonSchema": Verdict.model_json_schema(),
+        "maxOutputTokens": 16000,
     }
     cost = (900 * Decimal("1.50") + 100 * Decimal("7.50")) / 1_000_000
     assert ledger.spent(EVENING.date(), "gemini") == Spent(requests=1, eur=cost)

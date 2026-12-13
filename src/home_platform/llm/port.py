@@ -1,12 +1,14 @@
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
 type Terms = Literal["unpaid", "paid", "self_hosted"]
 type Payload = Literal["personal", "nonpersonal"]
+
+MAX_OUTPUT_TOKENS: Final = 16000
 
 
 class Tokens(BaseModel):

@@ -167,11 +167,13 @@ recipients computed from the thread, no send without a tap in Telegram.
 
 ## Validation at the security boundary
 
-**Make every schema on a trust boundary an explicit allowlist** — field names,
-types, enums, size limits — never a shape check. Validate LLM output against a
-strict schema with `additionalProperties: false` and **fail hard on an
-unexpected field**. **Check the Telegram chat ID before parsing an update.**
-**Extend a domain type and its boundary schema in the same commit.**
+**Make every schema we define on a trust boundary an explicit allowlist** — field
+names, types, enums, size limits, `extra="forbid"` — never a shape check. **Read an
+envelope we do not own with `extra="ignore"` stated**, and bound its content where it
+becomes ours. Validate LLM output against a strict schema with
+`additionalProperties: false` and **fail hard on an unexpected field**. **Check the
+Telegram chat ID before parsing an update.** **Extend a domain type and its boundary
+schema in the same commit.** → ADR 0034.
 
 **Never interpolate a `ValidationError` into a message anyone reads** — use
 `home_platform.validation.complaints`; the error carries the model's whole input,

@@ -317,7 +317,9 @@ optimisation that makes conformance likely. **None of them is the check.** The m
 every response against the schema itself, with `additionalProperties: false`, and fails hard on
 an unexpected field, at the one choke point every backend's output passes through. A
 `ValidationError` is never interpolated into a message anyone reads; it goes through
-`home_platform.validation.complaints`, because it carries the model's whole input.
+`home_platform.validation.complaints`, because it carries the model's whole input. The
+provider's response envelope around that answer is not ours and is read the other way: the
+fields the adapter needs, with unknown fields ignored (ADR 0034).
 
 Fencing untrusted content as data (`docs/SECURITY.md`, defence 2) is the module's job too,
 which is the second argument for one module: per-provider prompt assembly is how a fence gets

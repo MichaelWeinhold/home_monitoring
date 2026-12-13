@@ -18,7 +18,7 @@ from home_platform.validation import complaints
 
 
 class Envelope(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
 
 class Usage(Envelope):

@@ -35,7 +35,7 @@ USD_PER_MTOK: Final[Mapping[str, tuple[Decimal, Decimal]]] = {
 
 
 class Envelope(BaseModel):
-    model_config = ConfigDict(frozen=True, alias_generator=to_camel)
+    model_config = ConfigDict(frozen=True, extra="ignore", alias_generator=to_camel)
 
 
 class Part(Envelope):

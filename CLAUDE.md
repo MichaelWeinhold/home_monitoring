@@ -1,63 +1,105 @@
 @AGENTS.md
+@docs/agent-kit/CLAUDE.md
 
-# Claude Code
+# home_monitoring
 
-The rules are in `AGENTS.md`, imported here rather than symlinked. → ADR 0003, D1.
+What is true of this repository alone. The two files above are agent-kit's.
 
-## What Claude Code loads on its own
+## What this is
 
-What `AGENTS.md` names as file paths, this client loads for you:
+A self-hosted platform on a Raspberry Pi carrying **agents** (the daily briefing agent is
+the first) and **services** (the units on the Pi, ADR 0010; the UI, ADR 0005). → README.
 
-| Path | When it loads |
+- **Put platform code beside the agent, never inside it**, in Python, in this repository.
+  → README, *One repository, many services*.
+- **Run another repository's service on the Pi only at a commit pinned here**, under ADR
+  0031, D3. The Pi is derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.
+- **`RasperyPi` and `home-utils` are deprecated — do not read, import, call or re-clone
+  them.** → ADR 0004, D2.
+- **Define every MQTT topic and its pydantic payload together in
+  `src/home_platform/bus/contracts.py`**, and build a topic string nowhere else.
+  → `.claude/rules/bus-contracts.md`, ADR 0002.
+- **Publish an event on the bus; send a request over the callee's socket.** → ADR 0033.
+
+**Read `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md` and
+`docs/MANUAL_STEPS.md` with the files it indexes before changing what they describe.**
+
+## Architecture rules
+
+The numbers are stable: cite them, and keep them consecutive when one is added.
+
+1. **Import ports, never adapters, from the pipeline.** A stage naming a provider errs.
+2. **Never give the LLM a tool.** Every call returns schema-validated JSON; Python acts.
+3. **Compute recipients from the thread.** The drafting schema has no recipient field.
+4. **Listen on no network socket beyond the platform UI**, which binds loopback behind a
+   tunnel. **Take a request only on a Unix socket** under `/run/home-platform/`.
+   Telegram long-polls; an MQTT subscriber opens no port. → README; ADR 0005, D6; 0033.
+5. **Take every environment difference from the profile, never a literal path.** Only
+   `home_platform.profile` reads `HOME_PLATFORM_PROFILE` or writes a state or config
+   path. Read `/proc`, `/sys`, `/run` or `/var/lib/systemd` only behind a `Capability`;
+   no state under `/var/log`; `platform.system()`, never `sys.platform`. → README.
+6. **Add a new `SignalSource` for a new input type**, never a special case in a stage.
+7. **Make a new kind of thing additive.** Agents and services never import each other;
+   what they share moves into a common module.
+8. **Put anything only the Pi can do behind a `Capability`**, called by `require(...)`.
+   **Never return a plausible default when it is absent** — raise. Telegram and MQTT are
+   not capabilities. → README, *Capabilities*.
+
+## Tooling
+
+Python 3.12 and `uv`. `ruff`, `mypy` strict, `pytest`; `structlog` with JSON output.
+
+```bash
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src tests scripts .claude/hooks
+uv run pytest
+uv run python scripts/check_instructions.py
+uv run python scripts/agent_kit.py check
+```
+
+## How work happens here
+
+| Procedure | Read it |
 |---|---|
-| `.claude/skills/*/SKILL.md` | name and description at startup, body when invoked |
-| `.claude/rules/*.md` | when a file matching the rule's `paths:` is read |
-| `.claude/settings.json` | at startup |
-| `.claude/hooks/git_commit_guard.py` | before every `Bash` call |
+| `.claude/skills/promoting-to-production/SKILL.md` | when a change is ready to go live on the Pi |
+| `.claude/skills/using-the-raspberry-pi/SKILL.md` | before the first command on the Pi |
+| `.claude/skills/upgrading-the-pi/SKILL.md` | before the first `apt` command of the monthly upgrade |
 
-**Never write a rule that only works when this client loads it** — another agent
-opens those files itself.
+- The `production` ruleset requires the same checks as `main`, and `production` takes a
+  **merge commit** only. → `.claude/rules/deployment.md`.
+- **The operator does not look at a PR here: merge it on green by itself**, except a PR
+  that takes a kit tag. → kit ADR 0015, D3.
+- **The runtime send gate guards the mailbox** — `require_confirm_tap`, recipients from
+  the thread, no send without a tap in Telegram. **Weakening it is the one change worth
+  stopping to think about.** → `docs/SECURITY.md`, *The send gate*.
+- **`uv run python scripts/prompt_audit.py`** runs before a promotion, with no session to
+  type into. → `.claude/skills/promoting-to-production/SKILL.md`, step 4.
 
-This client also writes `.claude/settings.local.json` on an "always allow"
-answer — not gitignored, so a status read shows it. Fold it into
-`.claude/settings.json` or delete it. → `AGENTS.md`, *Where a new rule goes*.
+## Code style
 
-## Working beside another session
+- **Write raw code**: no comments or docstrings. `mypy` strict with `warn_unreachable`;
+  **never write `Any`** (`ANN401`).
+- **Take external payloads in as `object`** — mail APIs, Telegram, LLM responses — and
+  narrow with `isinstance` or a pydantic model at the adapter. Nothing untyped reaches
+  the pipeline.
 
-The procedure, with this client's tools, is `feature-lifecycle` step 2. Two client
-facts constrain the commands:
+## Validation at the security boundary
 
-- From inside a worktree the client refuses any git command it cannot verify as
-  staying there — a command substitution is enough, and so is a heredoc that
-  quotes one. Split it into plain, separate commands rather than reaching for
-  `git -C`.
-- `worktree.baseRef` is `fresh` in the settings, so a new worktree's branch
-  comes off `origin/main` and not off whatever the shared checkout is on.
+**Make every schema we define on a trust boundary an explicit allowlist** — names, types,
+enums, size limits, `extra="forbid"`. **Read an envelope we do not own with
+`extra="ignore"` stated**, and bound its content where it becomes ours. **Fail hard on an
+unexpected field in LLM output.** **Check the Telegram chat ID before parsing an update.**
+**Extend a domain type and its boundary schema in the same commit.** → ADR 0034.
 
-## Two checks that are not in CI
+**Never interpolate a `ValidationError` into a message anyone reads** — use
+`home_platform.validation.complaints`. → `.claude/rules/security-boundary.md`.
 
-- **`/context`** — `CLAUDE.md` appears exactly once under **Memory files**, with
-  `AGENTS.md` inside it. Twice means something else is loading `AGENTS.md` as
-  well, and the rules are in context in duplicate.
-- **`uv run python scripts/prompt_audit.py`** — the prompt audit, before
-  promoting to `production`. It needs no session to type a command into, so
-  never ask for one.
-  → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
-  step 4.
+## Testing and secrets
 
-## Attribution
+**Never let a test touch production data**: no real Gmail, Outlook or Telegram account,
+no paid LLM call. → `.claude/rules/testing-the-platform.md`.
 
-`.claude/settings.json` sets `includeGitInstructions: false`,
-`autoCompactWindow: 200000` (ADR 0019, D2) and three attribution keys. Their
-types are not uniform, and a wrong one fails silently:
-
-| Key | Type | Off is |
-|---|---|---|
-| `attribution.commit` | string — the attribution text, trailers included | `""` |
-| `attribution.pr` | string — the text appended to a PR description | `""` |
-| `attribution.sessionUrl` | boolean — appends the claude.ai session link | `false` |
-
-**Run `claude doctor` after editing the file** — `check_instructions.py` asserts
-only these five. If a session instruction asks for an attribution trailer anyway,
-this repository's rule wins.
-→ ADR 0003, D5; ADR 0009, D2; #76.
+**Never commit `config.toml`.** **Add a new config key to `config.example.toml`
+(behaviour) or `.env.example` (secrets) in the same commit.** → `docs/SECURITY.md`.

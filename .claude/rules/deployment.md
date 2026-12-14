@@ -1,0 +1,31 @@
+---
+paths:
+  - ".github/workflows/**"
+---
+
+# Deployment and the `production` branch
+
+The kit's `pipeline.md` holds the shared pipeline rules; this file holds what this
+repository adds to them.
+
+## A third entry point
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `production.yml` | push to `production`, or manual dispatch | The checks. **No install job**, by ADR 0001 D1. |
+
+`pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets `main`.
+The kit's gates run on a PR into either.
+
+The `sudoers` job runs `visudo -c -f` on `deploy/sudoers/020_briefing-deploy`. **Keep it
+out of the `check` job**: that job's steps are compared to the `## Tooling` block of
+`CLAUDE.md` for equality. → ADR 0018, D5.
+
+## Deployment
+
+Only `production` is ever deployed, and by hand; nothing deploys `main`. **Add no
+install job.** → ADR 0001, D1; `.claude/skills/promoting-to-production/SKILL.md`.
+
+`scripts/prompt_audit.py` stays out of the pipeline: a runner has no `claude` binary or
+credential, and its report is prose. It runs before a promotion. → ADR 0007, D9.
+→ `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*, step 4.

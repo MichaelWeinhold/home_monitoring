@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel
 
 from giveaway_agent import auth, graph
-from home_platform.llm import fence, gemini, self_hosted
+from home_platform.llm import anthropic, fence, gemini, self_hosted
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 PACKAGES = tuple(sorted(path.name for path in SRC.iterdir() if (path / "__init__.py").is_file()))
@@ -53,7 +53,13 @@ def test_the_walk_reaches_every_package_and_its_models() -> None:
     found = models()
     assert {"briefing_agent", "giveaway_agent", "home_platform"} <= set(PACKAGES)
     assert {model.__module__.split(".")[0] for model in found} == set(PACKAGES)
-    assert {fence.Untrusted, gemini.Reply, self_hosted.Reply, graph.Message} <= set(found)
+    assert {
+        fence.Untrusted,
+        anthropic.Reply,
+        gemini.Reply,
+        self_hosted.Reply,
+        graph.Message,
+    } <= set(found)
 
 
 def test_every_model_states_extra() -> None:
@@ -65,7 +71,8 @@ def test_extra_is_only_ever_forbid_or_ignore() -> None:
 
 
 @pytest.mark.parametrize(
-    "envelope", [gemini.Envelope, self_hosted.Envelope, graph.Reply, auth.Reply]
+    "envelope",
+    [anthropic.Envelope, gemini.Envelope, self_hosted.Envelope, graph.Reply, auth.Reply],
 )
 def test_an_envelope_we_do_not_own_ignores_unknown_fields(envelope: type[BaseModel]) -> None:
     assert envelope.model_config.get("extra") == "ignore"

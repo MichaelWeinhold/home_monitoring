@@ -1,6 +1,6 @@
 # Reaching the Pi from a laptop — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *Reaching the Pi from a laptop*, under #548. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *Reaching the Pi from a laptop*, under #548. → kit ADR 0010, D2.
 What is still true is stated there; this is the record of how it was measured,
 kept for whoever follows a pointer here. It is not required reading.
 

@@ -27,5 +27,5 @@ Only `production` is ever deployed, and by hand; nothing deploys `main`. **Add n
 install job.** → ADR 0001, D1; `.claude/skills/promoting-to-production/SKILL.md`.
 
 `scripts/prompt_audit.py` stays out of the pipeline: a runner has no `claude` binary or
-credential, and its report is prose. It runs before a promotion. → ADR 0007, D9.
+credential, and its report is prose. It runs before a promotion. → ADR 0003, D9.
 → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*, step 4.

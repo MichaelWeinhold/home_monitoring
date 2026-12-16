@@ -2,7 +2,7 @@
 
 Why each entry of this file is there, and which of its properties are deliberate. What is
 installed on the Pi, and how, is `docs/manual-steps/ssh-and-sudo.md`, *1. The sudoers allowlist*. Moved
-from there under #549. → ADR 0027 D1.
+from there under #549. → kit ADR 0004, D2.
 
 ## Why each entry is there
 

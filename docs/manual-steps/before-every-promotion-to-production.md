@@ -13,7 +13,7 @@ pipeline can do.
       never that a command exited `0`.
 
       Nobody types the command into a session; it runs headless without pausing.
-      → `docs/adr/0003-agent-steering.md`, D9.3 and its amendment.
+      → `docs/adr/0003-agent-steering.md`, D9.2 and its amendment.
 
       → `.claude/skills/promoting-to-production/SKILL.md`, *Before promoting*,
       step 4, for what it runs, what each exit code means, the version it needs

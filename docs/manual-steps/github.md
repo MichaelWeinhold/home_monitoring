@@ -20,7 +20,7 @@ and `21996108`). Nobody bypasses either, the owner included.
 
 - All five required checks are reported by the GitHub Actions app (`integration_id`
   15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
-  job id in `pr-dependencies.yml` (ADR 0031 D2, #609), and `checks / sudoers` is a job of its
+  job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and `checks / sudoers` is a job of its
   own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.

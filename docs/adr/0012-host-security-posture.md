@@ -48,7 +48,7 @@ units it names, which reads as six healthy units and was not: `briefing-agent.se
 `enabled inactive/dead` at 20:25. A concurrent session working #209 reports it was stopped
 from the UI's unit control at 20:20:13, audited as `{"login": "MichaelWeinhold@github",
 "unit": "briefing-agent.service", "verb": "stop", "result": "done"}` — which is a peer's
-account, one hop from the thing itself (ADR 0006 D10), and is consistent with what the
+account, one hop from the thing itself, and is consistent with what the
 preflight printed here. Either way the agent being down is deliberate and is nobody's
 fault; what it means for this ADR is that **no reading below rests on the briefing agent
 running**, and none does — every finding is about the host, the broker or `sshd`.
@@ -311,7 +311,7 @@ the platform is absent after a wake**, which makes this the one number group two
 improve, and on a wake boot `graphical.target` is the least useful thing the host does.
 
 Two honest qualifications on using those figures. They are a **peer's reading from #209,
-one hop from the thing itself** (ADR 0006 D10, PR 279) and were not taken here. And that
+one hop from the thing itself** (PR 279) and were not taken here. And that
 boot had `briefing-agent.service` **stopped**, so the agent's readiness wait is not in the
 15.692 s — it is `Type=notify` and reports ready only once Telegram answers, which on a bad
 link is seconds. **So the after-number must be taken with the agent in the same state as the
@@ -474,7 +474,7 @@ nobody knew until ADR 0004 D10 went looking on 2026-09-30. It had been there for
 the image had. The audit in this ADR found `rpcbind` the same way. Both are the same
 failure: **a package decided this host's inbound surface, and the decision was invisible
 until somebody read `ss` by hand.** A default-deny policy is the only mechanism here that
-turns the next one of those from invisible into blocked, and ADR 0003 D5 is explicit about
+turns the next one of those from invisible into blocked, and kit ADR 0004, D2 is explicit about
 preferring a mechanism to a rule that must be remembered.
 
 So it goes on, with three conditions:

@@ -248,7 +248,7 @@ still the tip of `production` plus `docs/MANUAL_STEPS.md` and the files it index
 A package is the same trade at a smaller scale. One is added when it does something this
 repository should not write itself, and the pull request that adds it says what it
 replaces, who publishes it, whether it is maintained, its licence, what it pulls in and
-whether it runs on the Pi (ADR 0031, D1).
+whether it runs on the Pi (kit ADR 0009, D1).
 
 ## Relationship to the other repos
 

@@ -1,6 +1,6 @@
 # Cockpit — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *Cockpit*, under #348. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *Cockpit*, under #348. → kit ADR 0010, D2.
 What is still true on the host is stated there; this is the record of how it got that
 way, kept for whoever follows a pointer here. It is not required reading.
 

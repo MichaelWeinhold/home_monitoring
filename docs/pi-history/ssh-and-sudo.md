@@ -1,6 +1,6 @@
 # SSH and sudo on the Pi — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*, under #348. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*, under #348. → kit ADR 0010, D2.
 What is still true on the host is stated there; this is the record of how it got that
 way, kept for whoever follows a pointer here. It is not required reading.
 
@@ -641,7 +641,7 @@ obvious thing; the merged `Defaults` line is the only part that was read.
 
 ### The other five files in `/etc/sudoers.d`, as `docs/MANUAL_STEPS.md` stated them
 
-Moved verbatim under #549, ADR 0027 D1. The two ⚠️ facts that constrain a command stay
+Moved verbatim under #549, kit ADR 0004, D2. The two ⚠️ facts that constrain a command stay
 there.
 
 **Recorded under #412, not adopted.** None is this platform's, nothing here manages one, and

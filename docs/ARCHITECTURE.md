@@ -257,8 +257,11 @@ with an empty `CapabilityBoundingSet=`, and `layout(profile).state` is `briefing
 0750`, so writing it there would mean widening the agent's state directory or granting a
 root oneshot `CAP_DAC_OVERRIDE`; the journal directory is `root:systemd-journal 2750`,
 which both writers already own. It is JSON and not SQLite — a pydantic model with
-`extra="forbid"`, staged and renamed at `0640`, the shape `sleep-schedule.json` and
-`sentinel-cursor.json` already have. One row per boot carries that boot's reason and the
+`extra="forbid"`, staged, fsynced and renamed at `0640`, the shape `sleep-schedule.json` and
+`sentinel-cursor.json` already have. A writer that finds it not UTF-8, not JSON or refused
+by the model moves it aside as `boot-ledger.json.unreadable-<UTC time>`, never deleting
+it, logs an error and starts a new ledger; one it cannot open at all is left in place
+(#712). One row per boot carries that boot's reason and the
 evidence it was resolved from, and `KEPT_BOOTS = 64` of them are kept against the archive's
 14 boots of logs, so a reason outlives the logs it describes. `home_platform.boots` is the
 module: `ledger.py` for the file, `evidence.py` for what a boot's journal says,

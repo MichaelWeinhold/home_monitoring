@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from home_platform import clock as system_clock
+from home_platform.boots import ledger as ledger_module
 from home_platform.boots import recorder
 from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
 from home_platform.boots.ledger import (
@@ -436,6 +437,67 @@ def test_a_ledger_that_is_not_json_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(LedgerError, match="is not JSON"):
         read(file)
+
+
+@pytest.mark.parametrize("content", [b"", b"{", b"\xff\xfe", b'{"rows": [{"boot": "not-a-boot"}]}'])
+def test_an_unreadable_ledger_is_set_aside_and_a_new_one_started(
+    tmp_path: Path, content: bytes
+) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_bytes(content)
+
+    row = recorder.opened(file, tmp_path / "journal", FakeHost(SECOND))
+
+    aside = sorted(file.parent.glob("boot-ledger.json.unreadable-*"))
+    assert [each.read_bytes() for each in aside] == [content]
+    assert read(file).rows == (row,)
+
+
+def test_a_shutdown_on_an_unreadable_ledger_is_still_recorded(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_text("{", encoding="utf-8")
+
+    row = recorder.shut(file, FakeHost(FIRST))
+
+    assert row.shutdown is not None
+    assert read(file).rows == (row,)
+    assert len(list(file.parent.glob("boot-ledger.json.unreadable-*"))) == 1
+
+
+def test_a_ledger_set_aside_twice_at_the_same_time_overwrites_neither(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    for content in ("{", "["):
+        file.write_text(content, encoding="utf-8")
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+
+    aside = file.parent.glob("boot-ledger.json.unreadable-*")
+    assert sorted(each.read_text(encoding="utf-8") for each in aside) == ["[", "{"]
+
+
+def test_a_ledger_that_cannot_be_opened_is_left_where_it_is(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.mkdir(parents=True)
+
+    with pytest.raises(LedgerError, match="could not be read"):
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+
+    assert list(file.parent.glob("boot-ledger.json.unreadable-*")) == []
+    assert file.is_dir()
+
+
+def test_a_ledger_write_is_synced_before_and_after_the_rename(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    synced: list[Path] = []
+    monkeypatch.setattr(ledger_module, "fsync", synced.append, raising=False)
+    file = ledger_file(tmp_path)
+
+    write(file, Ledger(rows=(Row(boot=FIRST),)))
+
+    assert synced == [file.with_name(f"{file.name}.new"), file.parent]
 
 
 def test_a_resolved_row_without_its_evidence_is_refused() -> None:

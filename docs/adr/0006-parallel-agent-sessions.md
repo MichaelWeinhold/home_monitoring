@@ -1,6 +1,6 @@
 # 6. Worktrees: an ignore line, a stated base ref, and no isolated agents yet
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #66
 - **Supersedes:** nothing.

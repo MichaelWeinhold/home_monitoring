@@ -1,6 +1,6 @@
 # 3. Steering coding agents: no subagent yet, and what gets watched
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #40
 - **Supersedes:** nothing.

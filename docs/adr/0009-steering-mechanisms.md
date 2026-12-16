@@ -1,6 +1,6 @@
 # 9. The rules no mechanism can decide stay prose, and are labelled as prose
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #193
 - **Supersedes:** nothing.

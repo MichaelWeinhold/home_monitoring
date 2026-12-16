@@ -1,6 +1,6 @@
 # 19. A script measures where a session's tokens go, and model and effort stay the operator's
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #397
 - **Supersedes:** nothing.

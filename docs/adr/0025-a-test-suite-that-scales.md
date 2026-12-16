@@ -1,6 +1,6 @@
 # 25. The suite runs in parallel from now on, and sharding is a configuration change waiting for its threshold
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #522
 

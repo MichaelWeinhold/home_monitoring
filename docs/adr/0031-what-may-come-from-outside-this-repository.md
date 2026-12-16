@@ -1,6 +1,6 @@
 # 31. Another repository's service runs on the Pi behind a pin, and the deprecated repositories stay out
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Issue:** #589
 - **Supersedes:** the `AGENTS.md` directives *Depend on nothing outside this repository* and

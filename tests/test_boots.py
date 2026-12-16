@@ -1,12 +1,14 @@
 import json
 import shutil
 import stat
+import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from home_platform import clock as system_clock
 from home_platform.boots import recorder
 from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
 from home_platform.boots.ledger import (
@@ -532,6 +534,20 @@ def test_a_correct_rtc_line_says_the_rail_held() -> None:
 
 def test_no_rtc_line_is_no_clock_evidence() -> None:
     assert clock([line(MESSAGE="Linux version 6.12", __REALTIME_TIMESTAMP=1)]) == Clock()
+
+
+def test_the_pi_reads_the_timesync_flag_when_timedatectl_fails_at_shutdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refused(command: tuple[str, ...], **_: object) -> None:
+        raise subprocess.CalledProcessError(1, command)
+
+    flag = tmp_path / "synchronized"
+    flag.touch()
+    monkeypatch.setattr(system_clock, "TIMESYNC", flag)
+    monkeypatch.setattr(subprocess, "run", refused)
+
+    assert Pi(Profile.PRODUCTION).synchronised() is True
 
 
 def test_the_pi_adapter_raises_on_the_development_profile() -> None:

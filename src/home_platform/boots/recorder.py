@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -53,29 +53,50 @@ def reason(planned: bool, orderly: bool, rtc: Rtc | None) -> Reason:
     return Reason.UNEXPLAINED
 
 
-def ending(row: Row, found: Tail | None, clock: Clock) -> End | None:
-    if found is not None:
-        return End(at=found.end, source=Source.ARCHIVE)
+def ending(row: Row, archive: Tail | None, snapshot: Tail | None, clock: Clock) -> End | None:
+    if archive is not None:
+        return End(at=archive.end, source=Source.ARCHIVE)
     if row.shutdown is not None and row.shutdown.at is not None:
         return End(at=row.shutdown.at, source=Source.SHUTDOWN)
-    if clock.anchor is not None:
-        return End(at=clock.anchor, source=Source.ANCHOR)
-    return None
+    bounds = [] if clock.anchor is None else [End(at=clock.anchor, source=Source.ANCHOR)]
+    if snapshot is not None and row.shutdown is None:
+        bounds.append(End(at=snapshot.end, source=Source.SNAPSHOT))
+    return max(bounds, key=lambda bound: bound.at, default=None)
+
+
+def lived(ended: End | None, started: datetime | None) -> timedelta | None:
+    if ended is None or started is None or ended.at < started:
+        return None
+    return ended.at - started
 
 
 def resolve(row: Row, found: Tail | None, clock: Clock) -> Row:
-    route = None if found is None else found.route
-    orderly = row.shutdown is not None or route is not None
+    archive = found if found is not None and found.route is not None else None
+    snapshot = found if found is not None and archive is None else None
+    route = None if archive is None else archive.route
+    orderly = row.shutdown is not None or archive is not None
     planned = row.intent is not None and route in PLANNED
-    uptime = found.uptime if found else row.shutdown.uptime if row.shutdown else None
+    ended = ending(row, archive, snapshot, clock)
+    if archive is not None:
+        start: datetime | None = archive.end - archive.uptime
+    elif row.started is None and snapshot is not None:
+        start = snapshot.end - snapshot.uptime
+    else:
+        start = row.started
+    if archive is not None:
+        uptime: timedelta | None = archive.uptime
+    elif row.shutdown is not None:
+        uptime = row.shutdown.uptime
+    else:
+        uptime = lived(ended, start)
     return revised(
         row,
         reason=reason(planned, orderly, clock.rtc),
         route=route,
-        ended=ending(row, found, clock),
+        ended=ended,
         uptime=uptime,
-        started=found.end - found.uptime if found else row.started,
-        evidence=Evidence(archive=found is not None, clock=clock),
+        started=start,
+        evidence=Evidence(archive=archive is not None, clock=clock),
     )
 
 

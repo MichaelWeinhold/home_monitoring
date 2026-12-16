@@ -165,11 +165,12 @@ class Ledger(Record):
         before = self.find(row.predecessor)
         return Reason.UNEXPLAINED if before is None else before.reason
 
-    def gap(self, row: Row) -> Gap | None:
+    def gap(self, row: Row, started: datetime | None = None) -> Gap | None:
         before = None if row.predecessor is None else self.find(row.predecessor)
-        if before is None or before.ended is None or row.started is None:
+        start = row.started or started
+        if before is None or before.ended is None or start is None:
             return None
-        return Gap(row.started - before.ended.at, before.ended)
+        return Gap(start - before.ended.at, before.ended)
 
 
 def path(profile: Profile) -> Path:

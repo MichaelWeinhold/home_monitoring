@@ -585,16 +585,22 @@ timer stopped for a moment by a shutdown or an install is not one, and it then s
 `Notification` until the timer is healthy again or the fault changes kind. Its switch is
 `timers` on `/config/notifications`, under the same cap. → #451.
 
-**A boot that did not end in a shutdown is one alert, under its own rule.** The sentinel reads
-the boot ledger (ADR 0022) on its tick until the ledger holds a row for the running boot — it
-is ordered `After=journal-archive.service`, whose `boot` step writes that row, and a row written
-late is still picked up. The reason of the boot before it decides: `POWER_LOSS` and
-`CRASH_OR_RESET` send one `warning`, with the time off where the ledger has it, and every other
-reason, `UNEXPLAINED` included, sends nothing. The boot it has decided is written to
-`sentinel-boot.json` beside the cursor, so a restart and the nightly boot do not resend; the
-ledger itself it only reads. An unreadable ledger is logged and sends nothing. This is not a
-journal record, so the collapse and the cap do not apply. Its switch is `boot_unexpected` on
-`/config/notifications`. → ADR 0022, D7; #483.
+**A power loss and a crash or reset are one alert each, under a rule each, and the power
+loss starts off.** The sentinel reads the boot ledger (ADR 0022) on its tick until the ledger
+holds a row for the running boot — it is ordered `After=journal-archive.service`, whose `boot`
+step writes that row, and a row written late is still picked up. The reason of the boot before
+it decides: `CRASH_OR_RESET` sends one `warning` under `boot_unexpected`, `POWER_LOSS` one under
+`boot_power_loss`, and every other reason, `UNEXPLAINED` included, sends nothing. The power
+loss is off by default, because the operator at the wall is its usual cause; a rules file
+written before the switch existed lists only what it allows, so it reads with the switch off.
+**The alert waits for a synchronised clock**, so it can say how long the Pi was off: the
+running boot's start is the time now minus `/proc/uptime`, and after a cut the time off reads
+*"at most"*, since the end it starts from is a lower bound. After 15 minutes of uptime without
+a synchronised clock it sends anyway and says the time off is not known. The boot it has
+decided is written to `sentinel-boot.json` beside the cursor, so a restart and the nightly boot
+do not resend; the ledger itself it only reads. An unreadable ledger is logged and sends
+nothing. This is not a journal record, so the collapse and the cap do not apply. → ADR 0022,
+D2 and D7; #725.
 
 **A card filling within two weeks is one alert, under its own rule, and it is not the
 sentinel's.** `platform-metrics` fits a least-squares line to storage free over the last 7

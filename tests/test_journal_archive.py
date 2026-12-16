@@ -1,3 +1,4 @@
+import dataclasses
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +8,6 @@ import pytest
 from home_platform.capabilities import CapabilityError
 from home_platform.journal import archive
 from home_platform.journal.archive import (
-    CURRENT,
     MEGABYTE,
     Archiver,
     Boot,
@@ -19,7 +19,7 @@ from home_platform.journal.archive import (
     read,
     sources,
 )
-from home_platform.journal.records import JournalError
+from home_platform.journal.records import CURRENT, JournalError
 from home_platform.profile import Profile
 
 BOOT = "4bfd46c972254952940e0caecfefcba2"
@@ -46,12 +46,6 @@ def runtime(tmp_path: Path, *names: str) -> Path:
     return directory.parent
 
 
-def boot_id(tmp_path: Path, value: str = BOOT) -> Path:
-    file = tmp_path / "boot_id"
-    file.write_text(f"{value[:8]}-{value[8:12]}-{value[12:16]}-{value[16:20]}-{value[20:]}\n")
-    return file
-
-
 def archiver(
     tmp_path: Path, journald: FakeJournald, *names: str, keep: Retention | None = None
 ) -> Archiver:
@@ -61,8 +55,8 @@ def archiver(
         target,
         keep or Retention(),
         journald,
+        lambda: BOOT,
         runtime=runtime(tmp_path, *names) if names else tmp_path / "run",
-        boot_id=boot_id(tmp_path),
     )
 
 
@@ -125,9 +119,13 @@ def test_an_unreadable_runtime_is_a_failure_rather_than_an_exception(tmp_path: P
     assert subject.run() is None
 
 
-def test_a_malformed_boot_id_is_refused(tmp_path: Path) -> None:
-    subject = archiver(tmp_path, FakeJournald(), "system@a-1.journal")
-    subject.boot_id.write_text("../../etc\n")
+def test_a_boot_id_the_host_refuses_archives_nothing(tmp_path: Path) -> None:
+    def refused() -> str:
+        raise CapabilityError("/proc/sys/kernel/random/boot_id held '../../etc'")
+
+    subject = dataclasses.replace(
+        archiver(tmp_path, FakeJournald(), "system@a-1.journal"), booted=refused
+    )
 
     assert subject.run() is None
     assert list(subject.directory.iterdir()) == []

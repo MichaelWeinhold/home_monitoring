@@ -10,7 +10,7 @@ only here** — the Raspberry Pi archive, the kernel, the firmware, Tailscale, a
 `full-upgrade` would remove. → ADR 0013, D3 to D5.
 
 **Record every run in `docs/manual-steps/security-updates.md` and in
-`docs/pi-history/security-updates.md`.** → ADR 0004, D2; ADR 0016, D2.
+`docs/pi-history/security-updates.md`.** → ADR 0004, D2; kit ADR 0010, D2.
 
 ## When it runs, and who runs it
 

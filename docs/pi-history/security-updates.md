@@ -2,7 +2,7 @@
 
 The record of each attended run of `.claude/skills/upgrading-the-pi/SKILL.md`, and of the
 unattended policy's changes, written in the same change as the state it left in
-`docs/MANUAL_STEPS.md`, *Security updates*. → ADR 0016 D2, ADR 0013 D4 as amended.
+`docs/MANUAL_STEPS.md`, *Security updates*. → kit ADR 0010, D2, ADR 0013 D4 as amended.
 
 Opened under #348. Below is that section as it stood before #349 reshaped it, verbatim: the
 #281 catch-up of 2026-10-10 and the widening's plan. New runs go after it.
@@ -385,7 +385,7 @@ Written down after the fact, under #490: the run left no record in the repositor
 day, and the readings below come from a session dossier that was scratch. Everything in it
 that is still checkable on the host was re-checked on 2026-10-26 before it was written
 here; what is not — the counts from before the packages moved — survives only in this
-section. → ADR 0016, D2.
+section. → kit ADR 0010, D2.
 
 **Deliberate, and not triggered.** `platform-updates` said nothing was due before it
 started — 63 pending, **0** security, attended 16 days ago — and said it again after,

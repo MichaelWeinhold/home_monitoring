@@ -99,7 +99,7 @@ operator's to type.
    an answer. "May I work on the Pi" is not an ask. A yes covers one command.
 2. **Write what it did into `docs/manual-steps/<slug>.md` in the same change** — the
    command as run and the state it left — and its output into `docs/pi-history/<slug>.md`.
-   → ADR 0016, D2.
+   → kit ADR 0010, D2.
 
 **The Pi's state must stay derivable from the tip of `production` plus
 `docs/manual-steps/`.** A yes without step 2 leaves it as underivable as running the

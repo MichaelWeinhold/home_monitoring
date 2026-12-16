@@ -163,7 +163,7 @@ so from now on. No other entry in the file has an expiry, and none should acquir
 The file moves out of the fence and into the tree, beside the polkit rule it resembles.
 `docs/MANUAL_STEPS.md` keeps the **state** — the installed `sha256`, the date, the mode, which
 promotion last needed a change — and points at the artifact instead of carrying it, which is
-ADR 0016 D2 applied to a file that predates it.
+Kit ADR 0010, D2 applied to a file that predates it.
 
 What this buys, in order of weight:
 

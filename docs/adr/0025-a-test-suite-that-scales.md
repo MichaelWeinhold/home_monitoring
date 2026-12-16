@@ -1,7 +1,7 @@
-# 25. The suite runs in parallel and in random order from now on, and sharding is a configuration change waiting for its threshold
+# 25. The suite runs in parallel from now on, and sharding is a configuration change waiting for its threshold
 
-- **Status:** Accepted
-- **Date:** 2026-10-27
+- **Status:** Proposed
+- **Date:** 2026-12-16
 - **Issue:** #522
 
 ## Context
@@ -72,16 +72,6 @@ coverage-based selectors), is common locally and rare as a merge gate, for the r
 The flags go in `addopts`, not on the command line, so `uv run pytest` reads the same in
 `AGENTS.md` and in `checks.yml` and the parity check stays as it is.
 
-### D2 — Every run is in random order, and an order-dependent test is a bug
-
-`pytest-randomly` becomes a dev dependency and is on by default. Each run prints its seed, and
-`--randomly-seed=<n>` replays it. A test that fails under one order is
-fixed, never pinned to an order. A `pytest -p no:randomly` run is for debugging only.
-
-This is the decision that removes any later migration. Sharding (D5) only adds CI configuration
-on top of tests that run in any order, on any worker, in any process. **D1 and D2 enforce that
-from now on, from the first test that would break it.**
-
 ### D3 — A test that runs longer than 5 s fails
 
 `pytest-timeout` becomes a dev dependency, with `timeout = 5` in the pytest configuration. That
@@ -112,8 +102,9 @@ first test, and at today's size the whole parallel suite on two workers is aroun
 threshold is about four times today's Test step, which the growth rate reaches in months, not
 years.
 
-What is decided now is the shape, so reaching the threshold is a configuration change: D1 and D2
-make every test shardable, and the job split is described here. Nothing in a test file changes.
+What is decided now is the shape, so reaching the threshold is a configuration change: D1 and
+kit ADR 0017, D1 make every test shardable, and the job split is described here. Nothing in a
+test file changes.
 
 ### D6 — A test that adds nothing is deleted, and tests that differ only in data are merged
 
@@ -137,7 +128,7 @@ something the larger test does not.
 
 Filed under #522:
 
-- #528 — parallel, random-order runs, a per-test timeout and durations as the default (D1–D3).
+- #528 — parallel runs, a per-test timeout and durations as the default (D1, D3).
 - #529 — cache mypy's cache in CI (D4).
 - #530 — an audit script for useless and duplicate tests, and the pruning pass it drives (D6).
 
@@ -145,14 +136,13 @@ D5 is not filed: it is a threshold, and the issue that crosses it carries the wo
 
 ## Consequences
 
-- `uv run pytest` runs the suite on every core, in a new order each time. A red that does not
-  reproduce is replayed with the seed the run printed; it is never retried until green.
-- A newly written test that shares state, depends on order, or waits on a real clock fails at
+- `uv run pytest` runs the suite on every core.
+- A newly written test that shares state or waits on a real clock fails at
   once in its own PR, not later when it is harder to find.
 - Debugging one test pays xdist's start-up of about a second; `-n 0` avoids it.
 - The CI `check` job should drop from 30–43 s to roughly 15–25 s. That is an estimate from
   the two-worker local time and the cache; the follow-up's PR measures it.
-- Three dev dependencies are added: `pytest-xdist`, `pytest-randomly`, `pytest-timeout`. None
+- Two dev dependencies are added: `pytest-xdist` and `pytest-timeout`. Neither
   reaches the Pi's runtime.
 
 ## Alternatives considered
@@ -178,7 +168,8 @@ setup the second job costs. It also changes the parity check's single-job assump
 this split when it pays.
 
 **Sharding now (D5 today).** Rejected for now. It is a cost with no gain at 10 s of parallel
-test time, and choosing it later needs no test changes, because D1 and D2 are what make it safe.
+test time, and choosing it later needs no test changes, because D1 and kit ADR 0017, D1 are
+what make it safe.
 *Reopens* at D5's threshold.
 
 **Larger runners.** Rejected. A 4- or 8-core runner is billed per minute on a private repository,

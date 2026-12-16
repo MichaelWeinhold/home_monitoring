@@ -1,6 +1,6 @@
 # One user and one state directory per unit
 
-Kept here so that `docs/MANUAL_STEPS.md` stays under its ceiling. → ADR 0016 D2 and D5. That
+Kept here so that `docs/MANUAL_STEPS.md` stays under its ceiling. → kit ADR 0010, D2 and D3. That
 file says whether this has run on the host; this one says how.
 
 ## One user and one state directory per unit

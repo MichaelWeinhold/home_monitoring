@@ -1,7 +1,9 @@
 import argparse
 import sys
 from collections.abc import Callable
+from functools import partial
 
+from home_platform import host
 from home_platform.boots import recorder
 from home_platform.boots.ledger import LedgerError, path, read
 from home_platform.capabilities import describe
@@ -64,7 +66,12 @@ def main() -> int:
         return check_config(profile)
     if arguments.command == "boot":
         return up(profile)
-    return down(profile, Archiver(layout(profile).journal, Retention(), Journald(profile)).run)
+    return down(
+        profile,
+        Archiver(
+            layout(profile).journal, Retention(), Journald(profile), partial(host.boot, profile)
+        ).run,
+    )
 
 
 if __name__ == "__main__":

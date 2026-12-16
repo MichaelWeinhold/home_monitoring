@@ -1,6 +1,7 @@
 import json
+import os
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, Self
@@ -8,7 +9,7 @@ from typing import Final, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from home_platform.host import BOOT
-from home_platform.journal.archive import Boot
+from home_platform.journal.archive import Boot, fsync
 from home_platform.profile import Profile, layout
 from home_platform.validation import complaints
 
@@ -16,9 +17,14 @@ FILENAME: Final = "boot-ledger.json"
 KEPT_BOOTS: Final = 64
 FILE_MODE: Final = 0o640
 IDENTITY: Final = f"^{BOOT.pattern}$"
+UNREADABLE: Final = "unreadable"
 
 
 class LedgerError(RuntimeError):
+    pass
+
+
+class UnreadableError(LedgerError):
     pass
 
 
@@ -176,14 +182,16 @@ def read(file: Path) -> Ledger:
         document = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return Ledger()
-    except (OSError, UnicodeDecodeError) as error:
+    except UnicodeDecodeError as error:
+        raise UnreadableError(f"{file} is not UTF-8: {error.reason}") from error
+    except OSError as error:
         raise LedgerError(f"{file} could not be read: {error}") from error
     except json.JSONDecodeError as error:
-        raise LedgerError(f"{file} is not JSON: {error.msg}") from error
+        raise UnreadableError(f"{file} is not JSON: {error.msg}") from error
     try:
         return Ledger.model_validate(document)
     except ValidationError as error:
-        raise LedgerError(f"{file} was refused: {complaints(error)}") from error
+        raise UnreadableError(f"{file} was refused: {complaints(error)}") from error
 
 
 def write(file: Path, ledger: Ledger) -> None:
@@ -191,4 +199,21 @@ def write(file: Path, ledger: Ledger) -> None:
     staged = file.with_name(f"{file.name}.new")
     staged.write_text(f"{ledger.model_dump_json(indent=2)}\n", encoding="utf-8")
     staged.chmod(FILE_MODE)
+    fsync(staged)
     staged.replace(file)
+    fsync(file.parent)
+
+
+def set_aside(file: Path, at: datetime) -> Path:
+    stamp = f"{file.name}.{UNREADABLE}-{at.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+    attempt = 0
+    while True:
+        target = file.with_name(stamp if attempt == 0 else f"{stamp}.{attempt}")
+        try:
+            os.link(file, target)
+        except FileExistsError:
+            attempt += 1
+            continue
+        file.unlink()
+        fsync(file.parent)
+        return target

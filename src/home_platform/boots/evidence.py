@@ -1,8 +1,7 @@
-import json
 import re
 import subprocess
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol
@@ -12,7 +11,7 @@ from home_platform import host
 from home_platform.boots.ledger import Clock, LedgerError, Route, Rtc
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.journal.archive import TIMEOUT, Boot
-from home_platform.journal.records import EPOCH, JournalError, text, timestamp
+from home_platform.journal.records import EPOCH, JournalError, decoded, text, timestamp
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 
@@ -50,17 +49,6 @@ class Host(Protocol):
     def tail(self, boot: Boot) -> Tail | None: ...
 
 
-def records(lines: Iterable[bytes]) -> Iterator[dict[str, object]]:
-    for line in lines:
-        try:
-            record: object = json.loads(line)
-        except ValueError:
-            raise JournalError("journalctl wrote a line that is not JSON") from None
-        if not isinstance(record, dict):
-            raise JournalError("journalctl wrote a record that is not an object")
-        yield record
-
-
 def monotonic(value: object) -> timedelta:
     raw = text(value)
     if not raw.isdigit():
@@ -76,7 +64,7 @@ def routed(message: str) -> Route | None:
 def tail(lines: Iterable[bytes]) -> Tail | None:
     last: dict[str, object] | None = None
     route: Route | None = None
-    for record in records(lines):
+    for record in map(decoded, lines):
         last = record
         identity = text(record.get("MESSAGE_ID"))
         if identity == POWER_KEY:
@@ -95,7 +83,7 @@ def tail(lines: Iterable[bytes]) -> Tail | None:
 def clock(lines: Iterable[bytes]) -> Clock:
     rtc: Rtc | None = None
     anchor: datetime | None = None
-    for record in records(lines):
+    for record in map(decoded, lines):
         message = text(record.get("MESSAGE"))
         found = RTC.search(message)
         if found is not None and rtc is None:

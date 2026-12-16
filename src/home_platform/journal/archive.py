@@ -1,13 +1,22 @@
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol
 
 from home_platform.capabilities import Capability, CapabilityError, require
-from home_platform.host import BOOT, BOOT_ID
-from home_platform.journal.records import FIELDS, UNITS, Entry, JournalError, Priority, entry
+from home_platform.host import BOOT
+from home_platform.journal.records import (
+    CURRENT,
+    FIELDS,
+    UNITS,
+    Entry,
+    JournalError,
+    Priority,
+    entry,
+)
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 
@@ -21,7 +30,6 @@ DIRECTORY_MODE: Final = 0o750
 MEGABYTE: Final = 1 << 20
 FLUSH: Final = (("journalctl", "--sync"), ("journalctl", "--rotate"))
 TIMEOUT: Final = 30.0
-CURRENT: Final = ("--boot",)
 
 log: Final = get_logger("home_platform.journal")
 
@@ -150,8 +158,8 @@ class Archiver:
     directory: Path
     keep: Retention
     journald: Flush
+    booted: Callable[[], str]
     runtime: Path = RUNTIME
-    boot_id: Path = BOOT_ID
 
     def run(self) -> Boot | None:
         try:
@@ -171,9 +179,7 @@ class Archiver:
         return boot
 
     def _copy(self) -> Boot:
-        identity = self.boot_id.read_text(encoding="ascii").strip().replace("-", "")
-        if BOOT.fullmatch(identity) is None:
-            raise ArchiveError(f"{self.boot_id} does not hold a boot ID")
+        identity = self.booted()
         rotated = sorted(self.runtime.glob(f"*/{ROTATED}"))
         if not rotated:
             raise ArchiveError(f"{self.runtime} holds no rotated journal file")

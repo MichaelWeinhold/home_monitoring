@@ -19,9 +19,11 @@ from home_platform.boots.ledger import (
     Rtc,
     Shutdown,
     Source,
+    UnreadableError,
     logs,
     path,
     read,
+    set_aside,
     write,
 )
 from home_platform.capabilities import CapabilityError
@@ -86,6 +88,19 @@ def settled(row: Row, directory: Path, host: Host, clock: Clock) -> Row:
     return resolved
 
 
+def kept(file: Path, host: Host) -> Ledger:
+    try:
+        return read(file)
+    except UnreadableError as error:
+        aside = set_aside(file, host.now())
+        log.error(
+            "the boot ledger could not be read, was set aside and started again",
+            aside=aside.name,
+            error=str(error),
+        )
+        return Ledger()
+
+
 def current(ledger: Ledger, boot: str) -> Row:
     found = ledger.find(boot)
     if found is not None:
@@ -100,7 +115,7 @@ def started(host: Host) -> datetime | None:
 
 def opened(file: Path, directory: Path, host: Host) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     found = ledger.find(boot)
     if found is not None:
         if found.intent is None:
@@ -125,7 +140,7 @@ def opened(file: Path, directory: Path, host: Host) -> Row:
 
 def shut(file: Path, host: Host) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = current(ledger, boot)
     at = host.now() if host.synchronised() else None
     uptime = host.uptime()
@@ -140,7 +155,7 @@ def shut(file: Path, host: Host) -> Row:
 
 def archived(file: Path, host: Host, done: bool) -> Row | None:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = ledger.find(boot)
     if row is None or row.shutdown is None:
         log.warning("an archive was reported for a boot with no shutdown record", boot=boot)
@@ -152,7 +167,7 @@ def archived(file: Path, host: Host, done: bool) -> Row | None:
 
 def intended(file: Path, host: Host, wakes: datetime) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = revised(current(ledger, boot), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC)))
     write(file, ledger.put(row))
     return row

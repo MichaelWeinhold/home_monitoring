@@ -69,6 +69,10 @@ class Source(StrEnum):
     ARCHIVE = "archive"
     SHUTDOWN = "shutdown"
     ANCHOR = "anchor"
+    SNAPSHOT = "snapshot"
+
+
+BOUNDS: Final = frozenset({Source.ANCHOR, Source.SNAPSHOT})
 
 
 class Record(BaseModel):
@@ -97,7 +101,7 @@ class End(Record):
 
     @property
     def exact(self) -> bool:
-        return self.source is not Source.ANCHOR
+        return self.source not in BOUNDS
 
 
 class Evidence(Record):

@@ -160,8 +160,8 @@ on a wrong shape. → #545.
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
 only account that can add a boot's directory to it — and `CapabilityBoundingSet=` is empty, so
-the root it runs as cannot enter any unit's own `750` state directory. Its work is in `ExecStop=`,
-which is the only moment it runs. → ADR 0011 D6.
+the root it runs as cannot enter any unit's own `750` state directory. It runs at boot, to
+append the boot's ledger row, and at shutdown, to archive. → ADR 0011 D2, D6.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
 reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the

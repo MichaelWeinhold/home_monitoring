@@ -119,8 +119,6 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl reenable journal-archive.service, \
     /usr/bin/systemctl disable journal-archive.service, \
     /usr/bin/systemctl start journal-archive.service, \
-    /usr/bin/systemctl stop journal-archive.service, \
-    /usr/bin/systemctl restart journal-archive.service, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \

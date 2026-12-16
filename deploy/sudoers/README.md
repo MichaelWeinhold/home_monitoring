@@ -14,6 +14,7 @@ ADR's open measurement. An entry citing none of the three comes off, and **an at
 | `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | `install.sh` |
 | `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
 | `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
+| `BRIEFING_CTL` — `journal-archive.service` | `install.sh` reenables and starts it; the **Change** set starts, enables and disables it, and never stops or restarts it |
 | `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
 | `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
 | `BRIEFING_BROKER` | `install.sh`: the broker ACL with a reload, and its systemd drop-in and its log destination with a restart, each only when `install -C -v` reports a copy. ADR 0032 D5; #629, #630 |
@@ -43,6 +44,9 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt
   the board when the window is open, and nothing non-interactive starts
   `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/manual-steps/ssh-and-sudo.md`.
+- **`journal-archive.service` has no `stop` and no `restart`.** Its `ExecStop=` is the
+  archive, so either one archives in the middle of a boot. `install.sh` reenables and starts
+  it, and a start of a running unit does nothing. → ADR 0011 D2; #710.
 - **`BRIEFING_BROKER` grants `reload` and `restart` on `mosquitto.service`, never `stop`.**
   `SIGHUP` rereads the ACL without dropping a client. The drop-in and `log.conf` take effect
   only on a restart, which drops every client until `install.sh` restarts the units right after it.

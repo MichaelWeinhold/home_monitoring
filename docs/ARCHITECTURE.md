@@ -253,10 +253,10 @@ platform writes no file under `/var/log` at all. What is volatile on the Pi is t
 **The boot ledger is a fourth file, and deliberately not in that directory.**
 `boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
 describes rather than beside `state.db` (ADR 0022, D8). Both its writers are root oneshots
-with an empty `CapabilityBoundingSet=`, and `layout(profile).state` is `briefing:briefing
-0750`, so writing it there would mean widening the agent's state directory or granting a
-root oneshot `CAP_DAC_OVERRIDE`; the journal directory is `root:systemd-journal 2750`,
-which both writers already own. It is JSON and not SQLite — a pydantic model with
+with an empty `CapabilityBoundingSet=`, and each `layout(profile).state(unit)` belongs to its
+own unit's user at `0750`, so they may enter none of them. Writing it there would mean
+widening a unit's state directory or granting a root oneshot `CAP_DAC_OVERRIDE`; the journal
+directory is `root:systemd-journal 2750`, which both writers already own. It is JSON and not SQLite — a pydantic model with
 `extra="forbid"`, staged, fsynced and renamed at `0640`, the shape `sleep-schedule.json` and
 `sentinel-cursor.json` already have. A writer that finds it not UTF-8, not JSON or refused
 by the model moves it aside as `boot-ledger.json.unreadable-<UTC time>`, never deleting

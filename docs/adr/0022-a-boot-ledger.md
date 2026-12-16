@@ -1,8 +1,8 @@
 # 22. Every boot gets a reason, resolved at the next boot and recorded where the journal cannot reach
 
-- **Status:** Accepted
-- **Date:** 2026-10-26
-- **Issue:** #450
+- **Status:** Proposed
+- **Date:** 2026-12-16
+- **Issue:** #450; D10 and the rewrite under #709
 - **Supersedes:** nothing. It settles the open item ADR 0021 D5 hands to this issue — a gap in
   the metrics series is labelled "the Pi was off" and nothing more until a ledger exists — and
   it answers the sentence ADR 0011 D4 leaves open: *"anything that reports on the previous day
@@ -17,12 +17,13 @@ previous one ended.
 ### What exists
 
 `journal-archive.service` copies the rotated volatile journal into
-`layout(profile).journal / <boot-id>/` at every orderly shutdown (ADR 0011 D2, D3).
-`home_platform.journal.archive.boots` enumerates those directories, `sources()` turns them into
-the `--file=` arguments the log view already pages through, and `Retention` keeps 14 boots and
-256 MB. The Logs page prints *"With N earlier boots archived at shutdown"*. `pi-sleep` logs
-`{"event": "halting until the window ends", "wakes": …}` immediately before it calls `halt`.
-Nothing reads any of that as a history of boots.
+`layout(profile).journal / <boot-id>/` at every orderly shutdown (ADR 0011 D2, D3), and a
+timer copies the running boot's journal into the same directory every four hours (ADR 0011
+D8). `home_platform.journal.archive.boots` enumerates those directories, `sources()` turns
+them into the `--file=` arguments the log view already pages through, and `Retention`
+keeps 14 boots and 256 MB. `pi-sleep` logs `{"event": "halting until the window ends",
+"wakes": …}` immediately before it calls `halt`. Before this ADR, nothing read any of that
+as a history of boots.
 
 ### The issue's premise is half right, and the half that is wrong changes the design
 
@@ -126,11 +127,34 @@ never fills it in", and only a real watchdog reset will tell those apart.
 
 | Path | Owner and mode | Consequence |
 |---|---|---|
-| `layout(profile).state` = `/var/lib/briefing-agent` | `briefing:briefing 0750` | `journal-archive.service` and `pi-sleep.service` are **root with `CapabilityBoundingSet=` empty** and `Group=briefing`, so they may enter and read it and **may not create a file in it** |
-| `layout(profile).journal` = `/var/lib/home-platform-journal` | `root:systemd-journal 2750` | both root units write it as its owner; the setgid bit groups new files `systemd-journal`; `platform-ui.service` and `platform-sentinel.service` read it through `SupplementaryGroups=systemd-journal`, which `briefing` itself does not hold |
+| `layout(profile).state(unit)`, one per unit by its `StateDirectory=` | the unit's own user, `0750` | `journal-archive.service` and `pi-sleep.service` are **root with `CapabilityBoundingSet=` empty** and `Group=home-platform`, so they are neither owner nor group of any unit's directory and **may not create a file in one** |
+| `layout(profile).journal` = `/var/lib/home-platform-journal` | `root:systemd-journal 2750` | both root units write it as its owner; the setgid bit groups new files `systemd-journal`; `platform-ui.service` and `platform-sentinel.service` read it through `SupplementaryGroups=systemd-journal`, which no other unit holds |
 
-`sudo -n -u briefing test -w /var/lib/briefing-agent` answers yes and
-`-r /var/lib/home-platform-journal` answers no, as ADR 0011 D6 intends.
+On 2026-10-26, before the state directories were split per unit, `sudo -n -u briefing test
+-w /var/lib/briefing-agent` answered yes and `-r /var/lib/home-platform-journal` answered
+no, as ADR 0011 D6 intends.
+
+### What the host says, read 2026-12-15
+
+The preflight was 7/7, `production` at `82c72ca`, and every reading was read-only.
+→ #578, Stages 1 to 3.
+
+- **The boot write runs before the clock is right.** `journal-archive.service`'s
+  `ExecStart=` ran from 7.3 to 9.2 s of monotonic time, and NTP synchronised at 36.5 s; on
+  earlier boots, 36 to 46 s. So `started` is `null` on every row the boot write opens: 9
+  of 9 unarchived rows.
+- **No `POWER_LOSS` warning has said how long the Pi was off.** Eight were sent from
+  2026-11-01 to 2026-11-17, each saying the time off was not known, because the running
+  row's `started` was `null`.
+- **All eight were the operator.** They switched the Pi off at the wall without pressing
+  the power key, confirmed on 2026-12-15. Nothing in the evidence of *Context* 2 tells
+  that from an outage.
+- **No archive since 2026-11-01.** Nine boots in a row ended at the wall, and ADR 0011
+  D8's snapshot is the answer to that. Each snapshot lands in the same `<boot-id>/`
+  directory a shutdown archive would.
+- **`recorder.resolve` reads any `<boot-id>/` directory as a shutdown archive.** It takes
+  the tail's last record as an exact end, ahead of the anchor. With a snapshot, a wall-cut
+  boot would end up to four hours early, and nothing would say so.
 
 ### The one real incident, as the ledger would have read it
 
@@ -143,8 +167,8 @@ answering the network, which is more than the incident record itself could estab
 
 ## Decision
 
-D1 answers question 1, D2 and D3 answer 2, D4 answers 3, D5 answers 4, D6 answers 5, D7
-answers 6, D8 answers 7 and D9 answers 8.
+D1 answers #450's question 1, D2 and D3 answer 2, D4 answers 3, D5 answers 4, D6 answers
+5, D7 answers 6, D8 answers 7 and D9 answers 8. D10 answers #709: how a snapshot is read.
 
 ### D1 — Eight reasons, each with the evidence that establishes it and the false positive it risks
 
@@ -155,8 +179,8 @@ answers 6, D8 answers 7 and D9 answers 8.
 | `SCHEDULED_HALT` | the enactor's own ledger record naming the wake time | the intent is recorded and the halt then does not happen. D3 withdraws it: a record whose boot id is still the running one is stale, and the next boot deletes it |
 | `ORDERLY` | a shutdown record from `journal-archive`'s `ExecStop=`, or failing that an archive whose tail carries one of the two route ids in *Context* 1. The route — halt, reboot, poweroff, power key — is kept beside it | an operator `systemctl halt` inside a sleep window reads as `ORDERLY` rather than `SCHEDULED_HALT` when the enactor wrote nothing. That is the correct answer: the enactor did not do it |
 | `MAINS_OFF_AFTER_SHUTDOWN` | an orderly ending **and** the epoch RTC line at the next boot | none worth naming, and it is the common case: 8 of the 14 boots above. It is a reason of its own precisely so it never alerts |
-| `POWER_LOSS` | **no** orderly ending and the epoch RTC line at the next boot | fitting the RTC backup cell removes the signal and this reason degrades to `UNEXPLAINED` — D8. Also: an orderly shutdown whose record *and* archive both failed, followed by the mains going, reads as `POWER_LOSS`. D3 makes that two independent failures rather than one |
-| `CRASH_OR_RESET` | no orderly ending, and the RTC kept correct time, so the board reset with the 3V3 rail live | a kernel panic, the watchdog's 1-minute reset, a thermal trip at 110 °C and a wedge the operator reset with power held are **not told apart**. *Context* 7 is why, and D8 names what would separate them |
+| `POWER_LOSS` | **no** orderly ending and the epoch RTC line at the next boot | the operator switching off at the wall reads the same as an outage: 8 of 8 so far, which is why D7 leaves its alert off. Fitting the RTC backup cell removes the signal and this reason degrades to `UNEXPLAINED`. An orderly shutdown whose record *and* archive both failed, followed by the mains going, also reads as `POWER_LOSS`; D3 makes that two independent failures rather than one |
+| `CRASH_OR_RESET` | no orderly ending, and the RTC kept correct time, so the board reset with the 3V3 rail live | a kernel panic, the watchdog's 1-minute reset, a thermal trip at 110 °C and a wedge the operator reset with power held are **not told apart**. *Context* 7 is why, and *Alternatives* names what would separate them |
 | `UNEXPLAINED` | an ending with no record, no archive and no readable clock evidence | it is the bucket, so it has none. It never alerts (D7) |
 | `FIRST_BOOT` | no predecessor in the ledger at all | it is not an exception and must not read as one, or the deploy that installs the ledger reports a fault |
 | `RUNNING` | the row for the boot that is up now | — |
@@ -175,26 +199,42 @@ pruned at 14 boots, and the clock evidence for boot *N* lives in boot *N*'s own 
 which the next unarchived shutdown destroys.
 
 So the rule is: **record what only the moment knows, derive the rest while it is still there,
-and record that too.** Three writes, and no reader ever derives anything:
+and record that too.** Three writes, and no reader derives anything about a past boot:
 
 1. **At shutdown**, `journal-archive`'s `ExecStop=` appends a shutdown record *before* it
    flushes and copies — orderly, at this time — and marks it archived afterwards. A failed
-   archive then reads as "orderly, logs lost" instead of as a power cut, which is the ambiguity
-   ADR 0011 D4 hands over.
+   archive then reads as "orderly, logs lost" instead of as a power cut, which is the
+   ambiguity ADR 0011 D4 hands over.
 2. **Before a scheduled halt**, the enactor appends its intent with the wake time.
-3. **At boot**, the first write resolves the previous boot's row — reason, route, end, uptime,
-   from the evidence of D1 — and opens a row for this boot with its true start and its own clock
-   evidence.
+3. **At boot**, the first write resolves the previous boot's row — reason, route, end,
+   uptime, from the evidence of D1 — and opens a row for this boot with its own clock
+   evidence. It records the start only if the clock is already synchronised, which on this
+   host it never is (*Context*, 2026-12-15).
 
 A row, once resolved, is never recomputed. Pruning a boot's logs cannot change a reason, and a
 reason outlives the logs it describes (D8).
 
+**The running boot's start is the one thing a reader computes.** It is the time now minus
+the uptime, once the clock is synchronised. It cannot expire while the boot runs, which is
+the only reason D2 records anything. The sentinel computes it for its alert (D7), and the
+Boots section for the running row (D6). The ledger records it at the first root write that
+has it:
+
+- the shutdown record, whose `ExecStop=` finds the clock synchronised on any boot that
+  reached NTP;
+- failing that, at the next boot, from the last record of the boot's shutdown archive or
+  of its last snapshot (D10), as realtime minus monotonic;
+- failing both, never. A boot cut at the wall before its first snapshot keeps no start,
+  and its row says the start is not known.
+
 ### D3 — The writers are the two root units that already exist, and no new unit ships
 
-`journal-archive.service` gains an `ExecStart=`, which is the boot-side write, and keeps its
-`ExecStop=`, which gains the shutdown record. `pi-sleep.service` gains the intent write and
-`ReadWritePaths=__JOURNAL_DIR__`. Both already run as root, both already set `Group=briefing`,
-and the first already has `ReadWritePaths=__JOURNAL_DIR__`.
+`journal-archive.service` gains an `ExecStart=`, which is the boot-side write, and keeps
+its `ExecStop=`, which gains the shutdown record. `pi-sleep.service` gains the intent
+write and `ReadWritePaths=__JOURNAL_DIR__`. Both already run as root, both set
+`Group=home-platform`, and the first already has `ReadWritePaths=__JOURNAL_DIR__`. ADR
+0011 D8's snapshot unit writes no ledger record: what a snapshot says, the next boot reads
+from it (D10).
 
 - ADR 0011 D2 gives `journal-archive.service` no `ExecStart=` so that nothing archives at the
   wrong moment. An `ExecStart=` that appends one line does not archive, and `install.sh` starts
@@ -225,26 +265,33 @@ Two inferences are specifically out, both for ADR 0021 D5's reason. The ledger d
 yesterday's boot. And it does not read the length of a gap as evidence of anything: `324f91ee`
 lost its mains in 0.01 h and `809bb14f` kept them across 0.12 h.
 
-### D5 — Uptime is exact, the gap is exact when the predecessor was archived and bounded when it was not
+### D5 — Uptime and the gap are exact after a shutdown, and an upper or lower bound, stated as one, after a cut
 
-- **Uptime** is the monotonic timestamp of the boot's last record — `up` in the *Context* table.
-- **Start** is realtime minus monotonic, from a record written after the clock was corrected.
-  **Never `first_entry`**, which was out by 33 h 32 min on the live boot and by 218.94 h on
-  `dae867b5`.
-- **The gap** is this boot's start minus the previous boot's end. Archived, the end is the
-  journal's last record and the gap is exact — *"off for 33 h 27 min"*.
-- Unarchived, the end is **bounded, and the bound is stated as one**: the anchor the next boot
-  logs, which ran 0 to 5.2 minutes behind the real end across nine observations. The row reads
-  *"off for at least 9 h 12 min — last alive 22:59:41, give or take a few minutes"*, and it says
-  that rather than a single number, because a single number there would be a guess with four
-  decimal places.
+- **Start** is realtime minus monotonic, from a record written after the clock was
+  corrected. **Never `first_entry`**, which was out by 33 h 32 min on the live boot and by
+  218.94 h on `dae867b5`. D2 says who records it.
+- **The end is exact after a shutdown**: the last record of the shutdown archive, else the
+  shutdown record's time. **Uptime** is then the monotonic timestamp of that moment — `up`
+  in the *Context* table.
+- **The end is a lower bound after a cut**: the later of the anchor the next boot logs,
+  which ran 0 to 5.2 minutes behind the real end across nine observations, and the last
+  record of the boot's last snapshot (D10), up to four hours behind it. The row names
+  which one it used. Uptime is then that end minus the start, a lower bound too, and reads
+  *"up for at least"*.
+- **The gap** is this boot's start minus the previous boot's end. After a shutdown it is
+  exact — *"off for 33 h 27 min"*.
+- **After a cut, the gap is an upper bound, and it is stated as one**, since the end it
+  starts from is early. The row reads *"off for at most 9 h 12 min — last alive 22:59:41,
+  give or take a few minutes"*, and it says that rather than a single number, because a
+  single number there would be a guess with four decimal places.
 
-The ledger does not read `metrics.db`, and the series is **not** the better bound where the
-anchor exists: ADR 0021 D4, as amended on 2026-10-26, commits every fifteen samples and so loses
-up to fifteen minutes at a power cut, against the anchor's measured 0 to 5.2. Where the series
-earns its place is the case with no anchor at all — a board that reset with the mains on, where
-the RTC held and systemd therefore logged nothing. So the page takes the **later** of the two
-bounds and names which one it used, as a follow-up; the ledger depends on neither.
+The ledger does not read `metrics.db`, and the series is **not** the better bound where
+the anchor exists: ADR 0021 D4 commits every fifteen samples and so loses up to fifteen
+minutes at a power cut, against the anchor's measured 0 to 5.2. Where the series earns its
+place is a board that reset with the mains on, where the RTC held, systemd logged no
+anchor, and the last snapshot may be four hours old. So the Boots section takes the
+**latest** of the ledger's bound and the series' last committed sample, and names which
+one it used; the ledger depends on neither.
 
 ### D6 — A `Boots` section on `/logs`, and `PAGES` does not change
 
@@ -258,12 +305,31 @@ A second page for the same subject would split it across two addresses, which is
 ground for keeping the sparklines on `/monitor`. `/monitor` takes the reason for a series gap
 from the ledger when #461 renders those gaps, which is what ADR 0021 D5 promises.
 
-### D7 — `POWER_LOSS` and `CRASH_OR_RESET` alert, once, under their own rule; nothing else does
+### D7 — A power loss and a crash or reset each alert once, under a switch of its own, and the power loss starts off
 
-`Rule.BOOT_UNEXPECTED` in `home_platform.notify.rules`, labelled *"The Pi came back from a boot
-that did not end in a shutdown"*, so `/config/notifications` shows a switch for it (ADR 0015 D3)
-and `Rules.allowed` defaults it on. A `Notification` at `warning` on `home/notify/sentinel/telegram`,
-the path ADR 0013 D1 and ADR 0021 D6 already use. `bus/contracts.py` gains nothing.
+Two rules in `home_platform.notify.rules`, so `/config/notifications` shows a switch for
+each (ADR 0015 D3):
+
+| Rule | Value | Label | Reason | Default |
+|---|---|---|---|---|
+| `Rule.BOOT_UNEXPECTED` | `boot_unexpected` | *"The Pi came back from a crash or reset"* | `CRASH_OR_RESET` | on |
+| `Rule.BOOT_POWER_LOSS` | `boot_power_loss` | *"The Pi came back from a power loss"* | `POWER_LOSS` | off |
+
+**A power loss starts off because the operator is the usual cause.** All eight
+`POWER_LOSS` warnings sent were the operator at the wall (*Context*, 2026-12-15), which is
+the "alert on every boot" this ADR rejects. The operator chose this split on 2026-12-16.
+`Rules.allowed`'s default leaves `boot_power_loss` out, and a rules file already on the Pi
+lists only the rules it allows, so the new switch starts off there too. The existing value
+keeps its name, so a rules file needs no migration.
+
+Each is a `Notification` at `warning` on `home/notify/sentinel/telegram`, the path ADR
+0013 D1 and ADR 0021 D6 already use. `bus/contracts.py` gains nothing.
+
+**The alert waits for the clock, so it can say how long the Pi was off.** The sentinel
+computes the running boot's start by D2 once the clock is synchronised, and words the time
+off by D5. After 15 minutes without a synchronised clock it sends anyway, saying the time
+off is not known. NTP answered at 36 to 46 s on every boot read, so the wait costs well
+under a minute.
 
 **The sentinel sends it.** It is already long-running, already holds `systemd-journal` so it can
 read the ledger, already re-reads the rules file on its tick, and already publishes
@@ -284,16 +350,17 @@ unreadable file, and a bucket that pings is how a ledger teaches its owner to ig
 
 `boot-ledger.json` in `layout(profile).journal` — from the profile, never a literal path
 (rule 5). A pydantic model with `extra="forbid"`, read at the boundary, errors through
-`validation.complaints`, written staged-then-renamed at `0640`, which is the shape
+`validation.complaints`, written staged, fsynced and renamed at `0640`, which is the shape
 `sleep-schedule.json`, `notification-rules.json` and `sentinel-cursor.json` all have. The module
 is `home_platform.boots`, beside the agents and the services and inside neither; it imports
 `home_platform.journal.archive` and is imported by the UI and by both writers.
 
-**Not under `layout(profile).state`**, which is where the issue expected it: that directory is
-`briefing:briefing 0750` and both writers are root with no capabilities, so putting it there
-means widening who may write the agent's state directory or handing a root oneshot
-`CAP_DAC_OVERRIDE` — a grant `docs/SECURITY.md` points the other way on, for a file that belongs
-next to the archive anyway.
+**Not under `layout(profile).state(unit)`**, which is where the issue expected it: each
+unit's state directory belongs to that unit's user at `0750`, and both writers are root
+with no capabilities, so they may enter none of them. Putting the ledger in one means
+widening who may write that unit's directory or handing a root oneshot `CAP_DAC_OVERRIDE`
+— a grant `docs/SECURITY.md` points the other way on, for a file that belongs next to the
+archive anyway.
 
 **`KEPT_BOOTS = 64`**, a constant in the module and not a `config.toml` key, on ADR 0011 D5's
 ground. A row is a couple of hundred bytes, the archive keeps 14 boots, and the host produced 14
@@ -311,23 +378,37 @@ rows would be. On the Pi, an absent or empty ledger reads *"no boot has been rec
 Tests write their own ledger into a temporary directory, which is the store under test and not a
 profile default.
 
+### D10 — A boot directory with no shutdown behind it is the boot's last snapshot, and dates its life, never its end
+
+A `<boot-id>/` directory is **the shutdown archive** when its tail carries one of the two
+route ids of *Context* 1. Otherwise it is **the boot's last snapshot** (ADR 0011 D8). Every
+shutdown archive measured carries a route id, 14 of 14, and a snapshot never does, since
+logind writes its line only on the way down.
+
+- **A snapshot is no evidence of a shutdown.** It leaves the reason to the shutdown
+  record, the RTC and the anchor, as if no directory were there.
+- **Its last record gives the start exactly**, as realtime minus monotonic (D2), and **a
+  lower bound on the end** (D5), recorded as `Source.SNAPSHOT`.
+- **`Evidence.archive` stays the shutdown archive's alone.** A row resolved from a
+  snapshot says its logs end at the snapshot, which the Boots section shows as such.
+
+The test needs no marker file from the snapshot, which keeps ADR 0011 D8's copy the same
+copy as the shutdown archive's. It also fails safe. A shutdown record whose copy then failed
+leaves the last snapshot in the directory: the boot reads as orderly by the record, and
+its end comes from the record's time, never from the snapshot.
+
 ## Follow-ups
 
-Filed under #450, which closes when the last of them closes. The first is the dependency; 2, 3
-and 4 wait for it, and 5 waits for ADR 0021's #459 and #461 as well.
+Filed under #709, which closes when the last of them closes. #450's six follow-ups are
+done. Issue 722, ADR 0011 D8's snapshot, waits for the first.
 
-1. **Feat** — `home_platform.boots`: the model, the resolver with D1's eight reasons, the three
-   write paths, retention and the development behaviour (D1, D2, D4, D5, D8, D9).
-2. **Feat** — the two unit changes and their install tests: `journal-archive.service`'s
-   `ExecStart=`, `pi-sleep.service`'s intent write and its `ReadWritePaths=` (D3).
-3. **Feat** — the `Boots` section on `/logs`, with the per-boot log link (D6).
-4. **Feat** — `Rule.BOOT_UNEXPECTED`, the sentinel's one alert per boot and its own
-   last-reported-boot state (D7).
-5. **Feat** — bound an unarchived boot's end by the later of the anchor and `metrics.db`'s last
-   committed sample, on the Boots section (D5), blocked by #459 and #461.
-6. **Chore** — `docs/ARCHITECTURE.md` gains the ledger beside the archive, and
-   `docs/MANUAL_STEPS.md`'s RTC backup-cell recommendation gains the sentence that fitting the
-   cell removes the signal `POWER_LOSS` rests on.
+1. **Feat** — the resolver reads a boot directory with no shutdown behind it as the last
+   snapshot: `Source.SNAPSHOT`, the end as the later bound, uptime as a lower bound (D5,
+   D10).
+2. **Feat** — the two boot rules, `boot_power_loss` off by default, and the sentinel's
+   alert waiting for the clock to say how long the Pi was off (D2, D7).
+3. **Feat** — the Boots section shows the running boot's start, and an uptime and an end
+   bounded after a cut as bounds (D2, D5). The one-word *"at most"* fix is issue 714.
 
 ## Consequences
 
@@ -335,11 +416,22 @@ and 4 wait for it, and 5 waits for ADR 0021's #459 and #461 as well.
 2026-10-09 wedge would read `POWER_LOSS`, last alive 10:31:28 — which is the class ADR 0011 D4
 says the archive misses, answered without making the journal persistent.
 
-**The ledger is right about this host and would be wrong about a different one.** `POWER_LOSS`
-rests on an RTC with no backup cell. `docs/MANUAL_STEPS.md` recommends fitting one, and the day
-somebody does, nine of these fourteen boots become `UNEXPLAINED`. That is the trade in the open:
-the cell buys a board that can still wake itself after a cut, and it costs the ledger its
-sharpest signal. Follow-up 6 writes it down where the recommendation is.
+**The ledger is right about this host and would be wrong about a different one.**
+`POWER_LOSS` rests on an RTC with no backup cell. `docs/MANUAL_STEPS.md` recommends
+fitting one, and the day somebody does, nine of these fourteen boots become `UNEXPLAINED`.
+That is the trade in the open: the cell buys a board that can still wake itself after a
+cut, and it costs the ledger its sharpest signal. `docs/manual-steps/raspberry-pi-host.md`
+says so where the recommendation is.
+
+**A real power cut goes unannounced by default.** The operator switches the Pi off at the
+wall, and the ledger cannot tell that from an outage, so `boot_power_loss` starts off. The
+Boots section still names every `POWER_LOSS`, and one switch turns the alert on.
+
+**A crash or reset with no anchor is dated by its last snapshot**, up to four hours early,
+when `metrics.db` has nothing later. The row says which bound it used.
+
+**A boot cut at the wall within four hours of starting keeps no start**, so neither its
+uptime nor the gap before the next boot is known. Its row says so.
 
 **Three reasons stay one reason.** A panic, a watchdog reset and a thermal trip are
 `CRASH_OR_RESET` until something records a dying kernel, and nothing on this host does.
@@ -349,8 +441,8 @@ manual step — the whole deploy is a `git pull` and `install.sh`, unlike every 
 since ADR 0008.
 
 **A card write per boot and per shutdown is added**, each a rewrite of a file under 16 KB. The
-journal archive writes 8–16 MiB in the same `ExecStop=` (ADR 0011, amendment), so the ledger is
-noise against the thing it indexes.
+journal archive writes about 12 MiB on a long day in the same `ExecStop=` (ADR 0011,
+*Consequences*), so the ledger is noise against the thing it indexes.
 
 **The Logs page grows a second subject.** It is the archive's index and the archive's reader on
 one address, which is deliberate (D6) and is the first time that page has shown anything that is
@@ -388,11 +480,11 @@ write two short files, when two root units already run at exactly the two moment
 if the boot-side write ever needs an ordering `journal-archive.service`'s `After=` cannot give
 it, or if it grows past "append a line".
 
-**The ledger under `layout(profile).state`, with the directory widened to group-writable or the
-writer given `CAP_DAC_OVERRIDE`.** Rejected in D8 on the measured permissions. **Reopens** if a
-writer that already runs as `briefing` takes over the boot record — ADR 0021's
-`platform-metrics` is the candidate, since it is `briefing`, long-running and already samples the
-boot id.
+**The ledger under `layout(profile).state(unit)`, with that directory widened to
+group-writable or the writer given `CAP_DAC_OVERRIDE`.** Rejected in D8 on the
+permissions. **Reopens** if a unit that already owns a state directory takes over the boot
+record — ADR 0021's `platform-metrics` is the candidate, since it is long-running and
+already samples the boot id.
 
 **A row in `metrics.db`, or a table in `state.db`.** Rejected: `state.db` is the agent's and this
 is the platform's (rule 7), and `metrics.db` belongs to a unit that does not exist yet, runs as
@@ -421,21 +513,60 @@ predecessor and an unreadable file as readily as on a fault.
 **Inferring the reason from the sleep schedule or from the length of the gap.** Rejected in D4,
 on ADR 0021 D5's ground and with `324f91ee` and `809bb14f` as the counterexamples.
 
+**The sentinel writes the start into the ledger once the clock is synchronised.** Rejected
+in D2: the ledger is root's, and the sentinel may only read it (D8). It needs the start
+only for its own alert, which it computes in memory. **Reopens** under D8's reopening
+condition.
+
+**A second root write after `time-sync.target`.** Rejected in D2: it needs a new unit or a
+wait that a boot with no network never ends, to record what the shutdown record, the
+archive and the snapshot already carry. **Reopens** if a reader needs a dead boot's start
+that none of those three holds, often enough to matter.
+
+**The boot write waits for the clock.** Rejected in D2: the previous boot's resolution and
+the sentinel's alert would wait with it, on a boot with no network for ever.
+
+**One switch for both reasons, turned off by the operator.** Rejected in D7 by the
+operator, 2026-12-16: it would silence `CRASH_OR_RESET` with the wall cuts. **Reopens**
+never by itself; two switches cost one enum value.
+
+**`CRASH_OR_RESET` alone alerts, with no switch for `POWER_LOSS`.** Rejected in D7: a real
+outage would then have no way to reach the operator. **Reopens** if nobody ever turns the
+switch on, and the walk of the notifications finds it dead.
+
+**The snapshot leaves a marker file that the shutdown archive's copy lacks.** Explicit,
+and it does not rest on logind's line. Rejected in D10: the route id already tells them
+apart, 14 of 14, and a marker would make the two copies of ADR 0011 differ. **Reopens** on
+a shutdown archive found without a route id and without a shutdown record, which would
+read as a cut.
+
+**Dropping `Shutdown.archived`, which has no reader** (#578, F4). Rejected: D10's change
+to the row is additive, a new `Source`, so it needs no migration of a file read with
+`extra="forbid"`, and dropping the field would. **Reopens** when the row next changes
+incompatibly.
+
 ## Sources
 
 - Readings on this Pi, 2026-10-26 from 09:34 CET, after a 7/7 preflight against `rp5` with
-  `/srv/home_monitoring` clean at `080a958`: `journalctl --list-boots -o json` over the live
-  journal and over all 18 archived journal files; the last 400 records of each of the 14 archived
-  boot directories, for `__REALTIME_TIMESTAMP`, `__MONOTONIC_TIMESTAMP`, `MESSAGE_ID` and the
-  `rpi-rtc` and *"System time advanced to timestamp"* lines; `date` and `/proc/uptime` at
-  09:37:07 and 14:10:24; `ls -l --time-style=full-iso /var/lib/home-platform-journal`;
-  `stat` on `/sys/class/watchdog/watchdog0/bootstatus` and `/proc/driver/rtc`;
-  `systemctl show -p RuntimeWatchdogUSec -p RebootWatchdogUSec -p KExecWatchdogUSec`;
-  `sudo -n -u briefing test -w` and `-r` on the two directories;
+  `/srv/home_monitoring` clean at `080a958`: `journalctl --list-boots -o json` over the
+  live journal and over all 18 archived journal files; the last 400 records of each of the
+  14 archived boot directories, for `__REALTIME_TIMESTAMP`, `__MONOTONIC_TIMESTAMP`,
+  `MESSAGE_ID` and the `rpi-rtc` and *"System time advanced to timestamp"* lines; `date`
+  and `/proc/uptime` at 09:37:07 and 14:10:24; `ls -l --time-style=full-iso
+  /var/lib/home-platform-journal`; `stat` on `/sys/class/watchdog/watchdog0/bootstatus`
+  and `/proc/driver/rtc`; `systemctl show -p RuntimeWatchdogUSec -p RebootWatchdogUSec -p
+  KExecWatchdogUSec`; `sudo -n -u briefing test -w` and `-r` on the two directories;
   `journalctl -u pi-sleep.service -n 4`.
-- `docs/pi-history/2026-10-09-pi-went-silent.md`: the wedge, the recovery at 10:40:08, and the
-  note that the archive misses exactly that class.
-- `docs/pi-history/journald.md`: the 8 MiB per-boot archive quantum and the 14-boot reading of
-  2026-10-24.
+- `docs/pi-history/2026-10-09-pi-went-silent.md`: the wedge, the recovery at 10:40:08, and
+  the note that the archive misses exactly that class.
+- `docs/pi-history/journald.md`: the 8 MiB per-boot archive quantum and the 14-boot
+  reading of 2026-10-24.
 - ADR 0008 *Context*: the RTC keeping time across a halt and losing it across a mains-off
   window, measured on 2026-10-07 — the two observations this ADR extends to fourteen.
+- Readings on this Pi, 2026-12-15, after a 7/7 preflight, `production` at `82c72ca`: the
+  boot write's `ExecMainStartTimestampMonotonic` and `ExecMainExitTimestampMonotonic`,
+  NTP's synchronisation in the journal, `boot-ledger.json`'s 14 rows, and the eight
+  sentinel warnings of 2026-11-01 to 2026-11-17. → #578, Stages 1 to 3:
+  https://github.com/MichaelWeinhold/home_monitoring/issues/578#issuecomment-7735603991
+- The operator, 2026-12-15, on the eight warnings: they cut the power at the wall each
+  time. The operator, 2026-12-16, choosing two switches with the power loss off. → #709.

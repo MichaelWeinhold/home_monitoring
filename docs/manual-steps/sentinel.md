@@ -40,14 +40,16 @@ lists `log_level` alone. Switching it on is the operator's choice, as `restarts`
       `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
       are in the allowlist. Record it under `docs/pi-history/`.
 
-⚠️ **`boot_unexpected` (#483) and `storage_forecast` (#462) read off after their promotions**,
-for the same reason: the saved file lists `log_level` alone. Each is the operator's to switch.
+⚠️ **`boot_unexpected` (#483), `storage_forecast` (#462) and `boot_power_loss` (#725) read
+off after their promotions**, for the same reason: the saved file lists `log_level` alone.
+Each is the operator's to switch. `boot_power_loss` starts off everywhere, since the operator
+at the wall is its usual cause.
 
-- [ ] **See one boot alert, after the promotion that carries #483, with `boot_unexpected`
-      on.** Pull the Pi's power while it runs, restore it, and expect exactly one
-      `The Pi came back from a boot that did not end in a shutdown`; then
-      `sudo systemctl restart platform-sentinel.service` and expect nothing more. Record it under
-      `docs/pi-history/`.
+- [ ] **See one power-loss alert, after the promotion that carries #725, with
+      `boot_power_loss` on.** Pull the Pi's power while it runs, restore it, and expect within
+      a minute or so exactly one `The Pi came back from a power loss` that says
+      `It was off for at most …`; then `sudo systemctl restart platform-sentinel.service` and
+      expect nothing more. Record it under `docs/pi-history/`.
 
 **The watchdog works on this host**: a frozen `platform-ui` is killed inside its
 `WatchdogSec=` and restarted, and that raises one `… restarted on its own`. → #449.

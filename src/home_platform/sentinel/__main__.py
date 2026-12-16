@@ -19,7 +19,7 @@ from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
-from home_platform.sentinel.boots import Boots
+from home_platform.sentinel.boots import Boots, Pi
 from home_platform.sentinel.boots import path as boot_path
 from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel, detail_of
@@ -80,7 +80,7 @@ async def run(profile: Profile, broker: BrokerSettings) -> int:
         profile=profile,
         rules=rules_path(profile),
         resume=resume_path(profile),
-        boots=Boots(ledger_path(profile), boot_path(profile)),
+        boots=Boots(ledger_path(profile), boot_path(profile), Pi(profile)),
         keepalive=Keepalive(holds=lambda: bus.running),
     )
     try:

@@ -14,7 +14,7 @@ from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, JournalError, Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import RULES as SWITCHES
-from home_platform.notify.rules import Rule, Rules, loaded
+from home_platform.notify.rules import Rule, Rules, loaded, read
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
 from home_platform.systemd import Observed
@@ -395,3 +395,43 @@ def test_a_refused_form_logs_no_save(tmp_path: Path) -> None:
         )
 
     assert all(log["event"] != Marker.NOTIFICATION_RULES_SAVED for log in logs)
+
+
+def test_a_power_loss_switch_starts_off_and_a_crash_switch_on(tmp_path: Path) -> None:
+    form = notify_form(client(place(tmp_path)).get("/config/notifications", headers=ME).text)
+
+    assert 'value="boot_unexpected" role="switch" checked' in form
+    assert 'value="boot_power_loss" role="switch">' in form
+    assert "The Pi came back from a power loss" in form
+
+
+def test_the_power_loss_switch_can_be_turned_on(tmp_path: Path) -> None:
+    settings = place(tmp_path)
+
+    client(settings).post(
+        "/config/notifications",
+        data={"level": "critical", "rule": ["boot_unexpected", "boot_power_loss"]},
+        headers=ME,
+    )
+
+    stored = loaded(settings.state)
+    assert stored.permits(Rule.BOOT_POWER_LOSS)
+    assert stored.permits(Rule.BOOT_UNEXPECTED)
+
+
+def test_a_rules_file_written_before_the_power_loss_switch_reads_with_it_off(
+    tmp_path: Path,
+) -> None:
+    settings = place(tmp_path)
+    settings.state.parent.mkdir(parents=True, exist_ok=True)
+    before = {
+        "level": "critical",
+        "allowed": ["log_level", "restarts", "timers", "boot_unexpected", "storage_forecast"],
+    }
+    settings.state.write_text(json.dumps(before), encoding="utf-8")
+
+    stored = read(settings.state)
+
+    assert stored.permits(Rule.BOOT_UNEXPECTED)
+    assert not stored.permits(Rule.BOOT_POWER_LOSS)
+    assert stored == Rules()

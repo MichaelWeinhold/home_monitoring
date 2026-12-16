@@ -300,6 +300,18 @@ def test_the_broker_files_are_installed_from_the_stage_directory() -> None:
     ]
 
 
+def test_the_journal_archive_is_never_stopped_or_restarted() -> None:
+    text = allowlist()
+
+    for runas in ("root", *ACCOUNTS):
+        for command in granted(text, runas):
+            if command[0] == "systemctl" and "journal-archive.service" in command:
+                assert command[1] not in {"stop", "restart"}, (
+                    f"granted to {runas}: {shlex.join(command)} — it archives mid-boot"
+                )
+    assert ["systemctl", "reenable", "journal-archive.service"] in granted(text, "root")
+
+
 def test_the_broker_may_be_reloaded_or_restarted_and_never_stopped() -> None:
     text = allowlist()
 

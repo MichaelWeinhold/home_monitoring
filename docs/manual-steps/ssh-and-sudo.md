@@ -68,8 +68,8 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 91089528`: re-installed on 2026-11-01 under #630,
-adding the broker's `log.conf` to `BRIEFING_BROKER`. `sudo -n -l` lists `groupadd`, six
+byte for byte, `-r--r----- root root`, `sha256 be70851a`: re-installed on 2026-12-16 under #710,
+dropping `stop` and `restart` of `journal-archive.service`. `sudo -n -l` lists `groupadd`, six
 `useradd`, six `usermod`, both `pi-wifi.service` entries, the broker's three `install -C -v`
 lines, its drop-in directory, `reload` and `restart`.
 

@@ -75,6 +75,9 @@ carries the verbs. Nothing non-interactive starts the second, so run the binary 
 — it needs no `sudo` at all. → ADR 0008, D2; ADR 0018, D2;
 `docs/manual-steps/ssh-and-sudo.md` for both by-hand runs.
 
+**`journal-archive.service` takes no `stop` or `restart`.** Its `ExecStop=` is the
+archive, so either one archives in the middle of a boot. → ADR 0011, D2.
+
 → `.claude/skills/promoting-to-production/SKILL.md` for installation.
 
 ## `sudo` on the Pi is an allowlist, not a blanket

@@ -28,6 +28,7 @@ RETIRED: Final = ".retired"
 FILE_MODE: Final = 0o640
 DIRECTORY_MODE: Final = 0o750
 MEGABYTE: Final = 1 << 20
+BLOCK: Final = 4096
 FLUSH: Final = (("journalctl", "--sync"), ("journalctl", "--rotate"))
 TIMEOUT: Final = 30.0
 
@@ -122,6 +123,16 @@ def fsync(path: Path) -> None:
         os.close(descriptor)
 
 
+def sparse(source: Path, target: Path) -> None:
+    with source.open("rb") as reader, target.open("wb") as writer:
+        while block := reader.read(BLOCK):
+            if block.count(0) == len(block):
+                writer.seek(len(block), os.SEEK_CUR)
+            else:
+                writer.write(block)
+        writer.truncate()
+
+
 def prune(directory: Path, keep: Retention) -> list[Boot]:
     kept = boots(directory)
     dropped = kept[keep.keep_boots :]
@@ -190,7 +201,7 @@ class Archiver:
         staging.mkdir(mode=DIRECTORY_MODE)
         for source in rotated:
             target = staging / source.name
-            shutil.copyfile(source, target)
+            sparse(source, target)
             target.chmod(FILE_MODE)
             fsync(target)
         fsync(staging)

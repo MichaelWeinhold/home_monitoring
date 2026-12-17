@@ -8,6 +8,7 @@ import pytest
 from home_platform.capabilities import CapabilityError
 from home_platform.journal import archive
 from home_platform.journal.archive import (
+    BLOCK,
     MEGABYTE,
     Archiver,
     Boot,
@@ -18,6 +19,7 @@ from home_platform.journal.archive import (
     prune,
     read,
     sources,
+    sparse,
 )
 from home_platform.journal.records import CURRENT, JournalError
 from home_platform.profile import Profile
@@ -95,6 +97,51 @@ def test_a_second_archive_of_the_same_boot_replaces_the_first(tmp_path: Path) ->
     assert boot is not None
     assert [file.name for file in boot.files] == ["system@a-1.journal", "system@a-2.journal"]
     assert sorted(child.name for child in subject.directory.iterdir()) == [BOOT]
+
+
+def allocated(path: Path) -> int:
+    return path.stat().st_blocks * 512
+
+
+def holes(tmp_path: Path) -> bool:
+    probe = tmp_path / "probe"
+    with probe.open("wb") as writer:
+        writer.seek(64 * BLOCK)
+        writer.write(b"x")
+    return allocated(probe) < 64 * BLOCK
+
+
+def test_the_copy_equals_its_source_and_leaves_the_zero_blocks_as_holes(tmp_path: Path) -> None:
+    source = tmp_path / "system@a-1.journal"
+    source.write_bytes(b"head" + bytes(BLOCK - 4) + bytes(256 * BLOCK) + b"tail" * 1024)
+    target = tmp_path / "copy.journal"
+
+    sparse(source, target)
+
+    assert target.read_bytes() == source.read_bytes()
+    if holes(tmp_path):
+        assert allocated(target) < 64 * BLOCK
+
+
+def test_a_copy_that_ends_in_zeros_keeps_its_size(tmp_path: Path) -> None:
+    source = tmp_path / "system.journal"
+    source.write_bytes(b"data" + bytes(8 * BLOCK + 17))
+    target = tmp_path / "copy.journal"
+
+    sparse(source, target)
+
+    assert target.stat().st_size == source.stat().st_size
+    assert target.read_bytes() == source.read_bytes()
+
+
+def test_an_empty_file_copies_as_empty(tmp_path: Path) -> None:
+    source = tmp_path / "system.journal"
+    source.write_bytes(b"")
+    target = tmp_path / "copy.journal"
+
+    sparse(source, target)
+
+    assert target.read_bytes() == b""
 
 
 def test_a_failed_flush_archives_nothing_and_never_raises(tmp_path: Path) -> None:

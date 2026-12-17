@@ -111,7 +111,8 @@ count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `in
 verbs. ⚠️ `sudo -n -l <command>` answers yes when **any** rule permits it, the password rule
 `michi` holds through `sudo` included, so it never proves an entry passwordless: `sudo -k`,
 `sudo -n true` refused, then the command itself under `sudo -n` does. → #626. No
-`systemctl` verb names `pi-sleep.service` or `platform-updates.service`, and there is no
+`systemctl` verb names `pi-sleep.service`, `platform-updates.service` or
+`journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
 staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
 `platform-ui.service`'s own process:

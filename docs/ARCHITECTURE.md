@@ -247,8 +247,9 @@ file, the writer is not running and the dashboard opens the file `immutable=1`.
 
 State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
 platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
-`journal-archive.service` keeps its history under `/var/lib/home-platform-journal/` (ADR
-0011; `docs/pi-history/journald.md`).
+`journal-archive.service` keeps its history under `/var/lib/home-platform-journal/`, where
+`journal-snapshot.service` also copies the running boot every four hours (ADR 0011;
+`docs/pi-history/journald.md`).
 
 **The boot ledger is a fourth file, and deliberately not in that directory.**
 `boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
@@ -311,9 +312,13 @@ gave up on after a failed rekey (#545) — and `platform-updates.service`, once 
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. A tenth unit, `journal-archive.service`, is a root oneshot that does most of its work in
+about. Another unit, `journal-archive.service`, is a root oneshot that does most of its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
-(ADR 0011). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
+(ADR 0011). `journal-snapshot.service`, every four hours by `journal-snapshot.timer` and as
+root for the same reason, copies the running boot's journal into that same directory, so a
+boot cut at the wall or by a crash keeps everything up to its last snapshot. It shares one
+lock with the archive and is ordered `After=journal-archive.service`, so at shutdown it stops
+first and the archive replaces its copy (ADR 0011, D8). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
 enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
 `systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
 of the target would archive at that moment, and the real shutdown after it would then archive
@@ -401,7 +406,8 @@ override, so a root unit is just uid 0, and without that group it could not ente
 `journalctl` as a subprocess — never a shell — for the platform units only:
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
 registry is held equal to the files in `deploy/systemd/` by a test. A page
-read covers this boot and every boot `journal-archive.service` has archived, passed as `--file=`.
+read covers this boot and every earlier boot in the archive, passed as `--file=`; the running
+boot's own snapshot is left out, because the runtime journal already holds it (ADR 0011, D7).
 The live tail follows this boot alone, because nothing else is still being written. A
 search in the filter bar is `--grep=` on `MESSAGE`, as literal text and ignoring case, so the
 page, the paging and the tail all narrow to it; it is in `Filter.query()` like every other
@@ -572,13 +578,13 @@ instance that comes back. Its switch is `restarts` on `/config/notifications`, a
 
 **A timer that stops firing is an alert of its own rule too.** `active (waiting)` is not
 evidence that a timer ran, so the same tick reads `LastTriggerUSecMonotonic` and
-`UnitFileState` of `pi-sleep.timer` and `platform-updates.timer`. systemd prints the trigger
+`UnitFileState` of every timer in `home_platform.sentinel.timers.LIMITS`. systemd prints the trigger
 as a timespan from boot — `13h 58min 34.283975s` — and as `0` when the timer has not fired
 this boot, so the idle time is counted from the last trigger or from boot, on the monotonic
 clock. A night halted and a day powered off then reset it, and `Persistent=true` catching up
-at boot lands well inside the limit. The limits are 5 minutes for the minutely timer and 26
-hours for the daily one: a day, its 5-minute randomised delay, and an hour for a clock
-change. A timer that is inactive is reported as stopped while its unit file is enabled and as
+at boot lands well inside the limit. The limits are 5 minutes for the minutely timers, 26
+hours for the daily one — a day, its 5-minute randomised delay, and an hour for a clock
+change — and 5 hours for the four-hourly snapshot. A timer that is inactive is reported as stopped while its unit file is enabled and as
 disabled otherwise, never as overdue, and a trigger the reader cannot parse is reported as
 unread rather than taken for healthy. A fault has to be seen on two consecutive ticks, so a
 timer stopped for a moment by a shutdown or an install is not one, and it then sends one

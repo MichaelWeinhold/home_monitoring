@@ -1,0 +1,12 @@
+[Unit]
+Description=Four-hourly tick for the journal snapshot
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+PartOf=home-monitoring.target
+
+[Timer]
+OnBootSec=4h
+OnUnitActiveSec=4h
+Unit=journal-snapshot.service
+
+[Install]
+WantedBy=home-monitoring.target

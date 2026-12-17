@@ -88,8 +88,8 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive`, `pi-sleep` and `pi-wifi` are granted none and run as
-  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+  the credstore. `journal-archive`, `journal-snapshot`, `pi-sleep` and `pi-wifi` are granted
+  none and run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
   in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
@@ -161,7 +161,9 @@ on a wrong shape. → #545.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
 only account that can add a boot's directory to it — and `CapabilityBoundingSet=` is empty, so
 the root it runs as cannot enter any unit's own `750` state directory. It runs at boot, to
-append the boot's ledger row, and at shutdown, to archive. → ADR 0011 D2, D6.
+append the boot's ledger row, and at shutdown, to archive. `journal-snapshot.service` is the
+same root, with the same empty bounding set and the same two writable paths, every four hours.
+→ ADR 0011 D2, D6, D8.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
 reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the

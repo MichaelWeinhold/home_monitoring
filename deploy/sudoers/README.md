@@ -41,7 +41,7 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
   person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
 - **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
-  `pi-wifi.timer` and `platform-updates.timer`. `systemctl start pi-sleep.service` would halt
+  `pi-wifi.timer`, `platform-updates.timer` and `journal-snapshot.timer`. `systemctl start pi-sleep.service` would halt
   the board when the window is open, and nothing non-interactive starts
   `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/manual-steps/ssh-and-sudo.md`.
 - **`journal-archive.service` has no `stop` and no `restart`.** Its `ExecStop=` is the

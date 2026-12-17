@@ -1,0 +1,21 @@
+[Unit]
+Description=Snapshot the running boot's volatile journal to the card
+Documentation=https://github.com/MichaelWeinhold/home_monitoring
+After=journal-archive.service systemd-journald.service local-fs.target
+RequiresMountsFor=__JOURNAL_DIR__
+PartOf=home-monitoring.target
+
+[Service]
+Type=oneshot
+Group=home-platform
+WorkingDirectory=__ROOT__
+Environment=HOME_PLATFORM_PROFILE=production
+ExecStart=__ROOT__/.venv/bin/journal-archive snapshot
+TimeoutStartSec=120
+LogRateLimitIntervalSec=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+ReadWritePaths=__JOURNAL_DIR__ /run/systemd/journal

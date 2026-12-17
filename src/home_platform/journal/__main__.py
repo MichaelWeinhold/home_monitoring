@@ -18,6 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("boot")
     commands.add_parser("run")
+    commands.add_parser("snapshot")
     commands.add_parser("check-config")
     return parser
 
@@ -66,12 +67,13 @@ def main() -> int:
         return check_config(profile)
     if arguments.command == "boot":
         return up(profile)
-    return down(
-        profile,
-        Archiver(
-            layout(profile).journal, Retention(), Journald(profile), partial(host.boot, profile)
-        ).run,
+    archiver = Archiver(
+        layout(profile).journal, Retention(), Journald(profile), partial(host.boot, profile)
     )
+    if arguments.command == "snapshot":
+        archiver.snapshot()
+        return 0
+    return down(profile, archiver.run)
 
 
 if __name__ == "__main__":

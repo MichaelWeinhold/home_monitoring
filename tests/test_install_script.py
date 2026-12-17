@@ -23,11 +23,13 @@ WIFI_TIMER = DEPLOY / "pi-wifi.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
 UPDATES_TIMER = DEPLOY / "platform-updates.timer"
 ARCHIVE_UNIT = DEPLOY / "journal-archive.service"
+SNAPSHOT_UNIT = DEPLOY / "journal-snapshot.service"
+SNAPSHOT_TIMER = DEPLOY / "journal-snapshot.timer"
 TARGET = DEPLOY / "home-monitoring.target"
 BROKER_LOG = DEPLOY.parent / "mosquitto" / "log.conf"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
-TRIGGERED = (SLEEP_UNIT.name, WIFI_UNIT.name, UPDATES_UNIT.name)
+TRIGGERED = (SLEEP_UNIT.name, WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
 INSTALLED = (
     UNIT,
@@ -42,10 +44,17 @@ INSTALLED = (
     UPDATES_UNIT,
     UPDATES_TIMER,
     ARCHIVE_UNIT,
+    SNAPSHOT_UNIT,
+    SNAPSHOT_TIMER,
     TARGET,
 )
 LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT)
-PAIRS = ((SLEEP_UNIT, SLEEP_TIMER), (WIFI_UNIT, WIFI_TIMER), (UPDATES_UNIT, UPDATES_TIMER))
+PAIRS = (
+    (SLEEP_UNIT, SLEEP_TIMER),
+    (WIFI_UNIT, WIFI_TIMER),
+    (UPDATES_UNIT, UPDATES_TIMER),
+    (SNAPSHOT_UNIT, SNAPSHOT_TIMER),
+)
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
@@ -213,6 +222,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "WIFI_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",
+        "SNAPSHOT_TIMER",
         "TARGET",
     }
     assert not re.search(r'sudo -n systemctl enable "', script)
@@ -343,10 +353,23 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
     assert 'systemctl restart "$ARCHIVE_UNIT"' not in script
 
 
-def test_the_archive_writes_only_the_directory_the_install_creates(script: str) -> None:
+def test_the_snapshot_runs_every_four_hours_and_stops_before_the_archive(script: str) -> None:
+    unit = SNAPSHOT_UNIT.read_text(encoding="utf-8").splitlines()
+    timer = SNAPSHOT_TIMER.read_text(encoding="utf-8").splitlines()
+
+    assert "ExecStart=__ROOT__/.venv/bin/journal-archive snapshot" in unit
+    assert "After=journal-archive.service systemd-journald.service local-fs.target" in unit
+    assert not any(line.startswith("User=") for line in unit)
+    assert "Group=home-platform" in unit
+    assert {"OnBootSec=4h", "OnUnitActiveSec=4h"} <= set(timer)
+    assert 'sudo -n systemctl start "$SNAPSHOT_TIMER"' in script
+
+
+@pytest.mark.parametrize("unit", (ARCHIVE_UNIT, SNAPSHOT_UNIT), ids=unit_name)
+def test_the_archive_writes_only_the_directory_the_install_creates(unit: Path, script: str) -> None:
     writable = [
         line.removeprefix("ReadWritePaths=").split()
-        for line in ARCHIVE_UNIT.read_text(encoding="utf-8").splitlines()
+        for line in unit.read_text(encoding="utf-8").splitlines()
         if line.startswith("ReadWritePaths=")
     ]
 

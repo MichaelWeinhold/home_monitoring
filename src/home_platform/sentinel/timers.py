@@ -11,6 +11,7 @@ LIMITS: Final = {
     "pi-sleep.timer": timedelta(minutes=5),
     "pi-wifi.timer": timedelta(minutes=5),
     "platform-updates.timer": timedelta(hours=26),
+    "journal-snapshot.timer": timedelta(hours=5),
 }
 TIMED: Final = tuple(LIMITS)
 

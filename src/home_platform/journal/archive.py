@@ -1,7 +1,9 @@
+import fcntl
 import os
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol
@@ -25,11 +27,13 @@ JOURNALS: Final = "*.journal"
 ROTATED: Final = "*@*.journal"
 STAGING: Final = ".partial"
 RETIRED: Final = ".retired"
+LOCK: Final = ".lock"
 FILE_MODE: Final = 0o640
 DIRECTORY_MODE: Final = 0o750
 MEGABYTE: Final = 1 << 20
 BLOCK: Final = 4096
-FLUSH: Final = (("journalctl", "--sync"), ("journalctl", "--rotate"))
+SYNC: Final = (("journalctl", "--sync"),)
+FLUSH: Final = (*SYNC, ("journalctl", "--rotate"))
 TIMEOUT: Final = 30.0
 
 log: Final = get_logger("home_platform.journal")
@@ -79,14 +83,18 @@ def boots(directory: Path) -> list[Boot]:
     return sorted(found, key=lambda boot: boot.stamp, reverse=True)
 
 
+def earlier(directory: Path, running: str) -> list[Boot]:
+    return [boot for boot in boots(directory) if boot.id != running]
+
+
 def previous(directory: Path) -> Boot | None:
     archived = boots(directory)
     return archived[0] if archived else None
 
 
-def sources(directory: Path, runtime: Path = RUNTIME) -> tuple[str, ...]:
+def sources(directory: Path, running: str, runtime: Path = RUNTIME) -> tuple[str, ...]:
     try:
-        archived = [file for boot in reversed(boots(directory)) for file in boot.files]
+        archived = [file for boot in reversed(earlier(directory, running)) for file in boot.files]
         if not archived:
             return CURRENT
         current = sorted(runtime.glob(f"*/{JOURNALS}"))
@@ -133,6 +141,16 @@ def sparse(source: Path, target: Path) -> None:
         writer.truncate()
 
 
+@contextmanager
+def locked(directory: Path) -> Iterator[None]:
+    descriptor = os.open(directory / LOCK, os.O_RDWR | os.O_CREAT, FILE_MODE)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def prune(directory: Path, keep: Retention) -> list[Boot]:
     kept = boots(directory)
     dropped = kept[keep.keep_boots :]
@@ -150,14 +168,22 @@ def prune(directory: Path, keep: Retention) -> list[Boot]:
 class Flush(Protocol):
     def flush(self) -> None: ...
 
+    def sync(self) -> None: ...
+
 
 class Journald:
     def __init__(self, profile: Profile) -> None:
         self._profile = profile
 
     def flush(self) -> None:
+        self._run(FLUSH)
+
+    def sync(self) -> None:
+        self._run(SYNC)
+
+    def _run(self, commands: tuple[tuple[str, ...], ...]) -> None:
         require(Capability.SYSTEMD, self._profile)
-        for command in FLUSH:
+        for command in commands:
             try:
                 subprocess.run(command, capture_output=True, check=True, timeout=TIMEOUT)
             except (OSError, subprocess.SubprocessError) as error:
@@ -173,15 +199,22 @@ class Archiver:
     runtime: Path = RUNTIME
 
     def run(self) -> Boot | None:
+        return self._take(self.journald.flush, ROTATED, "archived")
+
+    def snapshot(self) -> Boot | None:
+        return self._take(self.journald.sync, JOURNALS, "snapshotted")
+
+    def _take(self, flush: Callable[[], None], pattern: str, done: str) -> Boot | None:
         try:
-            self.journald.flush()
-            boot = self._copy()
-            dropped = prune(self.directory, self.keep)
+            with locked(self.directory):
+                flush()
+                boot = self._copy(pattern)
+                dropped = prune(self.directory, self.keep)
         except (ArchiveError, CapabilityError, OSError) as error:
-            log.error("the journal was not archived", error=str(error))
+            log.error(f"the journal was not {done}", error=str(error))
             return None
         log.info(
-            "the journal was archived",
+            f"the journal was {done}",
             boot=boot.id,
             files=len(boot.files),
             bytes=boot.size,
@@ -189,17 +222,17 @@ class Archiver:
         )
         return boot
 
-    def _copy(self) -> Boot:
+    def _copy(self, pattern: str) -> Boot:
         identity = self.booted()
-        rotated = sorted(self.runtime.glob(f"*/{ROTATED}"))
-        if not rotated:
-            raise ArchiveError(f"{self.runtime} holds no rotated journal file")
+        found = sorted(self.runtime.glob(f"*/{pattern}"))
+        if not found:
+            raise ArchiveError(f"{self.runtime} holds no {pattern} journal file")
         staging = self.directory / f"{identity}{STAGING}"
         retired = self.directory / f"{identity}{RETIRED}"
         for leftover in (staging, retired):
             shutil.rmtree(leftover, ignore_errors=True)
         staging.mkdir(mode=DIRECTORY_MODE)
-        for source in rotated:
+        for source in found:
             target = staging / source.name
             sparse(source, target)
             target.chmod(FILE_MODE)

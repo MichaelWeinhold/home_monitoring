@@ -1106,8 +1106,8 @@ def test_the_log_page_says_how_much_history_it_holds() -> None:
     archived = client(journal=FakeJournal(archived=3)).get("/logs").text
 
     assert "This boot only" in current
-    assert "With 3 earlier boots archived at shutdown." in archived
-    assert "A crash or a power cut leaves no archive." in archived
+    assert "With 3 earlier boots archived." in archived
+    assert "keeps only its last four-hourly snapshot" in archived
 
 
 UNIT_STATES = """Id=briefing-agent.service

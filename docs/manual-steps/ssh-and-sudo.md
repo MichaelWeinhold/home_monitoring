@@ -68,8 +68,9 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 be70851a`: re-installed on 2026-12-16 under #710,
-dropping `stop` and `restart` of `journal-archive.service`. `sudo -n -l` lists `groupadd`, six
+byte for byte, `-r--r----- root root`, `sha256 21512360`: re-installed on 2026-12-18 under #722,
+adding `journal-snapshot.service` and `.timer` installs and the timer's six verbs; `grep -o
+journal-snapshot | wc -l` is 10. `sudo -n -l` lists `groupadd`, six
 `useradd`, six `usermod`, both `pi-wifi.service` entries, the broker's three `install -C -v`
 lines, its drop-in directory, `reload` and `restart`.
 
@@ -111,7 +112,8 @@ count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `in
 verbs. ⚠️ `sudo -n -l <command>` answers yes when **any** rule permits it, the password rule
 `michi` holds through `sudo` included, so it never proves an entry passwordless: `sudo -k`,
 `sudo -n true` refused, then the command itself under `sudo -n` does. → #626. No
-`systemctl` verb names `pi-sleep.service` or `platform-updates.service`, and there is no
+`systemctl` verb names `pi-sleep.service`, `platform-updates.service` or
+`journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
 staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
 `platform-ui.service`'s own process:

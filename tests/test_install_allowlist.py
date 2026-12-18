@@ -37,6 +37,8 @@ INSTALLED = (
     "platform-updates.service",
     "platform-updates.timer",
     "journal-archive.service",
+    "journal-snapshot.service",
+    "journal-snapshot.timer",
     "home-monitoring.target",
 )
 UNRESOLVED = "$"

@@ -7,8 +7,8 @@
 <hgroup>
   <h1>Logs</h1>
   <p>Every platform unit's journal, merged and live.
-  {% if archived %}With {{ archived }} earlier boot{{ 's' if archived != 1 }} archived at shutdown.{% else %}This boot only — no earlier boot has been archived.{% endif %}
-  A crash or a power cut leaves no archive.</p>
+  {% if archived %}With {{ archived }} earlier boot{{ 's' if archived != 1 }} archived.{% else %}This boot only — no earlier boot has been archived.{% endif %}
+  A boot ended at the wall or by a crash keeps only its last four-hourly snapshot, and nothing if it ran less than four hours.</p>
 </hgroup>
 {% include "boots.html" %}
 {% include "readings.html" %}

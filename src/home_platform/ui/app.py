@@ -52,7 +52,7 @@ from home_platform.ui.units import Row, Units, rows
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
 RETRY_MILLISECONDS: Final = 500
-HUES: Final = 9
+HUES: Final = 10
 REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
 PAGES: Final = (

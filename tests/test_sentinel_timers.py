@@ -12,6 +12,7 @@ TICK = timedelta(seconds=30)
 SLEEP = "pi-sleep.timer"
 UPDATES = "platform-updates.timer"
 WIFI = "pi-wifi.timer"
+SNAPSHOT = "journal-snapshot.timer"
 MINUTE = 60.0
 HOUR = 3600.0
 
@@ -31,7 +32,8 @@ def shown(
 
 
 def read(uptime: float, *blocks: str) -> dict[str, Observed]:
-    return parse("\n".join((*blocks, shown(WIFI, f"{int(uptime) - 20}s"))), now=uptime)
+    recent = f"{int(uptime) - 20}s"
+    return parse("\n".join((*blocks, shown(WIFI, recent), shown(SNAPSHOT, recent))), now=uptime)
 
 
 def healthy(uptime: float) -> dict[str, Observed]:
@@ -47,7 +49,7 @@ def twice(tracker: Timers, observed: dict[str, Observed]) -> list[str]:
 
 
 def test_every_shipped_timer_is_watched() -> None:
-    assert set(TIMED) == {SLEEP, WIFI, UPDATES}
+    assert set(TIMED) == {SLEEP, WIFI, UPDATES, SNAPSHOT}
 
 
 def test_timers_firing_on_time_raise_nothing() -> None:

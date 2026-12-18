@@ -465,6 +465,14 @@ run proves the entries for this promotion's commands only in combination with th
 `install.sh`, which ran before any password was typed and got through all six account
 creations.
 
+**Re-installed on 2026-12-18 under #722**, for `journal-snapshot.service` and `.timer`'s two
+installs and the timer's six verbs, before the PR that adds them merged. The draft was made on
+the laptop with `git show 9fc0fb7:deploy/sudoers/020_briefing-deploy`, sent with `scp`, and
+hashed `2151236098f1851d5047c503eabab03f650f8294cde061c8c55610e53e833ef1` at both ends. Both
+`visudo -c` runs parsed every file, as under #601, and after `sudo -k`,
+`sudo -n -l | grep -o journal-snapshot | wc -l` answered `10`: each install line names the unit
+twice, staged and installed. The draft was removed on the Pi and on the laptop.
+
 ### polkit, measured under #7 on 2026-10-09
 
 ADR 0010 D4 grants `briefing` start, stop and restart on platform units through a polkit rule.

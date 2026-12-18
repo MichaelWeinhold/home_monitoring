@@ -10,22 +10,26 @@ stays `Storage=volatile`, set by the vendor drop-in
 `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, and there is no Log2Ram.
 `/var/log/journal` is empty. `journal-archive.service` arrives with a deploy and copies the
 journal into `/var/lib/home-platform-journal/<boot-id>/`, `root:systemd-journal 2750`, at every
-**orderly** shutdown — reboots and scheduled halts alike. → ADR 0011.
+**orderly** shutdown — reboots and scheduled halts alike. `journal-snapshot.timer` arrives
+with the same deploy and copies the running boot there every four hours. → ADR 0011.
 
-⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot's journal is lost.
+⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot keeps only its last
+snapshot, and nothing if it ran less than four hours.
 
 **Verify.**
 
 ```bash
 systemctl is-active journal-archive.service
+systemctl list-timers journal-snapshot.timer
 ls -l /var/lib/home-platform-journal
 journalctl --directory=/var/lib/home-platform-journal/<boot-id> --list-boots
 HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
 ```
 
-`active (exited)` (its work is in `ExecStop=`); one 32-hex directory per orderly shutdown; the
-Logs page saying "With N earlier boots archived at shutdown" with the same N. If a directory
-is missing, `sudo systemctl stop journal-archive.service` and read
+`active (exited)` (its work is in `ExecStop=`); the timer's next run at most four hours out; one
+32-hex directory per orderly shutdown, plus the running boot's once it has run four hours; the
+Logs page saying "With N earlier boots archived" with N leaving out the running boot. If a
+directory is missing, `sudo systemctl stop journal-archive.service` and read
 `journalctl -u journal-archive.service` while the journal is still live.
 
 → `docs/pi-history/journald.md` for the record.

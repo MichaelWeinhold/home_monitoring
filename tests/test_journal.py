@@ -312,7 +312,7 @@ async def test_the_newest_page_is_returned_oldest_first(
 ) -> None:
     fake_journalctl(monkeypatch, tmp_path, [line(3), line(2), line(1)], hang=False)
 
-    page = await Journalctl(Profile.PRODUCTION).newest(Filter())
+    page = await Journalctl(Profile.PRODUCTION, lambda: BOOT).newest(Filter())
 
     assert [each.message for each in page] == ["message 1", "message 2", "message 3"]
 
@@ -341,7 +341,7 @@ async def test_a_search_reaches_journalctl_for_the_page_the_paging_and_the_tail(
         return [sys.executable, "-c", ""]
 
     monkeypatch.setattr(follow, "arguments", recording)
-    journal = Journalctl(Profile.PRODUCTION)
+    journal = Journalctl(Profile.PRODUCTION, lambda: BOOT)
     chosen = Filter(search="token expired")
 
     await journal.newest(chosen)

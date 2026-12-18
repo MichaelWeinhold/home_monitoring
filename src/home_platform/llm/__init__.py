@@ -9,8 +9,10 @@ from home_platform.llm.port import (
     Payload,
     PayloadRefusedError,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
     Terms,
+    Tokens,
     permits,
 )
 from home_platform.llm.router import Completion, LLMRouter
@@ -31,8 +33,10 @@ __all__ = [
     "Payload",
     "PayloadRefusedError",
     "ProviderError",
+    "QuotaExhaustedError",
     "SchemaViolationError",
     "Terms",
+    "Tokens",
     "Untrusted",
     "UsageLedger",
     "fenced",

@@ -6,7 +6,7 @@ description: How a session picks the next free issue in this repository and clai
 # Picking the next free issue
 
 **`scripts/next_issue.py` decides what is free; never filter the issue list by hand.**
-→ ADR 0023, D1.
+→ kit ADR 0007, D2.
 
 1. **Read `ListAgents`.** This session's name follows "This session is".
 2. **Release the claims of absent holders.** Run `uv run python scripts/next_issue.py`;
@@ -17,4 +17,3 @@ description: How a session picks the next free issue in this repository and clai
 4. **Hand the printed number to `grooming-an-issue`**, then follow `feature-lifecycle`.
 
 **Run `--release <n>` when stopping without a merge**; a merge releases on its own.
-→ ADR 0023, D5.

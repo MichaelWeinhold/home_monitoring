@@ -1,11 +1,22 @@
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
 type Terms = Literal["unpaid", "paid", "self_hosted"]
 type Payload = Literal["personal", "nonpersonal"]
+
+MAX_OUTPUT_TOKENS: Final = 16000
+
+
+class Tokens(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model: str
+    input_tokens: int
+    output_tokens: int
 
 
 class LLMError(RuntimeError):
@@ -13,7 +24,15 @@ class LLMError(RuntimeError):
 
 
 class ProviderError(LLMError):
-    pass
+    def __init__(self, message: str, tokens: Tokens | None = None) -> None:
+        super().__init__(message)
+        self.tokens = tokens
+
+
+class QuotaExhaustedError(ProviderError):
+    def __init__(self, message: str, resets: ZoneInfo) -> None:
+        super().__init__(message)
+        self.resets = resets
 
 
 class DegradedModeError(LLMError):
@@ -25,7 +44,9 @@ class PayloadRefusedError(LLMError):
 
 
 class SchemaViolationError(LLMError):
-    pass
+    def __init__(self, message: str, tokens: Tokens | None = None) -> None:
+        super().__init__(message)
+        self.tokens = tokens
 
 
 class LLMMessage(BaseModel):

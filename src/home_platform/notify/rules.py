@@ -29,6 +29,7 @@ class Rule(StrEnum):
     RESTARTS = "restarts"
     TIMERS = "timers"
     BOOT_UNEXPECTED = "boot_unexpected"
+    BOOT_POWER_LOSS = "boot_power_loss"
     STORAGE_FORECAST = "storage_forecast"
 
     @property
@@ -41,16 +42,19 @@ LABELS: Final = {
     Rule.LOG_LEVEL: "A log line at the chosen level or worse",
     Rule.RESTARTS: "A platform service restarting on its own",
     Rule.TIMERS: "A platform timer that stops firing",
-    Rule.BOOT_UNEXPECTED: "The Pi came back from a boot that did not end in a shutdown",
+    Rule.BOOT_UNEXPECTED: "The Pi came back from a crash or reset",
+    Rule.BOOT_POWER_LOSS: "The Pi came back from a power loss",
     Rule.STORAGE_FORECAST: "The storage forecast says the card fills within two weeks",
 }
+OFF: Final = frozenset({Rule.BOOT_POWER_LOSS})
+DEFAULT: Final = tuple(rule for rule in RULES if rule not in OFF)
 
 
 class Rules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     level: Priority = Priority.CRITICAL
-    allowed: tuple[Rule, ...] = RULES
+    allowed: tuple[Rule, ...] = DEFAULT
 
     @field_validator("level", mode="before")
     @classmethod

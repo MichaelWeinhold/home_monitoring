@@ -1,6 +1,6 @@
 # GitHub — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *GitHub*, under #349. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *GitHub*, under #349. → kit ADR 0010, D2.
 What is still true on the host is stated there; this is the record of how it got that
 way, kept for whoever follows a pointer here. It is not required reading.
 
@@ -38,7 +38,7 @@ way, kept for whoever follows a pointer here. It is not required reading.
 
 - [x] `closing-references` added to the required checks on `main` and
       `production` on 2026-10-11 under #304. `.github/workflows/pr-closes.yml`
-      landed on 2026-10-08 (ADR 0009 D3) and runs on every PR into either
+      landed on 2026-10-08 (kit ADR 0005, D2) and runs on every PR into either
       branch, but **a ruleset edit is the only thing that makes a check block a
       merge** — until this edit the gate was a visible red and not a block. It
       is now a block: a PR that closes a second issue, or that closes its own
@@ -165,7 +165,7 @@ next person to believe they were set.
 
 ### `dependencies` became required, under #609 on 2026-10-29
 
-`.github/workflows/pr-dependencies.yml` (ADR 0031, D2) first reported on #612 as
+`.github/workflows/pr-dependencies.yml` (kit ADR 0009, D1) first reported on #612 as
 `dependencies`, the job id, with no reusable workflow in front of it. Both rulesets were
 read to a file, the read-only fields stripped, one context inserted, and the readback
 diffed rule by rule the way `checks / sudoers` was:

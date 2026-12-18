@@ -71,8 +71,8 @@ and from the journal the Pi retains.
 | 6 | Host services | `metrics/`, `sleep/`, `wifi/`, `updates/` | ADR 0001, 0008, 0013, 0021 | — |
 | 7 | The briefing agent | `src/briefing_agent/`: ports, adapters, pipeline, storage, the send gate | rules 1–3, 6, 7 | #108, #109 |
 | 8 | The UI | `ui/` (~2k lines) | rule 4; ADR 0005, 0026 | — |
-| 9 | Deploy and host security | `deploy/`, `install.sh`, polkit, sudoers, network posture, `docs/MANUAL_STEPS.md` | ADR 0004, 0012, 0016, 0018, 0024, 0027 | #525, #551, #552, #560 |
-| 10 | The way of working | `AGENTS.md`, `CLAUDE.md`, rules, skills, the hook, CI, `scripts/` | ADR 0003, 0006, 0007, 0009, 0017, 0019, 0023 | — |
+| 9 | Deploy and host security | `deploy/`, `install.sh`, polkit, sudoers, network posture, `docs/MANUAL_STEPS.md` | ADR 0004, 0012, 0018, 0024; kit ADR 0010 | #525, #551, #552, #560 |
+| 10 | The way of working | `AGENTS.md`, `CLAUDE.md`, rules, skills, the hook, CI, `scripts/` | ADR 0003, 0006, 0009, 0019; the kit's ADRs | — |
 | 11 | A day on the Pi | one trace from wake to sleep across every part: what starts, what talks to what, what a failure at each step does | all of the above | — |
 
 Parts 1–8 follow the import graph, so each reads only on ground already walked. Part 9 comes

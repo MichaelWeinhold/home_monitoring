@@ -88,8 +88,8 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive`, `pi-sleep` and `pi-wifi` are granted none and run as
-  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+  the credstore. `journal-archive`, `journal-snapshot`, `pi-sleep` and `pi-wifi` are granted
+  none and run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
   in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
@@ -97,7 +97,7 @@ uses it rather than IMAP.
   which can `open()` anything systemd copied in. → ADR 0024, D2 and D6.
 - The operator sets a credential by hand, with password `sudo` and `systemd-ask-password`;
   no sudoers allowlist line writes `/etc/credstore`, so neither a deploy nor an agent can.
-  → ADR 0024, D8; `docs/MANUAL_STEPS.md`, *Setting a credential*.
+  → ADR 0024, D8; `docs/manual-steps/raspberry-pi-host.md`, *Setting a credential*.
 - `.env` is a development file only, read for `<OWNER>_<NAME>` keys. Never committed;
   `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
 - OAuth **refresh tokens** are encrypted at rest in SQLite with the
@@ -160,8 +160,10 @@ on a wrong shape. → #545.
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
 only account that can add a boot's directory to it — and `CapabilityBoundingSet=` is empty, so
-the root it runs as cannot enter any unit's own `750` state directory. Its work is in `ExecStop=`,
-which is the only moment it runs. → ADR 0011 D6.
+the root it runs as cannot enter any unit's own `750` state directory. It runs at boot, to
+append the boot's ledger row, and at shutdown, to archive. `journal-snapshot.service` is the
+same root, with the same empty bounding set and the same two writable paths, every four hours.
+→ ADR 0011 D2, D6, D8.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
 reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the
@@ -225,9 +227,15 @@ puts anything on the LAN:
   From the LAN without Tailscale, 8080 and 443 both refuse the connection and the MagicDNS
   name does not resolve. Never `tailscale funnel`, which publishes to the internet.
 
-So the exception to "no inbound listener" is one process, on loopback, reachable only by
+So the exception to "no network listener" is one process, on loopback, reachable only by
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
-`docs/MANUAL_STEPS.md`, *Reaching the platform UI*.
+`docs/manual-steps/platform-ui.md`.
+
+**A request socket is not a network listener.** A service that takes requests does so on a
+Unix socket under `/run/home-platform/`, held by its `.socket` unit, mode `0660`, group
+`<unit>-callers`. Another local account is refused at `connect()`. What a compromised caller
+gains is the callee's endpoints, never its state directory, and no endpoint sends mail.
+→ ADR 0033, D4, D5 and D7.
 
 **What a forged header buys, and why the bound is what makes it acceptable.** Anything
 that can open a loopback socket on the Pi can send `Tailscale-User-Login` itself. With SSH
@@ -329,6 +337,12 @@ has `terms` of `unpaid`, `paid` or `self_hosted`; Gemini's are declared in
 which. A `personal` route naming an `unpaid` provider is rejected when the config
 loads, and the router raises `PayloadRefusedError` before dispatch — never by
 skipping to the next provider. → ADR 0020, D4.
+
+**"Self-hosted" is checked against the URL, not taken from the config section.** An
+`[llm.endpoint.<name>]` `base_url` loads only over `https`, or over plain `http` to a
+loopback address (`localhost` included) or to the tailnet — `100.64.0.0/10` or a
+`*.ts.net` name. Plain `http` to a LAN address is refused too: mail crosses a network
+only inside TLS or the tailnet's WireGuard. → ADR 0020, D5; #667.
 
 Two mitigations available without a redesign:
 

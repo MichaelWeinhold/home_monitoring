@@ -6,8 +6,22 @@ paths:
 
 # The trust boundaries
 
-Schemas on a trust boundary mirror the domain types as an explicit **allowlist** — field
-names, types, enums and size limits — never a shape check.
+A schema we define — an LLM answer, a bus payload, settings, a state file, a request
+contract — is an explicit **allowlist**: field names, types, enums, size limits and
+`extra="forbid"`, so an unknown key is a hard failure. Never a shape check.
+
+**Test a `complaints()` path with a leaking shape** — a missing field or a model
+validator. A field-level failure prints only the offending value, so it passes whether or
+not the leak is fixed. → #116.
+
+## Envelopes we do not own
+
+- Read a foreign response — provider, Graph, OAuth, Telegram, `journalctl` — with
+  **`extra="ignore"` stated on its model**, or by `isinstance` narrowing; never by
+  pydantic's default.
+- Type every field read; default one only where the API omits it to mean that value.
+- Bound its content where it becomes ours (`Untrusted`, a `Signal`), not on the
+  envelope. → ADR 0034.
 
 ## LLM output
 
@@ -27,22 +41,5 @@ names, types, enums and size limits — never a shape check.
 `require_confirm_tap`, recipients computed from the thread, no send without a tap in
 Telegram. There is no human review gate, so the runtime send gate carries the weight
 alone. **Weakening it is the one change worth stopping to think about.**
-
-## Settings and bus payloads
-
-Settings files, credentials and the bus are trust boundaries too.
-
-- **Never interpolate a `ValidationError` into a message.** Report every rejected model
-  through `home_platform.validation.complaints`, which formats `loc` and `msg` from
-  `error.errors(include_input=False)`.
-- **Test it with a leaking shape** — a missing field or a model validator. A field-level
-  failure prints only the offending value, so it passes whether or not the leak is
-  fixed. → #116.
-- **`Model` is `extra="forbid"` and `frozen=True`**: an unknown key in an MQTT payload or
-  a settings dict is a hard failure.
-
-## When a domain type grows
-
-Extend its boundary schema **in the same commit**.
 
 → `docs/SECURITY.md` for the threat model.

@@ -2,30 +2,22 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-10
-- **Issue:** #187
-- **Supersedes:** nothing. It settles what ADR 0002's *Consequences* deferred — "Sensor
-  topics are deferred. Only what the platform needs today is modelled … The
-  `home/{room}/{device}/*` family is added when whatever consumes it is rebuilt" — and
-  corrects the one topic path ADR 0002 D8's ACL sketch had been assuming since
-  2026-09-01.
-- **Amended:** 2026-10-11 under #315, which built the first consumer and found the
-  question this ADR had left to it — whether configuration may name a topic — to be a
-  decision about the contract rather than about the briefing. **D7 is added**, and the
-  two sentences that said nothing consumes a reading are corrected where they stand.
-  Nothing in D1 to D6 moves: the topics, the payloads and the ACL are what they were.
+- **Issue:** #187; D7 under #315, which built the first consumer
+- **Supersedes:** nothing. It settles the sensor topics ADR 0002 left open, which ADR
+  0002's *Consequences* now points here for, and replaces the one topic path the LAN
+  listener's ACL sketch had been assuming since 2026-09-01.
 
 ## Context
 
 Grooming issue 183 settled what the sensor nodes are: ESP32 / ESPHome / Zigbee class,
 confirmed 2026-10-06. They cannot run `tailscaled`, so they will speak plain MQTT on the
-LAN, which is what makes `docs/MANUAL_STEPS.md`'s *Opening the listener to the LAN* real
-work rather than an inherited premise.
+LAN, which is what makes `docs/manual-steps/mqtt-broker.md`'s *Opening the listener to
+the LAN* real work rather than an inherited premise.
 
 What nobody noticed across ADR 0002, its 2026-10-01 amendment under #57 and its
 2026-10-07 split under #205 is that **the nodes had nothing to publish to.**
 `src/home_platform/bus/contracts.py` defined `home/system/{service}/status` and
-`home/notify/telegram`, and nothing else. The ACL sketch in `docs/MANUAL_STEPS.md`
-confined a sensor account to `home/<room>/<device>/value` — a path with no `Pattern`, no
+`home/notify/telegram`, and nothing else. The ACL sketch for the LAN listener confined a sensor account to `home/<room>/<device>/value` — a path with no `Pattern`, no
 payload model and no subscriber. `AGENTS.md` is unambiguous about what that means: *a
 topic that is not in that module is not on the bus.* The ACL would have authorised an
 account to write to a topic this platform does not have, and a node publishing there
@@ -46,8 +38,8 @@ device per quantity — `dht22-temp` and `dht22-hum` — so that the `<device>` 
 a measurement rather than a device. An ACL written against those names cannot tell the
 two apart, and neither can anyone reading `mosquitto_sub` at 07:00.
 
-So the quantity belongs in the topic. That is what D1 decides, and it is why the
-correction to `docs/MANUAL_STEPS.md` is a real change rather than a confirmation.
+So the quantity belongs in the topic. That is what D1 decides, and it is why the ACL
+sketch changed rather than being confirmed.
 
 ### What is known about ESPHome, and how firmly
 
@@ -67,17 +59,14 @@ than this platform's JSON, which is the one thing both routes it weighs agree on
 bridge such as zigbee2mqtt, whose own topic layout is not this one. If a bridge enters the
 picture, the shape below is what the *bridge* publishes into, and that is its own decision.
 
-**The listener, the credentials and the ACL file themselves.** `docs/MANUAL_STEPS.md`,
-*Opening the listener to the LAN*, and ADR 0002 D8. This ADR corrects what that sketch
-authorises; it does not apply it.
+**The listener, the credentials and the ACL file themselves.**
+`docs/manual-steps/mqtt-broker.md`, *Opening the listener to the LAN*, ADR 0002 D8 and
+ADR 0032. This ADR decides which topics a sensor account's lines name; it does not apply
+them.
 
-**Whether a reading reaches the briefing.** That is architecture rule 6 — a new
-`SignalSource` for a new input type — and `MqttSourceConfig`'s missing adapter.
-
-> **Corrected 2026-10-11 (#315).** It is in scope after all, and D7 is where it landed.
-> Not because the source itself is a contract decision — it is not — but because the
-> thing that stopped it from being written was `MqttSourceConfig`'s `topic: str`, and
-> what a topic may be named in is this ADR's subject.
+**How the briefing reads a reading.** That is architecture rule 6 — a new `SignalSource`
+for a new input type — and not a contract decision. What its configuration may name is,
+and that is D7.
 
 ## Decision
 
@@ -245,15 +234,16 @@ refusal on receive is already handled: `MqttBus._dispatch` catches `BusError` an
 
 The exact ACL is the real boundary, since it names whole topics and a node cannot forge a
 room it has no rule for. The allowlist is what holds when the ACL is wider than it should
-be — a `+` where a name belongs, or the `platform` account itself — and it makes the naming
+be — a `+` where a name belongs, or a unit's account granted a reading topic it should not
+publish to — and it makes the naming
 convention executable instead of prose: lowercase ASCII, digits and hyphens, so
 `wohnzimmer` and `door-north`, never `Küche`.
 
 ### D7 — Configuration names quantities and thresholds, never a topic, and a reading is a signal only when it crosses one
 
-**No topic string in configuration.** `MqttSourceConfig`'s `topic: str` is gone, and with
-it the last place outside `contracts.py` where a topic could be written. What took its
-place names the input instead of the path:
+**No topic string in configuration.** A source's configuration was the last place outside
+`contracts.py` where a topic could be written, as a free `topic: str`. The reading source's
+configuration names the input instead of the path:
 
 ```python
 class ReadingThreshold(Section):
@@ -270,15 +260,16 @@ class ReadingSourceConfig(SourceBase):
 `Quantity` and `NumericQuantity` are in `contracts.py`, beside the `Pattern`s they name,
 and a test asserts each member is the last segment of exactly one topic and the `kind` its
 payload carries — so a sixth quantity cannot be added to one and forgotten in the other.
-Validating the old string against the module instead was the obvious alternative and is
+Validating a free `topic: str` against the module instead was the obvious alternative and is
 weaker; it is argued below.
 
-The discriminator moves with it, from the transport to the input: `type = "readings"`,
-not `type = "mqtt"`. Pi health is `ALL_SERVICE_STATUS` and not a reading, so when it
+The discriminator names the input, not the transport: `type = "readings"`, not
+`type = "mqtt"`. Pi health is `ALL_SERVICE_STATUS` and not a reading, so when it
 arrives it is its own source type rather than a second meaning for this one — architecture
 rule 7, applied before there are two things to keep in step.
 
-**A reading is a signal only when it crosses a threshold.** `ReadingSource` keeps the last
+**A reading is a signal only when it crosses a threshold.**
+`briefing_agent.adapters.bus.ReadingSource` subscribes to all five topics and keeps the last
 band per sensor and quantity — below, normal, above — and emits a `Signal` when that band
 changes, the return to normal included. A quantity with no threshold configured produces
 nothing at all, so the config is the allowlist of what is worth waking anybody for. A
@@ -317,30 +308,26 @@ one is worse than the flap it hides, so the first node that flaps is what decide
 
 ## Consequences
 
-**The ACL sketch in `docs/MANUAL_STEPS.md` changed in two ways, and one of them is a
-correction to the platform's own rule.** A reading lives under neither `home/system/#` nor
-`home/notify/#`, so the `platform` account as sketched could send alerts and **not read a
-thermometer**. It gains `topic read home/#`: the platform writes only its own two subtrees
-and reads everything on the bus; a node writes its own topics and reads nothing. A sensor
-account that gained a `read` rule would be able to subscribe to `home/notify/+/telegram` and
-learn what the Pi reports, so an actuated node — a relay, a valve — is a decision rather
-than a line to add.
+**A sensor account writes its own topics and reads nothing.** Each node gets one
+`topic write` line per topic it publishes in `deploy/mosquitto/acl`, never a subtree and
+never a `pattern`. A sensor account that gained a `read` rule would be able to subscribe to
+`home/notify/+/telegram` and learn what the Pi reports, so an actuated node — a relay, a
+valve — is a decision rather than a line to add.
+
+**A reading lives under neither `home/system/#` nor `home/notify/#`**, so no unit's
+account reads one today. The unit that consumes readings gains `topic read` on exactly the
+reading topics, declared in the registry, which holds the ACL (ADR 0032, D4). The registry
+has no reading feed yet, because no node publishes and the `readings` source ships
+disabled in `config.example.toml`.
 
 **A test asserts the sketch still names the topics that exist.**
-`tests/test_bus_readings.py` reads `docs/MANUAL_STEPS.md` and fails if any of the five
-templates is missing from it, so a sixth quantity cannot be added while the console
-instructions still authorise five.
+`tests/test_bus_readings.py` reads `docs/manual-steps/mqtt-broker.md` and fails if any of
+the five templates is missing from it, so a sixth quantity cannot be added while the
+console instructions still authorise five.
 
-**Nothing subscribes yet.** Five topics exist, five models validate, and no code consumes
-a reading. That is the shape this issue was scoped to, and the two follow-ons are named
-above: a `SignalSource` so a reading can reach the briefing (architecture rule 6, and
-`MqttSourceConfig`'s `topic: str` which can presently name a topic that is not on the
-bus), and a node liveness contract if retain is ever wanted.
-
-> **Corrected 2026-10-11 (#315).** The first of those two is built.
-> `briefing_agent.adapters.bus.ReadingSource` subscribes to all five, and
-> `MqttSourceConfig` is gone — D7. The second is still open and still wants a node. What
-> remains true of the paragraph is its last clause: retain is not the change to make.
+**A node liveness contract is still open, and still waits for a node.** It is what a
+consumer needing last-known state would need first, and retain is not the change to make
+(D4).
 
 **The first node is the first measurement.** D5's YAML, the suppression of ESPHome's own
 state topics, and whether `on_value` fires often enough to be useful are all open until
@@ -371,7 +358,7 @@ reading.
 **Revisit if** the number of quantities grows past the point where one `Pattern` each is
 unwieldy, and a consumer genuinely wants every reading through one subscription.
 
-**Validating `MqttSourceConfig`'s `topic: str` against `contracts.py`.** The shape the
+**Validating a source's `topic: str` against `contracts.py`.** The shape the
 question arrived in, and the cheaper change: a `field_validator` refusing any string that
 is not one of the filters the module already defines. Rejected because what it buys is
 smaller than it looks. A string that passes still has to be matched back to a payload type

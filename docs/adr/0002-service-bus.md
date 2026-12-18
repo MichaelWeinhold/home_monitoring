@@ -4,15 +4,6 @@
 - **Date:** 2026-09-01
 - **Issue:** #23
 - **Supersedes:** nothing. Narrows ADR 0001, which left the transport open.
-- **Amended:** 2026-10-01 under #57, after ADR 0004 (#52) looked at the broker on the Pi
-  for the first time and found it bound to `127.0.0.1:1883` and `[::1]:1883`, with no
-  file in `conf.d`, no password file, and anonymous connections permitted. **D8 is
-  rewritten**, two supporting sentences outside it are corrected — the Context below and
-  the Redis/NATS entry under *Alternatives considered* — and *Consequences* gains the one
-  cross-ADR note this changes. The requirement D8 carries is unchanged and nothing built
-  on it moves: ACLs are still required, and no payload, topic or client decision depends
-  on where the broker listens. What was wrong was its tense. It described a LAN listener
-  and a configured broker as facts, when both are work nobody has done.
 
 ## Context
 
@@ -20,23 +11,19 @@ Services on this platform have to talk to each other: a service reports its stat
 unit fails its readiness check, something has to reach Telegram. ADR 0001 decided how the
 platform is deployed and said nothing about how its parts communicate.
 
-MQTT is the transport. A broker already runs on the Pi, sensor nodes already publish to
-it, and the pattern is a good fit for a set of small services that come and go
-independently.
-
-> **Corrected 2026-10-01 (#57).** The middle clause was never true of this Pi. Nothing
-> outside the host has ever reached that broker: it is loopback-bound, and the only
-> client it ever had was `radio-listener` on the same machine, now removed under #52. The
-> sensor nodes exist and are meant to publish to it, which is why the paragraph read
-> plausibly for a month. The decision below is unaffected — a bus is the right shape for
-> separate services whether or not any of them is remote.
+MQTT is the transport. A broker already runs on the Pi, the sensor nodes are meant to
+publish to it, and the pattern is a good fit for a set of small services that come and go
+independently. Today it is bound to loopback and its only clients are this platform's own
+units; a bus is the right shape for separate services whether or not any of them is
+remote.
 
 The interesting problem is not the transport. It is that a bus turns every
 service-to-service call into an untyped string plus an untyped blob, and a mismatch
 surfaces at the far end of the wire, in another process, at runtime — the failure mode
-`CLAUDE.md`'s typing rules exist to prevent everywhere else.
+`AGENTS.md`'s typing rules exist to prevent everywhere else.
 
-The prior art shows it precisely. `home-utils` already publishes a Python topic package:
+The prior art showed it precisely. `home-utils`, now deprecated, published a Python topic
+package:
 
 ```python
 def system_status_topic(service: str) -> str:
@@ -49,58 +36,81 @@ nothing connects them. Publishing a `SystemLog` on a sensor topic type-checks fi
 
 ## Decision
 
-### D1 — MQTT is the transport for service-to-service communication
+### D1 — MQTT is the transport for events between services
 
-Services publish and subscribe; they do not call each other over HTTP. Producers are
-decoupled from consumers, a restarted consumer does not break a producer, and no
-producer needs a credential belonging to a consumer.
+An event — a status, a Last Will, an alert, a reading — is published on the bus, and
+whoever needs it subscribes. Producers are decoupled from consumers, a restarted consumer
+does not break a producer, and no producer needs a credential belonging to a consumer.
+
+A request, where one callee must answer, does not go on the bus. It goes over the callee's
+Unix socket as typed HTTP and JSON. → ADR 0033.
 
 An MQTT subscriber opens no listening port — it makes an outbound connection to the
-broker. `CLAUDE.md` rule 4 ("no new inbound listeners") is intact, and this ADR records
-that so it is not re-argued.
+broker, so architecture rule 4 does not apply to it.
 
 ### D2 — The topic carries its payload type
 
-A topic is not a string. It is a value parameterised by the payload it accepts:
+A topic is not a string. It is a value parameterised by the payload it accepts, and it
+carries whether it is retained:
 
 ```python
 @dataclass(frozen=True, slots=True)
 class Topic(Generic[P]):
     path: str
     payload: type[P]
+    retain: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Subscription(Generic[K, P]):
     filter: str
     payload: type[P]
-    key: Callable[[Sequence[str]], K]
+    key: Callable[[str], K]
 ```
 
-Topic constructors are functions, so parameter names are checked by mypy and the
-payload type rides on the return type:
+A topic family is a `Pattern`, one template that renders both the concrete topic and the
+keyed subscription, so the two cannot disagree about where the parameter sits:
 
 ```python
+@dataclass(frozen=True, slots=True)
+class Pattern(Generic[P]):
+    template: str
+    payload: type[P]
+    retain: bool = False
+
+    def topic(self, **params: str) -> Topic[P]: ...
+    def keyed(self, key: Callable[[Mapping[str, str]], K]) -> Subscription[K, P]: ...
+
+
+SERVICE_STATUS: Final = Pattern("home/system/{service}/status", SystemStatus, retain=True)
+
+
 def service_status(service: str) -> Topic[SystemStatus]:
-    return Topic(f"home/system/{service}/status", SystemStatus)
+    return SERVICE_STATUS.topic(service=service)
 
 
-ALL_SERVICE_STATUS: Subscription[str, SystemStatus] = Subscription(
-    "home/system/+/status", SystemStatus, lambda parts: parts[2]
+ALL_SERVICE_STATUS: Final[Subscription[str, SystemStatus]] = SERVICE_STATUS.keyed(
+    lambda params: params["service"]
 )
 ```
+
+A caller builds a topic through a named constructor such as `service_status`, so mypy
+checks the parameter names and the payload type rides on the return type. The key
+function receives the template's parameters by name, never a position in the split path.
+Rendering refuses a missing or unknown parameter, and a value that is empty or holds `/`,
+`+` or `#`.
 
 The bus is generic over both:
 
 ```python
 class Bus(Protocol):
-    async def publish(
-        self, topic: Topic[P], payload: P, *, qos: QoS = QoS.AT_LEAST_ONCE, retain: bool = False
-    ) -> None: ...
-    async def subscribe(
-        self, sub: Subscription[K, P], handler: Callable[[K, P], Awaitable[None]]
-    ) -> None: ...
+    async def publish(self, topic: Topic[P], payload: P) -> None: ...
+
+    async def subscribe(self, subscription: Subscription[K, P], handler: Handler[K, P]) -> None: ...
 ```
+
+`publish` takes no `retain` and no QoS. Retain is the topic's, so a caller cannot retain
+an alert; QoS is the adapter's, one value for the whole bus (D6).
 
 Four classes of cross-service bug become type errors under `mypy --strict`: a payload
 on a topic it does not belong to, a misspelled topic parameter, a handler whose
@@ -117,7 +127,7 @@ This is the decision that makes D2 worth anything. A single `f"home/..."` elsewh
 the codebase reintroduces the whole problem, and it is the kind of shortcut that looks
 harmless in review.
 
-Per `CLAUDE.md` rule 7 this is common code beside agents and services, not inside
+Per architecture rule 7 this is common code beside agents and services, not inside
 either — the first shared platform package in the repo.
 
 ### D4 — Payloads are pydantic models, serialised as JSON
@@ -142,38 +152,88 @@ to CI.
 **Accepted cost:** Go services cannot read these payloads. `RasperyPi` is out of scope
 per ADR 0001 and is being rebuilt here in Python.
 
-### D5 — The topic layout is kept; alerting gets new names
+### D5 — Status under `home/system/`, alerts under `home/notify/`, sender first
 
-`home/system/{service}/status|log` stays as `home-utils` defines it. The layout is
-sound and #7 wants exactly it.
+Two topic families carry the platform's own traffic, and both name the sender in the
+topic, never in the payload:
 
-Platform alerting uses **new** topics (`home/notify/telegram`) rather than the existing
-`telegram/out/+/message`. `home/notify/*` says what the message is for rather than which
-API happens to deliver it, which is what lets a second channel be added later without
-the topic lying about itself.
+- `home/system/{service}/status` — a `SystemStatus`, retained (D6).
+- `home/notify/{service}/telegram` — a `Notification`, never retained.
 
-> **Amended 2026-09-01.** This decision originally also argued that a new name prevents
-> the Go notifier and the Python one from both acting on the same message during the
-> rebuild. That premise is gone: there is no space on the Pi for `RasperyPi`, so none of
-> its services run and none may be depended on. The decision stands on the naming
-> argument alone. The sentence about a Python service taking over a `home/system/` name
-> "once its Go counterpart is stopped" is withdrawn — there is no counterpart running.
+`{service}` is the unit's `bus` name from `home_platform.registry`, the same name it
+authenticates as (D8). Sender comes before kind in both, so a filter on one service reads
+the same in either family. The topic is the only name a message carries: neither payload
+has a `service` field, because any publisher could set one (ADR 0032, D2).
 
-### D6 — QoS 1; status retained, alerts not
+There is no log topic. A service's log is its journal, kept across shutdowns by the
+archive and read by the UI's log view (ADR 0011, ADR 0026), so the bus carries state and
+alerts only.
+
+Alerts are named `home/notify/*` rather than after the API that delivers them, such as the
+deprecated Go notifier's `telegram/out/+/message`. The prefix says what the message is
+for, and the last segment says the channel, which is what lets a second channel be added
+later without the topic lying about itself.
+
+### D6 — QoS 1, a persistent session for the notifier; status retained, alerts not
 
 QoS 1 throughout. A duplicate notification is cheap; a lost one is the failure this
 platform exists to report.
 
+QoS 1 alone covers a message in flight between two connected parties. It does not cover a
+subscriber that is away, because a clean session leaves the broker nothing to queue for,
+nor a publisher that is away, because there is no connection to send on. The bus closes
+both gaps for alerts, and only for alerts:
+
+- **The notifier holds a persistent session.** It connects as client ID `notifier`, held
+  by it alone, with `clean_session=False`, so the broker queues every alert published
+  while it is restarting, stopped by a deploy, or dropped. A clean connect under that ID
+  discards the queue, so no probe or second client ever uses it.
+- **The notifier subscribes before it connects.** The broker sends the queue straight
+  after the connect is accepted and the client acknowledges a QoS 1 message on receipt, so
+  a queued alert dispatched before its handler exists is gone.
+- **A publisher holds what it publishes while disconnected.** `MqttBus.publish` puts a
+  message it cannot send on an outbox in memory, at most 100 deep, and sends it in order
+  on the next connect, after the standing status (D7). It raises `BusError` only before
+  `start`, after `stop`, or on a full outbox, and a publish the drop interrupts
+  mid-flight goes on the outbox too rather than raising `aiomqtt`'s error past a caller
+  that catches `BusError`. The outbox dies with the process; the Will reports that
+  death.
+
+The queue is mosquitto's, as configured by Debian: `persistence true`, the default
+`max_queued_messages` of 1000 per client and the default `autosave_interval` of 30
+minutes. Nothing is tuned. The platform raises a few alerts a day, so a thousand is an
+outage of weeks; past it, the broker drops the newest. A clean broker restart writes the
+queue to disk and reads it back; a broker crash or a power cut loses what arrived since
+the last save, which is accepted.
+
+**A queued alert is delivered however late, never dropped by age.** Late is still news to
+the operator. The rendered message names the day it was raised when that is not the day it
+is delivered, so a late alert reads as late.
+
+QoS 1 ends at the notifier. The client acknowledges an alert before the notifier sends
+it, so a notifier killed mid-send loses that one, and a send Telegram refuses is logged
+and not retried.
+
 Status topics are retained, so a subscriber that connects late still learns the current
-state of every service. **Alert topics are never retained** — a retained alert re-fires
-on every reconnect, and a channel that cries wolf on reconnect is a channel that gets
-muted.
+state of every service, and needs no session. **Alert topics are never retained** — a
+retained alert re-fires on every reconnect, and a channel that cries wolf on reconnect is
+a channel that gets muted.
 
 ### D7 — Liveness comes from the Last Will, not from heartbeats
 
-Every service connects with an LWT that publishes `offline`, retained, on its own status
-topic. If a service dies or its connection drops, the broker publishes that on its
-behalf.
+Every **long-running** service connects with an LWT that publishes `offline`, retained, on
+its own status topic. If a service dies or its connection drops, the broker publishes that
+on its behalf. A Will carries no timestamp: the broker sends the bytes fixed at connect,
+so any time inside it would be the connect's.
+
+**On every connect, not only the first, the bus republishes the last status the service
+announced** over that Will, its current state rather than a blanket `online`: the sentinel
+may be `degraded`, and metrics carries a detail. `MqttBus` does it, so no service can
+forget it.
+
+A oneshot carries no Will. `platform-updates` connects for one run and is not running
+between runs, so its retained status is the result of its last run, not liveness. Whether
+its timer still fires is the sentinel's to watch, not the bus's.
 
 This is most of what #7 needs for liveness, with no heartbeat loop, no timeout table,
 and no polling — and it works for the case a heartbeat handles worst, a process killed
@@ -183,61 +243,43 @@ Readiness remains separate and stays as ADR 0001 D6 defined it: `Type=notify` an
 `READY=1`. The broker knows a service is *connected*; only the service knows it is
 *ready*.
 
-### D8 — The ACLs go on before the broker ever listens on the LAN
+### D8 — The ACL goes on before the broker ever listens on the LAN
 
-The threat is unchanged and it is the reason this decision exists: on a broker reachable
-from the LAN, **anything on that LAN can publish to `home/notify/telegram` and make the
-Pi send messages** — an unauthenticated remote trigger for a component whose entire job
-is to be trusted.
+The threat is the reason this decision exists: on a broker reachable from the LAN,
+**anything on that LAN can publish to `home/notify/+/telegram` and make the Pi send
+messages** — an unauthenticated remote trigger for a component whose entire job is to be
+trusted.
 
-What changed is the order and the tense. This decision first read *"The broker listens on
-the LAN, because sensor nodes publish to it"*, and described mosquitto as already
-configured with per-user credentials and an ACL file. Neither was true of this Pi.
-Measured on 2026-09-30 under #52: `127.0.0.1:1883` and `[::1]:1883`, an empty `conf.d`, no
-password file, `allow_anonymous` therefore **on** — the mosquitto 2.x default, where
-configuring no listener yields a loopback one that accepts anonymous clients. The sensor
-nodes do exist and a LAN listener is wanted (#57, 2026-10-01); nothing has ever opened
-one.
+So authentication and the ACL are preconditions of opening the listener, never hardening
+applied after it. **A broker that listens before it authenticates and confines is the one
+state this decision forbids**, and it is reachable by a single file in `conf.d`. The order
+is what matters, not the simultaneity: authentication and the ACL may go on long before
+the listener, and both have.
 
-So the ACL is not hardening applied to a running LAN broker. **It is a precondition of
-opening the listener, and the two are one console change**: per-user credentials, an ACL
-file confining sensor accounts beneath their own topics while platform services own
-`home/system/#` and `home/notify/#`, and only then a `listener` line. Credentials live in
-`.env`; all of it is a manual step, written into `docs/MANUAL_STEPS.md` *before* it is
-applied, per ADR 0004 D2. A broker that listens before it authenticates is the one state
-this decision exists to forbid, and it is reachable by a single file in `conf.d`.
+What is in place on the Pi, all on loopback (`127.0.0.1:1883` and `[::1]:1883`), with no
+`listener` line:
 
-Two consequences follow from the measurement rather than from the decision. **The attack
-surface today is local processes, not the LAN** — any process on the Pi can publish to
-`home/notify/telegram` right now, with no credential, which is a smaller surface and a
-different privilege argument; #7's scope item 1 is re-argued against that premise rather
-than against the one this ADR used to assert. And **`allow_anonymous false` binds loopback
-clients too**, so the platform's own services need their credentials in the same sitting
-as the listener; they are not grandfathered in by being local.
+- **Authentication.** `allow_anonymous false` and a `password_file`. That binds loopback
+  clients too, so every platform unit holds its own account; none is let in by being
+  local.
+- **One account per unit**, named by its `bus` name (D5), so a unit cannot write under one
+  name and authenticate under another. The username is read from the registry; the
+  password is one credential per unit, `<owner>.mqtt-password` in `/etc/credstore`,
+  handed to the unit by `LoadCredential=` (ADR 0024). A development `.env` leaves it unset
+  against an anonymous local broker. → ADR 0032, D1.
+- **The ACL**, `deploy/mosquitto/acl`, installed by `install.sh` and held to the registry
+  by a test: each account writes its own status topic, its own alert topic if it alerts,
+  and reads the one family it consumes. No `pattern` line, since a pattern grants every
+  account, sensors included. → ADR 0032, D3 and D4.
 
-> **Split on 2026-10-07 under issue 205.** "One console change" has been taken apart, and
-> only the first half applied: `/etc/mosquitto/conf.d/auth.conf` carries `allow_anonymous
-> false` and a `password_file`, the `platform` account exists, and **no listener was
-> opened** — the broker is still on `127.0.0.1:1883` and `[::1]:1883`.
->
-> This does not weaken the decision, because the order is what D8 protects rather than the
-> simultaneity. The forbidden state is a broker that listens before it authenticates; a
-> broker that authenticates while listening to nobody is the same state as before, minus a
-> credential nobody could have used remotely anyway. What the bundling was for is the
-> *other* consequence above — that `allow_anonymous false` cuts off loopback clients too —
-> and that risk was taken deliberately and verified: `check-broker` reported `as platform
-> accepted` with `anonymous refused`, and `platform-ui` reconnected after six restarts.
->
-> Two reasons to split it. The ACL cannot land alone — with no `platform` rule it denies
-> this platform's own services everything — and the sensor accounts it exists to confine do
-> not exist yet, nor does the topic they would be confined to (issue 187). And the
-> credential half is the half that can break the Pi silently, so doing it on its own, with
-> the services watched, is cheaper than doing it in the same minute as a port opening.
->
-> **The second half is still owed**, and the condition is unchanged: the ACL and the
-> `listener` line go on together, never the listener alone. `docs/MANUAL_STEPS.md`,
-> *Opening the listener to the LAN*, holds what is left, and its first box now creates
-> sensor accounts only.
+What opening the listener still needs, in one sitting and in this order: an account per
+sensor node, its `topic write` lines and nothing it can read, the unit's
+`IPAddressAllow=` widened to the LAN, and the `listener` line last. All of it is a manual
+step written into `docs/manual-steps/mqtt-broker.md`, *Opening the listener to the LAN*,
+before it is applied, per ADR 0004 D2.
+
+Until then **the attack surface is local processes, not the LAN**: a process on the Pi
+with no broker credential is refused, and a unit with one speaks only for itself.
 
 ### D9 — `aiomqtt` is the client
 
@@ -253,8 +295,9 @@ every caller.
 **A new runtime dependency.** The broker is now a dependency of platform alerting, which
 is why #21 cannot rest on the bus alone: a deploy stops `home-monitoring.target`, so the
 notifier is killed with everything else exactly when a failed release is what most needs
-reporting, and an alert published to the bus then has no subscriber. That case needs a
-path bypassing both the bus and the platform's Python.
+reporting. The persistent session (D6) queues an alert until the notifier is back, and a
+failed release is the case where it may not come back. That case needs a path bypassing
+both the bus and the platform's Python.
 
 **Contracts change in one commit.** Extending a payload means extending the model in the
 contracts module, and every publisher and subscriber is type-checked against it in the
@@ -263,23 +306,18 @@ same commit — the monorepo property that made D4 affordable.
 **Tests get a fake bus.** The `Bus` port has an in-memory implementation, so a test
 publishes and asserts without a broker. Nothing in the pipeline needs mosquitto running.
 
-**Sensor topics are deferred.** Only what the platform needs today is modelled —
-`home/system/*` and `home/notify/*`. The `home/{room}/{device}/*` family is added when
-whatever consumes it is rebuilt.
+**Sensor topics follow the same shape.** `home/{room}/{device}/{quantity}`, one `Pattern`
+and one payload model per quantity, is in the contracts module under ADR 0014. No node
+publishes to it until the LAN listener is open (#187).
 
 **Dependencies.** #23 builds this. #21 is its first consumer. #7 should read status and
 liveness from here rather than inventing its own.
 
-**Added 2026-10-01 under #57 — the LAN listener is the one inbound socket this platform
-plans to open, and it changes what architecture rule 4 can say.** ADR 0005's Consequences
-propose rewording the rule to "no inbound listener beyond the platform UI, which binds
-loopback and is reached through a tunnel", on the grounds that *nothing on the LAN or the
-WAN can reach this platform unasked* survives intact. Under D8 that clause does not
-survive: a sensor node reaching port 1883 is the LAN reaching this platform unasked, by
-design. The rule's reword (#63) therefore has two exceptions to carry, not one, and the
-broker's is the only one that accepts traffic from a device this repository does not
-build. Which is the whole reason D8 puts the ACL before the listener: the account is the
-boundary, because the port cannot be.
+**The LAN listener is the one network listener beyond the platform UI this platform plans
+to open.** Architecture rule 4 names the UI as its only exception, so the change that
+opens the listener rewords the rule with it. It is the only exception that accepts traffic
+from a device this repository does not build, which is the whole reason D8 puts the ACL
+before the listener: the account is the boundary, because the port cannot be.
 
 ## Alternatives considered
 
@@ -292,20 +330,47 @@ a cross-repo dependency this platform explicitly does not want.
 **Revisit if** a second language returns to the platform, or if a Go service has to keep
 running permanently rather than being rebuilt.
 
-**Direct HTTP between services.** Simpler with two services and worse with five: every
-producer needs to know where every consumer lives and what to do when it is down, and a
-restart becomes an error path for everyone holding a reference.
+**Direct HTTP between services, for events.** Simpler with two services and worse with
+five: every producer needs to know where every consumer lives and what to do when it is
+down, and a restart becomes an error path for everyone holding a reference. For a request,
+whose caller needs the answer and has to know when there is none, that cost is the point,
+and ADR 0033 takes it. **Revisit if** an event ever has exactly one consumer whose answer
+the producer needs, which makes it a request.
 
 **In-process function calls, no bus at all.** Correct for a single process, and the
 platform is explicitly not one — services are separate systemd units with separate
 lifecycles, which is the point of ADR 0001 D3.
 
-**Redis pub/sub, or NATS.** Both fine. Neither is already running on this Pi, and neither
-is worth a second broker. *(Corrected 2026-10-01 under #57: this read "already running on
-this Pi with sensor nodes publishing to it". Mosquitto runs; the sensor nodes do not
-publish to it. The clause that carries the rejection is the first one, and it still
-holds.)*
+**Redis pub/sub, or NATS.** Both fine. Neither runs on this Pi, mosquitto does, and
+neither is worth a second broker.
 
 **Topic strings with runtime validation** — a registry checked at startup instead of by
 the type checker. Catches the same mistakes one process-start later, in an environment
 where the feedback loop is a deploy to a Pi rather than a save in an editor.
+
+**A persistent session for every subscriber.** Rejected: the notifier is the only consumer
+whose missed message is an alert. The UI and every other status reader learn the current
+state from the retained topic, and a sensor reading is superseded by the next one.
+
+**Revisit if** a consumer other than the notifier subscribes to a topic that is not
+retained and whose every message matters.
+
+**MQTT 5 and a message expiry on each alert**, so a queued alert dies after a set age.
+Rejected: it moves the whole bus to another protocol version for one property, and an
+expired alert is one the operator never hears of. A late alert renders its date instead
+(D6).
+
+**Revisit if** an alert ever asks for an action that is harmful when taken late.
+
+**An outbox on disk**, so a publisher's held messages survive its own death. Rejected: the
+outbox only fills during a drop of a second or two, and a process that dies inside one is
+reported by its Will.
+
+**Revisit if** an alert is found lost to a publisher dying while disconnected.
+
+**Raising `max_queued_messages` or shortening `autosave_interval`.** Rejected: a thousand
+alerts is weeks of this platform's traffic, and a broker crash between saves has not
+happened.
+
+**Revisit if** mosquitto logs that it is dropping messages queued for `notifier`, or a
+broker crash loses a queued alert.

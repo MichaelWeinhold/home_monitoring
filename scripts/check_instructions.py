@@ -2,23 +2,33 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+from agent_kit import LOCK, MANIFEST, ProblemError, payload, read_lock
+from kit_settings import PROJECT, TABLE, Settings, SettingsError, settings
 
 LIMIT = 200
-COMBINED_LIMIT = 270
-ALWAYS_ON = ("AGENTS.md", "CLAUDE.md")
+COMBINED_LIMIT = 300
+LOCAL = "CLAUDE.md"
+SHIPPED_CLAUDE = "docs/agent-kit/CLAUDE.md"
+ALWAYS_ON = ("AGENTS.md", SHIPPED_CLAUDE, LOCAL)
+IMPORTS = ("@AGENTS.md", f"@{SHIPPED_CLAUDE}")
 MANUAL_STEPS = Path("docs/MANUAL_STEPS.md")
-MANUAL_STEPS_CEILING = 1500
+MANUAL_STEPS_DIR = Path("docs/manual-steps")
+MANUAL_STEPS_INDEX_CEILING = 100
+MANUAL_STEPS_FILE_CEILING = 250
 SKILL_LIMIT = 500
 RULE_LIMIT = 200
 ON_DEMAND_LIMIT = 1000
 PROSE_WIDTH = 90
+GIT = "git"
 RULES = Path(".claude/rules")
 SKILLS = Path(".claude/skills")
 SETTINGS = Path(".claude/settings.json")
 WORKFLOW = Path(".github/workflows/checks.yml")
-GATE = Path(".github/workflows/pr-closes.yml")
+GATE = Path(".github/workflows/kit-pr-closes.yml")
 GATE_PERMISSIONS = ("contents: read", "pull-requests: read", "issues: read")
 
 LOCAL_SYNC = "uv sync"
@@ -42,7 +52,14 @@ NEXT_HEADING = re.compile(r"^##\s+", re.MULTILINE)
 NUMBERED = re.compile(r"^(\d+)\.\s", re.MULTILINE)
 TOOLING = re.compile(r"^##\s+Tooling\s*$.*?^```bash\n(.*?)^```", re.MULTILINE | re.DOTALL)
 CHECK_JOB = re.compile(r"^  check:[ \t]*$\n(.*?)(?=^  \S|\Z)", re.MULTILINE | re.DOTALL)
+JOBS = re.compile(r"^jobs:[ \t]*$\n(.*?)(?=^\S|\Z)", re.MULTILINE | re.DOTALL)
+JOB = re.compile(r"^  ([A-Za-z0-9_-]+):[ \t]*$", re.MULTILINE)
+CHECKS_PREFIX = "checks / "
 RUN_STEP = re.compile(r"^\s+run:[ \t]*(\S.*?)\s*$", re.MULTILINE)
+OPEN_BOX = re.compile(r"^\s*- \[ \]", re.MULTILINE)
+BARE_CITATION = re.compile(r"(?<!kit )\bADRs? (\d{4})\b")
+EVALS = "evals"
+KIT_ADRS = PurePosixPath("docs/agent-kit/adr")
 
 
 def frontmatter(text: str) -> str | None:
@@ -116,9 +133,29 @@ def rule_files(root: Path) -> list[Path]:
     return sorted(rules.rglob("*.md")) if rules.is_dir() else []
 
 
+def ignored(root: Path, paths: list[Path]) -> set[Path]:
+    if not paths:
+        return set()
+    try:
+        result = subprocess.run(
+            [GIT, "check-ignore", "--", *(str(path) for path in paths)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return set()
+    if result.returncode not in {0, 1}:
+        return set()
+    return {Path(line) for line in result.stdout.splitlines()}
+
+
 def skill_files(root: Path) -> list[Path]:
     skills = root / SKILLS
-    return sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+    found = sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+    hidden = ignored(root, found)
+    return [skill for skill in found if skill not in hidden]
 
 
 def always_on_files(root: Path) -> list[Path]:
@@ -151,6 +188,21 @@ def on_demand(root: Path) -> list[tuple[Path, int, int]]:
         if is_path_scoped(rule.read_text(encoding="utf-8"))
     ]
     return skills + rules
+
+
+def shipped_here(root: Path) -> frozenset[Path]:
+    if not (root / LOCK).is_file():
+        return frozenset()
+    try:
+        lock = read_lock(root)
+    except ProblemError:
+        return frozenset()
+    return frozenset(root / path for path in lock.files)
+
+
+def own_on_demand(root: Path) -> list[tuple[Path, int, int]]:
+    shipped = shipped_here(root)
+    return [entry for entry in on_demand(root) if entry[0] not in shipped]
 
 
 def prose_lines(text: str) -> list[tuple[int, str]]:
@@ -196,17 +248,42 @@ def gauge(root: Path) -> list[str]:
         f"{path.relative_to(root).as_posix()} {count}/{limit} ({headroom(count, limit)})"
         for path, count, limit in loaded
     ]
-    total = sum(count for _, count, _ in loaded)
+    total = sum(count for _, count, _ in own_on_demand(root))
     reported.append(
         f"on-demand total {total}/{ON_DEMAND_LIMIT} ({headroom(total, ON_DEMAND_LIMIT)})"
     )
-    manual = root / MANUAL_STEPS
-    if manual.is_file():
-        count = line_count(manual)
+    return reported + manual_steps_gauge(root)
+
+
+def manual_steps_files(root: Path) -> list[Path]:
+    directory = root / MANUAL_STEPS_DIR
+    return sorted(directory.glob("*.md")) if directory.is_dir() else []
+
+
+def open_boxes(path: Path) -> int:
+    return len(OPEN_BOX.findall(path.read_text(encoding="utf-8")))
+
+
+def manual_steps_gauge(root: Path) -> list[str]:
+    reported: list[str] = []
+    index = root / MANUAL_STEPS
+    if index.is_file():
+        count = line_count(index)
         reported.append(
-            f"{MANUAL_STEPS.as_posix()} {count}/{MANUAL_STEPS_CEILING} "
-            f"({headroom(count, MANUAL_STEPS_CEILING)})"
+            f"{MANUAL_STEPS.as_posix()} {count}/{MANUAL_STEPS_INDEX_CEILING} "
+            f"({headroom(count, MANUAL_STEPS_INDEX_CEILING)})"
         )
+    files = manual_steps_files(root)
+    for path in files:
+        count = line_count(path)
+        reported.append(
+            f"{path.relative_to(root).as_posix()} {count}/{MANUAL_STEPS_FILE_CEILING} "
+            f"({headroom(count, MANUAL_STEPS_FILE_CEILING)}), {open_boxes(path)} open"
+        )
+    if files:
+        total = sum(line_count(path) for path in files)
+        boxes = sum(open_boxes(path) for path in files)
+        reported.append(f"{MANUAL_STEPS_DIR.as_posix()}/ total {lines(total)}, {boxes} open")
     return reported
 
 
@@ -237,7 +314,7 @@ def combined_problems(root: Path) -> list[str]:
         f"the always-on set is {total} lines and the combined ceiling is "
         f"{COMBINED_LIMIT} — {names}. The per-file limit of {LIMIT} is satisfied by "
         f"splitting one file in two, so this is the number that catches regrowth. "
-        f"{RELOCATE} → ADR 0009, D6."
+        f"{RELOCATE} → kit ADR 0004, D5."
     ]
 
 
@@ -245,16 +322,16 @@ def on_demand_problems(root: Path) -> list[str]:
     loaded = on_demand(root)
     found = [
         f"{path.relative_to(root).as_posix()} is {count} lines and the limit is {limit}. "
-        "Split the procedure or move its rationale into an ADR. → ADR 0017, D3."
+        "Split the procedure or move its rationale into an ADR. → kit ADR 0004, D5."
         for path, count, limit in loaded
         if count > limit
     ]
-    total = sum(count for _, count, _ in loaded)
+    total = sum(count for _, count, _ in own_on_demand(root))
     if total > ON_DEMAND_LIMIT:
         found.append(
             f"the skills and path-scoped rules are {total} lines and the on-demand ceiling is "
-            f"{ON_DEMAND_LIMIT}. Trim them to .claude/rules/instruction-files.md. "
-            "→ ADR 0017, D3."
+            f"{ON_DEMAND_LIMIT}. Trim them to .claude/rules/instruction-files.md; the ones "
+            f"{LOCK} lists count in the kit, not here. → kit ADR 0004, D5."
         )
     return found
 
@@ -265,49 +342,80 @@ def width_problems(root: Path) -> list[str]:
         name = path.relative_to(root).as_posix()
         found += [
             f"{name}:{number} is {len(line)} characters of prose and the limit is "
-            f"{PROSE_WIDTH}. Rewrap it; fenced code and tables are exempt. → ADR 0017, D3."
+            f"{PROSE_WIDTH}. Rewrap it; fenced code and tables are exempt. → kit ADR 0004, D5."
             for number, line in prose_lines(path.read_text(encoding="utf-8"))
             if len(line) > PROSE_WIDTH
         ]
     return found
 
 
+def kit_settings(root: Path) -> Settings:
+    try:
+        return settings(root)
+    except SettingsError:
+        return Settings()
+
+
+def history(root: Path) -> str:
+    directory = kit_settings(root).history
+    return "the subsystem's history file" if directory is None else f"its file in {directory}"
+
+
 def manual_steps_problems(root: Path) -> list[str]:
-    manual = root / MANUAL_STEPS
-    if not manual.is_file():
-        return []
-    count = line_count(manual)
-    if count <= MANUAL_STEPS_CEILING:
-        return []
-    return [
-        f"{MANUAL_STEPS.as_posix()} is {count} lines and the ceiling is "
-        f"{MANUAL_STEPS_CEILING}. It holds the Pi's state; move the record — the runs, "
-        f"the reasoning, the lessons — into docs/pi-history/. → ADR 0016, D2 and D5."
+    found: list[str] = []
+    index = root / MANUAL_STEPS
+    if index.is_file() and (count := line_count(index)) > MANUAL_STEPS_INDEX_CEILING:
+        found.append(
+            f"{MANUAL_STEPS.as_posix()} is {count} lines and the ceiling is "
+            f"{MANUAL_STEPS_INDEX_CEILING}. It holds the rules and one row per file; move "
+            f"anything else into the file for its subsystem. → kit ADR 0010, D3."
+        )
+    found += [
+        f"{path.relative_to(root).as_posix()} is {count} lines and the ceiling is "
+        f"{MANUAL_STEPS_FILE_CEILING}. Move the record into {history(root)}, "
+        "rationale for a tracked file into a README.md beside it, "
+        "or a second subsystem into a file of its own. → kit ADR 0010, D3."
+        for path in manual_steps_files(root)
+        if (count := line_count(path)) > MANUAL_STEPS_FILE_CEILING
     ]
+    return found
 
 
 def numbering_problems(root: Path) -> list[str]:
-    path = root / "AGENTS.md"
+    path = root / LOCAL
     if not path.is_file():
         return [f"{path.name} is missing"]
     text = path.read_text(encoding="utf-8")
     heading = HEADING.search(text)
     if heading is None:
-        return ["AGENTS.md has no '## Architecture rules' section"]
+        return [f"{LOCAL} has no '## Architecture rules' section"]
     rest = text[heading.end() :]
     following = NEXT_HEADING.search(rest)
     section = rest[: following.start()] if following else rest
     numbers = [int(number) for number in NUMBERED.findall(section)]
     if not numbers:
-        return ["AGENTS.md has no numbered architecture rules"]
+        return [f"{LOCAL} has no numbered architecture rules"]
     expected = list(range(1, len(numbers) + 1))
     if numbers != expected:
         return [
-            "the architecture rules in AGENTS.md read "
+            f"the architecture rules in {LOCAL} read "
             f"{', '.join(str(number) for number in numbers)} and must read "
             f"{', '.join(str(number) for number in expected)}"
         ]
     return []
+
+
+def import_problems(root: Path) -> list[str]:
+    path = root / LOCAL
+    if not path.is_file():
+        return []
+    opening = path.read_text(encoding="utf-8").splitlines()[: len(IMPORTS)]
+    if tuple(line.strip() for line in opening) == IMPORTS:
+        return []
+    return [
+        f"{LOCAL} must open with {' and '.join(IMPORTS)}, one per line and in that "
+        "order, so the shipped rules load before this repository's own. → kit ADR 0002, D4."
+    ]
 
 
 def value_at(loaded: object, keys: tuple[str, ...]) -> tuple[bool, object]:
@@ -338,18 +446,18 @@ def settings_problems(root: Path) -> list[str]:
             found.append(
                 f"{SETTINGS} sets {name} to {json.dumps(actual)} and it must be "
                 f"{json.dumps(expected)}; a value of the wrong type is discarded in "
-                "silence, which is how the attribution lines went on being offered. → #76"
+                "silence. → kit ADR 0011, D2."
             )
     return found
 
 
 def tooling_commands(root: Path) -> tuple[list[str], str | None]:
-    path = root / "AGENTS.md"
+    path = root / LOCAL
     if not path.is_file():
-        return [], "AGENTS.md is missing"
+        return [], f"{LOCAL} is missing"
     block = TOOLING.search(path.read_text(encoding="utf-8"))
     if block is None:
-        return [], "AGENTS.md has no bash block under '## Tooling'"
+        return [], f"{LOCAL} has no bash block under '## Tooling'"
     return [line.strip() for line in block.group(1).splitlines() if line.strip()], None
 
 
@@ -369,27 +477,49 @@ def parity_problems(root: Path) -> list[str]:
     if absent is not None or missing is not None:
         return [problem for problem in (absent, missing) if problem is not None]
     if stated[:1] != [LOCAL_SYNC]:
-        return [f"AGENTS.md's '## Tooling' block must open with {LOCAL_SYNC!r}"]
+        return [f"{LOCAL}'s '## Tooling' block must open with {LOCAL_SYNC!r}"]
     if running[:1] != [WORKFLOW_SYNC]:
         return [f"{WORKFLOW}'s check job must open with {WORKFLOW_SYNC!r}"]
     if stated[1:] != running[1:]:
         return [
-            f"the five checks in AGENTS.md and in {WORKFLOW} have drifted. AGENTS.md runs "
+            f"the checks in {LOCAL} and in {WORKFLOW} have drifted. {LOCAL} runs "
             f"{stated[1:]} and the check job runs {running[1:]}. They are compared for "
             "equality, so a flag on one side has to be added to the other or dropped."
         ]
     return []
 
 
+def workflow_jobs(text: str) -> set[str]:
+    block = JOBS.search(text)
+    return set() if block is None else set(JOB.findall(block.group(1)))
+
+
+def required_check_problems(root: Path) -> list[str]:
+    try:
+        required = settings(root).required_checks
+    except SettingsError as error:
+        return [f"{error}. → kit ADR 0002, D1."]
+    path = root / WORKFLOW
+    if not path.is_file():
+        return []
+    jobs = workflow_jobs(path.read_text(encoding="utf-8"))
+    return [
+        f"{TABLE} required-checks in {PROJECT} names {name!r}, and {WORKFLOW} has no job "
+        f"{job!r}, so the ruleset would wait for a check that never reports."
+        for name in required
+        if name.startswith(CHECKS_PREFIX) and (job := name.removeprefix(CHECKS_PREFIX)) not in jobs
+    ]
+
+
 def gate_problems(root: Path) -> list[str]:
     path = root / GATE
     if not path.is_file():
-        return [f"{GATE} is missing, and it is the gate on a PR's closing references"]
+        return [f"{GATE} is missing, and it calls the gate on a PR's closing references"]
     declared = path.read_text(encoding="utf-8")
     return [
         f"{GATE} does not grant {permission}. Without it the GraphQL call for "
         "closingIssuesReferences succeeds and returns an empty list, so the gate passes "
-        "every pull request in silence. → ADR 0009, D3."
+        "every pull request in silence. → kit ADR 0001, D5."
         for permission in GATE_PERMISSIONS
         if permission not in declared
     ]
@@ -442,6 +572,31 @@ def skill_problems(root: Path) -> list[str]:
     return found
 
 
+def citation_problems(root: Path) -> list[str]:
+    if not (root / MANIFEST).is_file():
+        return []
+    try:
+        shipped = payload(root).files
+    except ProblemError as error:
+        return [str(error)]
+    found: list[str] = []
+    for file in shipped:
+        if EVALS in file.source.parts or file.destination.is_relative_to(KIT_ADRS):
+            continue
+        try:
+            text = (root / file.source).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        found += [
+            f"{file.source}:{number} cites ADR {match.group(1)} bare. A shipped file cites "
+            f"the kit's as 'kit ADR {match.group(1)}', on one line, since a repository "
+            "that takes the kit numbers its own ADRs. → kit ADR 0014, D2."
+            for number, line in enumerate(text.splitlines(), start=1)
+            for match in BARE_CITATION.finditer(line)
+        ]
+    return found
+
+
 def problems(root: Path) -> list[str]:
     return (
         length_problems(root)
@@ -449,12 +604,15 @@ def problems(root: Path) -> list[str]:
         + on_demand_problems(root)
         + width_problems(root)
         + manual_steps_problems(root)
+        + import_problems(root)
         + numbering_problems(root)
         + settings_problems(root)
         + parity_problems(root)
+        + required_check_problems(root)
         + gate_problems(root)
         + glob_problems(root)
         + skill_problems(root)
+        + citation_problems(root)
     )
 
 

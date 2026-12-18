@@ -1,15 +1,17 @@
 import re
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Annotated, Final, Protocol, Self
 from urllib.parse import urlencode
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from home_platform import host
 from home_platform.capabilities import Capability, require
-from home_platform.journal.archive import boots, sources
+from home_platform.journal.archive import earlier, sources
 from home_platform.journal.follow import following, spawn
 from home_platform.journal.records import (
     UNITS,
@@ -230,14 +232,15 @@ class Journal(Protocol):
 
 
 class Journalctl:
-    def __init__(self, profile: Profile) -> None:
+    def __init__(self, profile: Profile, booted: Callable[[], str] | None = None) -> None:
         self._profile = profile
         self._archive = layout(profile).journal
+        self._booted = booted or partial(host.boot, profile)
 
     def archived(self) -> int:
         require(Capability.SYSTEMD, self._profile)
         try:
-            return len(boots(self._archive))
+            return len(earlier(self._archive, self._booted()))
         except OSError as error:
             raise JournalError(f"the journal archive could not be listed: {error}") from error
 
@@ -260,7 +263,7 @@ class Journalctl:
 
     async def _read(self, chosen: Filter, *extra: str) -> list[Entry]:
         require(Capability.SYSTEMD, self._profile)
-        process = await spawn(chosen, *extra, files=sources(self._archive))
+        process = await spawn(chosen, *extra, files=sources(self._archive, self._booted()))
         output, _ = await process.communicate()
         if process.returncode != 0:
             raise JournalError(f"journalctl exited with {process.returncode}")

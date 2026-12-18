@@ -4,20 +4,19 @@ from contextlib import suppress
 from typing import Final, Protocol
 
 from home_platform.capabilities import CapabilityError
-from home_platform.journal.records import FIELDS, Entry, JournalError, entry
+from home_platform.journal.records import CURRENT, FIELDS, Entry, JournalError, entry
 
 BATCH: Final = 500
 WINDOW: Final = 0.25
 BACKLOG: Final = 2000
 LINE_LIMIT: Final = 1 << 20
-BOOT: Final = ("--boot",)
 
 
 class Selection(Protocol):
     def flags(self) -> list[str]: ...
 
 
-def arguments(chosen: Selection, *extra: str, files: tuple[str, ...] = BOOT) -> list[str]:
+def arguments(chosen: Selection, *extra: str, files: tuple[str, ...] = CURRENT) -> list[str]:
     return [
         "journalctl",
         *files,
@@ -31,7 +30,7 @@ def arguments(chosen: Selection, *extra: str, files: tuple[str, ...] = BOOT) -> 
 
 
 async def spawn(
-    chosen: Selection, *extra: str, files: tuple[str, ...] = BOOT
+    chosen: Selection, *extra: str, files: tuple[str, ...] = CURRENT
 ) -> asyncio.subprocess.Process:
     try:
         return await asyncio.create_subprocess_exec(
@@ -48,7 +47,7 @@ async def spawn(
 async def following(
     chosen: Selection,
     *extra: str,
-    files: tuple[str, ...] = BOOT,
+    files: tuple[str, ...] = CURRENT,
     started: Callable[[], None] = lambda: None,
 ) -> AsyncGenerator[list[Entry], None]:
     process = await spawn(chosen, "--follow", *extra, files=files)

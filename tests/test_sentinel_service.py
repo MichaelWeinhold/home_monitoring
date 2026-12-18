@@ -84,6 +84,14 @@ def fake_journalctl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: list
     return seen
 
 
+class Clocked:
+    def synchronised(self) -> bool:
+        return True
+
+    def uptime(self) -> timedelta:
+        return timedelta(minutes=1)
+
+
 class FakeUnits:
     def __init__(self, *readings: dict[str, Observed] | Exception) -> None:
         self.readings = list(readings)
@@ -113,7 +121,7 @@ def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sen
         profile=Profile.PRODUCTION,
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
-        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS),
+        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS, Clocked()),
         units=FakeUnits({}) if units is None else units,
         clock=lambda: NOON,
         interval=0.05,
@@ -309,7 +317,7 @@ async def test_without_systemd_the_sentinel_raises_rather_than_watching_nothing(
         profile=Profile.DEVELOPMENT,
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
-        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS),
+        boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS, Clocked()),
     )
 
     with pytest.raises(Exception, match="systemd"):
@@ -430,20 +438,27 @@ def test_a_rule_beside_the_log_level_has_its_own_switch_on_by_default(rule: Rule
     assert rule.label
 
 
-def test_an_unexpected_boot_has_its_own_switch_on_by_default() -> None:
+def test_a_crash_or_reset_has_its_own_switch_on_by_default() -> None:
     assert Rules().permits(Rule.BOOT_UNEXPECTED)
-    assert Rule.BOOT_UNEXPECTED.label == (
-        "The Pi came back from a boot that did not end in a shutdown"
+    assert Rule.BOOT_UNEXPECTED.value == "boot_unexpected"
+    assert Rule.BOOT_UNEXPECTED.label == "The Pi came back from a crash or reset"
+
+
+def test_a_power_loss_has_its_own_switch_off_by_default() -> None:
+    assert not Rules().permits(Rule.BOOT_POWER_LOSS)
+    assert Rule.BOOT_POWER_LOSS.value == "boot_power_loss"
+    assert Rule.BOOT_POWER_LOSS.label == "The Pi came back from a power loss"
+
+
+def ended_in(tmp_path: Path, reason: Reason) -> None:
+    ledger.write(
+        tmp_path / LEDGER,
+        Ledger(rows=(resolved(EARLIER, reason), Row(boot=BOOT, predecessor=EARLIER))),
     )
 
 
 def crashed(tmp_path: Path) -> None:
-    ledger.write(
-        tmp_path / LEDGER,
-        Ledger(
-            rows=(resolved(EARLIER, Reason.CRASH_OR_RESET), Row(boot=BOOT, predecessor=EARLIER))
-        ),
-    )
+    ended_in(tmp_path, Reason.CRASH_OR_RESET)
 
 
 def resolved(boot: str, reason: Reason) -> Row:
@@ -481,3 +496,36 @@ async def test_no_boot_alert_is_sent_while_its_rule_is_off(
     await drive(service, lambda: len(units.asked) > 3)
 
     assert notifications(bus) == []
+
+
+async def test_a_power_loss_sends_nothing_while_its_switch_is_off_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    bus = MemoryBus()
+    units = FakeUnits({})
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+
+    await drive(service, lambda: len(units.asked) > 3)
+
+    assert notifications(bus) == []
+    assert service.boots.settled
+
+
+async def test_a_power_loss_is_sent_once_its_switch_is_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    bus = MemoryBus()
+    units = FakeUnits({})
+    service = build(tmp_path, bus, units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(*Rules().allowed, Rule.BOOT_POWER_LOSS)))
+
+    assert await drive(service, lambda: len(units.asked) > 3)
+
+    [sent] = notifications(bus)
+    assert sent.title == Rule.BOOT_POWER_LOSS.label

@@ -1,12 +1,15 @@
 import json
 import shutil
 import stat
+import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from home_platform import clock as system_clock
+from home_platform.boots import ledger as ledger_module
 from home_platform.boots import recorder
 from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
 from home_platform.boots.ledger import (
@@ -83,8 +86,9 @@ def lived(
     orderly: bool = False,
     halting: bool = False,
     archived: Tail | None = None,
+    synced: bool = True,
 ) -> FakeHost:
-    host = FakeHost(boot)
+    host = FakeHost(boot, synced=synced)
     recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
     if halting:
         recorder.intended(ledger_file(tmp_path), host, datetime(2026, 10, 10, 6, 30))
@@ -117,6 +121,10 @@ def resolved(ledger: Ledger, boot: str = FIRST) -> Row:
 
 def ended(route: Route | None) -> Tail:
     return Tail(STARTED + timedelta(hours=1), timedelta(hours=1, seconds=20), route)
+
+
+def snapshot(hours: int = 4) -> Tail:
+    return Tail(STARTED + timedelta(hours=hours), timedelta(hours=hours, seconds=20), None)
 
 
 def line(**fields: object) -> bytes:
@@ -250,6 +258,125 @@ def test_no_record_no_archive_and_no_clock_evidence_is_unexplained(tmp_path: Pat
     assert first.reason is Reason.UNEXPLAINED
     assert first.ended is None
     assert ledger.gap(row) is None
+
+
+def test_a_snapshot_after_a_cut_is_no_shutdown_and_bounds_the_end_from_below(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, archived=snapshot(), synced=False)
+
+    ledger, row = next_boot(tmp_path, previous, LOST)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.POWER_LOSS
+    assert first.route is None
+    assert first.ended is not None
+    assert first.ended.source is Source.SNAPSHOT
+    assert first.ended.at == STARTED + timedelta(hours=4)
+    assert not first.ended.exact
+    assert first.started == STARTED - timedelta(seconds=20)
+    assert first.uptime == timedelta(hours=4, seconds=20)
+    assert first.evidence is not None
+    assert not first.evidence.archive
+    gap = ledger.gap(row)
+    assert gap is not None
+    assert not gap.end.exact
+    assert logs(first, tmp_path / "journal") == Boot(FIRST, tmp_path / "journal" / FIRST)
+
+
+def test_an_anchor_later_than_the_snapshot_is_the_end_and_uptime_runs_to_it(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, archived=snapshot(), synced=False)
+    anchor = STARTED + timedelta(hours=5)
+
+    ledger, _ = next_boot(tmp_path, previous, Clock(rtc=Rtc.LOST, anchor=anchor))
+
+    first = resolved(ledger)
+    assert first.ended is not None
+    assert first.ended.source is Source.ANCHOR
+    assert first.ended.at == anchor
+    assert first.started == STARTED - timedelta(seconds=20)
+    assert first.uptime == timedelta(hours=5, seconds=20)
+
+
+def test_a_snapshot_with_the_clock_intact_is_a_crash_or_reset_ending_at_the_snapshot(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, archived=snapshot(), synced=False)
+
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.CRASH_OR_RESET
+    assert first.ended is not None
+    assert first.ended.source is Source.SNAPSHOT
+
+
+def test_a_snapshot_with_no_clock_evidence_is_unexplained_and_still_dates_its_life(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, archived=snapshot(), synced=False)
+
+    ledger, _ = next_boot(tmp_path, previous, Clock())
+
+    first = resolved(ledger)
+    assert first.reason is Reason.UNEXPLAINED
+    assert first.ended is not None
+    assert first.ended.source is Source.SNAPSHOT
+    assert first.uptime == timedelta(hours=4, seconds=20)
+
+
+def test_a_start_recorded_at_boot_is_kept_over_the_snapshots(tmp_path: Path) -> None:
+    previous = lived(tmp_path, archived=snapshot())
+
+    ledger, _ = next_boot(tmp_path, previous, LOST)
+
+    first = resolved(ledger)
+    assert first.started == STARTED - timedelta(seconds=20)
+    assert first.uptime == timedelta(hours=4, seconds=20)
+
+
+def test_a_snapshot_under_a_halt_intent_reads_as_if_no_directory_were_there(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, halting=True, archived=snapshot(hours=0))
+
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.SCHEDULED_HALT
+    assert first.route is None
+
+
+def test_a_shutdown_record_whose_copy_failed_ends_at_the_record_not_the_snapshot(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, archived=snapshot(hours=0))
+
+    ledger, _ = next_boot(tmp_path, previous, LOST)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.MAINS_OFF_AFTER_SHUTDOWN
+    assert first.ended is not None
+    assert first.ended.source is Source.SHUTDOWN
+    assert first.ended.at == STARTED + timedelta(hours=1)
+    assert first.ended.exact
+    assert first.uptime == timedelta(hours=1, seconds=20)
+    assert first.evidence is not None
+    assert not first.evidence.archive
+
+
+def test_a_shutdown_record_with_no_time_never_ends_at_the_snapshot(tmp_path: Path) -> None:
+    previous = lived(tmp_path, archived=snapshot())
+    previous.synced = False
+    recorder.shut(ledger_file(tmp_path), previous)
+
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    first = resolved(ledger)
+    assert first.reason is Reason.ORDERLY
+    assert first.ended is None
 
 
 def test_a_halt_intent_whose_boot_is_still_running_is_withdrawn(tmp_path: Path) -> None:
@@ -436,6 +563,67 @@ def test_a_ledger_that_is_not_json_is_refused(tmp_path: Path) -> None:
         read(file)
 
 
+@pytest.mark.parametrize("content", [b"", b"{", b"\xff\xfe", b'{"rows": [{"boot": "not-a-boot"}]}'])
+def test_an_unreadable_ledger_is_set_aside_and_a_new_one_started(
+    tmp_path: Path, content: bytes
+) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_bytes(content)
+
+    row = recorder.opened(file, tmp_path / "journal", FakeHost(SECOND))
+
+    aside = sorted(file.parent.glob("boot-ledger.json.unreadable-*"))
+    assert [each.read_bytes() for each in aside] == [content]
+    assert read(file).rows == (row,)
+
+
+def test_a_shutdown_on_an_unreadable_ledger_is_still_recorded(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    file.write_text("{", encoding="utf-8")
+
+    row = recorder.shut(file, FakeHost(FIRST))
+
+    assert row.shutdown is not None
+    assert read(file).rows == (row,)
+    assert len(list(file.parent.glob("boot-ledger.json.unreadable-*"))) == 1
+
+
+def test_a_ledger_set_aside_twice_at_the_same_time_overwrites_neither(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.parent.mkdir(parents=True)
+    for content in ("{", "["):
+        file.write_text(content, encoding="utf-8")
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+
+    aside = file.parent.glob("boot-ledger.json.unreadable-*")
+    assert sorted(each.read_text(encoding="utf-8") for each in aside) == ["[", "{"]
+
+
+def test_a_ledger_that_cannot_be_opened_is_left_where_it_is(tmp_path: Path) -> None:
+    file = ledger_file(tmp_path)
+    file.mkdir(parents=True)
+
+    with pytest.raises(LedgerError, match="could not be read"):
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+
+    assert list(file.parent.glob("boot-ledger.json.unreadable-*")) == []
+    assert file.is_dir()
+
+
+def test_a_ledger_write_is_synced_before_and_after_the_rename(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    synced: list[Path] = []
+    monkeypatch.setattr(ledger_module, "fsync", synced.append, raising=False)
+    file = ledger_file(tmp_path)
+
+    write(file, Ledger(rows=(Row(boot=FIRST),)))
+
+    assert synced == [file.with_name(f"{file.name}.new"), file.parent]
+
+
 def test_a_resolved_row_without_its_evidence_is_refused() -> None:
     with pytest.raises(ValueError, match="evidence"):
         Row(boot=FIRST, reason=Reason.ORDERLY)
@@ -532,6 +720,20 @@ def test_a_correct_rtc_line_says_the_rail_held() -> None:
 
 def test_no_rtc_line_is_no_clock_evidence() -> None:
     assert clock([line(MESSAGE="Linux version 6.12", __REALTIME_TIMESTAMP=1)]) == Clock()
+
+
+def test_the_pi_reads_the_timesync_flag_when_timedatectl_fails_at_shutdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refused(command: tuple[str, ...], **_: object) -> None:
+        raise subprocess.CalledProcessError(1, command)
+
+    flag = tmp_path / "synchronized"
+    flag.touch()
+    monkeypatch.setattr(system_clock, "TIMESYNC", flag)
+    monkeypatch.setattr(subprocess, "run", refused)
+
+    assert Pi(Profile.PRODUCTION).synchronised() is True
 
 
 def test_the_pi_adapter_raises_on_the_development_profile() -> None:

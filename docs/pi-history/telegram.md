@@ -1,7 +1,7 @@
 # Telegram — the record
 
 Moved verbatim from `docs/MANUAL_STEPS.md`, *Telegram* and *Telegram — platform alerts*,
-under #497. → ADR 0016 D2. What is still true is stated there; this is the record of how
+under #497. → kit ADR 0010, D2. What is still true is stated there; this is the record of how
 each box came to be ticked. It is not required reading.
 
 ## Telegram

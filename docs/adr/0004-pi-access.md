@@ -104,7 +104,7 @@ of knowledge a skill is for.
 #52 proposes a skill that checks the setup before connecting, and a second skill that
 installs a new version cleanly. The first is right and is D3. The second collides with
 `.claude/skills/promoting-to-production/SKILL.md`, which already owns installation, and
-with ADR 0001, which already owns the mechanism. ADR 0003 D7 settled what to do about
+with ADR 0001, which already owns the mechanism. Kit ADR 0004, D2 settles what to do about
 two descriptions of one thing: they are one rule and one future contradiction. D5 keeps
 installation where it is.
 
@@ -215,7 +215,7 @@ report never says "it is up" on the strength of `is-active` alone.
 line per check and exits non-zero on the first failure, naming the
 `docs/MANUAL_STEPS.md` heading that fixes it.
 
-ADR 0003 D5 is the reason it is code: a skill that does not trigger is a rule that did
+Kit ADR 0004, D2 is the reason it is code: a skill that does not trigger is a rule that did
 not run, and a checklist nobody executed is a checklist that passes. `scripts/` is
 already under `mypy strict` and `ruff` in the Definition of Done, so the preflight is
 checked the same as everything else.
@@ -312,7 +312,7 @@ It is invoked when something on the Pi needs looking at.
 `.claude/skills/promoting-to-production/SKILL.md` keeps installation and gains two
 lines: run the preflight first, and use the absolute `uv` path it printed. Splitting a
 three-command install and a rollback rule across two files would buy nothing and would
-create the second copy that ADR 0003 D7 warns about.
+create the second copy that kit ADR 0004, D2 warns about.
 
 > **Amended 2026-10-10 under #317.** `install.sh` takes no `uv` path; it finds `uv` with
 > `command -v`. The line the skill gained is to put the printed `uv`'s directory first on
@@ -493,7 +493,7 @@ preconditions it may not assume.
 procedure, two files, and the pair drifts.
 
 **The preflight as a checklist inside the skill** instead of a script. Rejected by
-ADR 0003 D5. A checklist is a rule that did not run whenever the skill does not trigger.
+kit ADR 0004, D2. A checklist is a rule that did not run whenever the skill does not trigger.
 
 **A check 8 bolted on to the original six**, asking about the service user beside the
 existing checks rather than correcting them. Rejected under #86: it treats a wrong subject

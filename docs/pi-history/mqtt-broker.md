@@ -1,6 +1,6 @@
 # MQTT broker — the record
 
-Moved verbatim from `docs/MANUAL_STEPS.md`, *MQTT broker*, under #349. → ADR 0016 D2.
+Moved verbatim from `docs/MANUAL_STEPS.md`, *MQTT broker*, under #349. → kit ADR 0010, D2.
 What is still true on the host is stated there; this is the record of how it got that
 way, kept for whoever follows a pointer here. It is not required reading.
 
@@ -27,7 +27,7 @@ listener, so it has its own subsection.
       default. That is the mosquitto 2.x default — no listener configured means loopback
       only, with anonymous connections permitted, so `allow_anonymous` is in fact **on**.
       The old `radio-listener` reached the broker from the same host, which is why
-      nobody noticed. → ADR 0002's amendment, #57.
+      nobody noticed. → #57.
 - [x] Re-measure it rather than citing the box above, which is what #183 asked for.
       Done on 2026-10-06, and nothing has moved: the same two loopback listeners,
       `conf.d` still holding only the packaged `README`, and only the package's
@@ -110,8 +110,8 @@ The broker **enforces credentials**, and **the listener is still closed** — it
 to `127.0.0.1:1883` and `[::1]:1883`. ADR 0002 D8 bundles the credential, the ACL and the
 listener into "one console change"; this sitting deliberately took the first half alone,
 which is the direction D8 exists to protect. It forbids a broker that listens before it
-authenticates, not one that authenticates before it listens. → ADR 0002 D8, *Split under
-issue 205*.
+authenticates, not one that authenticates before it listens. → ADR 0002, D8; issue
+205.
 
 - [x] Create the `platform` account. `-b` takes the password as an argument, which is how it
       comes out of `.env` without being retyped:
@@ -329,3 +329,111 @@ one component whose entire job is to be trusted.
       *present* stopped being enough — from there on it had to be *right*. The install-time
       check cannot tell the difference, because it never connects; `check-broker` is what
       can, and it reported `as platform refused` until the account was fixed.
+
+## The switch to one account per unit, 2026-10-31
+
+Under #626, attended, in ADR 0032 D6's order. The Pi ran `fe85555` with the one `platform`
+account and no ACL before it, and `82c72ca` with five accounts and `/etc/mosquitto/acl` in
+force after it. All times CET.
+
+**Measured first, on a 2.0.21 built from source** (Docker Desktop crashed on this laptop),
+against the tracked ACL under MQTT 3.1.1: a denied subscribe is answered `Granted QoS 1`,
+because the broker checks read access per message on delivery; a denied publish is answered
+as delivered and logged `Denied PUBLISH` at debug level only. On `home/system/+/status`,
+`platform-ui` was sent three retained statuses and `notifier` and `sentinel` none; without
+`acl_file`, all three were sent all three. `SIGHUP` applied a widened grant without a
+restart. That is why `check-broker --confined` counts deliveries rather than reading a SUBACK.
+
+**Read on the Pi first:** `mosquitto.service` has `ExecReload=/bin/kill -HUP $MAINPID`;
+coreutils `9.7`, whose `install -C -v` prints only when it copies.
+
+0. **Sudoers.** `deploy/sudoers/020_briefing-deploy` from `origin/main` at `3fb8c3b`, `sha256
+   7abfe163` on both ends, `visudo` `parsed OK` for the draft and the whole tree, installed,
+   draft removed, `sudo -k`. ⚠️ `sudo -n -l <command>` answered yes for
+   `systemctl restart mosquitto.service` and for `rm /etc/hostname`, neither in the allowlist:
+   `michi` is in `sudo`, and `-l` counts the password rule. The entry was proven instead by
+   `sudo -n true` refused, then `sudo -n systemctl reload mosquitto.service` succeeding.
+1. **Accounts.** Five `openssl rand -hex 24` passwords, each read back as `48` before
+   `mosquitto_passwd -b`; `passwd` listed `platform` and the five, each credstore entry
+   `49` bytes. Reloaded at 13:03:21 through the allowlist; mosquitto kept its start time, no
+   unit restarted or disconnected.
+2. **The release.** Promotion PR #636, merge commit `82c72ca`. The prompt audit exited `0`,
+   with one finding on `feature-lifecycle`'s claim wording. The first `install.sh` printed
+   `/etc/mosquitto/acl changed — reloading the broker`, then stopped: `briefing-agent.service`
+   logged `telegram did not answer` (`ConnectError`) twice, while `curl` from the Pi reached
+   `api.telegram.org` over both families seconds later, and its third start at 13:08:08 was
+   clean. The link, not the release. The re-run completed, and printed no ACL line, the
+   `-C` no-op. All four long-running units logged `bus connected` at 13:08:39–41.
+   `check-broker` for all five units: `as <account> accepted`, `anonymous refused`, exit `0`.
+3. **The ACL.** `acl_file /etc/mosquitto/acl` appended to `auth.conf`, read back as three
+   lines, mosquitto restarted at 14:03:02. Every unit logged `bus disconnected` with
+   `[code:128]` and `bus connected` within a second; none restarted. The UI dropped the
+   old-shape retained `updates` status, as #618 predicts.
+4. **Verify.** `check-broker --confined`: `platform-ui` `delivered 5 retained`, the other four
+   `delivered nothing`, all exit `0`. `platform-updates.service` started by hand at 14:05:06,
+   `Result=success`, and the UI dropped nothing after it. A restart from the panel's unit
+   control arrived in Telegram.
+5. **Retired `platform`.** `mosquitto_passwd -D`, both `platform.mqtt-*` stores removed; `passwd`
+   lists the five, `root:mosquitto 0640`, and `/etc/credstore` holds eight stores. Reloaded
+   through the allowlist, no unit disconnected, and step 4's `--confined` loop passed again.
+
+## The unit confined by a drop-in, 2026-11-01
+
+Under #629, from walk part 2 (#576), Stage 3. `production` at `82c72ca` throughout; the files
+came from `chore/mosquitto-hardening` at `238b959`.
+
+**Scored offline first.** `systemd-analyze security --offline=true` on the Pi, against a copy of
+Debian's unit with the draft's lines appended to `[Service]`: **0.9 SAFE**. What it still marks
+is `RootDirectory=`, the `AF_UNIX` and `AF_INET`/`AF_INET6` families, `PrivateNetwork=`, the
+`char-rtc` device and the `localhost` allow list, each one the broker needs.
+
+0. **Before**, at 10:35:47. `systemd-analyze security mosquitto.service`: **9.6 UNSAFE**. All
+   five units `active running`; `NRestarts` 0, except `platform-notifier` at 2, both from boot
+   at 00:31. mosquitto as `mosquitto`, PID 1108, on `127.0.0.1:1883` and `[::1]:1883`.
+   `/var/lib/mosquitto` `mosquitto:root 0755`, `/var/log/mosquitto` `mosquitto:mosquitto 0755`,
+   `/run/mosquitto` `0740`.
+1. **Sudoers.** `deploy/sudoers/020_briefing-deploy` at `238b959`, `sha256 181a31cf` on both
+   ends, `visudo` `parsed OK` for the draft and the whole tree, installed by the operator, draft
+   removed, `sudo -k`. `sudo -n -l` listed the drop-in directory, its `install -C -v` and
+   `restart mosquitto.service`.
+2. **The drop-in.** `hardening.conf`, `sha256 6ebe46f3` on both ends, staged at `0600`.
+   `install -d` of the directory, `install -C -v` printed the copy, `daemon-reload`.
+   `systemctl show` read `User=mosquitto`, no `ExecStartPre`, the three directories, and the
+   drop-in path; the score already read 0.9 before the restart.
+3. **The restart**, at 10:35:59, through the allowlist: exit `0`, `Result=success`,
+   `NRestarts` 0, PID 2116 as `mosquitto`, loopback only. `platform-ui`, `-notifier`,
+   `-sentinel` and `-metrics` each logged one `bus disconnected` and one `bus connected`; none
+   restarted, and four clients were connected. The directories now read `/var/lib/mosquitto`
+   `mosquitto:mosquitto 0700`, `/var/log/mosquitto` and `/run/mosquitto` `0750`, so the operator's
+   login can no longer list them.
+4. **After.** `systemd-analyze security mosquitto.service`: **0.9 SAFE**. `check-broker
+   --confined` for all five units: `as <account> accepted`, `anonymous refused`, `platform-ui`
+   `delivered 5 retained` and the other four `delivered nothing`, all exit `0`.
+
+## The log sent to the journal, 2026-11-01
+
+Under #630, from walk part 2 (#576). `production` at `82c72ca` throughout; the files came from
+`chore/broker-log-journal` at `be9e35e`.
+
+0. **Before.** `journalctl -u mosquitto` held systemd's lines and one stderr line per start;
+   `conf.d` held `auth.conf` alone. mosquitto PID 2116, `NRestarts` 0, since 10:35:59.
+   `platform-ui` 1096, `-notifier` 1274 (`NRestarts` 2, from boot), `-sentinel` 1112,
+   `-metrics` 1110.
+1. **Sudoers.** `deploy/sudoers/020_briefing-deploy`, `sha256 91089528` on both ends, `visudo`
+   `parsed OK`, installed by the operator at 11:23, draft removed, `sudo -k`. `sudo -n -l`
+   listed the `mosquitto-log.conf` install.
+2. **`log.conf`.** `sha256 fb2ff379` on both ends, staged at `0600`, `install -C -v` printed
+   the copy, `root:root 0644`.
+3. **The restart**, at 11:23:52, through the allowlist: exit `0`, `Result=success`, `NRestarts`
+   0, PID 4773 as `mosquitto`, loopback only. The two `Loading config file` lines still came
+   through stdout with an epoch prefix, since they print before `log.conf` is read; every line
+   after came through `_TRANSPORT=syslog` under `mosquitto.service`, unstamped: `notice` (5) for
+   connections, `warning` (4) for the two `owner is not mosquitto` lines and local-only mode,
+   `info` (6) for the rest. All four long-running clients reconnected within a second, and each
+   unit kept its PID and restart count.
+4. **After.** `check-broker --confined` for all five units: accepted, anonymous refused,
+   `platform-ui` `delivered 5 retained` and the other four `delivered nothing`, all exit `0`.
+   `platform-ui` with a wrong 16-character password through `SetCredential=`: refused, exit
+   `1`, logged as `Client check-broker disconnected, not authorised.` at priority 5. A refusal
+   names the client ID and not the account; the anonymous ones read
+   `Client check-broker-anonymous disconnected, not authorised.`

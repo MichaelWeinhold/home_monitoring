@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
-from home_platform.notify import __main__ as notifier
-from home_platform.notify.__main__ import watched
+from home_platform import runtime
 from home_platform.readiness import Keepalive
+from home_platform.runtime import watched
 
 
 class Loop:
@@ -39,7 +39,7 @@ class Counted(Keepalive):
 async def test_the_beat_follows_the_bus_loop(
     monkeypatch: pytest.MonkeyPatch, dies_after: int | None, healthy: bool, beats: int
 ) -> None:
-    monkeypatch.setattr(notifier, "TICK", 0.0)
+    monkeypatch.setattr(runtime, "TICK", 0.0)
     stop = asyncio.Event()
     bus = Loop(running=True)
     keepalive = Counted(stop, bus, dies_after)

@@ -64,6 +64,12 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
     /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/journal-snapshot.service \
+    /etc/systemd/system/journal-snapshot.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/journal-snapshot.timer \
+    /etc/systemd/system/journal-snapshot.timer, \
+    /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
 Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
@@ -119,8 +125,12 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl reenable journal-archive.service, \
     /usr/bin/systemctl disable journal-archive.service, \
     /usr/bin/systemctl start journal-archive.service, \
-    /usr/bin/systemctl stop journal-archive.service, \
-    /usr/bin/systemctl restart journal-archive.service, \
+    /usr/bin/systemctl enable journal-snapshot.timer, \
+    /usr/bin/systemctl reenable journal-snapshot.timer, \
+    /usr/bin/systemctl disable journal-snapshot.timer, \
+    /usr/bin/systemctl start journal-snapshot.timer, \
+    /usr/bin/systemctl stop journal-snapshot.timer, \
+    /usr/bin/systemctl restart journal-snapshot.timer, \
     /usr/bin/systemctl enable home-monitoring.target, \
     /usr/bin/systemctl reenable home-monitoring.target, \
     /usr/bin/systemctl disable home-monitoring.target, \
@@ -133,7 +143,15 @@ Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
 Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
     /home/michi/.cache/briefing-agent-deploy/mosquitto.acl \
     /etc/mosquitto/acl, \
-    /usr/bin/systemctl reload mosquitto.service
+    /usr/bin/install -d -o root -g root -m 755 /etc/systemd/system/mosquitto.service.d, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/mosquitto-hardening.conf \
+    /etc/systemd/system/mosquitto.service.d/hardening.conf, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/briefing-agent-deploy/mosquitto-log.conf \
+    /etc/mosquitto/conf.d/log.conf, \
+    /usr/bin/systemctl reload mosquitto.service, \
+    /usr/bin/systemctl restart mosquitto.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 

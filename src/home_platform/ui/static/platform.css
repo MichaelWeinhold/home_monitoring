@@ -13,6 +13,7 @@
   --hue-6: #0e7490;
   --hue-7: #6d4c41;
   --hue-8: #a14a00;
+  --hue-9: #8a5a00;
   --touch: 2.75rem;
   --control: 36px;
   --control-text: 14px;
@@ -34,6 +35,7 @@
     --hue-6: #5fd0e8;
     --hue-7: #d7ae9b;
     --hue-8: #ffb870;
+    --hue-9: #e6c25c;
   }
 }
 
@@ -50,6 +52,7 @@
 [data-hue="6"] { --hue: var(--hue-6); }
 [data-hue="7"] { --hue: var(--hue-7); }
 [data-hue="8"] { --hue: var(--hue-8); }
+[data-hue="9"] { --hue: var(--hue-9); }
 
 body > header.bar {
   position: sticky;

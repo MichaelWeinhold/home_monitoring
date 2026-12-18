@@ -41,8 +41,8 @@ invariant.
   the payload type. The topic fixes the unit, so no field carries it. Every numeric
   reading carries **both** range bounds, since a one-sided range lets `NaN` through.
   → ADR 0014, D1 to D3.
-- **Every service connects with a Last Will** publishing `offline` on its own status
-  topic.
+- **A long-running service connects with a Last Will; only the notifier holds a
+  persistent session.** → ADR 0002, D6 and D7.
 - **A Last Will carries no timestamp: `at` is `null`.** Never add one. Statuses a service
   publishes itself are always stamped. → README, *The bus*.
 - **Payloads are pydantic models serialised as JSON**, validated on receive.

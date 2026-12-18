@@ -13,12 +13,17 @@ WIFI_TIMER="pi-wifi.timer"
 UPDATES_UNIT="platform-updates.service"
 UPDATES_TIMER="platform-updates.timer"
 ARCHIVE_UNIT="journal-archive.service"
+SNAPSHOT_UNIT="journal-snapshot.service"
+SNAPSHOT_TIMER="journal-snapshot.timer"
 TARGET="home-monitoring.target"
 POLKIT_RULE="50-home-monitoring.rules"
 POLKIT_DIR="/etc/polkit-1/rules.d"
 BROKER_ACL="/etc/mosquitto/acl"
 BROKER_GROUP="mosquitto"
 BROKER_UNIT="mosquitto.service"
+BROKER_DROPIN_DIR="/etc/systemd/system/mosquitto.service.d"
+BROKER_DROPIN="/etc/systemd/system/mosquitto.service.d/hardening.conf"
+BROKER_LOG="/etc/mosquitto/conf.d/log.conf"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
@@ -55,18 +60,22 @@ STAGED_WIFI_TIMER="$STAGE_DIR/$WIFI_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
 STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
 STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
+STAGED_SNAPSHOT_UNIT="$STAGE_DIR/$SNAPSHOT_UNIT"
+STAGED_SNAPSHOT_TIMER="$STAGE_DIR/$SNAPSHOT_TIMER"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
 STAGED_ACL="$STAGE_DIR/mosquitto.acl"
+STAGED_DROPIN="$STAGE_DIR/mosquitto-hardening.conf"
+STAGED_LOG="$STAGE_DIR/mosquitto-log.conf"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
 NOLOGIN="/usr/sbin/nologin"
-STEPS='docs/MANUAL_STEPS.md, "Raspberry Pi host"'
-ALLOWLIST='docs/MANUAL_STEPS.md, "SSH and sudo on the Pi"'
-BROKER='docs/MANUAL_STEPS.md, "One account per platform unit"'
-CREDENTIALS='docs/MANUAL_STEPS.md, "Setting a credential"'
-SPLIT='docs/MANUAL_STEPS.md, "One user and one state directory per unit"'
-LINK='docs/MANUAL_STEPS.md, "The link this host is on"'
+STEPS='docs/manual-steps/raspberry-pi-host.md, "Raspberry Pi host"'
+ALLOWLIST='docs/manual-steps/ssh-and-sudo.md, "SSH and sudo on the Pi"'
+BROKER='docs/manual-steps/mqtt-broker.md, "One account per platform unit"'
+CREDENTIALS='docs/manual-steps/raspberry-pi-host.md, "Setting a credential"'
+SPLIT='docs/manual-steps/unit-users.md, "One user and one state directory per unit"'
+LINK='docs/manual-steps/raspberry-pi-host.md, "The link this host is on"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -244,6 +253,19 @@ would archive the journal then, and the shutdown that follows would find the uni
 stopped and archive nothing."
 fi
 
+if grep -q "^\[Install\]" "$HERE/$SNAPSHOT_UNIT"; then
+    fail "$SNAPSHOT_UNIT carries an [Install] section, but $SNAPSHOT_TIMER is the only thing
+that may trigger it."
+fi
+
+grep -qx "After=$ARCHIVE_UNIT systemd-journald.service local-fs.target" "$HERE/$SNAPSHOT_UNIT" \
+    || fail "$SNAPSHOT_UNIT is not ordered after $ARCHIVE_UNIT, so at shutdown a snapshot could
+still be copying when the archive starts. ADR 0011 D8 stops the snapshot first."
+
+grep -qx "Unit=$SNAPSHOT_UNIT" "$HERE/$SNAPSHOT_TIMER" \
+    || fail "$SNAPSHOT_TIMER does not name $SNAPSHOT_UNIT, so a boot cut at the wall would keep
+no logs"
+
 grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
     || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
@@ -302,6 +324,10 @@ $UPDATES_ENTRY_POINT"
 
 grep -q "^ExecStop=__ROOT__/.venv/bin/journal-archive " "$HERE/$ARCHIVE_UNIT" \
     || fail "$ARCHIVE_UNIT does not stop through the entry point this script builds at
+$ARCHIVE_ENTRY_POINT"
+
+grep -q "^ExecStart=__ROOT__/.venv/bin/journal-archive " "$HERE/$SNAPSHOT_UNIT" \
+    || fail "$SNAPSHOT_UNIT does not start the entry point this script builds at
 $ARCHIVE_ENTRY_POINT"
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
@@ -385,8 +411,12 @@ stage "$WIFI_TIMER" "$STAGED_WIFI_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
 stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
 stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
+stage "$SNAPSHOT_UNIT" "$STAGED_SNAPSHOT_UNIT"
+stage "$SNAPSHOT_TIMER" "$STAGED_SNAPSHOT_TIMER"
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"
+install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"
+install -m 600 "$ROOT/deploy/mosquitto/log.conf" "$STAGED_LOG"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
@@ -420,6 +450,10 @@ sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_TIMER" "/etc/systemd/sys
     || fail "sudo refused the install of $STAGED_UPDATES_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/system/$ARCHIVE_UNIT" \
     || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_UNIT" "/etc/systemd/system/$SNAPSHOT_UNIT" \
+    || fail "sudo refused the install of $STAGED_SNAPSHOT_UNIT into /etc/systemd/system. See $ALLOWLIST"
+sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_TIMER" "/etc/systemd/system/$SNAPSHOT_TIMER" \
+    || fail "sudo refused the install of $STAGED_SNAPSHOT_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
 that lets $UI_USER start, stop and restart the units the dashboard controls, and nothing else; polkit reads it
@@ -436,9 +470,17 @@ if [ -n "$ACL_INSTALLED" ]; then
         || fail "sudo refused systemctl reload $BROKER_UNIT, so the broker still enforces the ACL
 it last read, and a unit whose grant changed may be refused without a word. See $ALLOWLIST"
 fi
+sudo -n install -d -o root -g root -m 755 "$BROKER_DROPIN_DIR" \
+    || fail "sudo refused creating $BROKER_DROPIN_DIR. See $ALLOWLIST"
+DROPIN_INSTALLED="$(
+    sudo -n install -C -v -o root -g root -m 644 "$STAGED_DROPIN" "$BROKER_DROPIN"
+)" || fail "sudo refused the install of $STAGED_DROPIN as $BROKER_DROPIN. See $ALLOWLIST"
+LOG_INSTALLED="$(
+    sudo -n install -C -v -o root -g root -m 644 "$STAGED_LOG" "$BROKER_LOG"
+)" || fail "sudo refused the install of $STAGED_LOG as $BROKER_LOG. See $ALLOWLIST"
 rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
-    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_POLKIT_RULE" \
-    "$STAGED_ACL"
+    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_SNAPSHOT_UNIT" "$STAGED_SNAPSHOT_TIMER" "$STAGED_POLKIT_RULE" \
+    "$STAGED_ACL" "$STAGED_DROPIN" "$STAGED_LOG"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
@@ -468,6 +510,9 @@ sudo -n systemctl reenable "$UPDATES_TIMER" \
 $UPDATES_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
 sudo -n systemctl reenable "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
+sudo -n systemctl reenable "$SNAPSHOT_TIMER" \
+    || fail "sudo refused systemctl reenable $SNAPSHOT_TIMER. The timer is what gets enabled —
+$SNAPSHOT_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 not_ready() {
@@ -477,6 +522,10 @@ when the unit exits or times out first — read the status above. A credential m
 /etc/credstore shows there as one systemd did not supply; see $CREDENTIALS. A restart sudo
 refused prints 'a password is required' instead; see $ALLOWLIST"
 }
+if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then
+    note "$BROKER_DROPIN or $BROKER_LOG changed — restarting the broker, which drops every client until the units below restart"
+    sudo -n systemctl restart "$BROKER_UNIT" || not_ready "$BROKER_UNIT"
+fi
 sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
 sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
@@ -491,13 +540,15 @@ sudo -n systemctl start "$UPDATES_TIMER" \
 sudo -n systemctl start "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
+sudo -n systemctl start "$SNAPSHOT_TIMER" \
+    || fail "sudo refused systemctl start $SNAPSHOT_TIMER. See $ALLOWLIST"
 
 for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
-    "$SLEEP_TIMER" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
+    "$SLEEP_TIMER" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT" "$SNAPSHOT_TIMER"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $WIFI_TIMER, $UPDATES_TIMER and $ARCHIVE_UNIT installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $WIFI_TIMER, $UPDATES_TIMER, $ARCHIVE_UNIT and $SNAPSHOT_TIMER installed from $ROOT and running"

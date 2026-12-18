@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -19,9 +19,11 @@ from home_platform.boots.ledger import (
     Rtc,
     Shutdown,
     Source,
+    UnreadableError,
     logs,
     path,
     read,
+    set_aside,
     write,
 )
 from home_platform.capabilities import CapabilityError
@@ -51,29 +53,50 @@ def reason(planned: bool, orderly: bool, rtc: Rtc | None) -> Reason:
     return Reason.UNEXPLAINED
 
 
-def ending(row: Row, found: Tail | None, clock: Clock) -> End | None:
-    if found is not None:
-        return End(at=found.end, source=Source.ARCHIVE)
+def ending(row: Row, archive: Tail | None, snapshot: Tail | None, clock: Clock) -> End | None:
+    if archive is not None:
+        return End(at=archive.end, source=Source.ARCHIVE)
     if row.shutdown is not None and row.shutdown.at is not None:
         return End(at=row.shutdown.at, source=Source.SHUTDOWN)
-    if clock.anchor is not None:
-        return End(at=clock.anchor, source=Source.ANCHOR)
-    return None
+    bounds = [] if clock.anchor is None else [End(at=clock.anchor, source=Source.ANCHOR)]
+    if snapshot is not None and row.shutdown is None:
+        bounds.append(End(at=snapshot.end, source=Source.SNAPSHOT))
+    return max(bounds, key=lambda bound: bound.at, default=None)
+
+
+def lived(ended: End | None, started: datetime | None) -> timedelta | None:
+    if ended is None or started is None or ended.at < started:
+        return None
+    return ended.at - started
 
 
 def resolve(row: Row, found: Tail | None, clock: Clock) -> Row:
-    route = None if found is None else found.route
-    orderly = row.shutdown is not None or route is not None
+    archive = found if found is not None and found.route is not None else None
+    snapshot = found if found is not None and archive is None else None
+    route = None if archive is None else archive.route
+    orderly = row.shutdown is not None or archive is not None
     planned = row.intent is not None and route in PLANNED
-    uptime = found.uptime if found else row.shutdown.uptime if row.shutdown else None
+    ended = ending(row, archive, snapshot, clock)
+    if archive is not None:
+        start: datetime | None = archive.end - archive.uptime
+    elif row.started is None and snapshot is not None:
+        start = snapshot.end - snapshot.uptime
+    else:
+        start = row.started
+    if archive is not None:
+        uptime: timedelta | None = archive.uptime
+    elif row.shutdown is not None:
+        uptime = row.shutdown.uptime
+    else:
+        uptime = lived(ended, start)
     return revised(
         row,
         reason=reason(planned, orderly, clock.rtc),
         route=route,
-        ended=ending(row, found, clock),
+        ended=ended,
         uptime=uptime,
-        started=found.end - found.uptime if found else row.started,
-        evidence=Evidence(archive=found is not None, clock=clock),
+        started=start,
+        evidence=Evidence(archive=archive is not None, clock=clock),
     )
 
 
@@ -84,6 +107,19 @@ def settled(row: Row, directory: Path, host: Host, clock: Clock) -> Row:
     resolved = resolve(row, host.tail(archived) if archived else None, clock)
     log.info(Marker.BOOT_REASONED, boot=row.boot, reason=resolved.reason.value)
     return resolved
+
+
+def kept(file: Path, host: Host) -> Ledger:
+    try:
+        return read(file)
+    except UnreadableError as error:
+        aside = set_aside(file, host.now())
+        log.error(
+            "the boot ledger could not be read, was set aside and started again",
+            aside=aside.name,
+            error=str(error),
+        )
+        return Ledger()
 
 
 def current(ledger: Ledger, boot: str) -> Row:
@@ -100,7 +136,7 @@ def started(host: Host) -> datetime | None:
 
 def opened(file: Path, directory: Path, host: Host) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     found = ledger.find(boot)
     if found is not None:
         if found.intent is None:
@@ -125,7 +161,7 @@ def opened(file: Path, directory: Path, host: Host) -> Row:
 
 def shut(file: Path, host: Host) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = current(ledger, boot)
     at = host.now() if host.synchronised() else None
     uptime = host.uptime()
@@ -140,7 +176,7 @@ def shut(file: Path, host: Host) -> Row:
 
 def archived(file: Path, host: Host, done: bool) -> Row | None:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = ledger.find(boot)
     if row is None or row.shutdown is None:
         log.warning("an archive was reported for a boot with no shutdown record", boot=boot)
@@ -152,7 +188,7 @@ def archived(file: Path, host: Host, done: bool) -> Row | None:
 
 def intended(file: Path, host: Host, wakes: datetime) -> Row:
     boot = host.booted()
-    ledger = read(file)
+    ledger = kept(file, host)
     row = revised(current(ledger, boot), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC)))
     write(file, ledger.put(row))
     return row

@@ -1,6 +1,7 @@
 import json
+import os
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, Self
@@ -8,7 +9,7 @@ from typing import Final, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from home_platform.host import BOOT
-from home_platform.journal.archive import Boot
+from home_platform.journal.archive import Boot, fsync
 from home_platform.profile import Profile, layout
 from home_platform.validation import complaints
 
@@ -16,9 +17,14 @@ FILENAME: Final = "boot-ledger.json"
 KEPT_BOOTS: Final = 64
 FILE_MODE: Final = 0o640
 IDENTITY: Final = f"^{BOOT.pattern}$"
+UNREADABLE: Final = "unreadable"
 
 
 class LedgerError(RuntimeError):
+    pass
+
+
+class UnreadableError(LedgerError):
     pass
 
 
@@ -63,6 +69,10 @@ class Source(StrEnum):
     ARCHIVE = "archive"
     SHUTDOWN = "shutdown"
     ANCHOR = "anchor"
+    SNAPSHOT = "snapshot"
+
+
+BOUNDS: Final = frozenset({Source.ANCHOR, Source.SNAPSHOT})
 
 
 class Record(BaseModel):
@@ -91,7 +101,7 @@ class End(Record):
 
     @property
     def exact(self) -> bool:
-        return self.source is not Source.ANCHOR
+        return self.source not in BOUNDS
 
 
 class Evidence(Record):
@@ -155,11 +165,12 @@ class Ledger(Record):
         before = self.find(row.predecessor)
         return Reason.UNEXPLAINED if before is None else before.reason
 
-    def gap(self, row: Row) -> Gap | None:
+    def gap(self, row: Row, started: datetime | None = None) -> Gap | None:
         before = None if row.predecessor is None else self.find(row.predecessor)
-        if before is None or before.ended is None or row.started is None:
+        start = row.started or started
+        if before is None or before.ended is None or start is None:
             return None
-        return Gap(row.started - before.ended.at, before.ended)
+        return Gap(start - before.ended.at, before.ended)
 
 
 def path(profile: Profile) -> Path:
@@ -176,14 +187,16 @@ def read(file: Path) -> Ledger:
         document = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return Ledger()
-    except (OSError, UnicodeDecodeError) as error:
+    except UnicodeDecodeError as error:
+        raise UnreadableError(f"{file} is not UTF-8: {error.reason}") from error
+    except OSError as error:
         raise LedgerError(f"{file} could not be read: {error}") from error
     except json.JSONDecodeError as error:
-        raise LedgerError(f"{file} is not JSON: {error.msg}") from error
+        raise UnreadableError(f"{file} is not JSON: {error.msg}") from error
     try:
         return Ledger.model_validate(document)
     except ValidationError as error:
-        raise LedgerError(f"{file} was refused: {complaints(error)}") from error
+        raise UnreadableError(f"{file} was refused: {complaints(error)}") from error
 
 
 def write(file: Path, ledger: Ledger) -> None:
@@ -191,4 +204,21 @@ def write(file: Path, ledger: Ledger) -> None:
     staged = file.with_name(f"{file.name}.new")
     staged.write_text(f"{ledger.model_dump_json(indent=2)}\n", encoding="utf-8")
     staged.chmod(FILE_MODE)
+    fsync(staged)
     staged.replace(file)
+    fsync(file.parent)
+
+
+def set_aside(file: Path, at: datetime) -> Path:
+    stamp = f"{file.name}.{UNREADABLE}-{at.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+    attempt = 0
+    while True:
+        target = file.with_name(stamp if attempt == 0 else f"{stamp}.{attempt}")
+        try:
+            os.link(file, target)
+        except FileExistsError:
+            attempt += 1
+            continue
+        file.unlink()
+        fsync(file.parent)
+        return target

@@ -1,11 +1,9 @@
-# 19. Development sessions compact at 200K and end with their issue, and a script measures where the tokens go
+# 19. A script measures where a session's tokens go, and model and effort stay the operator's
 
 - **Status:** Accepted
-- **Date:** 2026-10-24
+- **Date:** 2026-12-16
 - **Issue:** #397
-- **Supersedes:** nothing. **ADR 0017 is unchanged**: instruction files stay markdown, are
-  written to its rule, and are gauged by its check. This ADR is about the sessions that read
-  them.
+- **Supersedes:** nothing.
 
 ## Context
 
@@ -121,43 +119,16 @@ Three smaller levers were measured and are not worth a rule:
 ### D1 — `scripts/token_usage.py` is the measure, run on demand
 
 The script reads local transcripts, so it stays out of the five checks, like
-`check_issue_umbrellas.py` (ADR 0007, D9). Run it with `--since <date>` to compare a period
+`check_issue_umbrellas.py` (kit ADR 0006, D3). Run it with `--since <date>` to compare a period
 against this ADR's baseline. Its figures for tool output are estimates, at four characters a
 token and 1,600 tokens an image. It reports the rest it cannot attribute as a row of its own.
-
-### D2 — The project settings compact at 200 K
-
-`.claude/settings.json` sets `"autoCompactWindow": 200000`. That is the lowest lever that
-simulates near half, and it is the boundary Claude Code itself keeps for models without
-extended context [A2]. It holds whatever a session decides, because it is a setting and not a
-sentence (ADR 0003, D5). `scripts/check_instructions.py` asserts it beside the attribution keys.
-
-### D3 — A session ends with its issue
-
-`feature-lifecycle` step 7 gains one line. Once the merge is reported, the session asks the
-operator for `/clear` before it starts another issue, so each issue begins at the base
-context. This is what Anthropic's guidance names first [A1]. D2 catches the session that
-continues anyway.
 
 ### D4 — Model and effort stay the operator's choice
 
 No model or effort is pinned in the project settings. The baseline going forward is Opus 5.5
 at its default `medium` effort [A2]. The measured price drop from Opus 5 has already happened.
 
-## Follow-ups
-
-Filed under #397:
-
-1. The compaction window and its assertion (D2) (#424).
-2. The `/clear` line in `feature-lifecycle` step 7 (D3) (#425).
-
-#397 closes when both close.
-
 ## Consequences
-
-**A compaction now happens inside a long issue.** It keeps the base, re-reads up to five recent
-files and the invoked skills [A7], and summarises the rest. Detail the summary drops costs a
-re-read. `/compact <focus>` at a natural break keeps what matters.
 
 **The saving is unproven until re-measured.** D1 makes that a single command. Compare the
 median context per call and the share of input above 200 K.
@@ -171,8 +142,7 @@ rest instead of folding it into another row.
 input. **Reopened by** a measured period where it exceeds 5 %.
 
 **A rule to read sections, not whole files.** Rejected: `Read` is 2.5 % of input and
-`MANUAL_STEPS.md` about 1 %. ADR 0006 D10 already requires reads by revision. **Reopened by**
-a single file's reads exceeding 2 % of input.
+`MANUAL_STEPS.md` about 1 %. **Reopened by** a single file's reads exceeding 2 % of input.
 
 **Delegate verbose work to subagents** [A1, A4]. Rejected:
 - each subagent pays the 42 K base again, at a five-minute cache lifetime [A8];
@@ -185,13 +155,9 @@ a single file's reads exceeding 2 % of input.
 default: this repository holds the mailbox send gate, and model choice is the operator's.
 **Reopened by** a plan limit that binds, or a measured comparison on this repository's issues.
 
-**Trim the base context.** The repository's share is about 2 % of input, and ADR 0017 already
+**Trim the base context.** The repository's share is about 2 % of input, and kit ADR 0004
 governs it. User-level MCP servers and skills are the operator's, shown by `/context` and
 switched off in `/mcp`. **Reopened by** `/usage` attributing 10 % or more to one of them [A1].
-
-**A tighter window, 150 K.** Rejected: it leaves little room above the 42 K base plus a skill
-and a few reads, so it would compact mid-step. **Reopened by** a re-measurement under D2 that
-still shows over 30 % of input above 150 K.
 
 ## Sources
 
@@ -203,8 +169,6 @@ still shows over 30 % of input above 150 K.
 - [A5] Anthropic, *Pricing* — https://platform.claude.com/docs/en/about-claude/pricing
 - [A6] Anthropic, *Tools reference*, output limits —
   https://code.claude.com/docs/en/tools-reference
-- [A7] Anthropic, *Explore the context window* —
-  https://code.claude.com/docs/en/context-window
 - [A8] Anthropic, *How Claude Code uses prompt caching* —
   https://code.claude.com/docs/en/prompt-caching
 - [O1] OpenAI, *Codex configuration reference* —

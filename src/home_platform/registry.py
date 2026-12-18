@@ -143,6 +143,8 @@ UNITS: Final = (
     SENTINEL_UNIT,
     METRICS_UNIT,
     Unit("journal-archive.service", Control.WATCH),
+    Unit("journal-snapshot.timer", Control.WATCH),
+    Unit("journal-snapshot.service", Control.WATCH),
     Unit("pi-sleep.timer", Control.WATCH),
     Unit("pi-sleep.service", Control.WATCH, groups=("platform-ui",)),
     Unit("pi-wifi.timer", Control.WATCH),

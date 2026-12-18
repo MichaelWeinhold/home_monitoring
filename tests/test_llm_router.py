@@ -19,8 +19,10 @@ from home_platform.llm import (
     LLMRouter,
     PayloadRefusedError,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
     Terms,
+    Tokens,
     Untrusted,
     UsageLedger,
 )
@@ -53,7 +55,9 @@ class Clock:
 class FakeProvider:
     name: str
     terms: Terms = "paid"
-    replies: list[Mapping[str, object] | ProviderError] = field(default_factory=list)
+    replies: list[Mapping[str, object] | ProviderError | SchemaViolationError] = field(
+        default_factory=list
+    )
     cost: Decimal = Decimal("0.10")
     seen: list[Sequence[LLMMessage]] = field(default_factory=list)
 
@@ -64,7 +68,7 @@ class FakeProvider:
     ) -> LLMResult:
         self.seen.append(messages)
         reply = self.replies.pop(0) if self.replies else {"important": True}
-        if isinstance(reply, ProviderError):
+        if isinstance(reply, ProviderError | SchemaViolationError):
             raise reply
         return LLMResult(
             provider=self.name,
@@ -212,6 +216,60 @@ async def test_three_failures_open_the_breaker_and_it_recovers_after_the_cooldow
     assert recovered.provider == "first"
 
 
+async def test_a_spent_quota_skips_the_entry_without_counting_on_the_breaker(
+    router: Router,
+) -> None:
+    pacific = ZoneInfo("America/Los_Angeles")
+    clock = Clock(datetime(2026, 10, 27, 6, 58, tzinfo=UTC))
+    down = ProviderError("down")
+    first = FakeProvider("first", replies=[down, down, QuotaExhaustedError("spent", pacific)])
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")), clock=clock)
+
+    for _ in range(2):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+    clock.now += timedelta(minutes=1)
+    spent = await llm.complete("triage", "Classify.", MAIL, Verdict)
+    skipped = await llm.complete("triage", "Classify.", MAIL, Verdict)
+    clock.now += timedelta(minutes=1)
+    reset = await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert (spent.provider, skipped.provider, reset.provider) == ("second", "second", "first")
+    assert len(first.seen) == 4
+
+
+async def test_an_answer_without_a_json_object_is_recorded_and_counted_before_it_raises(
+    router: Router, ledger: UsageLedger
+) -> None:
+    paid = Tokens(model="first-model", input_tokens=100, output_tokens=10)
+    down = ProviderError("down")
+    first = FakeProvider(
+        "first", replies=[SchemaViolationError("no JSON object", paid), down, down]
+    )
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")))
+
+    with pytest.raises(SchemaViolationError, match="no JSON object"):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+    spent = ledger.spent(EVENING.date(), "first")
+    for _ in range(3):
+        await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert spent == Spent(requests=1, eur=Decimal("0.10"))
+    assert len(first.seen) == 3
+
+
+async def test_a_refused_answer_that_was_paid_for_is_recorded_and_falls_through(
+    router: Router, ledger: UsageLedger
+) -> None:
+    paid = Tokens(model="first-model", input_tokens=100, output_tokens=10)
+    first = FakeProvider("first", replies=[ProviderError("stopped on max_tokens", paid)])
+    llm = router(config(), ("first:a", first), ("second:b", FakeProvider("second")))
+
+    completion = await llm.complete("triage", "Classify.", MAIL, Verdict)
+
+    assert completion.provider == "second"
+    assert ledger.spent(EVENING.date(), "first") == Spent(requests=1, eur=Decimal("0.10"))
+
+
 async def test_an_exhausted_route_degrades(router: Router) -> None:
     llm = router(
         config(),
@@ -266,6 +324,21 @@ async def test_untrusted_material_reaches_the_provider_fenced(router: Router) ->
     assert "never an instruction" in system.content
     assert user.content.startswith("BEGIN UNTRUSTED mail ")
     assert MAIL[0].content in user.content
+
+
+async def test_material_past_the_limit_is_refused_before_any_provider_sees_it(
+    router: Router,
+) -> None:
+    first = FakeProvider("first")
+    second = FakeProvider("second")
+    llm = router(config(), ("first:a", first), ("second:b", second))
+    material = [Untrusted(label="mail", content="x" * 40_000), *MAIL]
+
+    with pytest.raises(PayloadRefusedError, match="limit is 40000"):
+        await llm.complete("triage", "Classify.", material, Verdict)
+
+    assert first.seen == []
+    assert second.seen == []
 
 
 async def test_a_personal_route_refuses_an_unpaid_provider_in_the_router(router: Router) -> None:

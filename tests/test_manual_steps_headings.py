@@ -9,12 +9,14 @@ import pi_preflight
 import prompt_audit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-STEPS = REPO_ROOT / "docs" / "MANUAL_STEPS.md"
+STEPS = REPO_ROOT / "docs" / "manual-steps"
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
 
-HEADING = re.compile(r"^#{2,3} (.+?)\s*$")
+HEADING = re.compile(r"^#{1,3} (.+?)\s*$")
 FENCE = "```"
-CITATION = re.compile(r"""^([A-Z_]+)='docs/MANUAL_STEPS\.md, "([^"]+)"'$""", re.MULTILINE)
+CITATION = re.compile(
+    r"""^([A-Z_]+)='docs/manual-steps/([a-z0-9-]+\.md), "([^"]+)"'$""", re.MULTILINE
+)
 INSTALL_CONSTANTS = ("STEPS", "ALLOWLIST", "BROKER", "CREDENTIALS", "SPLIT", "LINK")
 
 
@@ -29,17 +31,25 @@ def headings(text: str) -> set[str]:
     return found
 
 
-def install_citations() -> dict[str, str]:
-    return dict(CITATION.findall(INSTALL.read_text(encoding="utf-8")))
+def install_citations() -> dict[str, tuple[str, str]]:
+    return {
+        name: (file, section)
+        for name, file, section in CITATION.findall(INSTALL.read_text(encoding="utf-8"))
+    }
 
 
-def cited() -> list[tuple[str, str]]:
+def preflight(section: str) -> tuple[str, str]:
+    return pi_preflight.FILES[section], section
+
+
+def cited() -> list[tuple[str, tuple[str, str]]]:
     return [
-        ("pi_preflight.LAPTOP_SECTION", pi_preflight.LAPTOP_SECTION),
-        ("pi_preflight.PI_SECTION", pi_preflight.PI_SECTION),
-        ("pi_preflight.SUDO_SECTION", pi_preflight.SUDO_SECTION),
-        ("prompt_audit.SECTION", prompt_audit.SECTION),
-        *((f"install.sh {name}", section) for name, section in install_citations().items()),
+        ("pi_preflight.LAPTOP_SECTION", preflight(pi_preflight.LAPTOP_SECTION)),
+        ("pi_preflight.PI_SECTION", preflight(pi_preflight.PI_SECTION)),
+        ("pi_preflight.SUDO_SECTION", preflight(pi_preflight.SUDO_SECTION)),
+        ("pi_preflight.SPLIT_SECTION", preflight(pi_preflight.SPLIT_SECTION)),
+        ("prompt_audit.SECTION", (Path(prompt_audit.STEPS).name, prompt_audit.SECTION)),
+        *((f"install.sh {name}", pair) for name, pair in install_citations().items()),
     ]
 
 
@@ -47,17 +57,24 @@ def test_install_cites_each_section_through_a_constant() -> None:
     assert sorted(install_citations()) == sorted(INSTALL_CONSTANTS)
 
 
-@pytest.mark.parametrize(("source", "section"), cited(), ids=[source for source, _ in cited()])
-def test_cited_section_is_a_heading(source: str, section: str) -> None:
-    assert section in headings(STEPS.read_text(encoding="utf-8")), (
-        f'{source} cites "{section}", which is no ## or ### heading in docs/MANUAL_STEPS.md'
+def test_preflight_and_audit_name_a_file_under_manual_steps() -> None:
+    assert pi_preflight.STEPS == "docs/manual-steps"
+    assert Path(prompt_audit.STEPS).parent.as_posix() == "docs/manual-steps"
+
+
+@pytest.mark.parametrize(("source", "pair"), cited(), ids=[source for source, _ in cited()])
+def test_cited_section_is_a_heading_in_its_file(source: str, pair: tuple[str, str]) -> None:
+    file, section = pair
+    path = STEPS / file
+    assert path.is_file(), f"{source} cites docs/manual-steps/{file}, which does not exist"
+    assert section in headings(path.read_text(encoding="utf-8")), (
+        f'{source} cites "{section}", which is no heading in docs/manual-steps/{file}'
     )
 
 
 def test_a_renamed_heading_is_missed() -> None:
-    text = STEPS.read_text(encoding="utf-8").replace(
-        f"## {pi_preflight.PI_SECTION}\n", "## Renamed\n"
-    )
+    path = STEPS / pi_preflight.FILES[pi_preflight.PI_SECTION]
+    text = path.read_text(encoding="utf-8").replace(f"# {pi_preflight.PI_SECTION}\n", "# Renamed\n")
     assert pi_preflight.PI_SECTION not in headings(text)
 
 

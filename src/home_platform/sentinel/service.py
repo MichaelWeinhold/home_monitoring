@@ -130,10 +130,10 @@ class Sentinel:
         if self.checked is not None and (now - self.checked).total_seconds() < self.interval:
             return
         self.checked = now
-        for message in self.boots.observe(boot, now):
-            log.warning(Marker.UNEXPECTED_BOOT, title=message.title)
-            if current.permits(Rule.BOOT_UNEXPECTED):
-                await self.bus.publish(telegram_notification(SERVICE), message)
+        for found in self.boots.observe(boot, now):
+            log.warning(Marker.UNEXPECTED_BOOT, title=found.message.title)
+            if current.permits(found.rule):
+                await self.bus.publish(telegram_notification(SERVICE), found.message)
         try:
             observed = await self.units(self.profile, (*WATCHED, *TIMED))
         except (UnitError, CapabilityError) as error:

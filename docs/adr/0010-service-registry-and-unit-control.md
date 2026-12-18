@@ -12,7 +12,7 @@
 #7 asked for four things: declare which services should exist, see whether each is online,
 correlate their logs, and start and stop them. Two of the four are answered by other decisions:
 
-- **Liveness.** ADR 0002 D7: every service on the bus connects with a Last Will that publishes
+- **Liveness.** ADR 0002 D7: every long-running service connects with a Last Will that publishes
   `OFFLINE`, retained, on `home/system/{service}/status`. The dashboard's status strip reads it
   (`src/home_platform/ui/status.py`).
 - **Log correlation.** ADR 0001 D9 put logs in journald, and the correlated view runs over

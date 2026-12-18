@@ -1,0 +1,72 @@
+# GitHub
+
+**State.** `main` and `production` are protected by **repository rulesets**, configured
+through the API and readable back with `gh api repos/:owner/:repo/rulesets` (ids `21996072`
+and `21996108`). Nobody bypasses either, the owner included.
+
+| Rule | `main` | `production` |
+|---|---|---|
+| Direct push blocked (PR required) | yes | yes |
+| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`, `dependencies` | yes | yes |
+| Branch must be up to date before merge | yes | yes |
+| Force-push blocked | yes | yes |
+| Branch deletion blocked | yes | yes |
+| Conversations must be resolved | yes | yes |
+| Stale approvals dismissed on new push | yes | yes |
+| Linear history required | yes | **no** |
+| Merge methods offered | squash, rebase | merge commit only |
+| Required approvals | 0 | 0 |
+| `require_extra_approval_for_unattributed_changes` | `false` | `false` |
+
+- All five required checks are reported by the GitHub Actions app (`integration_id`
+  15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
+  job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and `checks / sudoers` is a job of its
+  own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
+- Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
+  `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
+- Eight early commits on `main` read back as `"author": null` and stay: repairing them would
+  rewrite published history both rulesets protect.
+- **Secret scanning and push protection are not available on this plan.** The `secrets` job
+  in `checks.yml` is the substitute: it asks `.gitignore` which tracked files should not be
+  there. It catches a committed file, not a key pasted into a source line. → #16.
+
+⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
+access. → `README.md`, *The branch rulesets*; #137.
+
+**Reproduce.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
+in the body, and diff the readback against the state before:
+
+```bash
+gh api repos/:owner/:repo/rulesets/<id> > ruleset.json
+gh api repos/:owner/:repo/rulesets/<id> --method PUT --input ruleset.json
+```
+
+**Verify.**
+
+```bash
+gh api repos/:owner/:repo/rulesets/<id> \
+  --jq '.rules[] | select(.type=="required_status_checks")
+        | .parameters.required_status_checks[].context'
+```
+
+`checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`,
+`dependencies`, on both ids.
+⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
+is a visible red.
+
+- [ ] Confirm in *Settings → Emails* that neither retired work address is still on the account
+      in any role, and in *Settings → SSH and GPG keys* that no GPG key carries one. Taken as
+      stated so far: the token in use lacked the `user` and `admin:gpg_key` scopes. → #137.
+- [ ] Search the login keychain for entries under either retired address —
+      `security find-internet-password -a <address>` and its `find-generic-password`
+      equivalent — and delete what is found. The sandbox refused both, so this is unknown
+      rather than clean. → #137.
+- [ ] Decide whether `production` should refuse merges from anywhere but `main`. No ruleset
+      expresses it; enforcing it means a job in `pr.yml` that fails when the base is
+      `production` and the head is not `main`. Convention only, until then.
+- [ ] Revoke the Buf Schema Registry token, `BSR_TOKEN`, at buf.build. Only the retired
+      `RasperyPi` stack used it, and deleting `deploy.env` from the Pi on 2026-10-09 ended
+      the copy, not the token. The operator's call. → #286,
+      `docs/pi-history/retired-from-the-pi.md`.
+
+→ `docs/pi-history/github.md` for the record.

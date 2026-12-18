@@ -16,12 +16,12 @@ HOME_MONITORING_PI_HOST=<alias> HOME_MONITORING_PI_ROOT=<checkout> \
 ```
 
 Run it before the first change in a session and before any install. It prints one line
-per check, stops at the first failure, and names the `docs/MANUAL_STEPS.md` heading that
-fixes it. **Paste its output** — never summarise it as "the preflight passed".
+per check, stops at the first failure, and names the `docs/manual-steps/` file and
+heading that fixes it. **Paste its output**, never a summary like "the preflight passed".
 
 `--host` and `--root` override the two variables. **Neither has a default; never guess
 one**, since a guessed checkout path that finds something validates the wrong directory.
-→ `docs/MANUAL_STEPS.md`, *Reaching the Pi from a laptop*.
+→ `docs/manual-steps/reaching-the-pi-from-a-laptop.md`.
 
 Check 3 prints the absolute path of `uv` on the Pi. **Put its directory first on `PATH`
 when you run `install.sh`** — a non-interactive `ssh` command gets a minimal `PATH`.
@@ -73,14 +73,17 @@ systemctl start|stop|restart|enable|disable <platform unit>
 deliberate.** Starting the first halts the board when the window is open, so its timer
 carries the verbs. Nothing non-interactive starts the second, so run the binary directly
 — it needs no `sudo` at all. → ADR 0008, D2; ADR 0018, D2;
-`docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*, for both by-hand runs.
+`docs/manual-steps/ssh-and-sudo.md` for both by-hand runs.
+
+**`journal-archive.service` takes no `stop` or `restart`.** Its `ExecStop=` is the
+archive, so either one archives in the middle of a boot. → ADR 0011, D2.
 
 → `.claude/skills/promoting-to-production/SKILL.md` for installation.
 
 ## `sudo` on the Pi is an allowlist, not a blanket
 
 Only the deploy path's verbs are passwordless, each pinned to an exact argument vector.
-→ `docs/MANUAL_STEPS.md`, *SSH and sudo on the Pi*; ADR 0004, D10.
+→ `docs/manual-steps/ssh-and-sudo.md`; ADR 0004, D10.
 
 - **`sudo: a password is required` is a missing allowlist entry, not a broken Pi.** Spell
   the unit in full — `briefing-agent.service`, never `briefing-agent`. **A new platform
@@ -97,12 +100,12 @@ operator's to type.
 
 1. **Name the command**, say what it changes and whether it is reversible, and wait for
    an answer. "May I work on the Pi" is not an ask. A yes covers one command.
-2. **Write what it did into `docs/MANUAL_STEPS.md` in the same change** — the command as
-   run and the state it left — and its output into `docs/pi-history/<section>.md`.
-   → ADR 0016, D2.
+2. **Write what it did into `docs/manual-steps/<slug>.md` in the same change** — the
+   command as run and the state it left — and its output into `docs/pi-history/<slug>.md`.
+   → kit ADR 0010, D2.
 
 **The Pi's state must stay derivable from the tip of `production` plus
-`docs/MANUAL_STEPS.md`.** A yes without step 2 leaves it as underivable as running the
+`docs/manual-steps/`.** A yes without step 2 leaves it as underivable as running the
 command unasked. → ADR 0004, D2.
 
 **A step this side cannot verify stays the person's**: the ask says so, and no report
@@ -134,7 +137,7 @@ Assume neither precondition:
 2. **The alias resolves over the tailnet, and its host key is known under that name.**
    The preflight connects with `StrictHostKeyChecking=yes`; both belong in
    `~/.ssh/config`.
-   → `docs/MANUAL_STEPS.md`, *Reaching the Pi from a laptop*.
+   → `docs/manual-steps/reaching-the-pi-from-a-laptop.md`.
 
 When a precondition is unmet, name which one and stop.
 
@@ -145,8 +148,8 @@ halts the board, so it is an **Ask**: name it, wait for the yes, and write the r
 `docs/pi-history/raspberry-pi-host.md`. → ADR 0008.
 
 **Take every reading off the disk, none off the network** — a `ping` cannot tell a board
-that woke from one that never came back. → `docs/MANUAL_STEPS.md`, *The link this host is
-on*.
+that woke from one that never came back.
+→ `docs/manual-steps/raspberry-pi-host.md`, *The link this host is on*.
 
 **1. Preconditions.** The PSU connected and switched on for the whole window; nobody
 touching the board; `journal-archive.service` `active (exited)`; and `timedatectl`

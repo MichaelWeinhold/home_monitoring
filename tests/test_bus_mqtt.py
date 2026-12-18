@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Self
 
 import aiomqtt
@@ -8,8 +9,15 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.reasoncodes import ReasonCode
 from structlog.testing import capture_logs
 
-from home_platform.bus.contracts import ServiceState, SystemStatus, service_status
-from home_platform.bus.mqtt import MqttBus
+from home_platform.bus.contracts import (
+    Notification,
+    ServiceState,
+    Severity,
+    SystemStatus,
+    service_status,
+    telegram_notification,
+)
+from home_platform.bus.mqtt import OUTBOX_DEPTH, MqttBus
 from home_platform.bus.settings import BrokerSettings
 from home_platform.bus.topics import BusError, decode
 from home_platform.presence import LOST, announce, offline_will
@@ -17,6 +25,7 @@ from home_platform.presence import LOST, announce, offline_will
 DROPPED = "Disconnected during message iteration"
 REFUSED = "Not authorized"
 SOCKET = "[Errno 61] Connection refused"
+UNSENT = "the bus stopped with messages it never sent"
 QUICK = BrokerSettings(
     identifier="ui",
     connect_timeout_seconds=0.1,
@@ -144,6 +153,61 @@ class DroppingBroker:
         self.reconnected.set()
         await asyncio.sleep(3600)
         raise StopAsyncIteration
+
+
+class ReconnectingBroker:
+    def __init__(self, interrupt: bool = False) -> None:
+        self.sent: list[list[str]] = []
+        self.drop = asyncio.Event()
+        self.reconnecting = asyncio.Event()
+        self.release = asyncio.Event()
+        self.reconnected = asyncio.Event()
+        self._interrupt = interrupt
+
+    def __call__(self, **_: object) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        if self.sent:
+            self.reconnecting.set()
+            await self.release.wait()
+        self.sent.append([])
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def subscribe(self, *_: object, **__: object) -> None: ...
+
+    async def publish(self, topic: str, payload: bytes, qos: int, retain: bool) -> None:
+        if self._interrupt and len(self.sent) == 1 and not retain:
+            self.drop.set()
+            raise aiomqtt.MqttCodeError(4, "The client is not currently connected.")
+        self.sent[-1].append(topic)
+
+    @property
+    def messages(self) -> AsyncIterator[aiomqtt.Message]:
+        return self
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> aiomqtt.Message:
+        if len(self.sent) == 1:
+            await self.drop.wait()
+            raise aiomqtt.MqttError(DROPPED)
+        self.reconnected.set()
+        await asyncio.sleep(3600)
+        raise StopAsyncIteration
+
+
+def alert() -> Notification:
+    return Notification(
+        severity=Severity.WARNING,
+        title="a unit restarted",
+        body="platform-metrics restarted",
+        at=datetime(2026, 11, 1, 9, 0, tzinfo=UTC),
+    )
 
 
 def refusing(
@@ -292,3 +356,72 @@ async def test_a_dropped_service_republishes_its_own_status_over_its_will_on_rec
     assert status.detail != LOST
     assert status.state is ServiceState.ONLINE
     assert status.detail == "sampling the host once a minute"
+
+
+async def test_what_is_published_while_disconnected_reaches_the_broker_after_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = ReconnectingBroker()
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK, offline_will("sentinel"))
+    await bus.start()
+    await announce(bus, "sentinel", ServiceState.ONLINE)
+    broker.drop.set()
+    async with asyncio.timeout(1):
+        await broker.reconnecting.wait()
+    await bus.publish(telegram_notification("sentinel"), alert())
+    await bus.publish(telegram_notification("sentinel"), alert())
+    broker.release.set()
+    async with asyncio.timeout(1):
+        await broker.reconnected.wait()
+    await bus.stop()
+    status = service_status("sentinel").path
+    sent = telegram_notification("sentinel").path
+    assert broker.sent == [[status], [status, sent, sent]]
+
+
+async def test_a_publish_the_drop_interrupts_raises_nothing_and_is_sent_on_reconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = ReconnectingBroker(interrupt=True)
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK, offline_will("sentinel"))
+    await bus.start()
+    await bus.publish(telegram_notification("sentinel"), alert())
+    async with asyncio.timeout(1):
+        await broker.reconnecting.wait()
+    broker.release.set()
+    async with asyncio.timeout(1):
+        await broker.reconnected.wait()
+    await bus.stop()
+    assert broker.sent == [[], [telegram_notification("sentinel").path]]
+
+
+async def test_a_full_outbox_refuses_the_next_publish(monkeypatch: pytest.MonkeyPatch) -> None:
+    broker = ReconnectingBroker()
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
+    bus = MqttBus(QUICK)
+    await bus.start()
+    broker.drop.set()
+    async with asyncio.timeout(1):
+        await broker.reconnecting.wait()
+    for _ in range(OUTBOX_DEPTH):
+        await bus.publish(telegram_notification("sentinel"), alert())
+    with pytest.raises(BusError, match="the outbox is full"):
+        await bus.publish(telegram_notification("sentinel"), alert())
+    with capture_logs() as logs:
+        await bus.stop()
+    [entry] = [
+        line for line in logs if line["event"] == "the bus stopped with messages it never sent"
+    ]
+    assert entry["unsent"] == OUTBOX_DEPTH
+    assert entry["log_level"] == "error"
+
+
+async def test_a_stopped_bus_refuses_to_publish(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", ReconnectingBroker())
+    bus = MqttBus(QUICK)
+    await bus.start()
+    await bus.stop()
+    with pytest.raises(BusError, match="not started"):
+        await bus.publish(telegram_notification("sentinel"), alert())

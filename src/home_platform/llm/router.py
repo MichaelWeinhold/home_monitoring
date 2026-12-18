@@ -1,7 +1,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Final
 from zoneinfo import ZoneInfo
@@ -16,7 +16,9 @@ from home_platform.llm.port import (
     LLMProvider,
     PayloadRefusedError,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
+    Tokens,
     permits,
 )
 from home_platform.llm.settings import LLMConfig
@@ -28,6 +30,11 @@ log: Final = get_logger("home_platform.llm")
 
 def now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def next_midnight(now: datetime, zone: ZoneInfo) -> datetime:
+    tomorrow = now.astimezone(zone).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time(), tzinfo=zone)
 
 
 def leaves_open(node: object) -> bool:
@@ -69,6 +76,7 @@ class LLMRouter:
         self._zone = zone
         self._clock = clock
         self._breakers: defaultdict[str, Breaker] = defaultdict(Breaker)
+        self._spent_until: dict[str, datetime] = {}
 
     async def complete[T: BaseModel](
         self,
@@ -98,24 +106,36 @@ class LLMRouter:
             if not breaker.allows(now):
                 log.info("provider breaker open", task=task, entry=entry)
                 continue
+            until = self._spent_until.get(entry)
+            if until is not None and now < until:
+                log.info("provider quota spent", task=task, entry=entry, until=until.isoformat())
+                continue
             if self._exhausted(day, provider.name):
                 log.info("provider budget spent", task=task, entry=entry)
                 continue
             try:
                 result = await provider.complete(messages, document)
+            except QuotaExhaustedError as error:
+                self._spent_until[entry] = next_midnight(now, error.resets)
+                log.warning("provider quota exhausted", task=task, entry=entry, reason=str(error))
+                continue
             except ProviderError as error:
+                self._record(day, task, provider, error.tokens)
                 breaker.failed(now)
                 log.warning("provider failed", task=task, entry=entry, reason=str(error))
                 continue
-            self._ledger.record(
+            except SchemaViolationError as error:
+                self._record(day, task, provider, error.tokens)
+                breaker.failed(now)
+                raise
+            self._record(
                 day,
-                Usage(
-                    provider=provider.name,
+                task,
+                provider,
+                Tokens(
                     model=result.model,
-                    task=task,
                     input_tokens=result.input_tokens,
                     output_tokens=result.output_tokens,
-                    cost=provider.estimate_cost(result.input_tokens, result.output_tokens),
                 ),
             )
             try:
@@ -128,6 +148,21 @@ class LLMRouter:
             breaker.succeeded()
             return Completion(value=value, provider=result.provider, model=result.model)
         raise DegradedModeError(f"every provider for {task!r} is unavailable")
+
+    def _record(self, day: date, task: str, provider: LLMProvider, tokens: Tokens | None) -> None:
+        if tokens is None:
+            return
+        self._ledger.record(
+            day,
+            Usage(
+                provider=provider.name,
+                model=tokens.model,
+                task=task,
+                input_tokens=tokens.input_tokens,
+                output_tokens=tokens.output_tokens,
+                cost=provider.estimate_cost(tokens.input_tokens, tokens.output_tokens),
+            ),
+        )
 
     def _exhausted(self, day: date, provider: str) -> bool:
         budget = self._config.budget.get(provider)

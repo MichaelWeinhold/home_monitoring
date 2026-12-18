@@ -37,7 +37,7 @@ The design is in `docs/`:
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
-| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | Console steps that cannot be scripted — Google, Azure, Telegram, broker, host |
+| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | The index of the console steps that cannot be scripted, one file per subsystem under `docs/manual-steps/` — Google, Azure, Telegram, broker, host |
 | [docs/pi-history/](docs/pi-history/) | The record behind those steps — what each run printed, and when; not required reading |
 | [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
 
@@ -86,12 +86,16 @@ on a bad value passes whether or not the leak is fixed. → #116.
 long-polling; every other connection is outbound, including the MQTT subscribers,
 which dial the broker. The platform UI is the one exception, and #8 decided how far
 the exception goes: it binds loopback and is reached through a tunnel, so nothing on
-the LAN or the WAN can reach this platform unasked.
-→ `docs/adr/0005-platform-ui-frontend.md`, D6.
+the LAN or the WAN can reach this platform unasked. A request from one service to
+another goes over a Unix socket under `/run`, which has no network address at all, and
+only the units in the callee's callers group can open it.
+→ `docs/adr/0005-platform-ui-frontend.md`, D6; `docs/adr/0033-requests-over-unix-sockets.md`.
 
 ## The bus
 
-Services talk to each other over MQTT, and **every topic carries its payload type**.
+Services announce events to each other over MQTT, and **every topic carries its payload
+type**. A request that needs an answer from one service is not an event; it goes over that
+service's Unix socket instead (ADR 0033).
 Topics and their payload models are defined together in one module,
 `src/home_platform/bus/contracts.py`. If a topic is not in that module it is not on
 the bus — no service builds a topic string by hand.
@@ -156,8 +160,11 @@ itself instead of an adapter normalising ESPHome's, is in
 
 **Conventions.** QoS 1 throughout. Status is retained so a late subscriber learns the
 current state; alerts never are, because a retained alert re-fires on every reconnect.
-Every service connects with a **Last Will** that publishes `offline` on its own status
-topic, so the broker announces a service that died without any heartbeat loop.
+Every long-running service connects with a **Last Will** that publishes `offline` on its
+own status topic, so the broker announces a service that died without any heartbeat loop;
+the bus republishes the service's current status on every reconnect. The notifier holds a persistent
+session, so the broker queues alerts for it while it is away, and a publisher holds what
+it publishes during a drop until it reconnects. The limits of both are ADR 0002, D6.
 
 **A Last Will has no timestamp — `at` is `null`, on purpose.** MQTT fixes the will
 payload at connect time and the broker republishes those exact bytes later, so any
@@ -187,7 +194,7 @@ family it reads, and a test holds the file to the registry. A compromised UI can
 report the sentinel online or alert in its name. The broker is still bound to loopback; the
 ACL had to come before the LAN listener the sensor nodes need, since that listener makes
 `home/notify/{service}/telegram` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
-D8; `docs/MANUAL_STEPS.md`, *MQTT broker*.
+D8; `docs/manual-steps/mqtt-broker.md`.
 
 ## Alerting
 
@@ -222,7 +229,7 @@ language, and that is deliberate:
   is type-checked against `contracts.py` together, which is why the payloads can be plain
   pydantic models instead of a versioned, wire-compatible schema.
 - **There is one deploy path.** What runs on the Pi is the tip of `production` plus
-  `docs/MANUAL_STEPS.md` (ADR 0004, D2) — one pull, one credential that can read one
+  `docs/MANUAL_STEPS.md` and the files it indexes (ADR 0004, D2) — one pull, one credential that can read one
   repository. A repository per service would mean a tip, a deploy key and a lockfile each.
 
 A repository per service, shipped as container images, was weighed and rejected in
@@ -236,12 +243,12 @@ may still run on the Pi — behind a check rather than a ban (ADR 0031, D3). Its
 is pinned in its registry row, `install.sh` fetches exactly that commit, it runs as its
 own unit and user with only its declared credentials, and it reaches the platform only
 over bus contracts defined here. Moving it forward is a pull request here, so the Pi is
-still the tip of `production` plus `docs/MANUAL_STEPS.md`.
+still the tip of `production` plus `docs/MANUAL_STEPS.md` and the files it indexes.
 
 A package is the same trade at a smaller scale. One is added when it does something this
 repository should not write itself, and the pull request that adds it says what it
 replaces, who publishes it, whether it is maintained, its licence, what it pulls in and
-whether it runs on the Pi (ADR 0031, D1).
+whether it runs on the Pi (kit ADR 0009, D1).
 
 ## Relationship to the other repos
 
@@ -256,7 +263,8 @@ check ADR 0031 puts on other repositories is not a way back for these two (D5).
 Which is why the agent rule says *do not read them* rather than *read them carefully*.
 A second stack on the Pi is not prevented by the card being full — it has 44 GB free —
 but by ADR 0004 D2: what runs there has to be derivable from the tip of `production`
-plus `docs/MANUAL_STEPS.md`, and a checkout nobody deploys from is not. Both checkouts
+plus `docs/MANUAL_STEPS.md` and the files it indexes, and a checkout nobody deploys
+from is not. Both checkouts
 were moved out of the development directory for the same reason: the cheapest way to
 stop an agent reaching for prior art is for there to be none within reach.
 
@@ -450,7 +458,7 @@ the account, while the broker was anonymous and ignored every credential offered
 stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
 that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`
 reaches `conf.d` — `platform-ui` restarted six times in the gap where it did not.
-→ `docs/MANUAL_STEPS.md`, *One account per platform unit*; #103, #205 and ADR 0032.
+→ `docs/manual-steps/mqtt-broker.md`, *One account per platform unit*; #103, #205 and ADR 0032.
 
 ## Development
 
@@ -475,7 +483,7 @@ says nothing about the code we wrote. Ruff's `ANN401` is what actually forbids
 
 ### The branch rulesets
 
-What the rulesets on `main` and `production` hold is `docs/MANUAL_STEPS.md`, *GitHub*.
+What the rulesets on `main` and `production` hold is `docs/manual-steps/github.md`.
 Two of their settings look wrong and are not:
 
 - `production` takes a merge commit only, because promotion merges `main` in as-is; a squash

@@ -6,7 +6,12 @@ from home_platform.registry import CHECKOUT, JOURNAL, UNITS, Unit
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
-ROOT_UNITS = {"pi-sleep.service", "pi-wifi.service", "journal-archive.service"}
+ROOT_UNITS = {
+    "pi-sleep.service",
+    "pi-wifi.service",
+    "journal-archive.service",
+    "journal-snapshot.service",
+}
 
 
 def directives(unit: Unit, key: str) -> list[str]:

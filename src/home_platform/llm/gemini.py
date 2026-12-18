@@ -2,17 +2,21 @@ import json
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Final
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from home_platform.llm.port import (
+    MAX_OUTPUT_TOKENS,
     LLMMessage,
     LLMResult,
     ProviderError,
+    QuotaExhaustedError,
     SchemaViolationError,
     Terms,
+    Tokens,
 )
 from home_platform.llm.settings import LLMConfig, family
 from home_platform.validation import complaints
@@ -21,6 +25,9 @@ FAMILY: Final = "gemini"
 BASE_URL: Final = "https://generativelanguage.googleapis.com/v1beta/"
 TIMEOUT_SECONDS: Final = 120.0
 MILLION: Final = Decimal(1_000_000)
+QUOTA_FAILURE: Final = "type.googleapis.com/google.rpc.QuotaFailure"
+PER_DAY: Final = "PerDay"
+QUOTA_RESETS: Final = ZoneInfo("America/Los_Angeles")
 USD_PER_MTOK: Final[Mapping[str, tuple[Decimal, Decimal]]] = {
     "gemini-flash-latest": (Decimal("1.50"), Decimal("7.50")),
     "gemini-pro-latest": (Decimal("2.00"), Decimal("12.00")),
@@ -28,7 +35,7 @@ USD_PER_MTOK: Final[Mapping[str, tuple[Decimal, Decimal]]] = {
 
 
 class Envelope(BaseModel):
-    model_config = ConfigDict(frozen=True, alias_generator=to_camel)
+    model_config = ConfigDict(frozen=True, extra="ignore", alias_generator=to_camel)
 
 
 class Part(Envelope):
@@ -60,6 +67,35 @@ class Reply(Envelope):
     prompt_feedback: Feedback | None = None
     usage_metadata: Usage
     model_version: str
+
+
+class Violation(Envelope):
+    quota_id: str = ""
+
+
+class Detail(Envelope):
+    type: str = Field(alias="@type")
+    violations: list[Violation] = Field(default_factory=list)
+
+
+class Failure(Envelope):
+    status: str = ""
+    details: list[Detail] = Field(default_factory=list)
+
+
+class Refusal(Envelope):
+    error: Failure
+
+
+def daily_quota_spent(response: httpx.Response) -> bool:
+    try:
+        refusal = Refusal.model_validate_json(response.content)
+    except ValidationError:
+        return False
+    return any(
+        detail.type == QUOTA_FAILURE and any(PER_DAY in v.quota_id for v in detail.violations)
+        for detail in refusal.error.details
+    )
 
 
 def reason(error: httpx.HTTPError) -> str:
@@ -108,24 +144,33 @@ class GeminiProvider:
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseJsonSchema": dict(schema),
+                "maxOutputTokens": MAX_OUTPUT_TOKENS,
             },
         }
         try:
             response = await self._client.post(f"models/{self._model}:generateContent", json=body)
         except httpx.HTTPError as error:
             raise ProviderError(f"{label} {reason(error)}") from None
+        if response.status_code == httpx.codes.TOO_MANY_REQUESTS and daily_quota_spent(response):
+            raise QuotaExhaustedError(f"{label} spent its daily quota", QUOTA_RESETS)
         if response.is_error:
             raise ProviderError(f"{label} status {response.status_code}")
         try:
             reply = Reply.model_validate_json(response.content)
         except ValidationError as error:
             raise ProviderError(f"{label} answered out of shape: {complaints(error)}") from None
+        usage = reply.usage_metadata
+        tokens = Tokens(
+            model=reply.model_version,
+            input_tokens=usage.prompt_token_count,
+            output_tokens=usage.candidates_token_count + usage.thoughts_token_count,
+        )
         if not reply.candidates:
             blocked = reply.prompt_feedback.block_reason if reply.prompt_feedback else None
-            raise ProviderError(f"{label} answered no candidate ({blocked})")
+            raise ProviderError(f"{label} answered no candidate ({blocked})", tokens)
         candidate = reply.candidates[0]
         if candidate.finish_reason != "STOP":
-            raise ProviderError(f"{label} stopped on {candidate.finish_reason}")
+            raise ProviderError(f"{label} stopped on {candidate.finish_reason}", tokens)
         parts = candidate.content.parts if candidate.content else []
         text = "".join(part.text for part in parts if part.text is not None and not part.thought)
         try:
@@ -133,14 +178,13 @@ class GeminiProvider:
         except json.JSONDecodeError:
             content = None
         if not isinstance(content, dict):
-            raise SchemaViolationError(f"{label} answered without a JSON object")
-        usage = reply.usage_metadata
+            raise SchemaViolationError(f"{label} answered without a JSON object", tokens)
         return LLMResult(
             provider=FAMILY,
-            model=reply.model_version,
+            model=tokens.model,
             content=content,
-            input_tokens=usage.prompt_token_count,
-            output_tokens=usage.candidates_token_count + usage.thoughts_token_count,
+            input_tokens=tokens.input_tokens,
+            output_tokens=tokens.output_tokens,
         )
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> Decimal:

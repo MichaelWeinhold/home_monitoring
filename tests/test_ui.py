@@ -1504,7 +1504,7 @@ def test_a_boot_row_bounds_the_gap_it_cannot_measure_exactly(tmp_path: Path) -> 
 
     assert "off for 1 h 30 min" in text
     assert (
-        f"off for at least 9 h 12 min — last alive {SECOND_END:%H:%M:%S} "
+        f"off for at most 9 h 12 min — last alive {SECOND_END:%H:%M:%S} "
         "by the clock anchor, give or take a few minutes"
     ) in text
 
@@ -1513,7 +1513,7 @@ def test_a_reset_with_no_anchor_is_bounded_by_its_last_metrics_sample(tmp_path: 
     boots = kept(tmp_path, reset_then_booted(None), sampled={BOOT_A: FIRST_END})
 
     assert gap_shown(boots) == (
-        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        f"off for at most 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
         "by the last metrics sample, up to a quarter of an hour early"
     )
 
@@ -1523,7 +1523,7 @@ def test_an_anchor_later_than_the_last_sample_bounds_the_gap(tmp_path: Path) -> 
     boots = kept(tmp_path, reset_then_booted(FIRST_END), sampled=sampled)
 
     assert gap_shown(boots) == (
-        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        f"off for at most 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
         "by the clock anchor, give or take a few minutes"
     )
 
@@ -1533,7 +1533,7 @@ def test_a_sample_later_than_the_anchor_bounds_the_gap(tmp_path: Path) -> None:
     boots = kept(tmp_path, reset_then_booted(anchor), sampled={BOOT_A: FIRST_END})
 
     assert gap_shown(boots) == (
-        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        f"off for at most 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
         "by the last metrics sample, up to a quarter of an hour early"
     )
 
@@ -1557,7 +1557,7 @@ def test_an_unreadable_series_keeps_the_anchor_bound(tmp_path: Path) -> None:
     (tmp_path / "metrics.db").write_bytes(b"not a database")
 
     assert gap_shown(boots) == (
-        f"off for at least 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
+        f"off for at most 1 h 30 min — last alive {FIRST_END:%H:%M:%S} "
         "by the clock anchor, give or take a few minutes"
     )
 
@@ -1588,7 +1588,7 @@ def test_the_running_boot_starts_at_now_minus_its_uptime_once_the_clock_is_synch
     assert running.uptime == "2 h 0 min"
     assert running.gap is not None
     assert running.gap.startswith(
-        f"off for at least {duration(NOW - timedelta(hours=2) - FIRST_END)}"
+        f"off for at most {duration(NOW - timedelta(hours=2) - FIRST_END)}"
     )
     assert running.query is not None
 
@@ -1657,6 +1657,7 @@ def test_a_cut_boot_reads_up_for_at_least_and_names_what_dated_its_end(
     bound = f"last alive {FIRST_END:%H:%M:%S} {words}"
     assert cut.uptime == f"up for at least 2 h 0 min — {bound}"
     assert running.gap is not None
+    assert running.gap.startswith("off for at most ")
     assert running.gap.endswith(bound)
 
 

@@ -55,7 +55,7 @@ sudo -n -u <unit user> true|test -r|-w|-x <path>
 ```
 
 The last line asks the kernel whether a **unit user** may use a path; it reads no
-contents. **Never infer that answer from `stat` output.** → ADR 0004, D2.
+contents. **Take that answer from this line, never from `stat` output.** → ADR 0004, D2.
 
 **`systemctl is-active` is not health.** With `Restart=on-failure` a crash-looping unit
 reads as active between attempts: never report "it is up" without `NRestarts` and the
@@ -101,8 +101,8 @@ operator's to type.
 1. **Name the command**, say what it changes and whether it is reversible, and wait for
    an answer. "May I work on the Pi" is not an ask. A yes covers one command.
 2. **Write what it did into `docs/manual-steps/<slug>.md` in the same change** — the
-   command as run and the state it left — and its output into `docs/pi-history/<slug>.md`.
-   → kit ADR 0010, D2.
+   command as run and the state it left — and its output into the issue when it changes
+   the work. → kit ADR 0010, D4.
 
 **The Pi's state must stay derivable from the tip of `production` plus
 `docs/manual-steps/`.** A yes without step 2 leaves it as underivable as running the
@@ -116,9 +116,9 @@ claims it succeeded.
 The Pi holds `/etc/credstore`, every credential a unit reads, and a state database of mail
 refresh tokens encrypted with one of them.
 
-- **Never** read a file under `/etc/credstore`; `sudo wc -c` and `sudo ls -l` suffice.
-  **Never** `env`, **never** a bare `systemctl show` — it prints
-  `Environment=` lines, so ask only for the properties the observe set names.
+- **Size a file under `/etc/credstore` with `sudo wc -c` or `sudo ls -l`**, never read it.
+  **Ask `systemctl show` only for the properties the observe set names**, never bare and
+  never `env`; both print `Environment=` lines.
 - The preflight checks that `config.toml` exists **and that every unit user may read
   it** — `test -e` and `test -r`, never the contents.
 - **Treat journal output as secret-bearing.** Read it before pasting any of it into an
@@ -145,7 +145,7 @@ When a precondition is unmet, name which one and stop.
 
 Run it after any change to the enactor, `pi-sleep.timer`, or the host's boot path. It
 halts the board, so it is an **Ask**: name it, wait for the yes, and write the run into
-`docs/pi-history/raspberry-pi-host.md`. → ADR 0008.
+its issue. → ADR 0008.
 
 **Take every reading off the disk, none off the network** — a `ping` cannot tell a board
 that woke from one that never came back.
@@ -196,7 +196,7 @@ clock gate holds the enactor off until the clock is synchronised. → ADR 0008, 
 | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of its `wakes` value | **a pass** |
 | **Woke on time, `wlan0` did not reassociate** | the same, once anybody can read it | **also a pass.** ⚠️ A `ping` calls it a failure |
 | **Did not wake** | nothing readable until the board is powered on by hand; then the archive directory **is** there, and the boot time is the button press, well past `wakes` | the one unrecoverable state. ⚠️ The recovery is the power button, which is why `halt` is in no allowlist |
-| **Never halted** | **no** new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
+| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
 
 Tell rows two and three apart by the real boot time against the archived `wakes` value.
 
@@ -209,5 +209,5 @@ curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/
 
 ## When the Pi cannot be reached
 
-Say so and stop. **Never answer from memory about a host you could not reach.** State what
-failed, and what would make it work.
+Say so and stop. **Answer only from what you read on a host you reached**, never from
+memory. State what failed, and what would make it work.

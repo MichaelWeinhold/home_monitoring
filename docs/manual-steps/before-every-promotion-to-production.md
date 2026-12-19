@@ -29,11 +29,11 @@ stop a deploy.
 
 ⚠️ **A failed `install.sh` on this host may be the Wi-Fi link or Telegram, not the release.**
 A unit that did not report ready because DNS or Telegram did not answer means re-run it, which
-is idempotent, before rolling back. → `docs/pi-history/2026-10-09-pi-went-silent.md`.
+is idempotent, before rolling back. → #248.
 
 ⚠️ On the deploy that introduces a new entry point, the preflight's check 6 fails **before**
 `install.sh` runs, because the install builds the console script. That is expected and not a
-reason to stop. → `docs/pi-history/update-check.md`.
+reason to stop. → #302.
 
 ⚠️ On the deploy that changes a retained payload's shape, the panel drops the old retained
 message as `dropped an invalid payload` until its service publishes again. `install.sh`

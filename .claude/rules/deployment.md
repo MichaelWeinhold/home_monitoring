@@ -12,7 +12,7 @@ repository adds to them.
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `production.yml` | push to `production`, or manual dispatch | The checks. **No install job**, by ADR 0001 D1. |
+| `production.yml` | push to `production`, or manual dispatch | The checks. **It runs the checks only**, never an install job, by ADR 0001 D1. |
 
 `pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets `main`.
 The kit's gates run on a PR into either.

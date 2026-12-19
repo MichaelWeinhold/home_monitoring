@@ -7,12 +7,12 @@ Status legend: `[ ]` open, `[x]` done.
 
 Each file under `docs/manual-steps/` holds one subsystem's hand-made **state** and how to
 **reproduce** it on a new card: the commands, one check each, the undo, each lesson as one ⚠️
-line beside the command it constrains, and the open work. A run's output, timestamps and
-first attempts go to `docs/pi-history/<slug>.md`, under the same slug, in the same change, and
-the file ends with a pointer there. When a step is done, delete its box and say in the file
-what is now true; `[x]` stays only on checklists that repeat. A procedure meant to be
-repeated goes in a skill. Nothing needed to rebuild the Pi may exist only in
-`docs/pi-history/`. → kit ADR 0010.
+line beside the command it constrains, and the open work. It holds how its steps are done
+now; git holds how they got there. A run's output goes in the issue when it changes how the
+issue is handled, in the pull request's body when it changes what the pull request
+delivers, and nowhere else. When a step is done, delete its box and say in the file what is
+now true; `[x]` stays only on checklists that repeat. A procedure meant to be repeated goes
+in a skill. → kit ADR 0010.
 
 Read this index and the file for the subsystem being changed. A new subsystem is a new file
 and a new row. A reference to another file's heading is a relative link. → kit ADR 0010.

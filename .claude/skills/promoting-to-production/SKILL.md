@@ -23,7 +23,7 @@ from `main`.
 4. **Run `uv run python scripts/prompt_audit.py`** and read the report. It proposes edits
    to the instruction files and applies none.
 
-   **Never type the command it wraps into a session.** The script runs
+   **Let the script run the command it wraps**, never a session. The script runs
    `claude -p "/doctor prompt-audit"` itself; `prompt-audit` is an argument to the
    `/doctor` slash command, not a subcommand of the `claude doctor` CLI. It needs Claude
    Code **v2.1.283 or later** and the bundled `claude-api` skill enabled.
@@ -69,6 +69,6 @@ On `production` a failed install is an **error**: roll back to the previous `pro
 commit rather than leaving it half-applied. **First read why it failed.** A unit that did
 not report ready because the Pi's Wi-Fi dropped DNS or Telegram is the link failing, not
 the release: re-run `install.sh`, which is idempotent.
-→ `docs/pi-history/2026-10-09-pi-went-silent.md`.
+→ #248.
 
 The running systemd unit always corresponds to the tip of `production`.

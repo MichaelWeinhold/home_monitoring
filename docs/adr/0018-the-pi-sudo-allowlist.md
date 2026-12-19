@@ -163,7 +163,7 @@ so from now on. No other entry in the file has an expiry, and none should acquir
 The file moves out of the fence and into the tree, beside the polkit rule it resembles.
 `docs/MANUAL_STEPS.md` keeps the **state** — the installed `sha256`, the date, the mode, which
 promotion last needed a change — and points at the artifact instead of carrying it, which is
-Kit ADR 0010, D2 applied to a file that predates it.
+Kit ADR 0010, D1 applied to a file that predates it.
 
 What this buys, in order of weight:
 
@@ -200,8 +200,8 @@ polkit rule too, and it should cite its caller the same way.
 
 - Any future "should X be in the allowlist" is answered against D1 rather than argued, and the
   answer is usually *no, because the command is attended*.
-- The two gaps #308 recorded close as refusals with documented alternatives. The record in
-  `docs/pi-history/bootloader-eeprom.md` stays accurate: they were real gaps in the
+- The two gaps #308 recorded close as refusals with documented alternatives. #308's record
+  stays accurate: they were real gaps in the
   documentation, and the fix is not an entry.
 - The Pi skill's **Change** set is currently wrong: it names `start|stop|restart|enable|disable`
   on "platform units" without excluding the two the allowlist deliberately refuses —

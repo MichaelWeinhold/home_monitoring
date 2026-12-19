@@ -11,8 +11,8 @@
   make the blast radius of a blanket upgrade much smaller". That condition **has** been
   met; D4 group two was applied on 2026-10-09. So this ADR is the reopening D2 asked
   for, and not a second opinion on it.
-- **Amended:** 2026-10-12 under #348, by kit ADR 0010, D2. **D4's "with their output" now means
-  with the output in `docs/pi-history/security-updates.md`**; `docs/MANUAL_STEPS.md` keeps
+- **Amended:** 2026-10-12 under #348, by kit ADR 0010, D4. **D4's "with their output" now means
+  with the output in the run's issue**; `docs/MANUAL_STEPS.md` keeps
   the state the last run left.
 
 ## Context
@@ -127,7 +127,7 @@ at 06:26" was a `NEXT` reading, not a run; the timer's `LAST` shows it never hap
   is not measured is whether `rpi-eeprom-update -a` on this board succeeds, which is D3's
   follow-up to find out rather than this ADR's to assume. It did, on 2026-10-22: it flashes
   the SPI EEPROM in place rather than staging a `recovery.bin`, so there is no checkpoint and
-  no undo. → `docs/pi-history/bootloader-eeprom.md`, #308.
+  no undo. → `docs/manual-steps/bootloader-eeprom.md`, #308.
 - **Debian LTS's architecture and package coverage for trixie.** D6 uses the dates; the
   limits are flagged there as the condition that reopens it.
 

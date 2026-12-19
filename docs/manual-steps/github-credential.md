@@ -64,5 +64,3 @@ which does `command -v uv`.
   A write-enabled key fetches exactly as well, so this is the only check that sees the tick.
 
 **Undo.** Remove the deploy key under *Settings → Deploy keys*; the Pi can then no longer pull.
-
-→ `docs/pi-history/github-credential.md` for the record.

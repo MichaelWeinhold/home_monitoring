@@ -49,5 +49,3 @@ tool says about why and **stop** — never repeat it.
 `/var/lib/raspberrypi/bootloader/backup` holds the bootloader *config*. The documented route is a
 rescue image written with Raspberry Pi Imager to the SD card this host also boots from, and it
 has **never been exercised here** — documented, not tested.
-
-→ `docs/pi-history/bootloader-eeprom.md` for the record.

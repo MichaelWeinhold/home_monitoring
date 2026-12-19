@@ -84,5 +84,3 @@ non-interactive shell, `brew fetch --cask tailscale-app` and `open` the `.pkg` i
 
 **Undo.** `tailscale serve --https=443 off`; `sudo apt-get purge tailscale` and delete the
 keyring and the list file.
-
-→ `docs/pi-history/platform-ui.md` for the record.

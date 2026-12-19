@@ -8,5 +8,3 @@ condition is ever met.
 ⚠️ Read `sudo apt-get -s autoremove` before any autoremove and purge **by name**, never by a
 glob such as `cockpit*`. `libwlroots-0.18`, an orphan of a `labwc` upgrade, is left installed on
 purpose: removing something else is not the operation that should decide the desktop stack.
-
-→ `docs/pi-history/cockpit.md` for the record.

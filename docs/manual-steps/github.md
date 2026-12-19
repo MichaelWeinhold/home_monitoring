@@ -66,7 +66,4 @@ is a visible red.
       `production` and the head is not `main`. Convention only, until then.
 - [ ] Revoke the Buf Schema Registry token, `BSR_TOKEN`, at buf.build. Only the retired
       `RasperyPi` stack used it, and deleting `deploy.env` from the Pi on 2026-10-09 ended
-      the copy, not the token. The operator's call. → #286,
-      `docs/pi-history/retired-from-the-pi.md`.
-
-→ `docs/pi-history/github.md` for the record.
+      the copy, not the token. The operator's call. → #286.

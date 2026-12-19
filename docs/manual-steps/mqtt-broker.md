@@ -36,8 +36,6 @@ either one wrong. A refusal is silent everywhere else on 2.0.21 — a denied sub
 acknowledged as granted, a denied publish dropped and acknowledged. Run `platform-ui` first:
 a broker holding no statuses would make every other run pass.
 
-→ `docs/pi-history/mqtt-broker.md` for the record.
-
 ## One account per platform unit
 
 **State.** Each broker unit authenticates as its `bus` name from `home_platform.registry`:

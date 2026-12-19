@@ -248,8 +248,7 @@ file, the writer is not running and the dashboard opens the file `immutable=1`.
 State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
 platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
 `journal-archive.service` keeps its history under `/var/lib/home-platform-journal/`, where
-`journal-snapshot.service` also copies the running boot every four hours (ADR 0011;
-`docs/pi-history/journald.md`).
+`journal-snapshot.service` also copies the running boot every four hours (ADR 0011).
 
 **The boot ledger is a fourth file, and deliberately not in that directory.**
 `boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it

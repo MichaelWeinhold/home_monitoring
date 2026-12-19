@@ -117,7 +117,7 @@ def spent(before: Alive | None, started: datetime | None) -> str | None:
     elapsed = duration(started - before.at)
     if before.bound is None:
         return f"off for {elapsed}"
-    return f"off for at least {elapsed} — {last(before)}"
+    return f"off for at most {elapsed} — {last(before)}"
 
 
 def lasted(row: Row, started: datetime | None, end: Alive | None) -> str | None:

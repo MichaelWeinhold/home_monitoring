@@ -2,6 +2,7 @@ import asyncio
 import re
 import tempfile
 from collections.abc import AsyncGenerator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -56,7 +57,7 @@ from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
 from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Order
-from home_platform.ui.monitor import Monitor, Sources
+from home_platform.ui.monitor import Monitor, Sources, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
@@ -1403,11 +1404,37 @@ def four_boots() -> Ledger:
     )
 
 
+@dataclass
+class FakeHost:
+    boot: str | CapabilityError = BOOT_D
+    up: timedelta | CapabilityError = timedelta(hours=2)
+    clocked: bool | CapabilityError = True
+
+    def booted(self) -> str:
+        if isinstance(self.boot, CapabilityError):
+            raise self.boot
+        return self.boot
+
+    def uptime(self) -> timedelta:
+        if isinstance(self.up, CapabilityError):
+            raise self.up
+        return self.up
+
+    def synchronised(self) -> bool:
+        if isinstance(self.clocked, CapabilityError):
+            raise self.clocked
+        return self.clocked
+
+
+NOW = FOURTH_START + timedelta(hours=5)
+
+
 def kept(
     root: Path,
     ledger: Ledger | None = None,
     archived: tuple[str, ...] = (),
     sampled: dict[str, datetime] | None = None,
+    host: FakeHost | None = None,
 ) -> Boots:
     archive = root / "journal"
     for boot in archived:
@@ -1423,7 +1450,14 @@ def kept(
                 for minute in range(3)
             ]
         )
-    return Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json", root / "metrics.db")
+    return Boots(
+        Profile.PRODUCTION,
+        archive,
+        archive / "boot-ledger.json",
+        root / "metrics.db",
+        FakeHost() if host is None else host,
+        lambda: NOW,
+    )
 
 
 def reset_then_booted(anchor: datetime | None) -> Ledger:
@@ -1528,6 +1562,136 @@ def test_an_unreadable_series_keeps_the_anchor_bound(tmp_path: Path) -> None:
     )
 
 
+def running_after(ended: End | None, archive: bool = False) -> Ledger:
+    return Ledger(
+        rows=(
+            Row(
+                boot=BOOT_A,
+                started=FIRST_START,
+                reason=Reason.POWER_LOSS,
+                ended=ended,
+                evidence=Evidence(archive=archive, clock=Clock(rtc=Rtc.LOST)),
+            ),
+            Row(boot=BOOT_D, predecessor=BOOT_A),
+        )
+    )
+
+
+def test_the_running_boot_starts_at_now_minus_its_uptime_once_the_clock_is_synchronised(
+    tmp_path: Path,
+) -> None:
+    boots = kept(tmp_path, running_after(End(at=FIRST_END, source=Source.ANCHOR)))
+
+    running = boots.section().rows[0]
+
+    assert running.started == NOW - timedelta(hours=2)
+    assert running.uptime == "2 h 0 min"
+    assert running.gap is not None
+    assert running.gap.startswith(
+        f"off for at least {duration(NOW - timedelta(hours=2) - FIRST_END)}"
+    )
+    assert running.query is not None
+
+
+@pytest.mark.parametrize(
+    "pi",
+    [
+        pytest.param(FakeHost(clocked=False), id="the clock is not synchronised yet"),
+        pytest.param(
+            FakeHost(clocked=CapabilityError("timedatectl failed")),
+            id="the clock cannot be asked",
+        ),
+    ],
+)
+def test_the_running_boot_says_its_start_is_not_known_yet_before_the_clock_is_synchronised(
+    tmp_path: Path, pi: FakeHost
+) -> None:
+    boots = kept(tmp_path, running_after(None), host=pi)
+
+    text = client(boots=boots).get("/logs").text
+
+    assert boots.section().rows[0].started is None
+    assert boots.section().rows[0].uptime == "2 h 0 min"
+    assert '<th scope="row">not known yet</th>' in text
+
+
+@pytest.mark.parametrize(
+    "pi",
+    [
+        pytest.param(FakeHost(boot=BOOT_C), id="the running row is not this boot"),
+        pytest.param(
+            FakeHost(up=CapabilityError("/proc/uptime could not be read")),
+            id="the uptime cannot be read",
+        ),
+    ],
+)
+def test_the_running_boot_takes_no_start_from_a_host_it_cannot_match(
+    tmp_path: Path, pi: FakeHost
+) -> None:
+    boots = kept(tmp_path, running_after(None), host=pi)
+
+    running = boots.section().rows[0]
+
+    assert running.started is None
+    assert running.uptime is None
+
+
+@pytest.mark.parametrize(
+    ("source", "words"),
+    [
+        pytest.param(
+            Source.ANCHOR, "by the clock anchor, give or take a few minutes", id="the anchor"
+        ),
+        pytest.param(
+            Source.SNAPSHOT, "by the last snapshot, up to four hours early", id="the snapshot"
+        ),
+    ],
+)
+def test_a_cut_boot_reads_up_for_at_least_and_names_what_dated_its_end(
+    tmp_path: Path, source: Source, words: str
+) -> None:
+    boots = kept(tmp_path, running_after(End(at=FIRST_END, source=source)), (BOOT_A,))
+
+    running, cut = boots.section().rows
+
+    bound = f"last alive {FIRST_END:%H:%M:%S} {words}"
+    assert cut.uptime == f"up for at least 2 h 0 min — {bound}"
+    assert running.gap is not None
+    assert running.gap.endswith(bound)
+
+
+def test_a_later_metrics_sample_dates_a_cut_boot_s_end(tmp_path: Path) -> None:
+    later = FIRST_END + timedelta(minutes=30)
+    ledger = running_after(End(at=FIRST_END, source=Source.SNAPSHOT))
+    boots = kept(tmp_path, ledger, (BOOT_A,), sampled={BOOT_A: later})
+
+    cut = boots.section().rows[1]
+
+    assert cut.uptime == (
+        f"up for at least 2 h 30 min — last alive {later:%H:%M:%S} "
+        "by the last metrics sample, up to a quarter of an hour early"
+    )
+
+
+def test_a_boot_resolved_from_a_snapshot_says_its_logs_end_there(tmp_path: Path) -> None:
+    boots = kept(tmp_path, running_after(End(at=FIRST_END, source=Source.SNAPSHOT)), (BOOT_A,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert text.count("which end at its last snapshot") == 1
+    assert boots.section().rows[1].snapshot
+
+
+def test_a_boot_with_its_shutdown_archive_does_not_mention_a_snapshot(tmp_path: Path) -> None:
+    ledger = running_after(End(at=FIRST_END, source=Source.ARCHIVE), archive=True)
+    boots = kept(tmp_path, ledger, (BOOT_A,))
+
+    text = client(boots=boots).get("/logs").text
+
+    assert "snapshot" not in text.split('id="boots-heading"')[1].split("</section>")[0]
+    assert boots.section().rows[1].uptime is None
+
+
 def test_an_unexplained_boot_prints_the_evidence_that_was_missing(tmp_path: Path) -> None:
     boots = kept(tmp_path, four_boots(), (BOOT_B,))
 
@@ -1553,7 +1717,7 @@ def test_a_boot_row_links_to_its_own_window_and_says_when_the_logs_are_gone(
     )
     assert f'href="/logs?first={FOURTH_START:%Y-%m-%d}&amp;start=' in text
     assert text.count("the logs are gone") == 2
-    assert '<th scope="row">—</th>' in text
+    assert '<th scope="row">not known</th>' in text
 
 
 def test_a_boot_row_with_no_start_or_uptime_omits_them(tmp_path: Path) -> None:
@@ -1566,8 +1730,8 @@ def test_a_boot_row_with_no_start_or_uptime_omits_them(tmp_path: Path) -> None:
 
     text = client(boots=boots).get("/logs").text
 
-    assert '<th scope="row">—</th>' in text
-    assert "<td>—</td>" in text
+    assert '<th scope="row">not known</th>' in text
+    assert '<td class="why">—</td>' in text
 
 
 def test_the_logs_page_on_the_pi_with_no_ledger_says_nothing_is_recorded_yet(

@@ -1,14 +1,15 @@
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from pydantic import ValidationError
 
 from home_platform.boots import ledger
-from home_platform.boots.ledger import WORDS, Ledger, LedgerError, Reason, Row, logs
+from home_platform.boots.ledger import WORDS, Ledger, LedgerError, Reason, Row, Source, logs
+from home_platform.boots.running import Pi
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.metrics import store
 from home_platform.metrics.store import Store
@@ -26,6 +27,8 @@ NO_ARCHIVE: Final = "no archive"
 NO_CLOCK: Final = "the clock evidence for that boot is gone"
 ANCHOR: Final = "by the clock anchor, give or take a few minutes"
 SERIES: Final = "by the last metrics sample, up to a quarter of an hour early"
+SNAPSHOT: Final = "by the last snapshot, up to four hours early"
+BOUNDED: Final[dict[Source, str]] = {Source.ANCHOR: ANCHOR, Source.SNAPSHOT: SNAPSHOT}
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,23 +36,39 @@ class Boot:
     identity: str
     reason: str
     started: datetime | None
-    uptime: timedelta | None
+    running: bool
+    uptime: str | None
     gap: str | None
     query: str | None
     pruned: bool
+    snapshot: bool
 
 
 @dataclass(frozen=True, slots=True)
-class Off:
-    elapsed: timedelta
-    alive: datetime
+class Alive:
+    at: datetime
     bound: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Now:
+    boot: str
+    uptime: timedelta
+    started: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
 class Section:
     rows: tuple[Boot, ...] = ()
     note: str | None = None
+
+
+class Host(Protocol):
+    def booted(self) -> str: ...
+
+    def synchronised(self) -> bool: ...
+
+    def uptime(self) -> timedelta: ...
 
 
 def listed(parts: tuple[str, ...]) -> str:
@@ -73,36 +92,44 @@ def sentence(row: Row) -> str:
     return f"{UNEXPLAINED} — {listed(absent)}" if absent else WORDS[row.reason]
 
 
-def off(boots: Ledger, row: Row, sampled: Mapping[str, datetime]) -> Off | None:
-    if row.predecessor is None or row.started is None:
+def alive(row: Row | None, sampled: Mapping[str, datetime]) -> Alive | None:
+    if row is None or row.reason is Reason.RUNNING:
         return None
-    before = boots.find(row.predecessor)
-    ended = None if before is None else before.ended
+    ended = row.ended
     if ended is not None and ended.exact:
-        return Off(row.started - ended.at, ended.at, None)
-    bounds = [] if ended is None else [(ended.at, ANCHOR)]
-    if (last := sampled.get(row.predecessor)) is not None:
+        return Alive(ended.at, None)
+    bounds = [] if ended is None else [(ended.at, BOUNDED[ended.source])]
+    if (last := sampled.get(row.boot)) is not None:
         bounds.append((last, SERIES))
     if not bounds:
         return None
-    alive, bound = max(bounds, key=lambda each: each[0])
-    return Off(row.started - alive, alive, bound)
+    at, bound = max(bounds, key=lambda each: each[0])
+    return Alive(at, bound)
 
 
-def spent(gap: Off | None) -> str | None:
-    if gap is None:
+def last(end: Alive) -> str:
+    return f"last alive {end.at.astimezone().strftime('%H:%M:%S')} {end.bound}"
+
+
+def spent(before: Alive | None, started: datetime | None) -> str | None:
+    if before is None or started is None:
         return None
-    elapsed = duration(gap.elapsed)
-    if gap.bound is None:
+    elapsed = duration(started - before.at)
+    if before.bound is None:
         return f"off for {elapsed}"
-    alive = gap.alive.astimezone().strftime("%H:%M:%S")
-    return f"off for at least {elapsed} — last alive {alive} {gap.bound}"
+    return f"off for at least {elapsed} — {last(before)}"
 
 
-def window(row: Row) -> Filter | None:
-    if row.started is None:
+def lasted(row: Row, started: datetime | None, end: Alive | None) -> str | None:
+    if end is not None and end.bound is not None and started is not None:
+        return f"up for at least {duration(end.at - started)} — {last(end)}"
+    return None if row.uptime is None else duration(row.uptime)
+
+
+def window(row: Row, started: datetime | None) -> Filter | None:
+    if started is None:
         return None
-    start = floored(row.started.astimezone())
+    start = floored(started.astimezone())
     opened: dict[str, object] = {"first": start.date(), "start": start.time()}
     if row.reason is Reason.RUNNING:
         closed: dict[str, object] = {}
@@ -116,18 +143,32 @@ def window(row: Row) -> Filter | None:
         return None
 
 
-def shown(boots: Ledger, row: Row, archive: Path, sampled: Mapping[str, datetime]) -> Boot:
-    pruned = row.reason is not Reason.RUNNING and logs(row, archive) is None
-    chosen = None if pruned else window(row)
+def shown(
+    boots: Ledger, row: Row, archive: Path, sampled: Mapping[str, datetime], now: Now | None
+) -> Boot:
+    current = (
+        now if now is not None and row.reason is Reason.RUNNING and row.boot == now.boot else None
+    )
+    started = row.started or (None if current is None else current.started)
+    resolved = row.reason is not Reason.RUNNING
+    pruned = resolved and logs(row, archive) is None
+    chosen = None if pruned else window(row, started)
+    before = None if row.predecessor is None else boots.find(row.predecessor)
     return Boot(
         identity=row.boot,
         reason=sentence(row),
-        started=row.started,
-        uptime=row.uptime,
-        gap=spent(off(boots, row, sampled)),
+        started=started,
+        running=not resolved,
+        uptime=duration(current.uptime) if current else lasted(row, started, alive(row, sampled)),
+        gap=spent(alive(before, sampled), started),
         query=None if chosen is None else chosen.query(),
         pruned=pruned,
+        snapshot=resolved and not pruned and row.evidence is not None and not row.evidence.archive,
     )
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class Boots:
@@ -137,8 +178,12 @@ class Boots:
         archive: Path | None = None,
         file: Path | None = None,
         metrics: Path | None = None,
+        host: Host | None = None,
+        clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self.profile = profile
+        self._host = host or Pi(profile)
+        self._clock = clock
         self._archive = archive or layout(profile).journal
         self._file = file or ledger.path(profile)
         self._store = Store(metrics or store.path(profile))
@@ -154,9 +199,24 @@ class Boots:
         if not recorded.rows:
             return Section(note=EMPTY)
         sampled = self._sampled()
+        now = self._now()
         return Section(
-            tuple(shown(recorded, row, self._archive, sampled) for row in reversed(recorded.rows))
+            tuple(
+                shown(recorded, row, self._archive, sampled, now) for row in reversed(recorded.rows)
+            )
         )
+
+    def _now(self) -> Now | None:
+        at = self._clock()
+        try:
+            boot, up = self._host.booted(), self._host.uptime()
+        except CapabilityError:
+            return None
+        try:
+            started = at - up if self._host.synchronised() else None
+        except CapabilityError:
+            started = None
+        return Now(boot, up, started)
 
     def _sampled(self) -> dict[str, datetime]:
         try:

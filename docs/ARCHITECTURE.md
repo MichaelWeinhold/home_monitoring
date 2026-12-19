@@ -434,7 +434,12 @@ an empty log. → #61.
 renders the Boots section on `/logs`, the sentinel decides its one alert per boot, and
 neither derives a reason: a row was resolved once, by the boot after the one it describes,
 and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
-keeps the reason and loses its log link, and the page says the logs are gone. An absent
+keeps the reason and loses its log link, and the page says the logs are gone. The one value
+the section computes is the running boot's start: now minus the uptime once the clock is
+synchronised, and "not known yet" before (ADR 0022, D2). A boot ended by a cut reads "up for
+at least", from the latest of its clock anchor, its last snapshot and its last metrics
+sample, and names which one dated its end (D5); a boot resolved from a snapshot says its
+logs end there (D10). An absent
 ledger and an unreadable one are different answers, and neither is a default: a missing file
 reads as "no boot has been recorded yet", while one that is not JSON or is refused by the
 model says it could not be read, through `validation.complaints` and never the raw

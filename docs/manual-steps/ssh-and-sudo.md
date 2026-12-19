@@ -224,6 +224,3 @@ arrive as a conffile prompt. → `.claude/skills/upgrading-the-pi/SKILL.md`.
 
 ⚠️ **`timestamp_type=global`**: one typed password satisfies `sudo -n` until it expires.
 → section 1, #162.
-
-→ `docs/pi-history/ssh-and-sudo.md` for the record: the 2026-10-06 sitting, every sudoers
-re-install, the polkit measurement ADR 0010 D4 was accepted on, and the vendor files' reading.

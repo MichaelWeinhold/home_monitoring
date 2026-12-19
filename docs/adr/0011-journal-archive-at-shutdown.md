@@ -111,7 +111,7 @@ The newest **14** boots are kept, then the oldest are dropped until the archive 
 preallocates a volatile journal file at 8 MiB, so a boot costs 8 MiB of apparent size per
 file whatever it logged: one file for a short boot, three for a 15-hour day. Fourteen
 boots measured 218,103,808 bytes on 2026-12-16, and the ceiling engages only when long
-boots are the norm. → `docs/pi-history/journald.md`.
+boots are the norm.
 
 These are constants in `home_platform.journal.archive` and not `config.toml` keys. The
 briefing agent parses `config.toml` with `extra="forbid"` at the root. A platform section
@@ -197,7 +197,6 @@ Pi's sudoers file has to be reinstalled before the promotion that carries D8.
 `--rotate` work under the unit's confinement, and that `ExecStop=` runs before journald
 stops, on reboots and on power-key poweroffs. Each landed within 0.6 s of the stop
 beginning. #209's scheduled halt showed the same on 2026-10-09.
-→ `docs/pi-history/journald.md`.
 
 **D8 is not yet observed.** Two points are reasoned: that `journalctl --file=` reads a
 copy of the online file up to its last whole entry, and that a block-sparse copy is

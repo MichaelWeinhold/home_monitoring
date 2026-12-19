@@ -68,7 +68,7 @@ Eight stores are in place since 2026-10-31: three Telegram and encryption ones a
 `<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
 `config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
 "gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
-→ `docs/pi-history/raspberry-pi-host.md`, *The promotion of `556d773`, 2026-10-27*.
+→ #544, the promotion of `556d773` on 2026-10-27.
 
 ## Halt and RTC wake
 
@@ -100,8 +100,6 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 **Verify** after any change to the enactor, the timer or the host's boot path:
 `.claude/skills/using-the-raspberry-pi/SKILL.md`, *The end-to-end sleep test*.
 
-→ `docs/pi-history/raspberry-pi-host.md` for the record.
-
 ## The link this host is on
 
 - **Wi-Fi only.** Ethernet is not permitted on this network, so `eth0` stays `DOWN` with
@@ -116,6 +114,3 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 ⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
 eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never
 the wall-clock start time. → ADR 0008 D8, ADR 0010 D2.
-
-→ `docs/pi-history/raspberry-pi-host.md` and `docs/pi-history/2026-10-09-pi-went-silent.md`
-for the record.

@@ -47,7 +47,6 @@ dev = [
 ]
 
 [tool.agent-kit]
-history = "docs/pi-history"
 required-checks = [
   "checks / check",
   "checks / secrets",

@@ -28,7 +28,7 @@ The preflight was 7/7 beforehand, and every reading below is a read that changes
 |---|---|
 | Root filesystem | `/dev/mmcblk0p2`, ext4, `rw,noatime`, 58 GB, 13 GB used — **the SD card**, and the state directory is on it |
 | Card | `USD00`, type `SD`; 512-byte sectors |
-| Log2Ram | **absent** — `docs/pi-history/journald.md` measured it `not-found` on 2026-10-07, and `docs/ARCHITECTURE.md` still says `/var/log` is backed by it |
+| Log2Ram | **absent** — measured `not-found` on 2026-10-07 (`docs/manual-steps/journald.md`), and `docs/ARCHITECTURE.md` still says `/var/log` is backed by it |
 | hwmon | `cpu_thermal`, `rp1_adc`, `pwmfan`, `rpi_volt` — `rpi_volt` exposes only `in0_lcrit_alarm`, a present-tense flag |
 | Thermal trips | `thermal_zone0`: four `active` trips at 50, 60, 67.5 and 75 °C, all driving `pwm-fan`, and one `critical` at 110 °C. **There is no `passive` trip**, so the kernel never caps the CPU frequency itself |
 | cpufreq | `cpufreq-dt`, 1.5–2.4 GHz, `scaling_cur_freq` world-readable |
@@ -87,7 +87,7 @@ hours into 288 buckets in **0.67 ms**, seven days into 168 in **2.7 ms**, 90 day
 
 ADR 0008 halts the board on a schedule, and the boot after a power-off read the **previous
 evening's** clock for 46 seconds before NTP corrected it, the one time it was measured
-(`docs/pi-history/raspberry-pi-host.md`, 2026-10-07). A sample written in that window is stamped hours in the past. ADR 0008 D8 already
+(2026-10-07; `docs/manual-steps/raspberry-pi-host.md`). A sample written in that window is stamped hours in the past. ADR 0008 D8 already
 gates the enactor on `NTPSynchronized` for the same reason.
 
 ## Decision
@@ -367,9 +367,10 @@ caught.
   `sqlite3` on the laptop, WAL with `synchronous=NORMAL` and `wal_autocheckpoint=0` so each day's
   frames could be counted, a `STRICT` table of `at INTEGER PRIMARY KEY` and six columns, 90 days
   pre-filled.
-- `docs/pi-history/raspberry-pi-host.md`, 2026-10-07: the 46 seconds of the previous evening's
-  clock after a power-off.
-- `docs/pi-history/journald.md`: Log2Ram `not-found`, and the 8 MiB per-boot archive quantum.
+- `docs/manual-steps/raspberry-pi-host.md`: the previous evening's clock after a power-off,
+  46 seconds of it on 2026-10-07.
+- `docs/manual-steps/journald.md`: no Log2Ram. ADR 0011, D5: the 8 MiB per-boot archive
+  quantum.
 - [R1] Raspberry Pi documentation, *Frequency management and thermal control*: "a limit which
   we define as 85°C on all models"; on the Pi 4, "between 80°C and 85°C, the Arm cores will be
   progressively throttled back"; no Pi 5 threshold is stated —

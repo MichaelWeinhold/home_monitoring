@@ -88,5 +88,3 @@ stopped, which covers a lockout that also loses the first terminal.
 
 **Undo.** `sudo systemctl disable --now nftables.service`, which with the drop-in removes only
 this table.
-
-→ `docs/pi-history/host-firewall.md` for the record.

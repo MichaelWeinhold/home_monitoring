@@ -31,5 +31,3 @@ HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
 Logs page saying "With N earlier boots archived" with N leaving out the running boot. If a
 directory is missing, `sudo systemctl stop journal-archive.service` and read
 `journalctl -u journal-archive.service` while the journal is still live.
-
-→ `docs/pi-history/journald.md` for the record.

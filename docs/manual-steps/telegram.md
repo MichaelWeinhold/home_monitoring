@@ -7,8 +7,6 @@ only). `/setcommands` is for a command wanted in the menu; a typed one is answer
 **Reproduce.** The operator, in BotFather: `/newbot`; message the bot, read the chat ID from
 `https://api.telegram.org/bot<TOKEN>/getUpdates`; `/setprivacy` → **Enable**.
 
-→ `docs/pi-history/telegram.md` for the record.
-
 ## Telegram — platform alerts
 
 A **second bot**, separate from the briefing agent's. Platform alerts must survive a
@@ -21,5 +19,3 @@ the notifier owns it; a publisher says what happened, never where it goes. Priva
 
 **Verify**, sending nothing: `uv run platform-notifier check-config` prints the broker, the
 chat and the topic, never the token. `install.sh` runs it on every deploy.
-
-→ `docs/pi-history/telegram.md` for the record.

@@ -27,5 +27,3 @@ stays, for the reason [*Cockpit*](cockpit.md) gives.
 `avahi-daemon`; `ss -tulnH` gains and loses no row; the preflight is **7/7**.
 
 **Undo.** `sudo apt install modemmanager cups-browsed bluez pulseaudio-module-bluetooth`.
-
-→ `docs/pi-history/modemmanager-cups-browsed-bluetooth.md` for the record.

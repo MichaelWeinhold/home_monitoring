@@ -1,6 +1,6 @@
 # 35. The notifier delivers each alert to every channel `config.toml` chooses, Telegram the first
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #738
 - **Amends:** ADR 0002 D5, whose topic line and closing paragraph name the channel in the

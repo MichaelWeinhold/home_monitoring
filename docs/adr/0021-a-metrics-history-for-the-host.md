@@ -1,6 +1,6 @@
 # 21. The host's health is sampled once a minute into its own SQLite file, by its own unit, and only a storage forecast alerts
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #446
 - **Supersedes:** nothing. It corrects the write-volume sentence in `docs/ARCHITECTURE.md`,

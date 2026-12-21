@@ -1,6 +1,6 @@
 # 32. One broker account per service, each confined by an explicit ACL, before the LAN listener
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #587
 - **Supersedes:** ADR 0012 D6's verdict that the ACL waits for the LAN listener, and ADR 0024

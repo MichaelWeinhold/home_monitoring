@@ -1,6 +1,6 @@
 # 14. What a sensor reading is on the bus — one topic per quantity, and the node emits the model's JSON
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #187; D7 under #315, which built the first consumer
 - **Supersedes:** nothing. It settles the sensor topics ADR 0002 left open, which ADR

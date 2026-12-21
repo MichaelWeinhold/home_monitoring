@@ -1,6 +1,6 @@
 # 15. A sentinel follows the whole journal and pings Telegram at critical and above
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #311; rewritten under #743
 - **Supersedes:** nothing. It amends the rule `docs/ARCHITECTURE.md` states as *"The UI

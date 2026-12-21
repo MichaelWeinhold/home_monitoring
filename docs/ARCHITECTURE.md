@@ -556,9 +556,14 @@ topic was added. → ADR 0015 D1 and D3.
 handed to the bus goes to `sentinel-cursor.json` under `layout(profile).state`, validated
 against `journal.records.CURSOR` on the way in and on the way out. A cursor whose `b=` matches
 this boot resumes with `--after-cursor`; one from an earlier boot, or none, reads the boot from
-its first record — which matters because ADR 0008 cold-boots the Pi nightly, so "a fault before
-the sentinel started" is a daily case, not an edge one. The cursor advances only after the
+its first record with `--lines=all` — which matters because ADR 0008 cold-boots the Pi nightly,
+so "a fault before the sentinel started" is a daily case, not an edge one. `--follow` alone
+would start at the boot's last 10 records. The cursor advances only after the
 publish succeeded, so a broker that is away holds records back rather than dropping them.
+**A level change takes effect from now.** The restarted child starts with `--lines=0`, and
+keeps doing so until a record at the new level moves the cursor on, so lowering `critical` to
+`warning` sends nothing written before the save. A change that keeps the level resumes after
+the cursor. → ADR 0015 D3.
 **A cursor or a boot report that cannot be written does not stop the watch.** The sentinel
 keeps the cursor in memory and resumes a restarted `journalctl` from it. It holds the reported
 boot in memory too, and logs one `error` per run of failed writes. A card the kernel remounted

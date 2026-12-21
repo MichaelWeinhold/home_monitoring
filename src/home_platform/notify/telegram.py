@@ -7,10 +7,11 @@ from typing import Final
 import httpx
 
 from home_platform.bus.contracts import Notification, Severity
+from home_platform.config_file import ChannelName
 from home_platform.logging import get_logger
 from home_platform.notify.format import raised
-from home_platform.notify.port import ChannelName, NotifyError, Unanswered
-from home_platform.notify.settings import NotifierSettings
+from home_platform.notify.port import NotifyError, Unanswered
+from home_platform.notify.settings import TelegramSettings
 
 RETRYABLE = frozenset({429})
 LIMIT: Final = 4096
@@ -48,7 +49,7 @@ def render(service: str, notification: Notification, delivered: datetime) -> str
 
 
 class TelegramChannel:
-    def __init__(self, settings: NotifierSettings, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, settings: TelegramSettings, client: httpx.AsyncClient | None = None) -> None:
         self._chat_id = settings.chat_id
         base = f"{settings.api_base.rstrip('/')}/bot{settings.bot_token}"
         self._url = f"{base}/sendMessage"

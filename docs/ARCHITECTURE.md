@@ -65,8 +65,8 @@ one.
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
 
 `Notifier` and `Conversation` are separate on purpose, and the split has already paid
-off: `platform-notifier` is an outbound-only notifier that owns its own bot token and
-chat ID, and `BusNotifier` publishes to it on `home/notify/{service}/telegram` without knowing
+off: `platform-notifier` is an outbound-only notifier that owns the credentials and
+destination of every channel `[notifier] channels` chooses, and `BusNotifier` publishes to it on `home/notify/{service}/telegram` without knowing
 where the message lands. If the agent's alerts should go out that way too, it swaps its
 `Notifier` adapter and nothing else moves — only `Conversation` needs a direct bot
 connection, because only inbound needs one.
@@ -623,8 +623,11 @@ markers — `the journal reported a fault`, `the previous boot did not end in a 
 `sent` is `true` only once the bus took the publish, and `false` when the rule is off, the
 cap held the alert back or the publish failed. The line is written after the publish,
 whether or not it succeeded. `platform-notifier` then logs one `info` line,
-`the alert was delivered`, with `service` (the sender) and `title`, never the rendered text
-or the bot URL. A failure is `the alert could not be delivered` at `error`. So
+`the alert was delivered` per channel, with `channel`, `service` (the sender) and `title`,
+never the rendered text or the bot URL. A failure is `the alert could not be delivered` at
+`error`. A channel that fails is `degraded` in the notifier's status, named in its detail,
+re-probed every 60 s and reported once through the channels still up, down and back
+(ADR 0035, D3). So
 `journalctl -u platform-notifier` counts what reached the phone, and the sentinel's
 `sent=false` lines count what a rule kept back. → #741.
 

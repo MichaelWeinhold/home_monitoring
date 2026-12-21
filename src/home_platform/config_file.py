@@ -1,7 +1,9 @@
 import tomllib
+from enum import StrEnum
 from pathlib import Path
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from home_platform.validation import complaints
 
@@ -19,8 +21,32 @@ class BrokerTable(Table):
     port: int = Field(default=1883, ge=1, le=65535)
 
 
-class NotifierTable(Table):
+class ChannelName(StrEnum):
+    TELEGRAM = "telegram"
+
+
+class TelegramTable(Table):
     chat_id: int
+
+
+class NotifierTable(Table):
+    channels: tuple[ChannelName, ...] = Field(min_length=1)
+    telegram: TelegramTable | None = None
+
+    @model_validator(mode="after")
+    def chosen_once_each_with_its_table(self) -> Self:
+        repeated = sorted({name for name in self.channels if self.channels.count(name) > 1})
+        if repeated:
+            raise ValueError(f"channels names {', '.join(repeated)} more than once")
+        missing = [name for name in self.channels if self.own(name) is None]
+        if missing:
+            absent = ", ".join(f"[notifier.{name}]" for name in missing)
+            raise ValueError(f"channels chooses {', '.join(missing)} without {absent}")
+        return self
+
+    def own(self, name: ChannelName) -> Table | None:
+        tables: dict[ChannelName, Table | None] = {ChannelName.TELEGRAM: self.telegram}
+        return tables[name]
 
 
 class GiveawaysTable(Table):

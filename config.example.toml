@@ -35,9 +35,16 @@ chat_id = 0
 host = "localhost"
 port = 1883
 
-# The platform notifier owns its chat ID, so a publisher cannot redirect an
-# alert somewhere else.
+# The platform notifier delivers every alert to each channel named here, and
+# needs a [notifier.<name>] table and the credentials of each one it names. A
+# table for a channel left out is ignored. Changing the list takes a restart of
+# platform-notifier (ADR 0035).
 [notifier]
+channels = ["telegram"]
+
+# The notifier owns its chat ID, so a publisher cannot redirect an alert
+# somewhere else. The bot token is notifier.telegram-bot-token.
+[notifier.telegram]
 chat_id = 0
 
 # ── Signal sources ──────────────────────────────────────────

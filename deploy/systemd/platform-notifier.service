@@ -13,7 +13,7 @@ User=platform-notifier
 Group=platform-notifier
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
-LoadCredential=bot-token:notifier.telegram-bot-token
+LoadCredential=telegram-bot-token:notifier.telegram-bot-token
 LoadCredential=mqtt-password:notifier.mqtt-password
 ExecStart=__ROOT__/.venv/bin/platform-notifier --config __ROOT__/config.toml run
 Restart=on-failure

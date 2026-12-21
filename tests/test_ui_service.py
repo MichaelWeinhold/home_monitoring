@@ -8,8 +8,9 @@ import pytest
 from structlog.testing import capture_logs
 
 from home_platform.bus.settings import BrokerSettings
+from home_platform.config_file import ChannelName
 from home_platform.notify.__main__ import run as run_notifier
-from home_platform.notify.settings import NotifierSettings
+from home_platform.notify.settings import NotifierSettings, TelegramSettings
 from home_platform.profile import Profile
 from home_platform.ui.__main__ import run as run_ui
 from home_platform.ui.notifications import Notifications
@@ -22,7 +23,8 @@ NO_RULES = Notifications(Path("notification-rules.json"))
 BROKER = BrokerSettings(
     identifier="platform-ui", connect_timeout_seconds=0.1, reconnect_min_seconds=0.01
 )
-NOTIFIER = NotifierSettings(bot_token="not-a-token", chat_id=1)
+TELEGRAM = TelegramSettings(bot_token="not-a-token", chat_id=1)
+NOTIFIER = NotifierSettings(channels=(ChannelName.TELEGRAM,), telegram=TELEGRAM)
 
 
 class FlakyBroker:

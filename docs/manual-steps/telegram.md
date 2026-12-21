@@ -13,9 +13,17 @@ A **second bot**, separate from the briefing agent's. Platform alerts must survi
 broken agent config, and a deploy stops every platform unit, so the path that carries
 them cannot depend on this repo's Python being up. See #21.
 
-**State.** The token in `notifier.telegram-bot-token`, the chat ID in `[notifier] chat_id` —
+**State.** One of the notifier's channels, chosen by `[notifier] channels = ["telegram"]`.
+The token in `notifier.telegram-bot-token`, the chat ID in `[notifier.telegram] chat_id` —
 the notifier owns it; a publisher says what happened, never where it goes. Privacy
 **Enabled**, and no `/setcommands`: this bot is outbound only and never accepts input.
+→ ADR 0035.
 
 **Verify**, sending nothing: `uv run platform-notifier check-config` prints the broker, the
-chat and the topic, never the token. `install.sh` runs it on every deploy.
+channels, the chat and the topic, never the token. `install.sh` runs it on every deploy.
+
+- [ ] **Before the `install.sh` of the first promotion carrying #751**, edit the Pi's
+      `config.toml`: replace `[notifier] chat_id = <id>` with `[notifier]` holding
+      `channels = ["telegram"]` and a `[notifier.telegram]` table holding that `chat_id`.
+      `check-config` refuses the old shape, so the install fails until this is done. The
+      credential store name is unchanged. Tick this box in the promotion's PR.

@@ -11,7 +11,7 @@ from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
-from home_platform.config_file import BrokerTable, NotifierTable
+from home_platform.config_file import BrokerTable, ChannelName, NotifierTable
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.port import Channel, NotifyError, Unanswered
 from home_platform.notify.service import NotifierService
@@ -49,7 +49,9 @@ def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) ->
     print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port}")
     print(f"identifier  {SERVICE}")
-    print(f"telegram    chat {table.chat_id}")
+    print(f"channels    {', '.join(table.channels)}")
+    if ChannelName.TELEGRAM in table.channels and table.telegram is not None:
+        print(f"telegram    chat {table.telegram.chat_id}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"topic       {TELEGRAM_NOTIFICATIONS.filter}")
     print(f"host        {describe(profile)}")
@@ -71,7 +73,8 @@ async def answering(
         if left <= 0:
             return unanswered
         log.warning(
-            "telegram did not answer yet, so the notifier asks again",
+            "a channel did not answer yet, so the notifier asks again",
+            channel=channel.name.value,
             attempt=attempt,
             error=unanswered.reason,
         )
@@ -83,11 +86,26 @@ async def answering(
     return None
 
 
+def chosen(settings: NotifierSettings) -> tuple[Channel, ...]:
+    built: list[Channel] = []
+    for name in settings.channels:
+        if name is ChannelName.TELEGRAM:
+            if settings.telegram is None:
+                raise NotifyError("[notifier] channels chooses telegram without its settings")
+            built.append(TelegramChannel(settings.telegram))
+    return tuple(built)
+
+
+async def closing(channels: tuple[Channel, ...]) -> None:
+    for channel in channels:
+        await channel.close()
+
+
 async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
     log = get_logger("home_platform.notify")
     bus = MqttBus(broker, offline_will(SERVICE), persistent=True)
-    channel = TelegramChannel(settings)
-    service = NotifierService(bus, (channel,))
+    channels = chosen(settings)
+    service = NotifierService(bus, channels)
     stop = asyncio.Event()
     install_signal_handlers(stop)
     await service.listen()
@@ -95,29 +113,42 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         await bus.start()
     except BusError as error:
         log.error("the bus could not be reached", error=str(error))
-        await channel.close()
+        await closing(channels)
         return 1
+    probing: asyncio.Task[None] | None = None
     try:
         keepalive = Keepalive()
-        unanswered = await answering(channel, stop, keepalive)
+        answers = await asyncio.gather(
+            *(answering(channel, stop, keepalive) for channel in channels)
+        )
         if stop.is_set():
             return 0
-        if unanswered is not None:
+        down = {
+            channel: unanswered.reason
+            for channel, unanswered in zip(channels, answers, strict=True)
+            if unanswered is not None
+        }
+        if len(down) == len(channels):
             log.error(
-                "telegram did not answer, so the notifier is not ready",
-                error=unanswered.reason,
+                "no channel answered, so the notifier is not ready",
+                error="; ".join(f"{channel.name}: {reason}" for channel, reason in down.items()),
             )
             return 1
-        await service.start()
+        await service.start(down)
         ready()
+        probing = asyncio.create_task(service.probing(stop))
         if not await watched(bus, stop, keepalive):
             log.error("the bus loop ended, so the notifier stops for systemd to restart it")
             return 1
     finally:
+        if probing is not None:
+            probing.cancel()
+            with suppress(asyncio.CancelledError):
+                await probing
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")
         await bus.stop()
-        await channel.close()
+        await closing(channels)
     return 0
 
 

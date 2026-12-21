@@ -306,7 +306,7 @@ has started, and the metrics sampler once the broker has accepted it, through
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 `home/notify/+`, so until it ran nothing published there reached anyone. Then three
 oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
-because writing the RTC alarm is, `pi-wifi.service`, every minute by `pi-wifi.timer` and as
+because writing the RTC alarm is, `pi-wifi.service`, every five minutes by `pi-wifi.timer` and as
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
 gave up on after a failed rekey (#545) — and `platform-updates.service`, once a day by
 `platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads

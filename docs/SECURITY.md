@@ -150,7 +150,7 @@ make it run, and `halt` stays a verb no account on this Pi can reach. It takes n
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
 
-`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every minute, and root because
+`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every five minutes, and root because
 activating a NetworkManager connection is and no polkit grant hands it to a service account.
 It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
 `nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it

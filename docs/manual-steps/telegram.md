@@ -31,5 +31,7 @@ channels, the chat and the topic, never the token. `install.sh` runs it on every
       it every unit logged `bus connected` with `NRestarts=0`, the notifier `notifier
       ready`, an alert from the sentinel was delivered over Telegram, and the broker logged
       no refusal.
-- [ ] **Run `check-broker --confined` for each unit** (*MQTT broker*), the proof the new ACL
-      confines them. It needs sudo's password, so the operator runs it, not a session.
+- [x] **`check-broker --confined` passed for each unit on 2026-12-21** (*MQTT broker*),
+      the proof the new ACL confines them, run by the operator since it needs sudo's
+      password. Each account was accepted, anonymous refused, exit `0`; `platform-ui` was
+      delivered 5 retained statuses, `notifier`, `sentinel`, `metrics` and `updates` none.

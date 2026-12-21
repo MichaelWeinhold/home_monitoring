@@ -22,14 +22,14 @@ the notifier owns it; a publisher says what happened, never where it goes. Priva
 **Verify**, sending nothing: `uv run platform-notifier check-config` prints the broker, the
 channels, the chat and the topic, never the token. `install.sh` runs it on every deploy.
 
-- [ ] **Before the `install.sh` of the first promotion carrying #751**, edit the Pi's
-      `config.toml`: replace `[notifier] chat_id = <id>` with `[notifier]` holding
-      `channels = ["telegram"]` and a `[notifier.telegram]` table holding that `chat_id`.
-      `check-config` refuses the old shape, so the install fails until this is done. The
-      credential store name is unchanged. Tick this box in the promotion's PR.
-- [ ] **The first promotion carrying #752 moves every alert to `home/notify/{service}`**, the
-      ACL and all senders in that one `install.sh`, by ADR 0035, D6. Nothing is done by hand.
-      An alert queued for the notifier under the old `…/telegram` topic during that
-      promotion is lost, which D6 accepts. After it, `check-broker --confined` passes for
-      each unit (*MQTT broker*) and `journalctl -u platform-notifier` shows `notifier
-      ready`. Tick this box in the promotion's PR.
+- [x] **Moved on 2026-12-21, in the promotion of `09462b3`.** The Pi's `config.toml` holds
+      `[notifier] channels = ["telegram"]` and the chat ID in `[notifier.telegram]`, edited
+      before that `install.sh`; `~/config.toml.before-751` is the copy for a rollback past
+      #751. The credential store name is unchanged.
+- [x] **Alerts moved to `home/notify/{service}` on 2026-12-21, in the promotion of
+      `09462b3`**, the ACL and all senders in that one `install.sh`, by ADR 0035, D6. After
+      it every unit logged `bus connected` with `NRestarts=0`, the notifier `notifier
+      ready`, an alert from the sentinel was delivered over Telegram, and the broker logged
+      no refusal.
+- [ ] **Run `check-broker --confined` for each unit** (*MQTT broker*), the proof the new ACL
+      confines them. It needs sudo's password, so the operator runs it, not a session.

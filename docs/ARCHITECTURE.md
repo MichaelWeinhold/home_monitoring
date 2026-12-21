@@ -545,11 +545,12 @@ decides. → #95.
 **`platform-sentinel` is what makes the config page's notification rules act.** It follows
 `journalctl --follow --output=json` for the **whole host** — no `-u` filter, because the
 faults that mean the Pi is in trouble are written by the kernel and by daemons, not by the
-platform's own units, which log at `error` at worst. It reads the level and the on/off switch
-out of `notification-rules.json` on a 30-second tick, follows `-p 0..<level>`, and restarts
-the `journalctl` child when either changes, so a save on `/config/notifications` takes effect
-without a `systemctl restart`. A record becomes a `Notification` on `home/notify/sentinel`,
-which `platform-notifier` already delivers; no topic was added. → ADR 0015 D1 and D3.
+platform's own units, which log at `error` at worst. It reads the level and the allowed rules
+out of `notification-rules.json` after every batch and at least every 30 seconds, follows
+`-p 0..<level>`, and restarts the `journalctl` child when the file changes, so a save on
+`/config/notifications` takes effect without a `systemctl restart`. A record becomes a
+`Notification` on `home/notify/sentinel`, which `platform-notifier` already delivers; no
+topic was added. → ADR 0015 D1 and D3.
 
 **It resumes from a cursor, and a fault at boot is still sent.** The cursor of the last record
 handed to the bus goes to `sentinel-cursor.json` under `layout(profile).state`, validated
@@ -569,15 +570,15 @@ The key is the unit — or `kernel` — plus the message with its digits replace
 `Killed process 1234` and `Killed process 5678` are one fault. The first goes out at once,
 repeats within 15 minutes are counted into one follow-up, and across all keys at most 10
 messages leave per 10 minutes, after which one message says how many were held back and points
-at `/logs`. Those four numbers are constants in `home_platform.sentinel.watch`, not settings,
-and ADR 0015 calls them placeholders until a real week of the Pi's crit lines has been counted.
+at `/logs`. Those four numbers are constants in `home_platform.sentinel.watch`, not settings.
+#579 counted 24 alerts in 15 boots, at most two in any ten minutes, so the cap never came near.
 Below `CRITICAL` the sentinel drops records from itself and from `platform-notifier.service`,
 which is what stops "the alert could not be delivered" from becoming an alert that cannot be
 delivered. → ADR 0015 D4 and D5.
 
 **A unit that restarts on its own is an alert of its own rule, not a lower floor.** systemd
 writes both `Watchdog timeout` and `Start request repeated too quickly` at `err`, below the
-`CRITICAL` floor, so the sentinel reads `NRestarts` of the four long-running units on its tick
+`CRITICAL` floor, so the sentinel reads `NRestarts` of the five long-running units on its tick
 instead, through `home_platform.systemd` — the same `systemctl show` reader the dashboard uses.
 A manual start resets the count, so any rise is a restart nobody asked for. It opens an episode
 for that unit and sends one `Notification`, and further restarts inside the episode are

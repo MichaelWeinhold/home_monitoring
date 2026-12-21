@@ -1,6 +1,6 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant to `platform-ui` scoped by unit and verb
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-21
 - **Issue:** #7; rewritten under #588 and #743
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
@@ -270,8 +270,8 @@ that one.
   7). Not the journal: it is volatile, and an audit that vanishes at the next reboot is not one.
 - **Also logged** as one structlog line, `unit control` or `unit control refused`, so the log view
   shows it in place among the unit's own lines (ADR 0026).
-- **Also announced** as a `Notification` on `home/notify/platform-ui/telegram`, which `platform-notifier` sends to
-  the phone, so a stop nobody meant is seen there.
+- **Also announced** as a `Notification` on `home/notify/platform-ui`, which `platform-notifier`
+  sends to the phone, so a stop nobody meant is seen there.
 
 A restart of `platform-ui` itself is queued with `--no-block`, because a blocking one would kill the
 request that asked for it; its row's exit status says the restart was queued, not finished.

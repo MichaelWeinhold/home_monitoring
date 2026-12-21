@@ -1,7 +1,7 @@
 # 14. What a sensor reading is on the bus — one topic per quantity, and the node emits the model's JSON
 
-- **Status:** Accepted
-- **Date:** 2026-10-10
+- **Status:** Proposed
+- **Date:** 2026-12-21
 - **Issue:** #187; D7 under #315, which built the first consumer
 - **Supersedes:** nothing. It settles the sensor topics ADR 0002 left open, which ADR
   0002's *Consequences* now points here for, and replaces the one topic path the LAN
@@ -17,7 +17,7 @@ the LAN* real work rather than an inherited premise.
 What nobody noticed across ADR 0002, its 2026-10-01 amendment under #57 and its
 2026-10-07 split under #205 is that **the nodes had nothing to publish to.**
 `src/home_platform/bus/contracts.py` defined `home/system/{service}/status` and
-`home/notify/telegram`, and nothing else. The ACL sketch for the LAN listener confined a sensor account to `home/<room>/<device>/value` — a path with no `Pattern`, no
+an alert topic, and nothing else. The ACL sketch for the LAN listener confined a sensor account to `home/<room>/<device>/value` — a path with no `Pattern`, no
 payload model and no subscriber. `AGENTS.md` is unambiguous about what that means: *a
 topic that is not in that module is not on the bus.* The ACL would have authorised an
 account to write to a topic this platform does not have, and a node publishing there
@@ -311,7 +311,7 @@ one is worse than the flap it hides, so the first node that flaps is what decide
 **A sensor account writes its own topics and reads nothing.** Each node gets one
 `topic write` line per topic it publishes in `deploy/mosquitto/acl`, never a subtree and
 never a `pattern`. A sensor account that gained a `read` rule would be able to subscribe to
-`home/notify/+/telegram` and learn what the Pi reports, so an actuated node — a relay, a
+`home/notify/+` and learn what the Pi reports, so an actuated node — a relay, a
 valve — is a decision rather than a line to add.
 
 **A reading lives under neither `home/system/#` nor `home/notify/#`**, so no unit's

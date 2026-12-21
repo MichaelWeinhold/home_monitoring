@@ -25,10 +25,11 @@ from home_platform.bus.topics import decode, encode
 from home_platform.metrics.forecast import SERVICE as METRICS
 from home_platform.metrics.sampler import SERVICE as SAMPLER
 from home_platform.notify.__main__ import run
+from home_platform.notify.port import ChannelName, NotifyError, Unanswered
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.service import NotifierService
 from home_platform.notify.settings import SERVICE, NotifierSettings
-from home_platform.notify.telegram import TelegramSender
+from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import offline_will
 from home_platform.registry import ALERTERS
 from home_platform.sentinel.watch import SERVICE as SENTINEL
@@ -77,6 +78,26 @@ class RefusingBroker(QueueingBroker):
         raise aiomqtt.MqttCodeError(135, "Not authorized")
 
 
+class FakeChannel:
+    def __init__(self, failure: str | None = None) -> None:
+        self.failure = failure
+        self.delivered: list[tuple[str, Notification, datetime]] = []
+
+    @property
+    def name(self) -> ChannelName:
+        return ChannelName.TELEGRAM
+
+    async def send(self, service: str, notification: Notification, delivered: datetime) -> None:
+        if self.failure is not None:
+            raise NotifyError(self.failure)
+        self.delivered.append((service, notification, delivered))
+
+    async def answered(self) -> Unanswered | None:
+        return None
+
+    async def close(self) -> None: ...
+
+
 def alert() -> Notification:
     return Notification(
         severity=Severity.CRITICAL,
@@ -86,14 +107,14 @@ def alert() -> Notification:
     )
 
 
-def sender(handler: object) -> TelegramSender:
+def sender(handler: object) -> TelegramChannel:
     transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
     settings = NotifierSettings(bot_token="token", chat_id=1, retry_backoff_seconds=0.001)
-    return TelegramSender(settings, httpx.AsyncClient(transport=transport))
+    return TelegramChannel(settings, httpx.AsyncClient(transport=transport))
 
 
-async def serving(bus: MemoryBus, telegram: TelegramSender, delivered: datetime = AT) -> None:
-    service = NotifierService(bus, telegram, lambda: delivered)
+async def serving(bus: MemoryBus, telegram: TelegramChannel, delivered: datetime = AT) -> None:
+    service = NotifierService(bus, (telegram,), lambda: delivered)
     await service.listen()
     await service.start()
 
@@ -178,6 +199,31 @@ async def test_an_alert_from_a_sender_the_registry_does_not_name_is_dropped() ->
     ]
 
 
+async def test_an_alert_reaches_any_channel_the_port_describes() -> None:
+    channel = FakeChannel()
+    bus = MemoryBus()
+    service = NotifierService(bus, (channel,), lambda: AT)
+    await service.listen()
+
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    assert channel.delivered == [("metrics", alert(), AT)]
+
+
+async def test_a_channel_that_raises_is_logged_and_the_notifier_carries_on() -> None:
+    channel = FakeChannel(failure="refused")
+    bus = MemoryBus()
+    service = NotifierService(bus, (channel,), lambda: AT)
+    await service.listen()
+
+    with capture_logs() as logs:
+        await BusNotifier(bus, "metrics").notify(alert())
+
+    [line] = logs
+    assert line["event"] == "the alert could not be delivered"
+    assert line["error"] == "refused"
+
+
 def test_every_unit_that_writes_alerts_is_a_known_sender() -> None:
     assert {UI, SENTINEL, METRICS, UPDATES} == ALERTERS
 
@@ -238,7 +284,7 @@ async def test_an_alert_queued_while_the_notifier_was_away_reaches_telegram_on_c
     broker = QueueingBroker(aiomqtt.Message(path, encode(alert()), 1, False, 1, None))
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
     bus = MqttBus(QUICK, persistent=True)
-    await NotifierService(bus, sender(handler)).listen()
+    await NotifierService(bus, (sender(handler),)).listen()
     await bus.start()
     async with asyncio.timeout(1):
         await arrived.wait()

@@ -12,7 +12,7 @@ from structlog.testing import capture_logs
 from home_platform.bus.settings import BrokerSettings
 from home_platform.notify import __main__ as notifier
 from home_platform.notify.settings import SERVICE, NotifierSettings
-from home_platform.notify.telegram import TelegramSender
+from home_platform.notify.telegram import TelegramChannel
 from home_platform.readiness import Keepalive
 
 TOKEN = "123456:secret-token-value"
@@ -52,7 +52,7 @@ class Telegram:
         self.failures = failures
         self.probes = 0
 
-    def __call__(self, _: NotifierSettings) -> TelegramSender:
+    def __call__(self, _: NotifierSettings) -> TelegramChannel:
         def handler(request: httpx.Request) -> httpx.Response:
             self.probes += 1
             if self.failures is None or self.probes <= self.failures:
@@ -60,7 +60,7 @@ class Telegram:
             return httpx.Response(200, json={"ok": True, "result": {"id": 1}})
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        return TelegramSender(SETTINGS, client)
+        return TelegramChannel(SETTINGS, client)
 
 
 class Started:
@@ -92,7 +92,7 @@ async def test_the_notifier_becomes_ready_once_get_me_answers_after_two_failures
     monkeypatch: pytest.MonkeyPatch, quick: Started
 ) -> None:
     telegram = Telegram(failures=2)
-    monkeypatch.setattr("home_platform.notify.__main__.TelegramSender", telegram)
+    monkeypatch.setattr("home_platform.notify.__main__.TelegramChannel", telegram)
 
     with capture_logs() as logs:
         assert await notifier.run(QUICK, SETTINGS) == 0
@@ -107,7 +107,7 @@ async def test_a_telegram_that_never_answers_ends_the_start_with_one_error(
     monkeypatch: pytest.MonkeyPatch, quick: Started
 ) -> None:
     telegram = Telegram(failures=None)
-    monkeypatch.setattr("home_platform.notify.__main__.TelegramSender", telegram)
+    monkeypatch.setattr("home_platform.notify.__main__.TelegramChannel", telegram)
 
     with capture_logs() as logs:
         assert await notifier.run(QUICK, SETTINGS) == 1
@@ -129,10 +129,10 @@ async def test_a_refused_token_is_not_asked_again(
         probes.append(request)
         return httpx.Response(401, json={"ok": False})
 
-    def build(_: NotifierSettings) -> TelegramSender:
-        return TelegramSender(SETTINGS, httpx.AsyncClient(transport=httpx.MockTransport(refused)))
+    def build(_: NotifierSettings) -> TelegramChannel:
+        return TelegramChannel(SETTINGS, httpx.AsyncClient(transport=httpx.MockTransport(refused)))
 
-    monkeypatch.setattr("home_platform.notify.__main__.TelegramSender", build)
+    monkeypatch.setattr("home_platform.notify.__main__.TelegramChannel", build)
 
     assert await notifier.run(QUICK, SETTINGS) == 1
     assert len(probes) == 1

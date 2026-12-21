@@ -103,7 +103,7 @@ def ended(logs: list[MutableMapping[str, object]], service: str) -> None:
 
 
 async def test_the_notifier_exits_when_its_bus_loop_ends(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("home_platform.notify.__main__.TelegramSender", Telegram)
+    monkeypatch.setattr("home_platform.notify.__main__.TelegramChannel", Telegram)
     with capture_logs() as logs:
         assert await run_notifier(BROKER, NOTIFIER) == 1
     ended(logs, "notifier")

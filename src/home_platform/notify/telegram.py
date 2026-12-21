@@ -1,22 +1,53 @@
 import asyncio
-from dataclasses import dataclass
+import html
+import re
+from datetime import datetime
+from typing import Final
 
 import httpx
 
+from home_platform.bus.contracts import Notification, Severity
 from home_platform.logging import get_logger
-from home_platform.notify.port import NotifyError
+from home_platform.notify.format import raised
+from home_platform.notify.port import ChannelName, NotifyError, Unanswered
 from home_platform.notify.settings import NotifierSettings
 
 RETRYABLE = frozenset({429})
+LIMIT: Final = 4096
+TRUNCATED: Final = "\n… (truncated)"
+PARTIAL_ENTITY: Final = re.compile(r"&[a-z]{0,3}$")
+MARKERS: Final = {
+    Severity.INFO: "🔵",
+    Severity.WARNING: "🟠",
+    Severity.CRITICAL: "🔴",
+}
 
 
-@dataclass(frozen=True, slots=True)
-class Unanswered:
-    reason: str
-    lasting: bool
+def escape(text: str) -> str:
+    return html.escape(text, quote=False)
 
 
-class TelegramSender:
+def clip(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return PARTIAL_ENTITY.sub("", text[:limit])
+
+
+def render(service: str, notification: Notification, delivered: datetime) -> str:
+    head = (
+        f"{MARKERS[notification.severity]} <b>{escape(notification.title)}</b>\n"
+        f"<i>{escape(service)} · {raised(notification.at, delivered)}</i>"
+    )
+    if not notification.body:
+        return clip(head, LIMIT)
+    body = escape(notification.body)
+    room = LIMIT - len(head) - 2
+    if len(body) <= room:
+        return f"{head}\n\n{body}"
+    return f"{head}\n\n{clip(body, room - len(TRUNCATED))}{TRUNCATED}"
+
+
+class TelegramChannel:
     def __init__(self, settings: NotifierSettings, client: httpx.AsyncClient | None = None) -> None:
         self._chat_id = settings.chat_id
         base = f"{settings.api_base.rstrip('/')}/bot{settings.bot_token}"
@@ -28,7 +59,14 @@ class TelegramSender:
         self._client = client or httpx.AsyncClient(timeout=settings.timeout_seconds)
         self._log = get_logger("home_platform.notify")
 
-    async def send(self, text: str) -> None:
+    @property
+    def name(self) -> ChannelName:
+        return ChannelName.TELEGRAM
+
+    async def send(self, service: str, notification: Notification, delivered: datetime) -> None:
+        await self._post(render(service, notification, delivered))
+
+    async def _post(self, text: str) -> None:
         payload = {"chat_id": self._chat_id, "text": text, "parse_mode": "HTML"}
         for attempt in range(1, self._attempts + 1):
             try:

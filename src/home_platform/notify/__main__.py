@@ -13,7 +13,7 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
 from home_platform.config_file import BrokerTable, NotifierTable
 from home_platform.logging import configure_logging, get_logger
-from home_platform.notify.port import NotifyError
+from home_platform.notify.port import Channel, NotifyError, Unanswered
 from home_platform.notify.service import NotifierService
 from home_platform.notify.settings import (
     SERVICE,
@@ -22,7 +22,7 @@ from home_platform.notify.settings import (
     notifier_settings,
     notifier_table,
 )
-from home_platform.notify.telegram import TelegramSender, Unanswered
+from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import Keepalive, ready
@@ -57,14 +57,14 @@ def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) ->
 
 
 async def answering(
-    sender: TelegramSender, stop: asyncio.Event, keepalive: Keepalive
+    channel: Channel, stop: asyncio.Event, keepalive: Keepalive
 ) -> Unanswered | None:
     log = get_logger("home_platform.notify")
     deadline = time.monotonic() + WINDOW
     pause = PAUSE
     attempt = 1
     while not stop.is_set():
-        unanswered = await sender.answered()
+        unanswered = await channel.answered()
         if unanswered is None or unanswered.lasting:
             return unanswered
         left = deadline - time.monotonic()
@@ -86,8 +86,8 @@ async def answering(
 async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
     log = get_logger("home_platform.notify")
     bus = MqttBus(broker, offline_will(SERVICE), persistent=True)
-    sender = TelegramSender(settings)
-    service = NotifierService(bus, sender)
+    channel = TelegramChannel(settings)
+    service = NotifierService(bus, (channel,))
     stop = asyncio.Event()
     install_signal_handlers(stop)
     await service.listen()
@@ -95,11 +95,11 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         await bus.start()
     except BusError as error:
         log.error("the bus could not be reached", error=str(error))
-        await sender.close()
+        await channel.close()
         return 1
     try:
         keepalive = Keepalive()
-        unanswered = await answering(sender, stop, keepalive)
+        unanswered = await answering(channel, stop, keepalive)
         if stop.is_set():
             return 0
         if unanswered is not None:
@@ -117,7 +117,7 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         with suppress(BusError):
             await announce(bus, SERVICE, ServiceState.OFFLINE, "shutting down")
         await bus.stop()
-        await sender.close()
+        await channel.close()
     return 0
 
 

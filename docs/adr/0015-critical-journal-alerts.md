@@ -23,7 +23,7 @@ from the tree on 2026-10-11, decide the shape:
    kernel writes undervoltage, OOM kills and filesystem errors; systemd and other daemons
    write their own. All of it is in the journal, and since #254 our own lines carry their
    real priority there too, so `journalctl -p` sees all of it at once.
-3. **The way out already exists.** `platform-notifier` delivers `home/notify/+/telegram`,
+3. **The way out already exists.** `platform-notifier` delivers `home/notify/+`,
    and `platform-updates` publishes on it under ADR 0013 D1 without a new contract.
 
 The owner chose a new service over the two alternatives below on 2026-10-11, in #311's
@@ -153,7 +153,7 @@ else trying root on the Pi, and `using-the-raspberry-pi` tells an agent what the
 means. `SECURITY.md` states it.
 
 **A notifier that is down loses no alert.** It holds a persistent session and subscribes
-at QoS 1 (#643), so the broker queues `home/notify/+/telegram` while it is away. The Pi's
+at QoS 1 (#643), so the broker queues `home/notify/+` while it is away. The Pi's
 `mosquitto.conf`, Debian's and not this repository's, has `persistence true`, saved every
 30 minutes and on a clean stop, so a queue survives a clean broker restart; an alert is
 lost only in a broker crash. A broker that is away is covered by D2's cursor.

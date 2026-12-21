@@ -1,7 +1,7 @@
 # 22. Every boot gets a reason, resolved at the next boot and recorded where the journal cannot reach
 
 - **Status:** Accepted
-- **Date:** 2026-12-16
+- **Date:** 2026-12-21
 - **Issue:** #450; D10 and the rewrite under #709
 - **Supersedes:** nothing. It settles the open item ADR 0021 D5 hands to this issue — a gap in
   the metrics series is labelled "the Pi was off" and nothing more until a ledger exists — and
@@ -321,8 +321,8 @@ the "alert on every boot" this ADR rejects. The operator chose this split on 202
 lists only the rules it allows, so the new switch starts off there too. The existing value
 keeps its name, so a rules file needs no migration.
 
-Each is a `Notification` at `warning` on `home/notify/sentinel/telegram`, the path ADR
-0013 D1 and ADR 0021 D6 already use. `bus/contracts.py` gains nothing.
+Each is a `Notification` at `warning` on `home/notify/sentinel`, the sentinel's own alert
+topic, as ADR 0013 D1 and ADR 0021 D6 use theirs. `bus/contracts.py` gains nothing.
 
 **The alert waits for the clock, so it can say how long the Pi was off.** The sentinel
 computes the running boot's start by D2 once the clock is synchronised, and words the time

@@ -1,6 +1,6 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant to `platform-ui` scoped by unit and verb
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #7; rewritten under #588 and #743
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start

@@ -127,7 +127,13 @@ class Boots:
             started = self._started(row, now) if reason in ALERTED else None
         except WaitingError:
             return []
-        remember(self.state, boot)
+        try:
+            remember(self.state, boot)
+        except OSError as error:
+            log.error(
+                "the reported boot could not be written, so it is held in memory",
+                reason=str(error),
+            )
         self.settled = True
         log.info("the previous boot was resolved", reason=reason.value)
         return [alert(reason, boots.gap(row, started), now)] if reason in ALERTED else []

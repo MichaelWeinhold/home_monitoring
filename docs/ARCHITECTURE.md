@@ -556,7 +556,11 @@ this boot resumes with `--after-cursor`; one from an earlier boot, or none, read
 its first record — which matters because ADR 0008 cold-boots the Pi nightly, so "a fault before
 the sentinel started" is a daily case, not an edge one. The cursor advances only after the
 publish succeeded, so a broker that is away holds records back rather than dropping them.
-→ ADR 0015 D2.
+**A cursor or a boot report that cannot be written does not stop the watch.** The sentinel
+keeps the cursor in memory and resumes a restarted `journalctl` from it. It holds the reported
+boot in memory too, and logs one `error` per run of failed writes. A card the kernel remounted
+read-only then costs at most a duplicate alert at the next boot, not every alert after the
+first. → ADR 0015 D2; #742.
 
 **Repeats collapse and a storm is capped, because an alert nobody can read is not an alert.**
 The key is the unit — or `kernel` — plus the message with its digits replaced, so

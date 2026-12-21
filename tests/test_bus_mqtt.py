@@ -14,8 +14,8 @@ from home_platform.bus.contracts import (
     ServiceState,
     Severity,
     SystemStatus,
+    notification,
     service_status,
-    telegram_notification,
 )
 from home_platform.bus.mqtt import OUTBOX_DEPTH, MqttBus
 from home_platform.bus.settings import BrokerSettings
@@ -369,14 +369,14 @@ async def test_what_is_published_while_disconnected_reaches_the_broker_after_the
     broker.drop.set()
     async with asyncio.timeout(1):
         await broker.reconnecting.wait()
-    await bus.publish(telegram_notification("sentinel"), alert())
-    await bus.publish(telegram_notification("sentinel"), alert())
+    await bus.publish(notification("sentinel"), alert())
+    await bus.publish(notification("sentinel"), alert())
     broker.release.set()
     async with asyncio.timeout(1):
         await broker.reconnected.wait()
     await bus.stop()
     status = service_status("sentinel").path
-    sent = telegram_notification("sentinel").path
+    sent = notification("sentinel").path
     assert broker.sent == [[status], [status, sent, sent]]
 
 
@@ -387,14 +387,14 @@ async def test_a_publish_the_drop_interrupts_raises_nothing_and_is_sent_on_recon
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
     bus = MqttBus(QUICK, offline_will("sentinel"))
     await bus.start()
-    await bus.publish(telegram_notification("sentinel"), alert())
+    await bus.publish(notification("sentinel"), alert())
     async with asyncio.timeout(1):
         await broker.reconnecting.wait()
     broker.release.set()
     async with asyncio.timeout(1):
         await broker.reconnected.wait()
     await bus.stop()
-    assert broker.sent == [[], [telegram_notification("sentinel").path]]
+    assert broker.sent == [[], [notification("sentinel").path]]
 
 
 async def test_a_full_outbox_refuses_the_next_publish(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -406,9 +406,9 @@ async def test_a_full_outbox_refuses_the_next_publish(monkeypatch: pytest.Monkey
     async with asyncio.timeout(1):
         await broker.reconnecting.wait()
     for _ in range(OUTBOX_DEPTH):
-        await bus.publish(telegram_notification("sentinel"), alert())
+        await bus.publish(notification("sentinel"), alert())
     with pytest.raises(BusError, match="the outbox is full"):
-        await bus.publish(telegram_notification("sentinel"), alert())
+        await bus.publish(notification("sentinel"), alert())
     with capture_logs() as logs:
         await bus.stop()
     [entry] = [
@@ -424,4 +424,4 @@ async def test_a_stopped_bus_refuses_to_publish(monkeypatch: pytest.MonkeyPatch)
     await bus.start()
     await bus.stop()
     with pytest.raises(BusError, match="not started"):
-        await bus.publish(telegram_notification("sentinel"), alert())
+        await bus.publish(notification("sentinel"), alert())

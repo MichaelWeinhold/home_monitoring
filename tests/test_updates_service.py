@@ -8,8 +8,8 @@ from home_platform.bus.contracts import (
     ServiceState,
     Severity,
     SystemStatus,
+    notification,
     service_status,
-    telegram_notification,
 )
 from home_platform.bus.memory import Delivery, MemoryBus
 from home_platform.bus.topics import decode
@@ -94,7 +94,7 @@ def statuses(bus: MemoryBus) -> list[SystemStatus]:
 
 
 def alerts(bus: MemoryBus) -> list[Notification]:
-    path = telegram_notification(SERVICE).path
+    path = notification(SERVICE).path
     return [decode(Notification, one.payload) for one in bus.delivered if one.path == path]
 
 

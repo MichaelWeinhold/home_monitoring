@@ -9,7 +9,7 @@ from typing import Final
 from home_platform.bus.contracts import (
     Notification,
     ServiceState,
-    telegram_notification,
+    notification,
 )
 from home_platform.bus.port import Bus
 from home_platform.bus.topics import BusError
@@ -193,7 +193,7 @@ class Sentinel:
         sent = False
         try:
             for each in allowed:
-                await self.bus.publish(telegram_notification(SERVICE), each)
+                await self.bus.publish(notification(SERVICE), each)
             sent = bool(allowed)
         finally:
             log.warning(event, title=message.title, sent=sent)

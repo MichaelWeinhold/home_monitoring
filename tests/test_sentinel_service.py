@@ -136,7 +136,7 @@ def notifications(bus: MemoryBus) -> list[Notification]:
     return [
         Notification.model_validate_json(each.payload)
         for each in bus.delivered
-        if each.path == "home/notify/sentinel/telegram"
+        if each.path == "home/notify/sentinel"
     ]
 
 
@@ -172,7 +172,7 @@ async def drive(
             await running
 
 
-async def test_a_critical_record_becomes_one_telegram_notification(
+async def test_a_critical_record_becomes_one_notification(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake_journalctl(monkeypatch, tmp_path, [line(1)])
@@ -336,7 +336,7 @@ def test_the_rule_set_the_sentinel_reads_is_the_one_the_config_page_writes() -> 
 def test_delivery_is_the_one_topic_the_notifier_already_carries() -> None:
     bus = MemoryBus()
 
-    topic = "home/notify/sentinel/telegram"
+    topic = "home/notify/sentinel"
 
     assert Delivery(topic, b"", False).path == topic
     assert bus.delivered == []
@@ -544,7 +544,7 @@ def marked(logs: Logged, marker: Marker) -> list[object]:
 
 class DownBus(MemoryBus):
     async def publish(self, topic: Topic[P], payload: P) -> None:
-        if topic.path == "home/notify/sentinel/telegram":
+        if topic.path == "home/notify/sentinel":
             raise BusError("the broker went away")
         await super().publish(topic, payload)
 

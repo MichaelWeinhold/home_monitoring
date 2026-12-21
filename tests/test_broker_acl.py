@@ -5,8 +5,8 @@ import pytest
 from home_platform.bus.acl import FEEDS, PROBE, Access, grants, render
 from home_platform.bus.contracts import (
     ALL_SERVICE_STATUS,
+    NOTIFICATIONS,
     SERVICE_STATUS,
-    TELEGRAM_NOTIFICATIONS,
     service_status,
 )
 from home_platform.registry import UNITS, Control, Feed, Unit
@@ -42,7 +42,7 @@ def test_a_unit_writes_only_its_own_topics(unit: Unit) -> None:
 
     assert unit.bus is not None
     assert written[0] == service_status(unit.bus).path
-    assert all(f"/{unit.bus}/" in path for path in written)
+    assert all(path.split("/")[2] == unit.bus for path in written)
     assert not any("+" in path or "#" in path for path in written)
     assert len(written) == (2 if unit.alerts else 1)
 
@@ -53,7 +53,7 @@ def test_only_the_ui_reads_statuses_and_only_the_notifier_reads_alerts() -> None
     assert readers == {Feed.STATUS: ["platform-ui"], Feed.ALERTS: ["notifier"]}
     assert {
         Feed.STATUS: ALL_SERVICE_STATUS.filter,
-        Feed.ALERTS: TELEGRAM_NOTIFICATIONS.filter,
+        Feed.ALERTS: NOTIFICATIONS.filter,
     } == FEEDS
 
 

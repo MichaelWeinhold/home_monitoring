@@ -351,7 +351,8 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-u
     || fail "the platform UI rejected its configuration"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-notifier \
     --config "$ROOT/config.toml" check-config || fail "the notifier rejected its configuration.
-[notifier] chat_id is required in $ROOT/config.toml. See $STEPS"
+[notifier] channels and a table for each channel it names, such as [notifier.telegram]
+chat_id, are required in $ROOT/config.toml. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
 halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,

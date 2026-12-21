@@ -159,8 +159,7 @@ The preflight was 7/7, `production` at `82c72ca`, and every reading was read-onl
 ### The one real incident, as the ledger would have read it
 
 2026-10-09: the board lost all networking at about 10:21 and was recovered at 10:40:08. There is
-no archive for the boot that wedged — `docs/pi-history/2026-10-09-pi-went-silent.md` says so,
-and marks it as the incident the archive misses. The boot that followed, `0a80544c`, reads
+no archive for the boot that wedged — #248 says so, and marks it as the incident the archive misses. The boot that followed, `0a80544c`, reads
 `setting system clock to 1970-01-01T00:00:13` and an anchor of **10:31:28**. So: no archive, the
 mains went, and the wedged boot was still alive at 10:31:28 — ten minutes *after* it stopped
 answering the network, which is more than the incident record itself could establish.
@@ -557,10 +556,9 @@ incompatibly.
   and `/proc/driver/rtc`; `systemctl show -p RuntimeWatchdogUSec -p RebootWatchdogUSec -p
   KExecWatchdogUSec`; `sudo -n -u briefing test -w` and `-r` on the two directories;
   `journalctl -u pi-sleep.service -n 4`.
-- `docs/pi-history/2026-10-09-pi-went-silent.md`: the wedge, the recovery at 10:40:08, and
+- #248: the wedge, the recovery at 10:40:08, and
   the note that the archive misses exactly that class.
-- `docs/pi-history/journald.md`: the 8 MiB per-boot archive quantum and the 14-boot
-  reading of 2026-10-24.
+- ADR 0011, D5: the 8 MiB per-boot archive quantum and the 14-boot reading.
 - ADR 0008 *Context*: the RTC keeping time across a halt and losing it across a mains-off
   window, measured on 2026-10-07 — the two observations this ADR extends to fourteen.
 - Readings on this Pi, 2026-12-15, after a 7/7 preflight, `production` at `82c72ca`: the

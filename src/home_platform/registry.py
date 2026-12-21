@@ -137,7 +137,10 @@ UNITS: Final = (
         Control.WATCH,
         bus="notifier",
         reads=(Feed.ALERTS,),
-        credentials=(Credential("bot-token", "notifier.telegram-bot-token"), broker("notifier")),
+        credentials=(
+            Credential("telegram-bot-token", "notifier.telegram-bot-token", required=False),
+            broker("notifier"),
+        ),
         user="platform-notifier",
     ),
     SENTINEL_UNIT,

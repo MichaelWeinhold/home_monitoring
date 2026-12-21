@@ -28,5 +28,3 @@ and must not be in that list.
 `rpcbind` nor `libnfsidmap1`, and the preflight is **7/7**.
 
 **Undo.** `sudo apt install nfs-common rpd-wayland-core rpd-x-core`.
-
-→ `docs/pi-history/nfs-common-and-rpcbind.md` for the record.

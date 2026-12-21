@@ -158,7 +158,7 @@ Two topic families carry the platform's own traffic, and both name the sender in
 topic, never in the payload:
 
 - `home/system/{service}/status` — a `SystemStatus`, retained (D6).
-- `home/notify/{service}/telegram` — a `Notification`, never retained.
+- `home/notify/{service}` — a `Notification`, never retained.
 
 `{service}` is the unit's `bus` name from `home_platform.registry`, the same name it
 authenticates as (D8). Sender comes before kind in both, so a filter on one service reads
@@ -171,8 +171,9 @@ alerts only.
 
 Alerts are named `home/notify/*` rather than after the API that delivers them, such as the
 deprecated Go notifier's `telegram/out/+/message`. The prefix says what the message is
-for, and the last segment says the channel, which is what lets a second channel be added
-later without the topic lying about itself.
+for, and the topic names no channel: the notifier delivers each alert to every channel
+`config.toml` chooses, so a sender never knows where an alert lands and a channel is added
+or dropped without a topic changing (ADR 0035, D6).
 
 ### D6 — QoS 1, a persistent session for the notifier; status retained, alerts not
 
@@ -246,7 +247,7 @@ Readiness remains separate and stays as ADR 0001 D6 defined it: `Type=notify` an
 ### D8 — The ACL goes on before the broker ever listens on the LAN
 
 The threat is the reason this decision exists: on a broker reachable from the LAN,
-**anything on that LAN can publish to `home/notify/+/telegram` and make the Pi send
+**anything on that LAN can publish to `home/notify/+` and make the Pi send
 messages** — an unauthenticated remote trigger for a component whose entire job is to be
 trusted.
 

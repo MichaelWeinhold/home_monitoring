@@ -38,7 +38,7 @@ lists `log_level` alone. Switching it on is the operator's choice, as `restarts`
 - [ ] **Watch a stopped timer become one alert, after the promotion that carries #451,
       with `timers` on.** `sudo systemctl stop pi-sleep.timer`, wait a minute for exactly one
       `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
-      are in the allowlist. Record it under `docs/pi-history/`.
+      are in the allowlist. Record it in the issue.
 
 ⚠️ **`boot_unexpected` (#483), `storage_forecast` (#462) and `boot_power_loss` (#725) read
 off after their promotions**, for the same reason: the saved file lists `log_level` alone.
@@ -49,7 +49,7 @@ at the wall is its usual cause.
       `boot_power_loss` on.** Pull the Pi's power while it runs, restore it, and expect within
       a minute or so exactly one `The Pi came back from a power loss` that says
       `It was off for at most …`; then `sudo systemctl restart platform-sentinel.service` and
-      expect nothing more. Record it under `docs/pi-history/`.
+      expect nothing more. Record it in the issue.
 
 **The watchdog works on this host**: a frozen `platform-ui` is killed inside its
 `WatchdogSec=` and restarted, and that raises one `… restarted on its own`. → #449.
@@ -63,5 +63,3 @@ sudo systemctl kill -s STOP --kill-whom=main platform-ui.service
 
 `journalctl -u platform-ui.service` then shows `Watchdog timeout` between half and the
 whole of `WatchdogSec=` later, and `NRestarts` reads one higher.
-
-→ `docs/pi-history/sentinel.md` for the record.

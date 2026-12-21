@@ -23,8 +23,8 @@ ALL_SERVICE_STATUS: Subscription[str, SystemStatus] = SERVICE_STATUS.keyed(
 
 ## Explicit TypeVars, not PEP 695
 
-**Never replace the explicit TypeVars in `topics.py` and `mqtt.py` with PEP 695 syntax**,
-and never remove their `UP046`/`UP047` suppressions. PEP 695 would infer `Topic`
+**Keep the explicit TypeVars in `topics.py` and `mqtt.py` and their `UP046`/`UP047`
+suppressions**, never PEP 695 syntax. PEP 695 would infer `Topic`
 covariant, letting `publish()` accept a mismatched payload; explicit TypeVars are
 invariant.
 

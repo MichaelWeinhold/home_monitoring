@@ -1,9 +1,11 @@
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
 import pytest
+from structlog.testing import capture_logs
 
 from home_platform.boots import ledger
 from home_platform.boots.ledger import FILENAME, Clock, End, Evidence, Ledger, Reason, Row, Source
@@ -282,3 +284,25 @@ def test_a_refused_report_file_reads_as_nothing_reported(tmp_path: Path) -> None
     (tmp_path / "sentinel-boot.json").write_text('{"boot": "nope", "extra": 1}', encoding="utf-8")
 
     assert reported(tmp_path / "sentinel-boot.json") is None
+
+
+def test_a_report_that_cannot_be_written_is_logged_and_held_in_memory(tmp_path: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root writes into a read-only directory")
+    write(tmp_path, *after(Reason.CRASH_OR_RESET))
+    state = tmp_path / "state"
+    state.mkdir()
+    state.chmod(0o555)
+    tracker = Boots(tmp_path / FILENAME, state / "sentinel-boot.json", FakeHost())
+    try:
+        with capture_logs() as logs:
+            first = tracker.observe(BOOT, NOON)
+            second = tracker.observe(BOOT, NOON)
+    finally:
+        state.chmod(0o755)
+
+    assert len(first) == 1
+    assert second == []
+    [error] = [line for line in logs if line["log_level"] == "error"]
+    assert "could not be written" in str(error["event"])
+    assert reported(state / "sentinel-boot.json") is None

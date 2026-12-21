@@ -9,8 +9,8 @@ The timer takes Debian's security and `-updates` suites by itself; **everything 
 only here** — the Raspberry Pi archive, the kernel, the firmware, Tailscale, and anything
 `full-upgrade` would remove. → ADR 0013, D3 to D5.
 
-**Record every run in `docs/manual-steps/security-updates.md` and in
-`docs/pi-history/security-updates.md`.** → ADR 0004, D2; kit ADR 0010, D2.
+**Record every run in `docs/manual-steps/security-updates.md` and in its issue.**
+→ ADR 0004, D2; kit ADR 0010, D4.
 
 ## When it runs, and who runs it
 
@@ -74,7 +74,6 @@ back because taking it would remove another stays held back.
 - **Expect the two counts to differ, and write both down.** The gap between them is the
   removal cluster, and it is what `apt upgrade` will hold back. A run where they differ
   is the normal case on this host, not a surprise to chase.
-  → `docs/pi-history/security-updates.md` for what past runs measured.
 
 ## 3. Take it
 
@@ -90,9 +89,10 @@ Watch it, against the `apt-get -s upgrade` count step 1 wrote down.
 **Keep the installed one** — `N`, the default. Every `/etc` file this platform depends on
 was written by a step in `docs/manual-steps/`.
 
-**Never let `dpkg` take the maintainer's version** on `/etc/mosquitto`, `/etc/ssh` or
-`/etc/NetworkManager`. They hold `allow_anonymous false` and the broker's password file,
-the key-only sshd drop-in, and the Wi-Fi connection that is this host's only link.
+**Keep the local version when `dpkg` asks**, never the maintainer's, on `/etc/mosquitto`,
+`/etc/ssh` or `/etc/NetworkManager`. They hold `allow_anonymous false` and the broker's
+password file, the key-only sshd drop-in, and the Wi-Fi connection that is this host's
+only link.
 
 **Record every prompt and its answer in the run's record**, and record the absence of one.
 
@@ -130,8 +130,9 @@ board. On the way back up, read `systemd-analyze`, `systemctl is-system-running`
 | the UI over the tailnet | HTTP 200 |
 | `scripts/pi_preflight.py` | **7/7** |
 
-**Never substitute `is-active`**: with `Restart=on-failure` a crash-looping unit reads as
-active between attempts. → `using-the-raspberry-pi`, *Observe*; ADR 0013, D5.
+**Read `NRestarts=` as above, never `is-active`**: with `Restart=on-failure` a
+crash-looping unit reads as active between attempts. → `using-the-raspberry-pi`,
+*Observe*; ADR 0013, D5.
 
 ## 8. Write the run down
 
@@ -140,13 +141,13 @@ In one change, in two places:
 - **`docs/manual-steps/security-updates.md`** — what is now true: the versions a later
   step depends on, every conffile kept, any hold, and each surprise as one ⚠️ line beside
   the command it constrains.
-- **`docs/pi-history/security-updates.md`** — the run, in the shape the #281 record uses:
+- **The issue** — the run, in the shape #281 used:
   the read-first table, what moved, every conffile prompt, and the verification table with
   real values.
 
 ## Rolling back
 
-There are **no filesystem snapshots**: `/` is `ext4` on `/dev/mmcblk0p2`.
+**`/` has no filesystem snapshots**: it is `ext4` on `/dev/mmcblk0p2`.
 
 | "It broke after an upgrade" | What gets us back |
 |---|---|

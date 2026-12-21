@@ -300,8 +300,8 @@ section says where the platform's audit lives. `docs/ARCHITECTURE.md` describes 
 control path.
 
 **D4's rule was measured on the Pi on 2026-10-09 and the ADR accepted on it**, with `briefing` as the
-subject, since the UI then ran as `briefing`. The commands and the full output are in
-`docs/pi-history/ssh-and-sudo.md`, *polkit, measured under #7 on 2026-10-09*:
+subject, since the UI then ran as `briefing`. The commands were run under #7 on
+2026-10-09:
 
 1. `polkitd` 126 is installed, `polkit.service` is active, and it reads JavaScript rules from
    `/etc/polkit-1/rules.d`. `manage-units` defaults to `auth_admin_keep`, and the admin rule is

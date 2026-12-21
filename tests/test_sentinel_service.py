@@ -1,13 +1,15 @@
 import asyncio
 import json
+import os
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, MutableMapping
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
 import pytest
+from structlog.testing import capture_logs
 
 from home_platform.boots import ledger
 from home_platform.boots.ledger import FILENAME as LEDGER
@@ -20,7 +22,9 @@ from home_platform.bus.contracts import (
     service_status,
 )
 from home_platform.bus.memory import Delivery, MemoryBus
+from home_platform.bus.topics import BusError, P, Topic
 from home_platform.journal import follow
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import Rule, Rules
@@ -132,7 +136,7 @@ def notifications(bus: MemoryBus) -> list[Notification]:
     return [
         Notification.model_validate_json(each.payload)
         for each in bus.delivered
-        if each.path == "home/notify/sentinel/telegram"
+        if each.path == "home/notify/sentinel"
     ]
 
 
@@ -168,7 +172,7 @@ async def drive(
             await running
 
 
-async def test_a_critical_record_becomes_one_telegram_notification(
+async def test_a_critical_record_becomes_one_notification(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake_journalctl(monkeypatch, tmp_path, [line(1)])
@@ -332,7 +336,7 @@ def test_the_rule_set_the_sentinel_reads_is_the_one_the_config_page_writes() -> 
 def test_delivery_is_the_one_topic_the_notifier_already_carries() -> None:
     bus = MemoryBus()
 
-    topic = "home/notify/sentinel/telegram"
+    topic = "home/notify/sentinel"
 
     assert Delivery(topic, b"", False).path == topic
     assert bus.delivered == []
@@ -529,3 +533,166 @@ async def test_a_power_loss_is_sent_once_its_switch_is_on(
 
     [sent] = notifications(bus)
     assert sent.title == Rule.BOOT_POWER_LOSS.label
+
+
+type Logged = list[MutableMapping[str, object]]
+
+
+def marked(logs: Logged, marker: Marker) -> list[object]:
+    return [line.get("sent") for line in logs if line["event"] == marker]
+
+
+class DownBus(MemoryBus):
+    async def publish(self, topic: Topic[P], payload: P) -> None:
+        if topic.path == "home/notify/sentinel":
+            raise BusError("the broker went away")
+        await super().publish(topic, payload)
+
+
+async def test_a_power_loss_with_its_switch_off_is_logged_as_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    units = FakeUnits({})
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 3)
+
+    assert marked(logs, Marker.UNEXPECTED_BOOT) == [False]
+
+
+async def test_a_power_loss_with_its_switch_on_is_logged_as_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    units = FakeUnits({})
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(*Rules().allowed, Rule.BOOT_POWER_LOSS)))
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 3)
+
+    assert marked(logs, Marker.UNEXPECTED_BOOT) == [True]
+
+
+@pytest.mark.parametrize(
+    ("reading", "marker", "rules", "sent"),
+    [
+        (restarted(1), Marker.UNIT_RESTARTED, Rules(allowed=(Rule.LOG_LEVEL,)), False),
+        (restarted(1), Marker.UNIT_RESTARTED, Rules(), True),
+        (stopped_timer(), Marker.TIMER_SILENT, Rules(allowed=(Rule.LOG_LEVEL,)), False),
+        (stopped_timer(), Marker.TIMER_SILENT, Rules(), True),
+    ],
+)
+async def test_a_unit_alert_records_whether_its_rule_let_it_go(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    reading: dict[str, Observed],
+    marker: Marker,
+    rules: Rules,
+    sent: bool,
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    units = FakeUnits(reading)
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, rules)
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 4)
+
+    assert marked(logs, marker) == [sent]
+
+
+async def test_a_journal_fault_is_logged_as_sent_once_published(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    with capture_logs() as logs:
+        assert await drive(service, lambda: bool(notifications(bus)))
+
+    assert marked(logs, Marker.JOURNAL_FAULT) == [True]
+
+
+async def test_a_journal_fault_the_bus_refused_is_logged_as_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    service = build(tmp_path, DownBus())
+
+    with capture_logs() as logs:
+        await drive(service, lambda: bool(marked(logs, Marker.JOURNAL_FAULT)))
+
+    assert marked(logs, Marker.JOURNAL_FAULT)[0] is False
+
+
+@pytest.fixture
+def unwritable(tmp_path: Path) -> Iterator[Path]:
+    if os.geteuid() == 0:
+        pytest.skip("root writes into a read-only directory")
+    directory = tmp_path / "state"
+    directory.mkdir()
+    directory.chmod(0o555)
+    yield directory
+    directory.chmod(0o755)
+
+
+def errors(logs: Logged) -> list[MutableMapping[str, object]]:
+    return [line for line in logs if line["log_level"] == "error"]
+
+
+async def test_a_cursor_that_cannot_be_written_does_not_stop_the_watch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unwritable: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    service.resume = unwritable / CURSOR
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        running = asyncio.create_task(service.run(stop))
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        assert not running.done()
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert len(notifications(bus)) == 2
+    [error] = errors(logs)
+    assert "could not be written" in str(error["event"])
+    assert service.cursor == make_cursor(2)
+    assert ServiceState.DEGRADED not in {status.state for status in statuses(bus)}
+
+
+async def test_a_restarted_journalctl_resumes_from_the_cursor_held_in_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unwritable: Path
+) -> None:
+    spawned = fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    service.resume = unwritable / CURSOR
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(service.run(stop))
+    try:
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        write_rules(service.rules, Rules(level=Priority.ERROR))
+        await until(lambda: len(spawned.argv) > 1 or running.done(), timeout=3.0)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert not [flag for flag in spawned.argv[0] if flag.startswith("--after-cursor")]
+    assert f"--after-cursor={make_cursor(2)}" in spawned.argv[1]

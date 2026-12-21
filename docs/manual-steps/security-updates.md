@@ -64,8 +64,6 @@ One `Origins-Pattern` entry, `-security`; `Initial blacklist: mosquitto`;
 **Undo.** `sudo apt purge unattended-upgrades` (which takes `20auto-upgrades` with it), then
 `sudo rm /etc/apt/apt.conf.d/52home-monitoring`.
 
-→ `docs/pi-history/security-updates.md` for the record of each run.
-
 ## Widening the policy to `trixie-updates`
 
 Decided in ADR 0013 D2, applied on 2026-10-12 at 11:55 under #306. The second origin in

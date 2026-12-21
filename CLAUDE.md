@@ -29,11 +29,12 @@ the first) and **services** (the units on the Pi, ADR 0010; the UI, ADR 0005). �
 The numbers are stable: cite them, and keep them consecutive when one is added.
 
 1. **Import ports, never adapters, from the pipeline.** A stage naming a provider errs.
-2. **Never give the LLM a tool.** Every call returns schema-validated JSON; Python acts.
+2. **Call the LLM without tools.** Every call returns schema-validated JSON; Python acts.
 3. **Compute recipients from the thread.** The drafting schema has no recipient field.
 4. **Listen on no network socket beyond the platform UI**, which binds loopback behind a
    tunnel. **Take a request only on a Unix socket** under `/run/home-platform/`.
-   Telegram long-polls; an MQTT subscriber opens no port. → README; ADR 0005, D6; 0033.
+   Telegram long-polls; an MQTT subscriber opens no port; a notifier channel only sends.
+   → README; ADR 0005, D6; 0033; 0035, D7.
 5. **Take every environment difference from the profile, never a literal path.** Only
    `home_platform.profile` reads `HOME_PLATFORM_PROFILE` or writes a state or config
    path. Read `/proc`, `/sys`, `/run` or `/var/lib/systemd` only behind a `Capability`;
@@ -42,7 +43,7 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 7. **Make a new kind of thing additive.** Agents and services never import each other;
    what they share moves into a common module.
 8. **Put anything only the Pi can do behind a `Capability`**, called by `require(...)`.
-   **Never return a plausible default when it is absent** — raise. Telegram and MQTT are
+   **Raise when it is absent**, never return a plausible default. Telegram and MQTT are
    not capabilities. → README, *Capabilities*.
 
 ## Tooling
@@ -80,7 +81,7 @@ uv run python scripts/agent_kit.py check
 ## Code style
 
 - **Write raw code**: no comments or docstrings. `mypy` strict with `warn_unreachable`;
-  **never write `Any`** (`ANN401`).
+  **type every value concretely**, never `Any` (`ANN401`).
 - **Take external payloads in as `object`** — mail APIs, Telegram, LLM responses — and
   narrow with `isinstance` or a pydantic model at the adapter. Nothing untyped reaches
   the pipeline.
@@ -93,13 +94,13 @@ enums, size limits, `extra="forbid"`. **Read an envelope we do not own with
 unexpected field in LLM output.** **Check the Telegram chat ID before parsing an update.**
 **Extend a domain type and its boundary schema in the same commit.** → ADR 0034.
 
-**Never interpolate a `ValidationError` into a message anyone reads** — use
-`home_platform.validation.complaints`. → `.claude/rules/security-boundary.md`.
+**Word a `ValidationError` for a reader with `home_platform.validation.complaints`**,
+never by interpolating it. → `.claude/rules/security-boundary.md`.
 
 ## Testing and secrets
 
-**Never let a test touch production data**: no real Gmail, Outlook or Telegram account,
+**Keep every test off production data**: no real Gmail, Outlook or Telegram account,
 no paid LLM call. → `.claude/rules/testing-the-platform.md`.
 
-**Never commit `config.toml`.** **Add a new config key to `config.example.toml`
+**Keep `config.toml` out of git.** **Add a new config key to `config.example.toml`
 (behaviour) or `.env.example` (secrets) in the same commit.** → `docs/SECURITY.md`.

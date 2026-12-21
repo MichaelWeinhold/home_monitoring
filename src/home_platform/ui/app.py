@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from functools import cache
@@ -353,7 +354,7 @@ def build_app(
                 "chosen": chosen,
                 "archived": archived,
                 "unavailable": unavailable,
-                "boots": boots.section(),
+                "boots": await asyncio.to_thread(boots.section),
                 "readings": monitor.readings(chosen.since, chosen.until),
             },
         )

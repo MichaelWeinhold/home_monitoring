@@ -29,5 +29,3 @@ It changes the next boot and stops nothing.
 `systemctl is-active lightdm.service` reads `inactive`.
 
 **Undo.** `sudo systemctl set-default graphical.target`.
-
-→ `docs/pi-history/boot-target.md` for the record.

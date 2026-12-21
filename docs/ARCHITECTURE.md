@@ -60,13 +60,15 @@ one.
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
+| `Channel` — in `home_platform.notify` | `send(service, notification, delivered)`, `answered()`, `close()` | `TelegramChannel` | a push service, mail (ADR 0035) |
 | `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
 
 `Notifier` and `Conversation` are separate on purpose, and the split has already paid
-off: `platform-notifier` is an outbound-only notifier that owns its own bot token and
-chat ID, and `BusNotifier` publishes to it on `home/notify/{service}/telegram` without knowing
-where the message lands. If the agent's alerts should go out that way too, it swaps its
+off: `platform-notifier` is an outbound-only notifier that owns the credentials and
+destination of every channel `[notifier] channels` chooses, and `BusNotifier` publishes to
+it on `home/notify/{service}`, a topic naming no channel, without knowing where the message
+lands. If the agent's alerts should go out that way too, it swaps its
 `Notifier` adapter and nothing else moves — only `Conversation` needs a direct bot
 connection, because only inbound needs one.
 
@@ -248,8 +250,7 @@ file, the writer is not running and the dashboard opens the file `immutable=1`.
 State is deliberately **not** under `/var/log`: state belongs in `/var/lib`, and the
 platform writes no file under `/var/log` at all. What is volatile on the Pi is the journal, `Storage=volatile` from the vendor's journald drop-in, and
 `journal-archive.service` keeps its history under `/var/lib/home-platform-journal/`, where
-`journal-snapshot.service` also copies the running boot every four hours (ADR 0011;
-`docs/pi-history/journald.md`).
+`journal-snapshot.service` also copies the running boot every four hours (ADR 0011).
 
 **The boot ledger is a fourth file, and deliberately not in that directory.**
 `boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
@@ -303,7 +304,7 @@ accepted it and Telegram answers, the sentinel once the broker has accepted it a
 has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/+/telegram`, so until it ran nothing published there reached anyone. Then three
+`home/notify/+`, so until it ran nothing published there reached anyone. Then three
 oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
 because writing the RTC alarm is, `pi-wifi.service`, every minute by `pi-wifi.timer` and as
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
@@ -435,7 +436,12 @@ an empty log. → #61.
 renders the Boots section on `/logs`, the sentinel decides its one alert per boot, and
 neither derives a reason: a row was resolved once, by the boot after the one it describes,
 and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
-keeps the reason and loses its log link, and the page says the logs are gone. An absent
+keeps the reason and loses its log link, and the page says the logs are gone. The one value
+the section computes is the running boot's start: now minus the uptime once the clock is
+synchronised, and "not known yet" before (ADR 0022, D2). A boot ended by a cut reads "up for
+at least", from the latest of its clock anchor, its last snapshot and its last metrics
+sample, and names which one dated its end (D5); a boot resolved from a snapshot says its
+logs end there (D10). An absent
 ledger and an unreadable one are different answers, and neither is a default: a missing file
 reads as "no boot has been recorded yet", while one that is not JSON or is refused by the
 model says it could not be read, through `validation.complaints` and never the raw
@@ -542,7 +548,7 @@ faults that mean the Pi is in trouble are written by the kernel and by daemons, 
 platform's own units, which log at `error` at worst. It reads the level and the on/off switch
 out of `notification-rules.json` on a 30-second tick, follows `-p 0..<level>`, and restarts
 the `journalctl` child when either changes, so a save on `/config/notifications` takes effect
-without a `systemctl restart`. A record becomes a `Notification` on `home/notify/sentinel/telegram`,
+without a `systemctl restart`. A record becomes a `Notification` on `home/notify/sentinel`,
 which `platform-notifier` already delivers; no topic was added. → ADR 0015 D1 and D3.
 
 **It resumes from a cursor, and a fault at boot is still sent.** The cursor of the last record
@@ -552,7 +558,11 @@ this boot resumes with `--after-cursor`; one from an earlier boot, or none, read
 its first record — which matters because ADR 0008 cold-boots the Pi nightly, so "a fault before
 the sentinel started" is a daily case, not an edge one. The cursor advances only after the
 publish succeeded, so a broker that is away holds records back rather than dropping them.
-→ ADR 0015 D2.
+**A cursor or a boot report that cannot be written does not stop the watch.** The sentinel
+keeps the cursor in memory and resumes a restarted `journalctl` from it. It holds the reported
+boot in memory too, and logs one `error` per run of failed writes. A card the kernel remounted
+read-only then costs at most a duplicate alert at the next boot, not every alert after the
+first. → ADR 0015 D2; #742.
 
 **Repeats collapse and a storm is capped, because an alert nobody can read is not an alert.**
 The key is the unit — or `kernel` — plus the message with its digits replaced, so
@@ -607,6 +617,20 @@ decided is written to `sentinel-boot.json` beside the cursor, so a restart and t
 do not resend; the ledger itself it only reads. An unreadable ledger is logged and sends
 nothing. This is not a journal record, so the collapse and the cap do not apply. → ADR 0022,
 D2 and D7; #725.
+
+**Every alert is one `warning` line, whether it was sent or not.** Each of the four sentinel
+markers — `the journal reported a fault`, `the previous boot did not end in a shutdown`,
+`a unit restarted on its own` and `a timer is not firing` — carries `title` and `sent`.
+`sent` is `true` only once the bus took the publish, and `false` when the rule is off, the
+cap held the alert back or the publish failed. The line is written after the publish,
+whether or not it succeeded. `platform-notifier` then logs one `info` line,
+`the alert was delivered` per channel, with `channel`, `service` (the sender) and `title`,
+never the rendered text or the bot URL. A failure is `the alert could not be delivered` at
+`error`. A channel that fails is `degraded` in the notifier's status, named in its detail,
+re-probed every 60 s and reported once through the channels still up, down and back
+(ADR 0035, D3). So
+`journalctl -u platform-notifier` counts what reached the phone, and the sentinel's
+`sent=false` lines count what a rule kept back. → #741.
 
 **A card filling within two weeks is one alert, under its own rule, and it is not the
 sentinel's.** `platform-metrics` fits a least-squares line to storage free over the last 7

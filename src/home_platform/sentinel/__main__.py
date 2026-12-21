@@ -5,7 +5,8 @@ from contextlib import suppress
 from pathlib import Path
 
 from home_platform.boots.ledger import path as ledger_path
-from home_platform.bus.contracts import ServiceState, telegram_notification
+from home_platform.boots.running import Pi
+from home_platform.bus.contracts import ServiceState, notification
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
@@ -19,7 +20,7 @@ from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
-from home_platform.sentinel.boots import Boots, Pi
+from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.boots import path as boot_path
 from home_platform.sentinel.restarts import WATCHED
 from home_platform.sentinel.service import Sentinel, detail_of
@@ -46,7 +47,7 @@ def check_config(profile: Profile, broker: BrokerTable) -> int:
     print(f"identifier  {SERVICE}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"status      home/system/{SERVICE}/status, retained")
-    print(f"alerts      {telegram_notification(SERVICE).path}, one per fault")
+    print(f"alerts      {notification(SERVICE).path}, one per fault")
     print(f"watching    {detail_of(rules)}")
     print(f"rules       {rules_path(profile)}")
     print(f"cursor      {resume_path(profile)}")

@@ -9,7 +9,7 @@ from typing import Final
 from home_platform.bus.contracts import (
     Notification,
     ServiceState,
-    telegram_notification,
+    notification,
 )
 from home_platform.bus.port import Bus
 from home_platform.bus.topics import BusError
@@ -24,7 +24,7 @@ from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.restarts import WATCHED, Restarts, Units
-from home_platform.sentinel.state import ResumeError, booted, resumed, write
+from home_platform.sentinel.state import ResumeError, UnwritableError, booted, resumed, write
 from home_platform.sentinel.timers import TIMED, Timers
 from home_platform.sentinel.watch import SERVICE, Levels, Watcher
 from home_platform.systemd import UnitError, show
@@ -59,6 +59,8 @@ class Sentinel:
     clock: Callable[[], datetime] = now_utc
     interval: float = INTERVAL
     checked: datetime | None = None
+    cursor: str | None = None
+    unwritable: bool = False
 
     async def run(self, stop: asyncio.Event, started: Callable[[], None] = lambda: None) -> None:
         require(Capability.SYSTEMD, self.profile)
@@ -110,7 +112,7 @@ class Sentinel:
         batches: asyncio.Queue[list[Entry] | None],
         started: Callable[[], None],
     ) -> None:
-        after = resumed(self.resume, boot)
+        after = self.cursor or resumed(self.resume, boot)
         extra = (f"--after-cursor={after}",) if after else ()
         try:
             async for batch in following(Levels(current.level), *extra, started=started):
@@ -131,9 +133,8 @@ class Sentinel:
             return
         self.checked = now
         for found in self.boots.observe(boot, now):
-            log.warning(Marker.UNEXPECTED_BOOT, title=found.message.title)
-            if current.permits(found.rule):
-                await self.bus.publish(telegram_notification(SERVICE), found.message)
+            allowed = [found.message] if current.permits(found.rule) else []
+            await self._send(Marker.UNEXPECTED_BOOT, found.message, allowed)
         try:
             observed = await self.units(self.profile, (*WATCHED, *TIMED))
         except (UnitError, CapabilityError) as error:
@@ -158,20 +159,44 @@ class Sentinel:
         self, current: Rules, rule: Rule, messages: list[Notification], now: datetime, event: Marker
     ) -> None:
         for message in messages:
-            log.warning(event, title=message.title)
-            if current.permits(rule):
-                for sent in self.watcher.send(message, now):
-                    await self.bus.publish(telegram_notification(SERVICE), sent)
+            allowed = self.watcher.send(message, now) if current.permits(rule) else []
+            await self._send(event, message, allowed)
 
     async def _record(self, record: Entry, current: Rules) -> None:
         if current.notifies(record.priority):
             await self._publish(self.watcher.observe(record, self.clock()))
-        write(self.resume, record.cursor)
+        self.cursor = record.cursor
+        self._keep(record.cursor)
+
+    def _keep(self, cursor: str) -> None:
+        try:
+            write(self.resume, cursor)
+        except UnwritableError as error:
+            if not self.unwritable:
+                log.error(
+                    "the journal cursor could not be written, so it is held in memory",
+                    reason=str(error),
+                )
+            self.unwritable = True
+            return
+        if self.unwritable:
+            log.info("the journal cursor is written again")
+        self.unwritable = False
 
     async def _publish(self, messages: list[Notification]) -> None:
         for message in messages:
-            await self.bus.publish(telegram_notification(SERVICE), message)
-            log.warning(Marker.JOURNAL_FAULT, title=message.title)
+            await self._send(Marker.JOURNAL_FAULT, message, [message])
+
+    async def _send(
+        self, event: Marker, message: Notification, allowed: list[Notification]
+    ) -> None:
+        sent = False
+        try:
+            for each in allowed:
+                await self.bus.publish(notification(SERVICE), each)
+            sent = bool(allowed)
+        finally:
+            log.warning(event, title=message.title, sent=sent)
 
     async def _announce(self, state: ServiceState, detail: str) -> None:
         with suppress(BusError):

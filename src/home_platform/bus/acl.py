@@ -5,9 +5,9 @@ from typing import Final
 
 from home_platform.bus.contracts import (
     ALL_SERVICE_STATUS,
-    TELEGRAM_NOTIFICATIONS,
+    NOTIFICATIONS,
+    notification,
     service_status,
-    telegram_notification,
 )
 from home_platform.registry import UNITS, Feed, Unit
 
@@ -29,7 +29,7 @@ class Grant:
 
 FEEDS: Final[dict[Feed, str]] = {
     Feed.STATUS: ALL_SERVICE_STATUS.filter,
-    Feed.ALERTS: TELEGRAM_NOTIFICATIONS.filter,
+    Feed.ALERTS: NOTIFICATIONS.filter,
 }
 PROBE: Final = Feed.STATUS
 
@@ -39,7 +39,7 @@ def grants(unit: Unit) -> tuple[Grant, ...]:
         return ()
     writes = [service_status(unit.bus).path]
     if unit.alerts:
-        writes.append(telegram_notification(unit.bus).path)
+        writes.append(notification(unit.bus).path)
     return (
         *(Grant(Access.WRITE, path) for path in writes),
         *(Grant(Access.READ, FEEDS[feed]) for feed in unit.reads),

@@ -612,6 +612,17 @@ do not resend; the ledger itself it only reads. An unreadable ledger is logged a
 nothing. This is not a journal record, so the collapse and the cap do not apply. → ADR 0022,
 D2 and D7; #725.
 
+**Every alert is one `warning` line, whether it was sent or not.** Each of the four sentinel
+markers — `the journal reported a fault`, `the previous boot did not end in a shutdown`,
+`a unit restarted on its own` and `a timer is not firing` — carries `title` and `sent`.
+`sent` is `true` only once the bus took the publish, and `false` when the rule is off, the
+cap held the alert back or the publish failed. The line is written after the publish,
+whether or not it succeeded. `platform-notifier` then logs one `info` line,
+`the alert was delivered`, with `service` (the sender) and `title`, never the rendered text
+or the bot URL. A failure is `the alert could not be delivered` at `error`. So
+`journalctl -u platform-notifier` counts what reached the phone, and the sentinel's
+`sent=false` lines count what a rule kept back. → #741.
+
 **A card filling within two weeks is one alert, under its own rule, and it is not the
 sentinel's.** `platform-metrics` fits a least-squares line to storage free over the last 7
 days of `metrics.db`, once an hour, and forecasts nothing before 3 distinct days are there.

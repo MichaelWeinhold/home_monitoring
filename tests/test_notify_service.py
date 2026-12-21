@@ -113,6 +113,24 @@ async def test_a_published_alert_reaches_telegram() -> None:
     assert b"readiness+timed+out" in sent[0]
 
 
+async def test_a_delivered_alert_is_logged_with_its_sender_and_title_only() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True})
+
+    bus = MemoryBus()
+    await serving(bus, sender(handler))
+    with capture_logs() as logs:
+        await bus.publish(telegram_notification("metrics"), alert())
+
+    [line] = [line for line in logs if line["event"] == "the alert was delivered"]
+    assert line == {
+        "event": "the alert was delivered",
+        "log_level": "info",
+        "service": "metrics",
+        "title": "readiness timed out",
+    }
+
+
 async def test_an_alert_is_formatted_with_the_sender_its_topic_names() -> None:
     sent: list[str] = []
 

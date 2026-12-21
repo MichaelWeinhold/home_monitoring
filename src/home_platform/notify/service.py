@@ -53,3 +53,5 @@ class NotifierService:
                 title=notification.title,
                 error=str(error),
             )
+            return
+        self._log.info("the alert was delivered", service=service, title=notification.title)

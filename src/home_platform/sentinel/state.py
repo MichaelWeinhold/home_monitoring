@@ -26,6 +26,10 @@ class ResumeMissingError(ResumeError):
     pass
 
 
+class UnwritableError(ResumeError):
+    pass
+
+
 class Resume(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -92,7 +96,10 @@ def write(file: Path, value: str) -> None:
         resume = Resume(cursor=value)
     except ValidationError as error:
         raise ResumeError(f"that is not a resume point: {complaints(error)}") from error
-    file.parent.mkdir(parents=True, exist_ok=True)
     staged = file.with_name(f"{file.name}.new")
-    staged.write_text(f"{resume.model_dump_json(indent=2)}\n", encoding="utf-8")
-    staged.replace(file)
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_text(f"{resume.model_dump_json(indent=2)}\n", encoding="utf-8")
+        staged.replace(file)
+    except OSError as error:
+        raise UnwritableError(f"{file} could not be written: {error}") from error

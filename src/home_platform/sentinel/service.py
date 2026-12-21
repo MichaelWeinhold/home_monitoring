@@ -24,7 +24,7 @@ from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 from home_platform.sentinel.boots import Boots
 from home_platform.sentinel.restarts import WATCHED, Restarts, Units
-from home_platform.sentinel.state import ResumeError, booted, resumed, write
+from home_platform.sentinel.state import ResumeError, UnwritableError, booted, resumed, write
 from home_platform.sentinel.timers import TIMED, Timers
 from home_platform.sentinel.watch import SERVICE, Levels, Watcher
 from home_platform.systemd import UnitError, show
@@ -59,6 +59,8 @@ class Sentinel:
     clock: Callable[[], datetime] = now_utc
     interval: float = INTERVAL
     checked: datetime | None = None
+    cursor: str | None = None
+    unwritable: bool = False
 
     async def run(self, stop: asyncio.Event, started: Callable[[], None] = lambda: None) -> None:
         require(Capability.SYSTEMD, self.profile)
@@ -110,7 +112,7 @@ class Sentinel:
         batches: asyncio.Queue[list[Entry] | None],
         started: Callable[[], None],
     ) -> None:
-        after = resumed(self.resume, boot)
+        after = self.cursor or resumed(self.resume, boot)
         extra = (f"--after-cursor={after}",) if after else ()
         try:
             async for batch in following(Levels(current.level), *extra, started=started):
@@ -163,7 +165,23 @@ class Sentinel:
     async def _record(self, record: Entry, current: Rules) -> None:
         if current.notifies(record.priority):
             await self._publish(self.watcher.observe(record, self.clock()))
-        write(self.resume, record.cursor)
+        self.cursor = record.cursor
+        self._keep(record.cursor)
+
+    def _keep(self, cursor: str) -> None:
+        try:
+            write(self.resume, cursor)
+        except UnwritableError as error:
+            if not self.unwritable:
+                log.error(
+                    "the journal cursor could not be written, so it is held in memory",
+                    reason=str(error),
+                )
+            self.unwritable = True
+            return
+        if self.unwritable:
+            log.info("the journal cursor is written again")
+        self.unwritable = False
 
     async def _publish(self, messages: list[Notification]) -> None:
         for message in messages:

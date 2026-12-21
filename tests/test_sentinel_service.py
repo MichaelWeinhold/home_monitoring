@@ -1,7 +1,8 @@
 import asyncio
 import json
+import os
 import sys
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, MutableMapping
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -631,3 +632,67 @@ async def test_a_journal_fault_the_bus_refused_is_logged_as_not_sent(
         await drive(service, lambda: bool(marked(logs, Marker.JOURNAL_FAULT)))
 
     assert marked(logs, Marker.JOURNAL_FAULT)[0] is False
+
+
+@pytest.fixture
+def unwritable(tmp_path: Path) -> Iterator[Path]:
+    if os.geteuid() == 0:
+        pytest.skip("root writes into a read-only directory")
+    directory = tmp_path / "state"
+    directory.mkdir()
+    directory.chmod(0o555)
+    yield directory
+    directory.chmod(0o755)
+
+
+def errors(logs: Logged) -> list[MutableMapping[str, object]]:
+    return [line for line in logs if line["log_level"] == "error"]
+
+
+async def test_a_cursor_that_cannot_be_written_does_not_stop_the_watch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unwritable: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    service.resume = unwritable / CURSOR
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        running = asyncio.create_task(service.run(stop))
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        assert not running.done()
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert len(notifications(bus)) == 2
+    [error] = errors(logs)
+    assert "could not be written" in str(error["event"])
+    assert service.cursor == make_cursor(2)
+    assert ServiceState.DEGRADED not in {status.state for status in statuses(bus)}
+
+
+async def test_a_restarted_journalctl_resumes_from_the_cursor_held_in_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unwritable: Path
+) -> None:
+    spawned = fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    service.resume = unwritable / CURSOR
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(service.run(stop))
+    try:
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        write_rules(service.rules, Rules(level=Priority.ERROR))
+        await until(lambda: len(spawned.argv) > 1 or running.done(), timeout=3.0)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert not [flag for flag in spawned.argv[0] if flag.startswith("--after-cursor")]
+    assert f"--after-cursor={make_cursor(2)}" in spawned.argv[1]

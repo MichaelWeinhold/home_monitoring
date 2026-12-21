@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import dataclass
 
 import httpx
 
@@ -7,6 +8,12 @@ from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import NotifierSettings
 
 RETRYABLE = frozenset({429})
+
+
+@dataclass(frozen=True, slots=True)
+class Unanswered:
+    reason: str
+    lasting: bool
 
 
 class TelegramSender:
@@ -41,12 +48,15 @@ class TelegramSender:
             self._log.warning("retrying the Telegram send", attempt=attempt, error=failure)
             await asyncio.sleep(self._backoff * attempt)
 
-    async def answered(self) -> str | None:
+    async def answered(self) -> Unanswered | None:
         try:
             response = await self._client.post(self._probe)
         except httpx.HTTPError as error:
-            return type(error).__name__
-        return f"HTTP {response.status_code}" if response.is_error else None
+            return Unanswered(type(error).__name__, lasting=False)
+        if not response.is_error:
+            return None
+        status = response.status_code
+        return Unanswered(f"HTTP {status}", lasting=status < 500 and status not in RETRYABLE)
 
     async def close(self) -> None:
         if self._owned:

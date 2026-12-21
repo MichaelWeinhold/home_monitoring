@@ -4,7 +4,7 @@ from structlog.testing import capture_logs
 
 from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import NotifierSettings
-from home_platform.notify.telegram import TelegramSender
+from home_platform.notify.telegram import TelegramSender, Unanswered
 
 TOKEN = "123456:secret-token-value"
 
@@ -136,5 +136,5 @@ async def test_a_refused_or_unreachable_telegram_is_named_without_the_token() ->
     def unreachable(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(f"no route to {request.url}")
 
-    assert await sender(refused).answered() == "HTTP 401"
-    assert await sender(unreachable).answered() == "ConnectError"
+    assert await sender(refused).answered() == Unanswered("HTTP 401", lasting=True)
+    assert await sender(unreachable).answered() == Unanswered("ConnectError", lasting=False)

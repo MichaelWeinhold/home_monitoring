@@ -1,6 +1,6 @@
 # 37. The Wi-Fi firmware does not roam on its own; the supplicant roams
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Issue:** #764
 

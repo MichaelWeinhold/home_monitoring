@@ -1,7 +1,7 @@
 # 32. One broker account per service, each confined by an explicit ACL, before the LAN listener
 
 - **Status:** Accepted
-- **Date:** 2026-10-31
+- **Date:** 2026-12-21
 - **Issue:** #587
 - **Supersedes:** ADR 0012 D6's verdict that the ACL waits for the LAN listener, and ADR 0024
   D4's second half, that the broker account stays shared. Both are rewritten in place to
@@ -38,7 +38,7 @@ Stage 1.
   | `platform-metrics` | `metrics` | yes | yes, the disk forecast | nothing |
   | `platform-updates` | `updates` | yes | yes | nothing |
 
-- **Every alert goes to the one topic `home/notify/telegram`**, and `Notification.service` is
+- **Every alert goes to one topic shared by all senders**, and `Notification.service` is
   the only name it carries. Neither MQTT 3.1.1 nor 5 tells a subscriber who published.
 - **A status names its service in the topic**, `home/system/{service}/status`. #618 drops the
   duplicate `SystemStatus.service`, so the topic is the only name.
@@ -79,7 +79,7 @@ leaves the password unset, and the local broker stays anonymous.
 
 ### D2 — Alerts get one topic per sender, and the notifier delivers only from known senders
 
-`home/notify/telegram` becomes `home/notify/{service}`, a keyed `Pattern` in
+Each sender publishes its alerts on `home/notify/{service}`, a keyed `Pattern` in
 `contracts.py`, and the notifier subscribes to `home/notify/+`. Then:
 
 - `Notification.service` is dropped, as #618 drops `SystemStatus.service`. The notifier

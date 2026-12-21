@@ -16,7 +16,7 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.journal.follow import following
 from home_platform.journal.markers import Marker
-from home_platform.journal.records import Entry, JournalError
+from home_platform.journal.records import Entry, JournalError, Priority
 from home_platform.logging import get_logger
 from home_platform.notify.rules import Rule, Rules, loaded
 from home_platform.presence import announce
@@ -30,6 +30,8 @@ from home_platform.sentinel.watch import SERVICE, Levels, Watcher
 from home_platform.systemd import UnitError, show
 
 INTERVAL: Final = 30.0
+FROM_START: Final = "--lines=all"
+FROM_NOW: Final = "--lines=0"
 
 log: Final = get_logger("home_platform.sentinel")
 
@@ -60,6 +62,8 @@ class Sentinel:
     interval: float = INTERVAL
     checked: datetime | None = None
     cursor: str | None = None
+    level: Priority | None = None
+    fresh: bool = False
     unwritable: bool = False
 
     async def run(self, stop: asyncio.Event, started: Callable[[], None] = lambda: None) -> None:
@@ -112,13 +116,21 @@ class Sentinel:
         batches: asyncio.Queue[list[Entry] | None],
         started: Callable[[], None],
     ) -> None:
-        after = self.cursor or resumed(self.resume, boot)
-        extra = (f"--after-cursor={after}",) if after else ()
+        start = self._start(current, boot)
         try:
-            async for batch in following(Levels(current.level), *extra, started=started):
+            async for batch in following(Levels(current.level), start, started=started):
                 await batches.put(batch)
         finally:
             batches.put_nowait(None)
+
+    def _start(self, current: Rules, boot: str) -> str:
+        if self.level is not None and self.level != current.level:
+            self.fresh = True
+        self.level = current.level
+        if self.fresh:
+            return FROM_NOW
+        after = self.cursor or resumed(self.resume, boot)
+        return f"--after-cursor={after}" if after else FROM_START
 
     async def _next(self, batches: asyncio.Queue[list[Entry] | None]) -> list[Entry] | None:
         try:
@@ -166,6 +178,7 @@ class Sentinel:
         if current.notifies(record.priority):
             await self._publish(self.watcher.observe(record, self.clock()))
         self.cursor = record.cursor
+        self.fresh = False
         self._keep(record.cursor)
 
     def _keep(self, cursor: str) -> None:

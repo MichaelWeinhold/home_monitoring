@@ -1,9 +1,8 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant to `platform-ui` scoped by unit and verb
 
 - **Status:** Accepted
-- **Date:** 2026-10-08, measured and accepted 2026-10-09; rewritten 2026-10-29 for ADR 0024 D5's
-  per-unit users
-- **Issue:** #7; rewritten under #588
+- **Date:** 2026-12-21
+- **Issue:** #7; rewritten under #588 and #743
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
   and stop" as the first privileged action that reopens it by itself.
 
@@ -113,7 +112,7 @@ no privilege and no polkit rule. Two consumers call it:
 - **The dashboard**, on demand: on a page load, and while a browser holds the status stream, on
   every bus status change and at least every 30 seconds, for every registered unit.
 - **The sentinel**, every 30 seconds around the clock, for the five long-running units and the
-  three timers. A rise in `NRestarts` is a restart nobody asked for, and a timer past its limit has
+  four timers. A rise in `NRestarts` is a restart nobody asked for, and a timer past its limit has
   stopped firing; each is an alert rule of its own (`docs/ARCHITECTURE.md`, the sentinel).
 
 **No per-host publisher of unit state.** Both consumers are on the host whose systemd they read,
@@ -271,8 +270,8 @@ that one.
   7). Not the journal: it is volatile, and an audit that vanishes at the next reboot is not one.
 - **Also logged** as one structlog line, `unit control` or `unit control refused`, so the log view
   shows it in place among the unit's own lines (ADR 0026).
-- **Also announced** as a `Notification` on `home/notify/platform-ui/telegram`, which `platform-notifier` sends to
-  the phone, so a stop nobody meant is seen there.
+- **Also announced** as a `Notification` on `home/notify/platform-ui`, which `platform-notifier`
+  sends to the phone, so a stop nobody meant is seen there.
 
 A restart of `platform-ui` itself is queued with `--no-block`, because a blocking one would kill the
 request that asked for it; its row's exit status says the restart was queued, not finished.

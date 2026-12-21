@@ -67,9 +67,10 @@ exits before it reports ready, so the install's restarts fail. `NRestarts=0` on 
 
 Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
 `<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
-`config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
-"gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
-→ #544, the promotion of `556d773` on 2026-10-27.
+`config.toml` carries `[telegram] chat_id`, `[notifier] channels`, `[notifier.telegram]
+chat_id` and `[llm.terms] "gemini" = "paid"`; `~/config.toml.before-751` is the copy for a
+rollback past #751, `~/config.toml.before-497` the one past #497.
+→ #544, the promotion of `556d773` on 2026-10-27; the promotion of `09462b3` on 2026-12-21.
 
 ## Halt and RTC wake
 
@@ -108,7 +109,7 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 - **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
-- **`pi-wifi.timer` re-activates a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
+- **`pi-wifi.timer` re-activates, every five minutes, a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
   `failed (no-secrets)` with autoconnect blocked for good; a `wifi` device still `disconnected`
   after 30 s gets `nmcli connection up`, and the journal says `activated again`. → #545.
 

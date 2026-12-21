@@ -1,7 +1,7 @@
 # 21. The host's health is sampled once a minute into its own SQLite file, by its own unit, and only a storage forecast alerts
 
 - **Status:** Accepted
-- **Date:** 2026-10-26
+- **Date:** 2026-12-21
 - **Issue:** #446
 - **Supersedes:** nothing. It corrects the write-volume sentence in `docs/ARCHITECTURE.md`,
   *Storage*, which this decision makes an order of magnitude too small, and the same section's
@@ -198,7 +198,7 @@ about a window the operator may since have changed, and architecture rule 8's sp
 
 A least-squares slope of storage free over the last **7 days** of samples, with at least **3**
 distinct days present. When the projection crosses `EXHAUSTED` within **14 days**, the sampler
-publishes a `Notification` at `warning` on `home/notify/metrics/telegram`, the way `platform-updates`
+publishes a `Notification` at `warning` on `home/notify/metrics`, the way `platform-updates`
 does under ADR 0013 D1 — "the card is filling: about 9 days left at this rate" — and the forecast
 is also shown beside the storage gauge whether it alerts or not.
 
@@ -225,7 +225,7 @@ The series is local: the broker dies with the host, so a retained series could n
 boot it describes (ADR 0008 D7's argument), and the five reading topics in `bus/contracts.py` are
 for sensors in rooms, not the host (ADR 0014 D7 says Pi health is its own source). The sampler
 announces `SystemStatus` like every service and publishes D6's alert on
-`home/notify/metrics/telegram`. `bus/contracts.py` does not change.
+`home/notify/metrics`. `bus/contracts.py` does not change.
 
 ### D8 — A sparkline beside each gauge on `/monitor`, and no new page
 

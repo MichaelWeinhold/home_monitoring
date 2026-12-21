@@ -150,7 +150,7 @@ make it run, and `halt` stays a verb no account on this Pi can reach. It takes n
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
 
-`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every minute, and root because
+`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every five minutes, and root because
 activating a NetworkManager connection is and no polkit grant hands it to a service account.
 It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
 `nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it
@@ -295,10 +295,13 @@ tunnel, to someone already inside the tailnet. `platform-sentinel` puts the matc
 message into a `Notification` that `platform-notifier` sends to Telegram's servers and the
 operator's chat — so a crit line written by `sshd`, `sudo` or the kernel is a line that can
 be forwarded off the Pi. It is bounded by `Notification`'s own limits, 200 characters of title
-and 3000 of body, and crit-level lines rarely carry a secret; the exposure was accepted in
-ADR 0015 rather than inherited. **Reopen this if the configurable level is ever lowered by
-default below `CRITICAL`**, because `ERROR` and below is where this platform's own logs live,
-and those are the ones that have already printed a token once — #116. The level is the
+and 3000 of body. What leaves in practice is `sudo`'s refusals: 9 of the 11 records at
+`crit` or worse in 15 boots were *"a password is required"*, logged at `alert`, each with
+the working directory, the target user and **the full command line**. They are kept,
+because the same alert shows someone else trying root on the Pi (#579). The exposure was
+accepted in ADR 0015 rather than inherited. **Reopen this if the configurable level is
+ever lowered by default below `CRITICAL`**, because `ERROR` and below is where this
+platform's own logs live, and those are the ones that have already printed a token once — #116. The level is the
 operator's to lower deliberately on `/config/notifications`, which is a different thing from
 shipping it lowered.
 

@@ -255,7 +255,88 @@ async def test_a_cursor_from_an_earlier_boot_reads_this_boot_from_its_start(
 
     await drive(service, lambda: bool(seen.argv))
 
-    assert seen.argv[0] == ["--follow"]
+    assert seen.argv[0] == ["--follow", "--lines=all"]
+
+
+async def test_without_a_stored_cursor_the_boot_is_read_from_its_first_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    await drive(service, lambda: bool(seen.argv))
+
+    assert seen.argv[0] == ["--follow", "--lines=all"]
+
+
+async def test_a_level_change_follows_from_the_journal_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(service.run(stop))
+    try:
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        write_rules(service.rules, Rules(level=Priority.WARNING))
+        await until(lambda: len(seen.argv) > 1 or running.done(), timeout=3.0)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert seen.argv[1] == ["--follow", "--lines=0"]
+
+
+async def test_a_follow_after_a_level_change_stays_at_the_end_until_a_record_arrives(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(service.run(stop))
+    try:
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        (tmp_path / "journal.jsonl").write_bytes(b"")
+        write_rules(service.rules, Rules(level=Priority.WARNING))
+        await until(lambda: len(seen.argv) > 1 or running.done(), timeout=3.0)
+        write_rules(service.rules, Rules(level=Priority.WARNING, allowed=(Rule.LOG_LEVEL,)))
+        await until(lambda: len(seen.argv) > 2 or running.done(), timeout=3.0)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert seen.argv[2] == ["--follow", "--lines=0"]
+
+
+async def test_a_change_that_keeps_the_level_resumes_after_the_cursor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = fake_journalctl(monkeypatch, tmp_path, [line(1), line(2)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(service.run(stop))
+    try:
+        await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
+        write_rules(service.rules, Rules(allowed=(Rule.LOG_LEVEL,)))
+        await until(lambda: len(seen.argv) > 1 or running.done(), timeout=3.0)
+    finally:
+        stop.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    assert seen.argv[1] == ["--follow", f"--after-cursor={make_cursor(2)}"]
 
 
 async def test_readiness_is_signalled_once_journalctl_has_started(
@@ -686,7 +767,7 @@ async def test_a_restarted_journalctl_resumes_from_the_cursor_held_in_memory(
     running = asyncio.create_task(service.run(stop))
     try:
         await until(lambda: len(notifications(bus)) == 2 or running.done(), timeout=3.0)
-        write_rules(service.rules, Rules(level=Priority.ERROR))
+        write_rules(service.rules, Rules(allowed=(Rule.LOG_LEVEL,)))
         await until(lambda: len(spawned.argv) > 1 or running.done(), timeout=3.0)
     finally:
         stop.set()

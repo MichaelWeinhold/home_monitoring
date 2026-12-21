@@ -130,7 +130,7 @@ typed.
 | Topic | Payload | Unit | Retained |
 |---|---|---|---|
 | `home/system/{service}/status` | `SystemStatus` | — | yes |
-| `home/notify/{service}/telegram` | `Notification` | — | no |
+| `home/notify/{service}` | `Notification` | — | no |
 | `home/{room}/{device}/temperature` | `Temperature` | °C | no |
 | `home/{room}/{device}/humidity` | `Humidity` | %RH | no |
 | `home/{room}/{device}/power` | `Power` | W | no |
@@ -192,12 +192,12 @@ account exactly its own status topic, its own alert topic if it sends alerts, an
 family it reads, and a test holds the file to the registry. A compromised UI can no longer
 report the sentinel online or alert in its name. The broker is still bound to loopback; the
 ACL had to come before the LAN listener the sensor nodes need, since that listener makes
-`home/notify/{service}/telegram` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
+`home/notify/{service}` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
 D8; `docs/manual-steps/mqtt-broker.md`.
 
 ## Alerting
 
-`platform-notifier` is a service of its own: it subscribes to `home/notify/+/telegram`,
+`platform-notifier` is a service of its own: it subscribes to `home/notify/+`,
 owns the platform bot token, and performs the HTTP. The sender is the topic segment, never a
 payload field, and the notifier delivers only from units the registry marks `alerts`; any
 other sender is dropped and logged. → ADR 0032, D2. Nothing else on the Pi holds that

@@ -15,8 +15,8 @@ from home_platform.bus.contracts import (
     ServiceState,
     Severity,
     SystemStatus,
+    notification,
     service_status,
-    telegram_notification,
 )
 from home_platform.bus.memory import MemoryBus
 from home_platform.bus.mqtt import MqttBus, probe_identifier, read_identifier
@@ -142,7 +142,7 @@ async def test_a_delivered_alert_is_logged_with_its_sender_and_title_only() -> N
     bus = MemoryBus()
     await serving(bus, sender(handler))
     with capture_logs() as logs:
-        await bus.publish(telegram_notification("metrics"), alert())
+        await bus.publish(notification("metrics"), alert())
 
     [line] = [line for line in logs if line["event"] == "the alert was delivered"]
     assert line == {
@@ -163,7 +163,7 @@ async def test_an_alert_is_formatted_with_the_sender_its_topic_names() -> None:
 
     bus = MemoryBus()
     await serving(bus, sender(handler))
-    await bus.publish(telegram_notification("metrics"), alert())
+    await bus.publish(notification("metrics"), alert())
 
     assert len(sent) == 1
     assert f"<i>metrics · {AT.astimezone():%H:%M}</i>" in sent[0]
@@ -178,7 +178,7 @@ async def test_an_alert_delivered_a_day_late_names_the_day_it_was_raised() -> No
 
     bus = MemoryBus()
     await serving(bus, sender(handler), AT + timedelta(days=1))
-    await bus.publish(telegram_notification("metrics"), alert())
+    await bus.publish(notification("metrics"), alert())
 
     assert f"<i>metrics · {AT.astimezone():%Y-%m-%d %H:%M}</i>" in sent[0]
 
@@ -193,7 +193,7 @@ async def test_an_alert_from_a_sender_the_registry_does_not_name_is_dropped() ->
     bus = MemoryBus()
     await serving(bus, sender(handler))
     with capture_logs() as logs:
-        await bus.publish(telegram_notification("intruder"), alert())
+        await bus.publish(notification("intruder"), alert())
 
     assert sent == []
     assert [(entry["event"], entry["service"]) for entry in logs] == [
@@ -370,7 +370,7 @@ async def test_the_publisher_never_chooses_the_destination() -> None:
     bus = MemoryBus()
     await BusNotifier(bus, "platform-ui").notify(alert())
 
-    assert bus.delivered[0].path == "home/notify/platform-ui/telegram"
+    assert bus.delivered[0].path == "home/notify/platform-ui"
     assert b"chat_id" not in bus.delivered[0].payload
 
 
@@ -393,7 +393,7 @@ async def test_an_alert_queued_while_the_notifier_was_away_reaches_telegram_on_c
         arrived.set()
         return httpx.Response(200, json={"ok": True})
 
-    path = telegram_notification(SAMPLER).path
+    path = notification(SAMPLER).path
     broker = QueueingBroker(aiomqtt.Message(path, encode(alert()), 1, False, 1, None))
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
     bus = MqttBus(QUICK, persistent=True)

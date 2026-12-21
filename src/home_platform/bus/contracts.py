@@ -35,22 +35,22 @@ class Notification(Model):
 
 
 SERVICE_STATUS: Final = Pattern("home/system/{service}/status", SystemStatus, retain=True)
-TELEGRAM_NOTIFICATION: Final = Pattern("home/notify/{service}/telegram", Notification)
+NOTIFICATION: Final = Pattern("home/notify/{service}", Notification)
 
 
 def service_status(service: str) -> Topic[SystemStatus]:
     return SERVICE_STATUS.topic(service=service)
 
 
-def telegram_notification(service: str) -> Topic[Notification]:
-    return TELEGRAM_NOTIFICATION.topic(service=service)
+def notification(service: str) -> Topic[Notification]:
+    return NOTIFICATION.topic(service=service)
 
 
 ALL_SERVICE_STATUS: Final[Subscription[str, SystemStatus]] = SERVICE_STATUS.keyed(
     lambda params: params["service"]
 )
 
-TELEGRAM_NOTIFICATIONS: Final[Subscription[str, Notification]] = TELEGRAM_NOTIFICATION.keyed(
+NOTIFICATIONS: Final[Subscription[str, Notification]] = NOTIFICATION.keyed(
     lambda params: params["service"]
 )
 

@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from home_platform.bus.contracts import Notification, ServiceState, telegram_notification
+from home_platform.bus.contracts import Notification, ServiceState, notification
 from home_platform.bus.port import Bus
 from home_platform.logging import get_logger
 from home_platform.presence import announce
@@ -50,7 +50,7 @@ class UpdatesService:
     async def _alert(self, reading: Reading, now: datetime) -> None:
         reasons = reading.reasons(now)
         await self.bus.publish(
-            telegram_notification(SERVICE),
+            notification(SERVICE),
             Notification(
                 severity=severity_of(reasons),
                 title=title_of(reasons),

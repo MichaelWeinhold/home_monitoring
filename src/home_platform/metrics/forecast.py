@@ -6,7 +6,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Final
 
-from home_platform.bus.contracts import Notification, Severity, telegram_notification
+from home_platform.bus import contracts
+from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.port import Bus
 from home_platform.bus.topics import BusError
 from home_platform.host import EXHAUSTED
@@ -89,7 +90,7 @@ class Alarm:
             return current
         if sent is not None and current.trend.at - sent < RESEND:
             return current
-        await self.bus.publish(telegram_notification(SERVICE), notification(current))
+        await self.bus.publish(contracts.notification(SERVICE), notification(current))
         self.store.mark(current.trend.at)
         log.warning(Marker.CARD_FILLING, forecast=str(current))
         return current

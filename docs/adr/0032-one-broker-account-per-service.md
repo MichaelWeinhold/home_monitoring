@@ -79,17 +79,18 @@ leaves the password unset, and the local broker stays anonymous.
 
 ### D2 — Alerts get one topic per sender, and the notifier delivers only from known senders
 
-`home/notify/telegram` becomes `home/notify/{service}/telegram`, a keyed `Pattern` in
-`contracts.py`, and the notifier subscribes to `home/notify/+/telegram`. Then:
+`home/notify/telegram` becomes `home/notify/{service}`, a keyed `Pattern` in
+`contracts.py`, and the notifier subscribes to `home/notify/+`. Then:
 
 - `Notification.service` is dropped, as #618 drops `SystemStatus.service`. The notifier
   takes the sender from the topic key.
 - **The notifier delivers only from senders the registry names as alert publishers**, and
   drops and logs any other key. The topic is a trust boundary once a LAN listener exists, and
   an allowlist costs one set lookup. An ACL that a later hand edit widens does not then
-  become a Telegram channel.
+  become a way to make the Pi send.
 
-`{service}` comes before `telegram` so that both families read sender first, kind second, as
+The topic ends at the sender and names no channel; which channels deliver is the
+notifier's choice alone (ADR 0035, D6). Both families read sender first, as
 `home/system/{service}/status` does.
 
 ### D3 — The ACL is explicit per account, with no `pattern` line
@@ -99,16 +100,16 @@ Each account gets exactly the topics its row in *What exists* needs:
 ```
 user platform-ui
 topic write home/system/platform-ui/status
-topic write home/notify/platform-ui/telegram
+topic write home/notify/platform-ui
 topic read home/system/+/status
 
 user notifier
 topic write home/system/notifier/status
-topic read home/notify/+/telegram
+topic read home/notify/+
 
 user sentinel
 topic write home/system/sentinel/status
-topic write home/notify/sentinel/telegram
+topic write home/notify/sentinel
 ```
 
 … and the same two `write` lines for `metrics` and `updates`. A Last Will is published on the
@@ -116,8 +117,8 @@ unit's own status topic, so the `write` grant covers it.
 
 **`pattern write home/system/%u/status` was the walk's proposal and is rejected here**,
 because a `pattern` applies to every account. The first sensor account would gain
-`home/system/sensor-kitchen/status` and `home/notify/sensor-kitchen/telegram`, and with them
-a Telegram channel from the LAN. Eleven explicit grant lines cost less than that.
+`home/system/sensor-kitchen/status` and `home/notify/sensor-kitchen`, and with them a way
+to make the Pi send from the LAN. Eleven explicit grant lines cost less than that.
 
 ### D4 — The registry declares the grants, and the tracked ACL is held to it
 

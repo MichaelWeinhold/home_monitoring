@@ -27,3 +27,9 @@ channels, the chat and the topic, never the token. `install.sh` runs it on every
       `channels = ["telegram"]` and a `[notifier.telegram]` table holding that `chat_id`.
       `check-config` refuses the old shape, so the install fails until this is done. The
       credential store name is unchanged. Tick this box in the promotion's PR.
+- [ ] **The first promotion carrying #752 moves every alert to `home/notify/{service}`**, the
+      ACL and all senders in that one `install.sh`, by ADR 0035, D6. Nothing is done by hand.
+      An alert queued for the notifier under the old `…/telegram` topic during that
+      promotion is lost, which D6 accepts. After it, `check-broker --confined` passes for
+      each unit (*MQTT broker*) and `journalctl -u platform-notifier` shows `notifier
+      ready`. Tick this box in the promotion's PR.

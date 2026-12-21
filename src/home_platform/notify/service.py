@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 from home_platform.bus.contracts import (
-    TELEGRAM_NOTIFICATIONS,
+    NOTIFICATIONS,
     Notification,
     ServiceState,
     Severity,
@@ -41,7 +41,7 @@ class NotifierService:
         self._log = get_logger("home_platform.notify")
 
     async def listen(self) -> None:
-        await self._bus.subscribe(TELEGRAM_NOTIFICATIONS, self.deliver)
+        await self._bus.subscribe(NOTIFICATIONS, self.deliver)
 
     async def start(self, down: Mapping[Channel, str] | None = None) -> None:
         self._down = dict(down or {})

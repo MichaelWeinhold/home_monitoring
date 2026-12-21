@@ -46,7 +46,7 @@ def notifications(bus: MemoryBus) -> list[Notification]:
     return [
         Notification.model_validate_json(each.payload)
         for each in bus.delivered
-        if each.path == "home/notify/metrics/telegram"
+        if each.path == "home/notify/metrics"
     ]
 
 

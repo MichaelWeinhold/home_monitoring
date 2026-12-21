@@ -34,7 +34,7 @@ def test_topic_renders_its_parameters() -> None:
 
 def test_pattern_carries_the_retain_policy() -> None:
     assert contracts.service_status("briefing-agent").retain is True
-    assert contracts.telegram_notification("metrics").retain is False
+    assert contracts.notification("metrics").retain is False
 
 
 def test_missing_parameter_is_refused() -> None:
@@ -87,10 +87,10 @@ def test_parse_refuses_a_path_from_another_topic(path: str) -> None:
         ("home/system/+/status", "home/system/status", False),
         ("home/system/#", "home/system/agent/status", True),
         ("home/system/#", "home/system", True),
-        ("home/system/#", "home/notify/metrics/telegram", False),
+        ("home/system/#", "home/notify/metrics", False),
         ("#", "anything/at/all", True),
-        ("home/notify/+/telegram", "home/notify/metrics/telegram", True),
-        ("home/notify/+/telegram", "home/notify/metrics/telegram/extra", False),
+        ("home/notify/+", "home/notify/metrics", True),
+        ("home/notify/+", "home/notify/metrics/extra", False),
     ],
 )
 def test_filter_matching_follows_mqtt_rules(
@@ -147,9 +147,9 @@ def test_keyed_subscription_returns_the_wildcard_segment() -> None:
 
 
 def test_an_alert_is_keyed_by_its_sender() -> None:
-    subscription = contracts.TELEGRAM_NOTIFICATIONS
-    assert subscription.filter == "home/notify/+/telegram"
-    assert subscription.key("home/notify/metrics/telegram") == "metrics"
+    subscription = contracts.NOTIFICATIONS
+    assert subscription.filter == "home/notify/+"
+    assert subscription.key("home/notify/metrics") == "metrics"
 
 
 def test_render_rejects_a_template_it_cannot_fill() -> None:

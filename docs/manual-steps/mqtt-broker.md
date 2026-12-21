@@ -213,7 +213,7 @@ change with it.
 ## Opening the listener to the LAN
 
 Not done, and **wanted**: the sensor nodes publish from elsewhere on the LAN (#57). Nothing to
-publish to yet: issue 187. ⚠️ **The listener makes `home/notify/+/telegram` reachable from the
+publish to yet: issue 187. ⚠️ **The listener makes `home/notify/+` reachable from the
 LAN**, so every step here goes on before it, in one sitting. The platform's accounts, the ACL
 and long passwords are already in place. → ADR 0032, *Consequences*.
 
@@ -232,7 +232,7 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
       ```
       The platform account that consumes readings gains `topic read` on exactly those
       topics, through the registry. ⚠️ A sensor account that gains a `read` line could
-      subscribe to `home/notify/+/telegram`, so an actuated node is a decision, not a line.
+      subscribe to `home/notify/+`, so an actuated node is a decision, not a line.
       → ADR 0014, D1 and D5; ADR 0032, D4. `tests/test_broker_acl.py` has to learn the
       sensor blocks in the same change.
 - [ ] Widen `IPAddressAllow=localhost` in `deploy/mosquitto/hardening.conf` to the LAN's
@@ -243,6 +243,6 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
       narrow it to the LAN address: the platform connects to `localhost`.
 - [ ] Restart mosquitto and verify all three: `ss -tln | grep 1883` shows the LAN address,
       `check-broker --confined` passes for each unit as above, and a `mosquitto_pub` as the
-      sensor account to `home/notify/sentinel/telegram` arrives in no Telegram chat. A
+      sensor account to `home/notify/sentinel` arrives in no Telegram chat. A
       refused publish is silent on the wire, so the chat is the evidence. The last needs
       `sudo apt install mosquitto-clients`, an Ask.

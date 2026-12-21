@@ -6,7 +6,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Final
 
-from home_platform.bus.contracts import TELEGRAM_NOTIFICATIONS, ServiceState
+from home_platform.bus.contracts import NOTIFICATIONS, ServiceState
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
@@ -53,7 +53,7 @@ def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) ->
     if ChannelName.TELEGRAM in table.channels and table.telegram is not None:
         print(f"telegram    chat {table.telegram.chat_id}")
     print(f"credentials {described(UNIT, profile)}")
-    print(f"topic       {TELEGRAM_NOTIFICATIONS.filter}")
+    print(f"topic       {NOTIFICATIONS.filter}")
     print(f"host        {describe(profile)}")
     return 0
 

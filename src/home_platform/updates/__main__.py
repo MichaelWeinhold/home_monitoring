@@ -2,7 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from home_platform.bus.contracts import ServiceState, telegram_notification
+from home_platform.bus.contracts import ServiceState, notification
 from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
@@ -34,7 +34,7 @@ def check_config(profile: Profile, broker: BrokerTable, paths: Paths) -> int:
     print(f"identifier  {SERVICE}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"status      home/system/{SERVICE}/status, retained")
-    print(f"alerts      {telegram_notification(SERVICE).path}, only when something is due")
+    print(f"alerts      {notification(SERVICE).path}, only when something is due")
     print(f"stale after {STALE_AFTER.days} days")
     print(f"history     {paths.history}")
     print(f"stamp       {paths.stamp}")

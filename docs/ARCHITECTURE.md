@@ -60,6 +60,7 @@ one.
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
+| `Channel` — in `home_platform.notify` | `send(service, notification, delivered)`, `answered()`, `close()` | `TelegramChannel` | a push service, mail (ADR 0035) |
 | `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
 

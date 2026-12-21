@@ -8,10 +8,8 @@ from home_platform.bus.contracts import (
 )
 from home_platform.bus.port import Bus
 from home_platform.logging import get_logger
-from home_platform.notify.format import render
-from home_platform.notify.port import NotifyError
+from home_platform.notify.port import Channel, NotifyError
 from home_platform.notify.settings import SERVICE
-from home_platform.notify.telegram import TelegramSender
 from home_platform.presence import announce
 from home_platform.registry import ALERTERS
 
@@ -22,10 +20,13 @@ def now_utc() -> datetime:
 
 class NotifierService:
     def __init__(
-        self, bus: Bus, sender: TelegramSender, clock: Callable[[], datetime] = now_utc
+        self,
+        bus: Bus,
+        channels: tuple[Channel, ...],
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bus = bus
-        self._sender = sender
+        self._channels = channels
         self._clock = clock
         self._log = get_logger("home_platform.notify")
 
@@ -44,8 +45,15 @@ class NotifierService:
                 title=notification.title,
             )
             return
+        delivered = self._clock()
+        for channel in self._channels:
+            await self._deliver(channel, service, notification, delivered)
+
+    async def _deliver(
+        self, channel: Channel, service: str, notification: Notification, delivered: datetime
+    ) -> None:
         try:
-            await self._sender.send(render(service, notification, self._clock()))
+            await channel.send(service, notification, delivered)
         except NotifyError as error:
             self._log.error(
                 "the alert could not be delivered",

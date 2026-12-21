@@ -1,10 +1,10 @@
 [Unit]
-Description=Minutely check that NetworkManager has not given up on the Pi's Wi-Fi
+Description=Check every five minutes that NetworkManager has not given up on the Pi's Wi-Fi
 Documentation=https://github.com/MichaelWeinhold/home_monitoring
 PartOf=home-monitoring.target
 
 [Timer]
-OnCalendar=*:0/1
+OnCalendar=*:0/5
 AccuracySec=1s
 Unit=pi-wifi.service
 

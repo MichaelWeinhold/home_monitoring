@@ -9,7 +9,7 @@ from home_platform.systemd import RUNNING, Observed
 
 LIMITS: Final = {
     "pi-sleep.timer": timedelta(minutes=5),
-    "pi-wifi.timer": timedelta(minutes=5),
+    "pi-wifi.timer": timedelta(minutes=15),
     "platform-updates.timer": timedelta(hours=26),
     "journal-snapshot.timer": timedelta(hours=5),
 }

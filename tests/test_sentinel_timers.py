@@ -65,6 +65,28 @@ def test_a_minutely_timer_silent_past_its_limit_raises_one_alert() -> None:
     assert sent == [f"{SLEEP} has not fired for 7 minutes"]
 
 
+@pytest.mark.parametrize(
+    ("silent", "sent"), [(14, []), (16, [f"{WIFI} has not fired for 16 minutes"])]
+)
+def test_the_wifi_timer_is_allowed_fifteen_minutes(silent: int, sent: list[str]) -> None:
+    up = int(8 * HOUR)
+    recent = f"{up - 20}s"
+    observed = parse(
+        "\n".join(
+            (
+                shown(SLEEP, recent),
+                shown(UPDATES, recent),
+                shown(WIFI, f"{up - silent * 60}s"),
+                shown(SNAPSHOT, recent),
+            )
+        ),
+        now=float(up),
+    )
+
+    assert LIMITS[WIFI] == timedelta(minutes=15)
+    assert twice(Timers(), observed) == sent
+
+
 def test_the_alert_is_warning_and_points_at_the_journal() -> None:
     stuck = read(8 * HOUR, shown(SLEEP, "1h"), shown(UPDATES, "1h"))
     tracker = Timers()

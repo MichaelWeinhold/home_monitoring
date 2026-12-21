@@ -1,8 +1,10 @@
 import argparse
 import asyncio
 import sys
+import time
 from contextlib import suppress
 from pathlib import Path
+from typing import Final
 
 from home_platform.bus.contracts import TELEGRAM_NOTIFICATIONS, ServiceState
 from home_platform.bus.mqtt import MqttBus
@@ -20,12 +22,16 @@ from home_platform.notify.settings import (
     notifier_settings,
     notifier_table,
 )
-from home_platform.notify.telegram import TelegramSender
+from home_platform.notify.telegram import TelegramSender, Unanswered
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.readiness import Keepalive, ready
 from home_platform.runtime import install_signal_handlers, run_until_complete, watched
 from home_platform.secrets import described
+
+WINDOW: Final = 60.0
+PAUSE: Final = 1.0
+LONGEST_PAUSE: Final = 15.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +56,33 @@ def check_config(profile: Profile, broker: BrokerTable, table: NotifierTable) ->
     return 0
 
 
+async def answering(
+    sender: TelegramSender, stop: asyncio.Event, keepalive: Keepalive
+) -> Unanswered | None:
+    log = get_logger("home_platform.notify")
+    deadline = time.monotonic() + WINDOW
+    pause = PAUSE
+    attempt = 1
+    while not stop.is_set():
+        unanswered = await sender.answered()
+        if unanswered is None or unanswered.lasting:
+            return unanswered
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return unanswered
+        log.warning(
+            "telegram did not answer yet, so the notifier asks again",
+            attempt=attempt,
+            error=unanswered.reason,
+        )
+        keepalive.beat()
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), min(pause, left))
+        pause = min(pause * 2, LONGEST_PAUSE)
+        attempt += 1
+    return None
+
+
 async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
     log = get_logger("home_platform.notify")
     bus = MqttBus(broker, offline_will(SERVICE), persistent=True)
@@ -65,13 +98,19 @@ async def run(broker: BrokerSettings, settings: NotifierSettings) -> int:
         await sender.close()
         return 1
     try:
-        unanswered = await sender.answered()
+        keepalive = Keepalive()
+        unanswered = await answering(sender, stop, keepalive)
+        if stop.is_set():
+            return 0
         if unanswered is not None:
-            log.error("telegram did not answer, so the notifier is not ready", error=unanswered)
+            log.error(
+                "telegram did not answer, so the notifier is not ready",
+                error=unanswered.reason,
+            )
             return 1
         await service.start()
         ready()
-        if not await watched(bus, stop, Keepalive()):
+        if not await watched(bus, stop, keepalive):
             log.error("the bus loop ended, so the notifier stops for systemd to restart it")
             return 1
     finally:

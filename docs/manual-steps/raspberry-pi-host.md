@@ -109,9 +109,20 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 - **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
-- **`pi-wifi.timer` re-activates, every five minutes, a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
-  `failed (no-secrets)` with autoconnect blocked for good; a `wifi` device still `disconnected`
-  after 30 s gets `nmcli connection up`, and the journal says `activated again`. → #545.
+- **The Wi-Fi firmware does not roam on its own.** `/etc/modprobe.d/brcmfmac.conf` holds
+  `options brcmfmac roamoff=1`, written by hand on 2026-12-21, and
+  `sudo cat /sys/module/brcmfmac/parameters/roamoff` reads `1` after a boot. Delete the file
+  and reboot to revert it. → ADR 0037, #764.
+
+  ```bash
+  echo 'options brcmfmac roamoff=1' | sudo tee /etc/modprobe.d/brcmfmac.conf
+  sudo systemctl reboot
+  ```
+
+- **`pi-wifi.timer` re-activates, every five minutes, a Wi-Fi NetworkManager gave up on.** A
+  failed handshake ends in `failed (no-secrets)` with autoconnect blocked for good; a `wifi`
+  device still `disconnected` after 30 s gets `nmcli connection up`, and the journal says
+  `activated again`. → #545, ADR 0036.
 
 ⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
 eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never

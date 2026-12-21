@@ -308,7 +308,7 @@ sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
 because writing the RTC alarm is, `pi-wifi.service`, every five minutes by `pi-wifi.timer` and as
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
-gave up on after a failed rekey (#545) — and `platform-updates.service`, once a day by
+gave up on after a failed handshake (#545) — and `platform-updates.service`, once a day by
 `platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
 what the host still has to install and publishes a retained status plus a Telegram alert only
 when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off

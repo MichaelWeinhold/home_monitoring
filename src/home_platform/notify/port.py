@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 from datetime import datetime
-from enum import StrEnum
 from typing import Protocol
 
 from home_platform.bus.contracts import Notification
+from home_platform.config_file import ChannelName
 
 
 class NotifyError(RuntimeError):
@@ -12,10 +12,6 @@ class NotifyError(RuntimeError):
 
 class Notifier(Protocol):
     async def notify(self, notification: Notification) -> None: ...
-
-
-class ChannelName(StrEnum):
-    TELEGRAM = "telegram"
 
 
 @dataclass(frozen=True, slots=True)

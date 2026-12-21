@@ -75,7 +75,7 @@ def test_a_store_name_means_the_same_credential_wherever_it_is_granted() -> None
     ("unit", "names"),
     [
         (AGENT_UNIT, AGENT),
-        (NOTIFIER_UNIT, (*NOTIFIER, *BROKER)),
+        (NOTIFIER_UNIT, (*(name for own in NOTIFIER.values() for name in own), *BROKER)),
         (UI_UNIT, tuple(BROKER)),
         (SENTINEL_UNIT, tuple(BROKER)),
         (METRICS_UNIT, tuple(BROKER)),

@@ -46,7 +46,8 @@ default guess at.
 
 **State.** Every secret is a file in `/etc/credstore`, `root:root 0700`, named for its store,
 `0600`, handed to a unit by its `LoadCredential=` lines. No `.env` is read in production; what
-is not secret — `[telegram]`, `[broker]`, `[notifier]` — is in `config.toml`. → ADR 0024.
+is not secret — `[telegram]`, `[broker]`, `[notifier]` and its channel tables — is in
+`config.toml`. → ADR 0024.
 `.venv/bin/python -m home_platform.secrets required` lists the stores no deploy starts without;
 a unit's `check-config` names all of its own. An optional one left absent is read as unset.
 

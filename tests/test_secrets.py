@@ -35,7 +35,9 @@ def directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_the_development_key_is_the_owner_and_the_name() -> None:
-    assert Credential("bot-token", "notifier.telegram-bot-token").env_key == "NOTIFIER_BOT_TOKEN"
+    assert Credential("telegram-bot-token", "notifier.telegram-bot-token").env_key == (
+        "NOTIFIER_TELEGRAM_BOT_TOKEN"
+    )
     assert Credential("mqtt-password", "notifier.mqtt-password").env_key == (
         "NOTIFIER_MQTT_PASSWORD"
     )
@@ -140,7 +142,7 @@ def test_a_unit_outside_the_registry_has_no_credentials() -> None:
     [
         pytest.param(
             "platform-notifier.service",
-            "notifier.telegram-bot-token, notifier.mqtt-password",
+            "notifier.telegram-bot-token (optional), notifier.mqtt-password",
             id="by where its credentials are stored",
         ),
         pytest.param("unknown.service", "none", id="a unit without credentials"),
@@ -161,7 +163,6 @@ def test_the_required_stores_are_listed_once_each() -> None:
     assert required() == (
         "agent.telegram-bot-token",
         "ui.mqtt-password",
-        "notifier.telegram-bot-token",
         "notifier.mqtt-password",
         "sentinel.mqtt-password",
         "metrics.mqtt-password",

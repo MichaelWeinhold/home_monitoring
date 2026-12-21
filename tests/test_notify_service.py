@@ -22,13 +22,14 @@ from home_platform.bus.memory import MemoryBus
 from home_platform.bus.mqtt import MqttBus, probe_identifier, read_identifier
 from home_platform.bus.settings import BrokerSettings
 from home_platform.bus.topics import decode, encode
+from home_platform.config_file import ChannelName
 from home_platform.metrics.forecast import SERVICE as METRICS
 from home_platform.metrics.sampler import SERVICE as SAMPLER
 from home_platform.notify.__main__ import run
-from home_platform.notify.port import ChannelName, NotifyError, Unanswered
+from home_platform.notify.port import NotifyError, Unanswered
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.service import NotifierService
-from home_platform.notify.settings import SERVICE, NotifierSettings
+from home_platform.notify.settings import SERVICE, NotifierSettings, TelegramSettings
 from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import offline_will
 from home_platform.registry import ALERTERS
@@ -93,7 +94,7 @@ class FakeChannel:
         self.delivered.append((service, notification, delivered))
 
     async def answered(self) -> Unanswered | None:
-        return None
+        return None if self.failure is None else Unanswered(self.failure, lasting=True)
 
     async def close(self) -> None: ...
 
@@ -109,7 +110,7 @@ def alert() -> Notification:
 
 def sender(handler: object) -> TelegramChannel:
     transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
-    settings = NotifierSettings(bot_token="token", chat_id=1, retry_backoff_seconds=0.001)
+    settings = TelegramSettings(bot_token="token", chat_id=1, retry_backoff_seconds=0.001)
     return TelegramChannel(settings, httpx.AsyncClient(transport=transport))
 
 
@@ -147,6 +148,7 @@ async def test_a_delivered_alert_is_logged_with_its_sender_and_title_only() -> N
     assert line == {
         "event": "the alert was delivered",
         "log_level": "info",
+        "channel": "telegram",
         "service": "metrics",
         "title": "readiness timed out",
     }
@@ -219,9 +221,117 @@ async def test_a_channel_that_raises_is_logged_and_the_notifier_carries_on() -> 
     with capture_logs() as logs:
         await BusNotifier(bus, "metrics").notify(alert())
 
-    [line] = logs
+    [line, down] = logs
     assert line["event"] == "the alert could not be delivered"
     assert line["error"] == "refused"
+    assert down["event"] == "a channel is down"
+
+
+async def started(channels: tuple[FakeChannel, ...]) -> tuple[MemoryBus, NotifierService]:
+    bus = MemoryBus()
+    service = NotifierService(bus, channels, lambda: AT)
+    await service.listen()
+    await service.start()
+    return bus, service
+
+
+async def status(bus: MemoryBus) -> tuple[ServiceState, str]:
+    own = service_status(SERVICE).path
+    [last] = [decode(SystemStatus, d.payload) for d in bus.delivered if d.path == own][-1:]
+    return last.state, last.detail
+
+
+async def test_one_failing_channel_leaves_the_others_delivered() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus, _ = await started((broken, working))
+
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    assert [entry[1].title for entry in working.delivered] == [
+        "readiness timed out",
+        "the telegram channel is down",
+    ]
+    assert broken.delivered == []
+
+
+async def test_a_down_channel_turns_the_notifier_degraded_and_names_it() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus, _ = await started((broken, working))
+    assert await status(bus) == (ServiceState.ONLINE, "")
+
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    assert await status(bus) == (ServiceState.DEGRADED, "telegram: refused")
+
+
+async def test_a_down_channel_is_reported_once_however_often_it_fails() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus, _ = await started((broken, working))
+
+    for _ in range(3):
+        await BusNotifier(bus, "metrics").notify(alert())
+
+    reports = [n for service, n, _ in working.delivered if service == SERVICE]
+    assert [n.title for n in reports] == ["the telegram channel is down"]
+    assert reports[0].severity is Severity.WARNING
+    assert reports[0].body == "refused"
+
+
+async def test_a_channel_that_answers_again_is_back_online_and_reported() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus, service = await started((broken, working))
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    broken.failure = None
+    await service.recover()
+
+    assert await status(bus) == (ServiceState.ONLINE, "")
+    reports = [n.title for service_, n, _ in working.delivered if service_ == SERVICE]
+    assert reports == ["the telegram channel is down", "the telegram channel is back"]
+    assert [n.title for _, n, _ in broken.delivered] == ["the telegram channel is back"]
+
+
+async def test_a_probe_of_a_channel_still_down_reports_nothing_new() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus, service = await started((broken, working))
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    await service.recover()
+
+    reports = [n.title for service_, n, _ in working.delivered if service_ == SERVICE]
+    assert reports == ["the telegram channel is down"]
+    assert await status(bus) == (ServiceState.DEGRADED, "telegram: refused")
+
+
+async def test_a_channel_down_at_start_is_degraded_and_reported_to_the_rest() -> None:
+    broken, working = FakeChannel(failure="refused"), FakeChannel()
+    bus = MemoryBus()
+    service = NotifierService(bus, (broken, working), lambda: AT)
+    await service.listen()
+
+    await service.start({broken: "ConnectError"})
+
+    assert await status(bus) == (ServiceState.DEGRADED, "telegram: ConnectError")
+    assert [n.title for _, n, _ in working.delivered] == ["the telegram channel is down"]
+
+
+async def test_a_long_reason_is_cut_in_the_status_detail() -> None:
+    broken, working = FakeChannel(failure="x" * 5000), FakeChannel()
+    bus, _ = await started((broken, working))
+
+    await BusNotifier(bus, "metrics").notify(alert())
+
+    state, detail = await status(bus)
+    assert state is ServiceState.DEGRADED
+    assert len(detail) <= 1000
+
+
+async def test_a_probe_loop_stops_when_asked() -> None:
+    _, service = await started((FakeChannel(),))
+    stop = asyncio.Event()
+    stop.set()
+
+    await asyncio.wait_for(service.probing(stop), 1)
 
 
 def test_every_unit_that_writes_alerts_is_a_known_sender() -> None:
@@ -250,7 +360,10 @@ async def test_a_failing_send_does_not_reach_the_publisher() -> None:
     with capture_logs() as logs:
         await BusNotifier(bus, "metrics").notify(alert())
 
-    assert [entry["event"] for entry in logs] == ["the alert could not be delivered"]
+    assert [entry["event"] for entry in logs] == [
+        "the alert could not be delivered",
+        "a channel is down",
+    ]
 
 
 async def test_the_publisher_never_chooses_the_destination() -> None:
@@ -301,7 +414,10 @@ async def test_the_notifier_connects_with_a_session_the_broker_keeps(
     broker = RefusingBroker()
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
 
-    assert await run(QUICK, NotifierSettings(bot_token="not-a-token", chat_id=1)) == 1
+    telegram = TelegramSettings(bot_token="not-a-token", chat_id=1)
+    settings = NotifierSettings(channels=(ChannelName.TELEGRAM,), telegram=telegram)
+
+    assert await run(QUICK, settings) == 1
     assert broker.options["clean_session"] is False
     assert broker.options["identifier"] == SERVICE
 

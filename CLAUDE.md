@@ -33,7 +33,8 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 3. **Compute recipients from the thread.** The drafting schema has no recipient field.
 4. **Listen on no network socket beyond the platform UI**, which binds loopback behind a
    tunnel. **Take a request only on a Unix socket** under `/run/home-platform/`.
-   Telegram long-polls; an MQTT subscriber opens no port. → README; ADR 0005, D6; 0033.
+   Telegram long-polls; an MQTT subscriber opens no port; a notifier channel only sends.
+   → README; ADR 0005, D6; 0033; 0035, D7.
 5. **Take every environment difference from the profile, never a literal path.** Only
    `home_platform.profile` reads `HOME_PLATFORM_PROFILE` or writes a state or config
    path. Read `/proc`, `/sys`, `/run` or `/var/lib/systemd` only behind a `Capability`;

@@ -5,8 +5,9 @@ import pytest
 from structlog.testing import capture_logs
 
 from home_platform.bus.contracts import Notification, Severity
-from home_platform.notify.port import ChannelName, NotifyError, Unanswered
-from home_platform.notify.settings import NotifierSettings
+from home_platform.config_file import ChannelName
+from home_platform.notify.port import NotifyError, Unanswered
+from home_platform.notify.settings import TelegramSettings
 from home_platform.notify.telegram import LIMIT, TRUNCATED, TelegramChannel, render
 
 TOKEN = "123456:secret-token-value"
@@ -14,14 +15,14 @@ AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)
 SENDER = "metrics"
 
 
-def settings(**overrides: object) -> NotifierSettings:
+def settings(**overrides: object) -> TelegramSettings:
     values: dict[str, object] = {
         "bot_token": TOKEN,
         "chat_id": 4242,
         "retry_backoff_seconds": 0.001,
     }
     values.update(overrides)
-    return NotifierSettings.model_validate(values)
+    return TelegramSettings.model_validate(values)
 
 
 def sender(handler: object, **overrides: object) -> TelegramChannel:

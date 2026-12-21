@@ -9,9 +9,10 @@ import pytest
 from structlog.testing import capture_logs
 
 from home_platform.bus.settings import BrokerSettings
+from home_platform.config_file import ChannelName
 from home_platform.metrics.__main__ import run as run_metrics
 from home_platform.notify.__main__ import run as run_notifier
-from home_platform.notify.settings import NotifierSettings
+from home_platform.notify.settings import NotifierSettings, TelegramSettings
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 from home_platform.sentinel.__main__ import run as run_sentinel
@@ -20,7 +21,8 @@ from home_platform.ui.notifications import Notifications
 from home_platform.ui.power import Power
 
 BROKER = BrokerSettings(identifier="platform-test", connect_timeout_seconds=1.0)
-NOTIFIER = NotifierSettings(bot_token="not-a-token", chat_id=1)
+TELEGRAM = TelegramSettings(bot_token="not-a-token", chat_id=1)
+NOTIFIER = NotifierSettings(channels=(ChannelName.TELEGRAM,), telegram=TELEGRAM)
 
 
 class CrashingBroker:
@@ -55,6 +57,10 @@ class CrashingBroker:
 
 class Telegram:
     def __init__(self, _: object) -> None: ...
+
+    @property
+    def name(self) -> ChannelName:
+        return ChannelName.TELEGRAM
 
     async def answered(self) -> str | None:
         return None

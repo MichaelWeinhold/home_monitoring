@@ -67,9 +67,10 @@ exits before it reports ready, so the install's restarts fail. `NRestarts=0` on 
 
 Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
 `<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
-`config.toml` carries `[telegram] chat_id`, `[notifier] chat_id` and `[llm.terms]
-"gemini" = "paid"`; `~/config.toml.before-497` is the copy for a rollback past #497.
-→ #544, the promotion of `556d773` on 2026-10-27.
+`config.toml` carries `[telegram] chat_id`, `[notifier] channels`, `[notifier.telegram]
+chat_id` and `[llm.terms] "gemini" = "paid"`; `~/config.toml.before-751` is the copy for a
+rollback past #751, `~/config.toml.before-497` the one past #497.
+→ #544, the promotion of `556d773` on 2026-10-27; the promotion of `09462b3` on 2026-12-21.
 
 ## Halt and RTC wake
 

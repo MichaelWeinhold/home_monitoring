@@ -131,9 +131,8 @@ class Sentinel:
             return
         self.checked = now
         for found in self.boots.observe(boot, now):
-            log.warning(Marker.UNEXPECTED_BOOT, title=found.message.title)
-            if current.permits(found.rule):
-                await self.bus.publish(telegram_notification(SERVICE), found.message)
+            allowed = [found.message] if current.permits(found.rule) else []
+            await self._send(Marker.UNEXPECTED_BOOT, found.message, allowed)
         try:
             observed = await self.units(self.profile, (*WATCHED, *TIMED))
         except (UnitError, CapabilityError) as error:
@@ -158,10 +157,8 @@ class Sentinel:
         self, current: Rules, rule: Rule, messages: list[Notification], now: datetime, event: Marker
     ) -> None:
         for message in messages:
-            log.warning(event, title=message.title)
-            if current.permits(rule):
-                for sent in self.watcher.send(message, now):
-                    await self.bus.publish(telegram_notification(SERVICE), sent)
+            allowed = self.watcher.send(message, now) if current.permits(rule) else []
+            await self._send(event, message, allowed)
 
     async def _record(self, record: Entry, current: Rules) -> None:
         if current.notifies(record.priority):
@@ -170,8 +167,18 @@ class Sentinel:
 
     async def _publish(self, messages: list[Notification]) -> None:
         for message in messages:
-            await self.bus.publish(telegram_notification(SERVICE), message)
-            log.warning(Marker.JOURNAL_FAULT, title=message.title)
+            await self._send(Marker.JOURNAL_FAULT, message, [message])
+
+    async def _send(
+        self, event: Marker, message: Notification, allowed: list[Notification]
+    ) -> None:
+        sent = False
+        try:
+            for each in allowed:
+                await self.bus.publish(telegram_notification(SERVICE), each)
+            sent = bool(allowed)
+        finally:
+            log.warning(event, title=message.title, sent=sent)
 
     async def _announce(self, state: ServiceState, detail: str) -> None:
         with suppress(BusError):

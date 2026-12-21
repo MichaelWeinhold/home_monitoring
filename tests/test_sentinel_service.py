@@ -1,13 +1,14 @@
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, MutableMapping
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
 import pytest
+from structlog.testing import capture_logs
 
 from home_platform.boots import ledger
 from home_platform.boots.ledger import FILENAME as LEDGER
@@ -20,7 +21,9 @@ from home_platform.bus.contracts import (
     service_status,
 )
 from home_platform.bus.memory import Delivery, MemoryBus
+from home_platform.bus.topics import BusError, P, Topic
 from home_platform.journal import follow
+from home_platform.journal.markers import Marker
 from home_platform.journal.records import Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import Rule, Rules
@@ -529,3 +532,102 @@ async def test_a_power_loss_is_sent_once_its_switch_is_on(
 
     [sent] = notifications(bus)
     assert sent.title == Rule.BOOT_POWER_LOSS.label
+
+
+type Logged = list[MutableMapping[str, object]]
+
+
+def marked(logs: Logged, marker: Marker) -> list[object]:
+    return [line.get("sent") for line in logs if line["event"] == marker]
+
+
+class DownBus(MemoryBus):
+    async def publish(self, topic: Topic[P], payload: P) -> None:
+        if topic.path == "home/notify/sentinel/telegram":
+            raise BusError("the broker went away")
+        await super().publish(topic, payload)
+
+
+async def test_a_power_loss_with_its_switch_off_is_logged_as_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    units = FakeUnits({})
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 3)
+
+    assert marked(logs, Marker.UNEXPECTED_BOOT) == [False]
+
+
+async def test_a_power_loss_with_its_switch_on_is_logged_as_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    ended_in(tmp_path, Reason.POWER_LOSS)
+    units = FakeUnits({})
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, Rules(allowed=(*Rules().allowed, Rule.BOOT_POWER_LOSS)))
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 3)
+
+    assert marked(logs, Marker.UNEXPECTED_BOOT) == [True]
+
+
+@pytest.mark.parametrize(
+    ("reading", "marker", "rules", "sent"),
+    [
+        (restarted(1), Marker.UNIT_RESTARTED, Rules(allowed=(Rule.LOG_LEVEL,)), False),
+        (restarted(1), Marker.UNIT_RESTARTED, Rules(), True),
+        (stopped_timer(), Marker.TIMER_SILENT, Rules(allowed=(Rule.LOG_LEVEL,)), False),
+        (stopped_timer(), Marker.TIMER_SILENT, Rules(), True),
+    ],
+)
+async def test_a_unit_alert_records_whether_its_rule_let_it_go(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    reading: dict[str, Observed],
+    marker: Marker,
+    rules: Rules,
+    sent: bool,
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [])
+    units = FakeUnits(reading)
+    service = build(tmp_path, MemoryBus(), units)
+    service.clock = lambda: datetime.now(UTC)
+    write_rules(service.rules, rules)
+
+    with capture_logs() as logs:
+        await drive(service, lambda: len(units.asked) > 4)
+
+    assert marked(logs, marker) == [sent]
+
+
+async def test_a_journal_fault_is_logged_as_sent_once_published(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    bus = MemoryBus()
+    service = build(tmp_path, bus)
+
+    with capture_logs() as logs:
+        assert await drive(service, lambda: bool(notifications(bus)))
+
+    assert marked(logs, Marker.JOURNAL_FAULT) == [True]
+
+
+async def test_a_journal_fault_the_bus_refused_is_logged_as_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_journalctl(monkeypatch, tmp_path, [line(1)])
+    service = build(tmp_path, DownBus())
+
+    with capture_logs() as logs:
+        await drive(service, lambda: bool(marked(logs, Marker.JOURNAL_FAULT)))
+
+    assert marked(logs, Marker.JOURNAL_FAULT)[0] is False

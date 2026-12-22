@@ -33,7 +33,8 @@ SENTINEL_USER="platform-sentinel"
 METRICS_USER="platform-metrics"
 UPDATES_USER="platform-updates"
 WIFI_USER="pi-wifi"
-UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER")
+SLEEP_USER="pi-sleep"
+UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER" "$SLEEP_USER")
 CHECKOUT_GROUP="home-platform"
 STATE_DIR="/var/lib/briefing-agent"
 MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
@@ -243,10 +244,9 @@ may trigger it. Enabled, it would run a tick every time $TARGET starts — and a
 sleep window arms the alarm and halts the board, which is what a deploy must not do."
 fi
 
-if grep -q "^User=" "$HERE/$SLEEP_UNIT"; then
-    fail "$SLEEP_UNIT names a User=, but writing the RTC alarm and calling halt is root.
-ADR 0008 D2 keeps that privilege in a root unit and out of the web process."
-fi
+grep -qx "User=$SLEEP_USER" "$HERE/$SLEEP_UNIT" \
+    || fail "$SLEEP_UNIT does not run as $SLEEP_USER. ADR 0038 D2 runs it as its own user,
+whom $POLKIT_RULE lets halt the board and nothing else, out of root and out of the web process."
 
 if grep -q "^PartOf=" "$HERE/$ARCHIVE_UNIT"; then
     fail "$ARCHIVE_UNIT is PartOf= a target. Its work is in ExecStop=, so stopping that target
@@ -381,7 +381,7 @@ INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
 for pair in "$SERVICE_USER:$ENTRY_POINT" "$UI_USER:$UI_ENTRY_POINT" \
     "$NOTIFIER_USER:$NOTIFIER_ENTRY_POINT" "$SENTINEL_USER:$SENTINEL_ENTRY_POINT" \
     "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT" \
-    "$WIFI_USER:$WIFI_ENTRY_POINT"; do
+    "$WIFI_USER:$WIFI_ENTRY_POINT" "$SLEEP_USER:$SLEEP_ENTRY_POINT"; do
     user="${pair%%:*}"
     entry="${pair#*:}"
     as_user "$user" test -x "$entry" \
@@ -459,8 +459,8 @@ sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_TIMER" "/etc/systemd/sy
     || fail "sudo refused the install of $STAGED_SNAPSHOT_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
-that lets $UI_USER start, stop and restart the units the dashboard controls, and $WIFI_USER
-bring a connection up, and nothing else; polkit reads it without a restart. See $ALLOWLIST"
+that lets $UI_USER start, stop and restart the units the dashboard controls, $WIFI_USER
+bring a connection up and $SLEEP_USER halt the board, and nothing else; polkit reads it without a restart. See $ALLOWLIST"
 getent group "$BROKER_GROUP" >/dev/null \
     || fail "there is no group $BROKER_GROUP, so mosquitto is not installed and $BROKER_ACL has
 no reader. See $BROKER"

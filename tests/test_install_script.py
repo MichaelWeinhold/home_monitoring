@@ -251,12 +251,19 @@ def test_a_timer_triggered_unit_is_never_enabled(unit: Path, timer: Path) -> Non
     assert "Type=oneshot" in body.splitlines()
 
 
-def test_the_sleep_tick_is_root_and_the_update_check_is_not(script: str) -> None:
-    ticks = SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
-
-    assert not any(line.startswith("User=") for line in ticks)
+def test_the_sleep_tick_and_the_update_check_each_run_as_their_own_user(script: str) -> None:
+    assert "User=pi-sleep" in SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
+    assert named(script, "SLEEP_USER") == "pi-sleep"
+    assert 'grep -qx "User=$SLEEP_USER" "$HERE/$SLEEP_UNIT"' in script
     assert "User=platform-updates" in UPDATES_UNIT.read_text(encoding="utf-8").splitlines()
     assert 'grep -qx "User=$UPDATES_USER" "$HERE/$UPDATES_UNIT"' in script
+
+
+def test_the_sleep_tick_entry_point_is_tested_as_its_own_user(script: str) -> None:
+    loop = re.search(r"for pair in (.*?); do", script, re.DOTALL)
+
+    assert loop is not None
+    assert '"$SLEEP_USER:$SLEEP_ENTRY_POINT"' in loop.group(1)
 
 
 def test_the_update_check_entry_point_is_tested_as_the_service_user(script: str) -> None:
@@ -379,14 +386,24 @@ def test_the_archive_writes_only_the_directory_the_install_creates(unit: Path, s
     assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script
 
 
-def test_the_sleep_tick_may_write_the_halt_intent_beside_the_archive() -> None:
+def test_the_sleep_tick_writes_only_its_own_state_and_the_alarm_handed_to_it() -> None:
+    lines = SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
     writable = [
-        line.removeprefix("ReadWritePaths=").split()
-        for line in SLEEP_UNIT.read_text(encoding="utf-8").splitlines()
-        if line.startswith("ReadWritePaths=")
+        line.removeprefix("ReadWritePaths=") for line in lines if line.startswith("ReadWritePaths=")
+    ]
+    handed = [line for line in lines if line.startswith("ExecStartPre=")]
+
+    assert writable == [""]
+    assert handed == [
+        "ExecStartPre=+/usr/bin/chgrp pi-sleep /sys/class/rtc/rtc0/wakealarm",
+        "ExecStartPre=+/usr/bin/chmod 0664 /sys/class/rtc/rtc0/wakealarm",
     ]
 
-    assert writable == [["/run/systemd", "__JOURNAL_DIR__"]]
+
+def test_the_recorder_joins_the_sleep_tick_group_to_read_its_halt_intent() -> None:
+    lines = ARCHIVE_UNIT.read_text(encoding="utf-8").splitlines()
+
+    assert "SupplementaryGroups=pi-sleep" in lines
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)

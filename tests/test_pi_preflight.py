@@ -35,6 +35,7 @@ SENTINEL_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-sentinel"
 METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 WIFI_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-wifi"
+SLEEP_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-sleep"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
@@ -315,6 +316,7 @@ def test_every_state_directory_is_written_by_its_own_user() -> None:
         ("platform-ui", "/var/lib/platform-ui"),
         ("platform-sentinel", "/var/lib/platform-sentinel"),
         ("platform-metrics", "/var/lib/platform-metrics"),
+        ("pi-sleep", "/var/lib/pi-sleep"),
         ("platform-updates", "/var/lib/platform-updates"),
     ]
 
@@ -331,7 +333,7 @@ def test_a_timer_units_state_directory_may_wait_for_its_first_run(
 
 
 def test_only_a_timer_started_unit_may_lack_its_state_directory() -> None:
-    assert scheduled() == frozenset({"/var/lib/platform-updates"})
+    assert scheduled() == frozenset({"/var/lib/platform-updates", "/var/lib/pi-sleep"})
 
 
 def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:
@@ -339,6 +341,8 @@ def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:
 
     assert ("platform-ui", "/var/lib/platform-metrics") not in probed
     assert ("platform-sentinel", "/var/lib/platform-ui") not in probed
+    assert ("pi-sleep", "/var/lib/platform-ui") not in probed
+    assert ("platform-ui", "/var/lib/pi-sleep") in probed
     assert ("platform-ui", "/var/lib/briefing-agent") in probed
     assert ("platform-updates", "/var/lib/platform-ui") in probed
     for owner, directory in owned():
@@ -472,6 +476,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     started = [
         (SERVICE_USER, ENTRY_POINT),
+        ("pi-sleep", SLEEP_ENTRY_POINT),
         ("pi-wifi", WIFI_ENTRY_POINT),
         ("platform-metrics", METRICS_ENTRY_POINT),
         ("platform-notifier", NOTIFIER_ENTRY_POINT),

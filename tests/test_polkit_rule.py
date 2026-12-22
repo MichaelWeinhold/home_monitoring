@@ -15,6 +15,7 @@ ACTION = re.compile(r'"([^"]+)":\s*"([^"]+)"')
 RESULT = re.compile(r"polkit\.Result\.(\w+)")
 RULES = re.compile(r"^polkit\.addRule\(", re.MULTILINE)
 WIFI = "pi-wifi.service"
+SLEEP = "pi-sleep.service"
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +67,11 @@ def test_a_named_action_is_granted_to_one_unit_user_and_never_to_root(rule: str)
     granted = dict(ACTION.findall(found.group(1)))
     users = {unit.user for unit in UNITS if unit.user}
 
-    assert granted == {"org.freedesktop.NetworkManager.network-control": BY_NAME[WIFI].user}
+    assert granted == {
+        "org.freedesktop.NetworkManager.network-control": BY_NAME[WIFI].user,
+        "org.freedesktop.login1.halt": BY_NAME[SLEEP].user,
+        "org.freedesktop.login1.halt-multiple-sessions": BY_NAME[SLEEP].user,
+    }
     assert set(granted.values()) <= users
     assert "Object.prototype.hasOwnProperty.call(granted, action.id)" in rule
     assert "subject.user === granted[action.id]" in rule

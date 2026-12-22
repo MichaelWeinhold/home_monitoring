@@ -67,7 +67,6 @@ class Reading:
     kernel: Kernel
     firmware: Firmware
     last_attended: datetime | None
-    last_unattended: datetime | None
     flagged: bool
 
     @property

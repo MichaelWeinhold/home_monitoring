@@ -8,7 +8,8 @@ from typing import Final, Protocol
 
 from home_platform.boots.recorder import halting, recorded
 from home_platform.capabilities import Capability, CapabilityError, require
-from home_platform.clock import ask, synchronised
+from home_platform.clock import synchronised
+from home_platform.commands import ask
 from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile

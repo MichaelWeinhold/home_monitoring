@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Final, Protocol
 
 from home_platform.capabilities import Capability, CapabilityError
-from home_platform.clock import ask
+from home_platform.commands import ask
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 

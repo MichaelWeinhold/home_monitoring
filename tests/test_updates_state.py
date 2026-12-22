@@ -33,7 +33,6 @@ def reading(
         kernel=Kernel(running=running, booting=booting),
         firmware=firmware if firmware is not None else Firmware(current=LATEST, latest=LATEST),
         last_attended=attended if attended is not None else NOW - timedelta(days=1),
-        last_unattended=NOW,
         flagged=flagged,
     )
 
@@ -71,7 +70,6 @@ def test_a_host_that_was_never_upgraded_is_stale() -> None:
         kernel=Kernel(running="a", booting="a"),
         firmware=Firmware(current=LATEST, latest=LATEST),
         last_attended=None,
-        last_unattended=None,
         flagged=False,
     )
 
@@ -122,7 +120,6 @@ def test_the_detail_says_never_when_nothing_was_ever_upgraded() -> None:
         kernel=Kernel(running="a", booting="a"),
         firmware=Firmware(current=LATEST, latest=LATEST),
         last_attended=None,
-        last_unattended=None,
         flagged=False,
     )
 

@@ -43,7 +43,6 @@ def check_config(profile: Profile, broker: BrokerTable, paths: Paths) -> int:
     print(f"record      {sent.path(profile)}")
     print(f"stale after {STALE_AFTER.days} days")
     print(f"history     {paths.history}")
-    print(f"stamp       {paths.stamp}")
     print(f"flag        {paths.flag}")
     print(f"reads       {' | '.join(' '.join(one) for one in (UPGRADABLE, QUERY, EEPROM))}")
     print(f"host        {describe(profile)}")

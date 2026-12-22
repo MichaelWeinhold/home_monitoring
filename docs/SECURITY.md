@@ -166,8 +166,8 @@ same root, with the same empty bounding set and the same two writable paths, eve
 → ADR 0011 D2, D6, D8.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
-reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the
-`stamp-apt-daily-upgrade.timer` mtime, `/proc/device-tree/chosen/bootloader`, where
+reading the daily update check takes — the apt lists, `/var/log/apt/history.log`,
+`/var/run/reboot-required`, `/proc/device-tree/chosen/bootloader`, where
 `rpi-eeprom-update` finds the running bootloader's timestamp without opening the root-only
 `/dev/vcio` — was put to the kernel as a service account with `sudo -n -u briefing test -r`
 before the unit was written, and every one answered yes. So it runs as its own `platform-updates`

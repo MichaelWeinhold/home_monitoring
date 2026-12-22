@@ -277,7 +277,7 @@ place that reads it.
 A state or config path is written in `home_platform.profile` and nowhere else; every
 other module gets it from `layout(profile)`. A path that is the operating system's own
 interface — a thermal zone under `/sys`, `/proc/device-tree/model`, the journal under
-`/run/log/journal`, a timer stamp under `/var/lib/systemd` — is not a place we choose,
+`/run/log/journal`, the apt history under `/var/log/apt` — is not a place we choose,
 so it is written where it is read, behind a capability (see *Capabilities* below).
 
 | | `development` | `production` |

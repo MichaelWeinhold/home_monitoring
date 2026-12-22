@@ -72,7 +72,7 @@ def paths(tmp_path: Path, attended: datetime | None = NOW - timedelta(days=1)) -
     else:
         stamp = attended.astimezone().strftime("%Y-%m-%d  %H:%M:%S")
         history.write_text(f"Start-Date: {stamp}\nCommandline: apt upgrade\n", encoding="utf-8")
-    return Paths(history=history, stamp=tmp_path / "stamp", flag=tmp_path / "flag")
+    return Paths(history=history, flag=tmp_path / "flag")
 
 
 def service(

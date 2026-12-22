@@ -1,19 +1,18 @@
 import gzip
 import platform
 import re
-import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Protocol
 
 from home_platform.capabilities import Capability, require
+from home_platform.commands import CommandError, ask
 from home_platform.profile import Profile
 from home_platform.updates.state import Firmware, Kernel, Pending, Reading, UpdatesError
 
 TIMEOUT: Final = 60.0
 HISTORY: Final = Path("/var/log/apt/history.log")
-STAMP: Final = Path("/var/lib/systemd/timers/stamp-apt-daily-upgrade.timer")
 FLAG: Final = Path("/var/run/reboot-required")
 
 UPGRADABLE: Final = ("apt", "list", "--upgradable")
@@ -44,24 +43,21 @@ class Shell:
         self._profile = profile
 
     def run(self, command: tuple[str, ...]) -> str:
-        require(Capability.PACKAGES, self._profile)
         try:
-            done = subprocess.run(
+            return ask(
+                self._profile,
                 command,
-                capture_output=True,
-                check=command not in REPORTS_BY_STATUS,
-                text=True,
+                Capability.PACKAGES,
                 timeout=TIMEOUT,
+                checked=command not in REPORTS_BY_STATUS,
             )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise UpdatesError(f"{' '.join(command)} failed: {error}") from error
-        return done.stdout
+        except CommandError as error:
+            raise UpdatesError(str(error)) from error
 
 
 @dataclass(frozen=True, slots=True)
 class Paths:
     history: Path = HISTORY
-    stamp: Path = STAMP
     flag: Path = FLAG
 
 
@@ -163,20 +159,13 @@ def last_attended_of(history: Path) -> datetime | None:
     return max(moments, default=None)
 
 
-def modified(path: Path) -> datetime | None:
-    try:
-        return datetime.fromtimestamp(path.stat().st_mtime, UTC)
-    except OSError:
-        return None
-
-
 def read(profile: Profile, commands: Commands, paths: Paths = DEFAULTS) -> Reading:
+    require(Capability.PACKAGES, profile)
     running = platform.uname().release
     return Reading(
         pending=pending_of(commands.run(UPGRADABLE)),
         kernel=kernel_of(running, commands.run((*QUERY, metapackage_of(running)))),
         firmware=firmware_of(commands.run(EEPROM)),
         last_attended=last_attended_of(paths.history),
-        last_unattended=modified(paths.stamp),
         flagged=paths.flag.exists(),
     )

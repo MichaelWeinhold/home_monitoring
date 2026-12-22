@@ -28,6 +28,9 @@ class Fake:
         self.intents.append(wakes)
         self.steps.append("intend")
 
+    def stay(self) -> None:
+        self.steps.append("stay")
+
     def halt(self) -> None:
         self.halts += 1
         self.steps.append("halt")
@@ -158,6 +161,19 @@ def test_a_stale_alarm_is_cleared_on_a_tick_that_stays_up(tmp_path: Path) -> Non
     assert enactor.alarm.read_text(encoding="ascii").strip() == CLEARED
 
 
+def test_a_tick_that_stays_up_withdraws_the_halt_intent_and_one_that_halts_never_does(
+    tmp_path: Path,
+) -> None:
+    host = Fake()
+    awake = build(tmp_path, Schedule(), at(7, 23, 30), host)
+    awake.tick()
+    enactor, halting, _ = tonight(tmp_path / "tonight")
+    enactor.tick()
+
+    assert host.steps == ["stay"]
+    assert "stay" not in halting.steps
+
+
 def test_an_alarm_already_set_is_cleared_before_the_new_one_is_written(tmp_path: Path) -> None:
     enactor, _, alarm = tonight(tmp_path)
     alarm.write_text("2000000000\n", encoding="ascii")
@@ -240,6 +256,13 @@ def test_systemd_is_a_capability_and_an_absent_one_raises() -> None:
 def test_a_halt_intent_that_cannot_be_recorded_never_stops_the_halt() -> None:
     with capture_logs() as logs:
         Systemd(Profile.DEVELOPMENT).intend(at(8, 6, 30))
+
+    assert [entry["event"] for entry in logs] == ["the boot ledger was not written"]
+
+
+def test_a_halt_intent_that_cannot_be_withdrawn_never_stops_the_tick() -> None:
+    with capture_logs() as logs:
+        Systemd(Profile.DEVELOPMENT).stay()
 
     assert [entry["event"] for entry in logs] == ["the boot ledger was not written"]
 

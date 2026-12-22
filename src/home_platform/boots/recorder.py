@@ -139,7 +139,7 @@ def started(host: Host) -> datetime | None:
 def planned(file: Path) -> Planned | None:
     try:
         return intent.read(file)
-    except LedgerError as error:
+    except (LedgerError, OSError) as error:
         log.error("the halt intent could not be read and was ignored", error=str(error))
         return None
 
@@ -207,9 +207,7 @@ def archived(file: Path, host: Host, done: bool) -> Row | None:
 
 
 def intended(file: Path, host: Host, wakes: datetime) -> Planned:
-    found = Planned(
-        boot=host.booted(), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC))
-    )
+    found = Planned(boot=host.booted(), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC)))
     intent.write(file, found)
     return found
 

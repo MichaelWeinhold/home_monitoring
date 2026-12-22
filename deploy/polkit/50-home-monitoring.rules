@@ -18,7 +18,9 @@ polkit.addRule(function (action, subject) {
 
 polkit.addRule(function (action, subject) {
     var granted = {
-        "org.freedesktop.NetworkManager.network-control": "pi-wifi"
+        "org.freedesktop.NetworkManager.network-control": "pi-wifi",
+        "org.freedesktop.login1.halt": "pi-sleep",
+        "org.freedesktop.login1.halt-multiple-sessions": "pi-sleep"
     };
     if (!Object.prototype.hasOwnProperty.call(granted, action.id)) {
         return polkit.Result.NOT_HANDLED;

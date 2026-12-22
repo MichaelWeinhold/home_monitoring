@@ -305,10 +305,11 @@ Telegram answers, the sentinel once the broker has accepted it and `journalctl` 
 started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of `home/notify/+`,
-so until it ran nothing published there reached anyone. Then three oneshots fired by
-timers: `pi-sleep.service`, every five minutes by `pi-sleep.timer` and as `pi-sleep`,
-which its unit hands the RTC alarm and polkit lets halt the board (ADR 0038 D2),
-`pi-wifi.service`, every five minutes by `pi-wifi.timer` and as `pi-wifi`, which polkit
+so until it ran nothing published there reached anyone. `pi-sleep.service` is the sixth
+`Type=notify` unit, `After=time-sync.target` and needing no bus: a loop as `pi-sleep` that
+ticks every minute, which its unit hands the RTC alarm and polkit lets halt the board (ADR
+0008 D2, ADR 0038 D2). Then three oneshots fired by timers: `pi-wifi.service`,
+every five minutes by `pi-wifi.timer` and as `pi-wifi`, which polkit
 lets bring a NetworkManager connection up and nothing else (ADR 0038 D1) — it re-activates
 a Wi-Fi NetworkManager gave up on after a failed handshake (#545) — and
 `platform-updates.service`, once a day by `platform-updates.timer` and as `platform-updates` — the
@@ -361,16 +362,16 @@ the bus loop runs, and the unit exits 1 when that loop ends on anything but a br
 is not caught. `StartLimitIntervalSec=300` and `StartLimitBurst=5` end a crash loop in `failed`
 instead of a restart every ten seconds for as long as the Pi is up. → #449.
 
-**The timer is what gets enabled, and the unit it fires is not.** `pi-sleep.service`
-carries no `[Install]` section and appears nowhere in the sudoers allowlist, because
-`systemctl start pi-sleep.service` arms the RTC alarm and halts the board whenever the
-window is open — which would be a passwordless `halt` by another route, and ADR 0008 D9
-refuses that. So the schedule is read a minute at a time by a unit nobody can trigger by
-hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
-`pi-sleep.service` that has grown an `[Install]` section or runs as anyone but `pi-sleep`,
-and `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
-`pi-wifi.service` is held to the same rule: a by-hand start would only re-activate a
-connection, but one rule for timer-triggered units is the point.
+**`pi-sleep.service` takes `reenable` and `restart` and no other verb.** A restart inside
+an open window halts the board through the enactor's own checks, so `install.sh` restarts
+it after every other unit, and `tests/test_install_allowlist.py` refuses any other
+`systemctl` verb that names it (ADR 0008 D9). `install.sh` refuses a `pi-sleep.service`
+that runs as anyone but `pi-sleep`.
+
+**A timer is what gets enabled, and the unit it fires is not.** `pi-wifi.service` carries
+no `[Install]` section and appears in no `systemctl` verb of the sudoers allowlist: a
+by-hand start would only re-activate a connection, but one rule for timer-triggered units
+is the point.
 `platform-updates.service` is the same shape for a milder reason — there is nothing
 dangerous about running the check by hand, and keeping one rule for timer-triggered units
 is worth more than the convenience. It is not the same privilege, though: it runs as

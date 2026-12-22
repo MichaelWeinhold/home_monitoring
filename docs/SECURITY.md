@@ -144,16 +144,17 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 against it.
 
 **Two units on the box run as root, and both are oneshots**: `journal-archive` and
-`journal-snapshot`. `pi-sleep.service` is a oneshot fired by `pi-sleep.timer` every five
-minutes, and runs as its own user, `pi-sleep`; it reads a schedule file and is the only
+`journal-snapshot`. `pi-sleep.service` is a resident loop that ticks every minute, and
+runs as its own user, `pi-sleep`; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. Two
 `ExecStartPre=+` lines, fixed commands that read no input, hand it the alarm, and the
 polkit file grants it `org.freedesktop.login1.halt` and `halt-multiple-sessions`, and
 nothing else. It carries the five confinement settings and an empty `ReadWritePaths=`, and
-writes only its halt intent, in `StateDirectory=pi-sleep`. It has no `[Install]` section
-and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer
-can make it run, and `halt` stays a verb no login on this Pi can reach: `michi` may run
-only `true` and `test` as `pi-sleep`. It takes no input from the network: the one thing
+writes only its halt intent, in `StateDirectory=pi-sleep`. The sudoers allowlist names
+`reenable` and `restart` on it and no other verb; a restart halts the board only inside an
+open window, through the enactor's own checks, so it buys no halt the schedule does not
+already call for. `halt` stays a verb no login on this Pi can reach: `michi` may run only
+`true` and `test` as `pi-sleep`. It takes no input from the network: the one thing
 that can influence it is the schedule file, whose every bound is re-validated here rather
 than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9; ADR 0038 D2 to D4.
 
@@ -183,7 +184,7 @@ reading the daily update check takes — the apt lists, `/var/log/apt/history.lo
 before the unit was written, and every one answered yes. So it runs as its own `platform-updates`
 user, which holds nothing but read access to the code, with an empty
 `ReadWritePaths=`, and it installs nothing: `install.sh` demands that `User=` line the way it
-refuses one on `pi-sleep.service`. → ADR 0013 D1.
+demands `pi-sleep.service`'s. → ADR 0013 D1.
 
 ## The polkit grant
 
@@ -201,7 +202,7 @@ verb are in its table — start, stop and restart on `briefing-agent.service`, r
 0024 D5, `platform-ui` no longer owns the agent's process and cannot signal it. The grant is
 therefore the only way the UI can reach the agent. The reach is the agent's lifecycle and nothing
 inside it, because a start runs fixed code from the checkout under the agent's own uid and
-sandbox. No other unit is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
+sandbox. No other unit is named — not `mosquitto`, not `ssh`, not `pi-sleep.service`. The table is
 held equal to `home_platform.registry` by `tests/test_polkit_rule.py`, so a unit becomes
 controllable in one place and the test refuses the other two drifting from it. Measured on the Pi
 before it was accepted, under #7 on 2026-10-09: ADR 0010, D4.

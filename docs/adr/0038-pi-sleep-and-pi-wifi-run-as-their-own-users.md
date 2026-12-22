@@ -1,6 +1,6 @@
 # 38. `pi-sleep` and `pi-wifi` each run as their own system user, granted only what they act on
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #773
 

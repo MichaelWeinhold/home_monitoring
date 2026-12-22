@@ -10,6 +10,7 @@ from home_platform.host import Usage
 from home_platform.profile import Profile, layout
 from home_platform.registry import METRICS_UNIT
 
+SERVICE: Final = "metrics"
 FILENAME: Final = "metrics.db"
 INTERVAL: Final = timedelta(seconds=60)
 KEPT: Final = timedelta(days=90)

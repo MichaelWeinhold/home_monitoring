@@ -1,8 +1,8 @@
 # 13. Keeping the Pi up to date — the timer takes Debian, and a check takes the remembering
 
-- **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #298
+- **Status:** Proposed
+- **Date:** 2026-12-22
+- **Issue:** #298; when D1 sends rewritten under #774
 - **Supersedes:** nothing. It answers the question ADR 0012 D2's #281 amendment declined —
   "Widening the origins would reopen the `+rpt` argument above, and nobody has decided
   that. Issue 298 is the research that decides it" — and leaves D2's three conditions
@@ -147,17 +147,17 @@ script with `run` and `check-config` subcommands, a `Type=oneshot` unit and a ti
 in `home_platform.registry.UNITS`, and `install.sh` shipping both. `pi-sleep` is the
 precedent down to the unit file.
 
-It publishes **two** things, and the split is the answer to "without a daily notification
-that gets ignored":
+It publishes **two** things, and the split, with *When it sends* below, is the answer to
+"without a daily notification that gets ignored":
 
 - a **retained** `SystemStatus` on `home/system/updates/status`, every run. Retained means
   the UI and anything else can read the current answer without waiting for the next run,
   which is what makes a daily cadence enough. This is what `SERVICE_STATUS` in
   `home_platform.bus.contracts` is already for.
-- a `Notification` on `home/notify/updates`, **only when something is due**. Nothing due,
-  nothing sent. `platform-notifier` already delivers that topic and `BusNotifier` already
-  publishes to it, so no new bus contract is needed — which keeps the `bus/contracts.py`
-  rule satisfied by not touching it.
+- a `Notification` on `home/notify/updates`, **when what is due changes, and once a week
+  while it stays due**. Nothing due, nothing sent. `platform-notifier` already delivers
+  that topic and `BusNotifier` already publishes to it, so no new bus contract is needed
+  — which keeps the `bus/contracts.py` rule satisfied by not touching it.
 
 What counts as due, and the severity it carries:
 
@@ -171,6 +171,63 @@ What counts as due, and the severity it carries:
 
 The 35 days is one calendar month plus slack, so a monthly routine that slips a few days
 does not generate a message for having slipped.
+
+**When it sends: on a changed set of reasons, and otherwise every 7 days while something
+stays due.** A run compares the set of conditions above that hold now with the set the
+last notification carried, as sets, in no order:
+
+- **A changed set sends at once.** A condition appearing, or one going while another
+  stays, is news. The severity follows the set, so a new `critical` is never delayed.
+- **The same set sends a reminder** once 7 days have passed since the last notification,
+  and nothing before. The reminder is the same notification a change would send.
+- **An empty set sends nothing**, and empties the record, so the next condition to appear
+  is a change. Whatever comes back after an attended upgrade is news.
+- A changed count within one condition — 50 security updates becoming 58 — is not a
+  change. The retained status carries the count, and the reminder repeats it.
+
+The 7 days are argued from this host. The Pi is not in daily use, and the operator said
+on #580's Stage 1 that this is the only reason these alerts are ignored today. A week
+holds a weekend, so a reminder meets a day the operator is at the board. It is a fifth of
+the 35 days, so a monthly routine that slips sends one `warning` at day 36 and a reminder
+or two, not the thirty a daily send gives. And it never delays what matters: a condition
+that is new sends at once, so the 7 days only ever space out a repetition.
+
+**The record is one file, `updates-sent.json`, in the unit's own state directory**:
+`StateDirectory=platform-updates` with `StateDirectoryMode=0750`, at
+`layout(profile).state(...)` like every other unit's, so the registry line gains
+`state=True`. It holds the reasons the last notification carried and when it went out,
+read through a pydantic model with `extra="forbid"`. It is written only after the
+publish succeeds, so a notification that never left is sent again tomorrow.
+
+**A record that cannot be used means send.** Missing, unreadable, not JSON, refused by
+the model, or dated after now — each is logged at `warning` and the run sends as if the
+set had changed. Silence is the failure this ADR was written against, and one message
+too many is the cheap side of that. A record that cannot be *written* is logged at
+`error` and the run exits 1, so the unit shows failed; the notification has already gone.
+
+The baseline is the retained journal on the Pi, read on 2026-12-22 with
+`scripts/pi_preflight.py` **7/7**: 12 runs from 2026-10-24 to 2026-12-22, of which 8
+sent. Under this rule 4 would have sent, and none of the four days from 2026-12-19
+to 2026-12-22 that repeated the same `critical`.
+
+<details><summary>The 12 retained runs, and what each rule sends</summary>
+
+| Run | Reasons | Today | This rule |
+|---|---|---|---|
+| 2026-10-24 | none | — | — |
+| 2026-10-26 | security | sent | sent: new |
+| 2026-10-27 | none | — | — |
+| 2026-10-29 | none | — | — |
+| 2026-10-30 | security | sent | sent: new after an empty run |
+| 2026-10-31 08:51 | none | — | — |
+| 2026-10-31 13:05 | security | sent | sent: new after an empty run |
+| 2026-12-18 | security, stale | sent | sent: changed |
+| 2026-12-19 | security, stale | sent | — |
+| 2026-12-20 | security, stale | sent | — |
+| 2026-12-21 | security, stale | sent | — |
+| 2026-12-22 | security, stale | sent | — (a reminder falls due on 2026-12-25) |
+
+</details>
 
 **It reads, and it never installs.** The readings are the ones this ADR took and they need
 no root: `apt-get -s upgrade` for the totals, `apt list --upgradable` for the origins,
@@ -191,8 +248,8 @@ additive, and this is a peer of `pi-sleep`: it imports nothing from the agent an
 imports nothing from it.
 
 **What would reopen it:** a notification that gets ignored anyway. The retained status is
-the part that must work; if the Telegram line turns into noise, the cadence or the
-thresholds move, not the check.
+the part that must work; if the Telegram line turns into noise, the reminder period or
+the thresholds move, not the check.
 
 ### D2 — The unattended policy takes `trixie-updates` as well, and stops at Debian's edge
 
@@ -384,6 +441,9 @@ Raspberry Pi archive moving to a new codename before Debian does.
 - **The unattended policy covers two Debian suites and no third-party archive.** The file
   on the Pi gains one line, which is a console change on a live host, so by ADR 0004 D2 it
   is a `docs/MANUAL_STEPS.md` step written before it is applied.
+- **`platform-updates` keeps state**: one small file in its own `StateDirectory=`. A
+  oneshot's state directory exists only after its first run, so the preflight's check 5
+  has to tolerate the window between an install and the next 06:40.
 - **A monthly reminder exists that nobody has to remember.** The 209 days are the baseline
   it is measured against; if the figure after a year is anything like it, D1 failed and D2
   gets re-argued with the measurement in hand.
@@ -410,9 +470,44 @@ it.
 
 **A daily Telegram message with the pending count.** Rejected in D1 as the thing #298 asked
 not to build — "without a daily notification that gets ignored". The retained
-`SystemStatus` carries the count continuously and the message is sent only when something
-is due. **Reopened by** the retained topic turning out not to be read by anything, which
-would make the message the only channel.
+`SystemStatus` carries the count continuously and the message is sent only when what is
+due changes, or as a weekly reminder. **Reopened by** the retained topic turning out not
+to be read by anything, which would make the message the only channel.
+
+**A message on every run while anything is due.** This was D1 as first built, and it
+sent 8 of the 12 retained runs, one `critical` a day until the monthly upgrade — the
+daily message above by another route. Rejected in D1. **Reopened by** never: what it adds
+over the weekly reminder is repetition of what the operator already knows.
+
+**Send once per set, and never remind.** Rejected in D1. A `critical` the operator missed
+on the day it appeared would then be silent until the next change, which may be the
+month's attended upgrade. Silence is the failure this ADR exists against. **Reopened by**
+the notifier gaining delivery receipts, so a sent message is known to have been read.
+
+**Send only when a condition is added, never when one goes.** Rejected in D1. A shrinking
+set is the operator's own action showing, and the message says what is still left. Over
+the retained runs it never happened, so the two rules send the same. **Reopened by**
+shrink-only messages appearing in the journal and being called noise.
+
+**A reminder period per severity: shorter for `critical`.** Rejected in D1. A new
+condition already sends at once at any severity, so the period only spaces repetitions,
+and one number is one thing to argue. **Reopened by** a repeated `critical` that a week
+was demonstrably too slow for.
+
+**A message when everything is clear again.** Rejected in D1. The retained status turns
+`nothing is due` on that run, and a message the operator caused by upgrading tells them
+nothing. **Reopened by** the operator asking for it.
+
+**Remembering the last notification on the bus, in a retained message.** Rejected in D1.
+The broker is the transport, not this service's storage, and a retained message is
+replaced by anyone holding the topic's write. **Reopened by** never, short of the platform
+gaining a store of its own that every service shares.
+
+**Remembering it in `metrics.db`'s `sent` table**, beside the forecast's 24-hour guard.
+Rejected in D1. The table is `platform-metrics`'s, in a state directory that ADR 0010's
+per-unit users keep `platform-updates` out of, and a shared table would couple two peers
+that architecture rule 7 keeps apart. **Reopened by** the guard moving into a common
+module, which would still keep one record per service.
 
 **A new bus topic for update state.** Rejected in D1. `SERVICE_STATUS` is already a
 retained per-service status pattern and `TELEGRAM_NOTIFICATION` is already the notifier's

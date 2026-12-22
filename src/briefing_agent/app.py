@@ -38,7 +38,14 @@ class Application:
                 continue
             alive()
             for command in commands:
-                await self.dispatch(command)
+                try:
+                    await self.dispatch(command)
+                except Exception as error:
+                    self._log.warning(
+                        "answer failed",
+                        name=command.name,
+                        error=f"{type(error).__name__}: {error}",
+                    )
         self._log.info("stopped")
 
     async def dispatch(self, command: Command) -> None:

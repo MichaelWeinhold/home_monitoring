@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from home_platform import clock as system_clock
-from home_platform.boots import ledger as ledger_module
 from home_platform.boots import intent, recorder
+from home_platform.boots import ledger as ledger_module
 from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
 from home_platform.boots.ledger import (
     FILE_MODE,

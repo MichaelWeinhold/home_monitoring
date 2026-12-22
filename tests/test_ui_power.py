@@ -70,6 +70,9 @@ class Halts:
     def halt(self) -> None:
         self.halted = True
 
+    def stay(self) -> None:
+        self.stayed = True
+
 
 def power(tmp_path: Path, send_at: str = "06:45") -> Power:
     tmp_path.mkdir(parents=True, exist_ok=True)

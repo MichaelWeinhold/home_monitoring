@@ -1,6 +1,6 @@
 # 24. Each service gets its own user and only its own credentials, delivered by systemd and declared in the registry
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #476
 - **Supersedes:** the *Secrets* section of `docs/SECURITY.md` as it stands — one `.env`, read by

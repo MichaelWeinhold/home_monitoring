@@ -1,6 +1,6 @@
 # 36. A timer starts `pi-wifi` every five minutes to re-activate an abandoned Wi-Fi
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #765
 

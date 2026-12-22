@@ -143,7 +143,7 @@ When a precondition is unmet, name which one and stop.
 
 ## The end-to-end sleep test
 
-Run it after any change to the enactor, `pi-sleep.timer`, or the host's boot path. It
+Run it after any change to the enactor, `pi-sleep.service`, or the host's boot path. It
 halts the board, so it is an **Ask**: name it, wait for the yes, and write the run into
 its issue. → ADR 0008.
 
@@ -157,7 +157,7 @@ reading `System clock synchronized: yes`.
 
 ```bash
 sudo .venv/bin/pi-sleep --config config.toml check-config
-systemctl list-timers pi-sleep.timer
+systemctl is-active pi-sleep.service
 systemctl is-active journal-archive.service
 ls /var/lib/home-platform-journal
 ```
@@ -168,7 +168,7 @@ listed.**
 
 **2. Write a window** that opens two minutes from now and closes fifteen minutes after
 that, note when it closes, and leave the board alone for twenty-five minutes. A window
-under ten minutes is refused, and the halt waits for the next five-minute tick.
+under six minutes is refused, and the halt starts a second after the window opens.
 → ADR 0008, D2 and D11. Use the panel, or the
 loopback route ADR 0005 D7 sanctions, with a login that names the session:
 
@@ -189,7 +189,7 @@ clock gate holds the enactor off until the clock is synchronised. → ADR 0008, 
 | `ls /var/lib/home-platform-journal` | one boot directory more than before. A scheduled halt is an orderly shutdown, so it is archived |
 | `journalctl --directory=/var/lib/home-platform-journal/<new boot id> -u pi-sleep.service -n 30` | `{"event": "halting until the window ends", "wakes": …}` — when the boot that went to sleep expected to be back |
 | `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
-| `systemctl show pi-sleep.service -p Result -p ExecMainStatus -p NRestarts` | a clean oneshot on the boot that came back |
+| `systemctl show pi-sleep.service -p ActiveState -p NRestarts` | `active` and `NRestarts=0` on the boot that came back |
 
 **4. Decide which of four outcomes it was:**
 

@@ -1,9 +1,9 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by its own user and set by the UI
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-22
 - **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771; D2, D5 and
-  D9 under #791
+  D9 under #791; D2, D9 and D11 as a resident loop under #797
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
 
@@ -161,35 +161,45 @@ from any choice: the window is a full outage, wake costs a 14.4 s cold boot, and
 that configures the schedule is unreachable for exactly as long as the schedule is in
 effect.
 
-### D2 — The UI writes the schedule; its own unit, started every five minutes, enacts it
+### D2 — The UI writes the schedule; its own resident unit enacts it at every minute
 
-`platform-ui` gains **no sudo**. Two units ship in `deploy/systemd/`, installed by
+`platform-ui` gains **no sudo**. One unit ships in `deploy/systemd/`, installed by
 `install.sh` like the others:
 
-- `pi-sleep.service` — `Type=oneshot`, runs as the system user `pi-sleep`, reads the
-  schedule, and is the only code in this repository that writes `wakealarm` or calls
-  `halt`. Two `ExecStartPre=+` lines hand it `wakealarm`, group `pi-sleep`, mode `0664`,
-  on every start, and polkit grants that user `halt` and nothing else (ADR 0038 D2).
-- `pi-sleep.timer` — `OnCalendar=*:0/5`, so the enactor re-reads the schedule every five
-  minutes and a change made in the panel needs no reload, no signal and no privileged
-  write path back into systemd. `sentinel.timers.LIMITS` allows it 15 minutes, three
-  periods, before it reports the timer overdue.
+- `pi-sleep.service` — `Type=notify`, enabled into `home-monitoring.target`, runs as the
+  system user `pi-sleep`, and is the only code in this repository that writes
+  `wakealarm` or calls `halt`. Two `ExecStartPre=+` lines hand it `wakealarm`, group
+  `pi-sleep`, mode `0664`, on every start, and polkit grants that user `halt` and nothing
+  else (ADR 0038 D2).
+- **It ticks once at start and then one second after every whole minute**, re-reading the
+  schedule each time, so a change made in the panel needs no reload, no signal and no
+  privileged write path back into systemd.
+- **A tick never ends the loop.** A clock not yet synchronised, an unreadable schedule, a
+  refused alarm write or a refused halt each come out as a decision to stay up, and the
+  next minute tries again.
+- **It logs a decision only when it changes**, so a night of staying up is one line.
+- `WatchdogSec=180`, `Restart=on-failure` and a start limit, like every long-running
+  platform unit; the sentinel counts its restarts (`sentinel.restarts.WATCHED`).
 
-A timer-started oneshot is correct under editing: the schedule can change between two
-ticks and the next tick simply reads the new one. Five minutes costs 1.5 CPU-minutes and
-about 1,150 journal lines a day, a fifth of the minutely timer's, which is the same trade
-ADR 0036 D2 made for `pi-wifi`. The sudoers additions are install-time only and take the
-shape `BRIEFING_UNIT` and `BRIEFING_CTL` already have — install the two unit files,
-`daemon-reload`, enable and start the timer. **No new verb runs at runtime through
-`sudo`**, because the enactor holds its two privileges through its own unit and polkit.
+One process costs one interpreter start a boot instead of 288 a day, and a few journal
+lines a boot instead of about 1,150 a day (*What a tick costs*). The resident loop was
+rejected under #771 only because it would have run as root; since ADR 0038 D2 it holds no
+standing privilege beyond the alarm file and the halt grant. The sudoers additions are
+install-time only and take the shape `BRIEFING_UNIT` and `BRIEFING_CTL` already have —
+install the unit file, `daemon-reload`, `reenable` and `restart` it (D9). **No new verb
+runs at runtime through `sudo`**, because the enactor holds its two privileges through its
+own unit and polkit.
 
 What the rate costs, on a board that halts at night:
 
-- **A halt starts up to five minutes into a window**, at the first tick inside it.
-- **A stale alarm is cleared up to five minutes after the clock synchronises**, at the
-  first tick that may act (D3, D8).
-- **A window is never skipped.** D11 refuses one too short for a tick to land in it with
-  the lead still ahead.
+- **A halt starts about one second into a window**, at the tick that follows its opening.
+- **A stale alarm is cleared within a minute after the clock synchronises**, at the first
+  tick that may act (D3, D8).
+- **A window is never skipped.** D11 refuses one too short for the first tick inside it to
+  leave the lead ahead.
+- **A start inside an open window halts the board at once**, a boot or a deploy alike; the
+  timer it replaces did the same up to five minutes later. `install.sh` restarts the unit
+  after every other one for that reason.
 
 ### D3 — The enactor sets the alarm first, reads it back, and refuses to halt if it did not take
 
@@ -296,9 +306,9 @@ Anything that alerts on a service going offline reads the ledger, never the will
 
 ### D8 — The enactor does nothing until the clock is synchronised
 
-`pi-sleep.service` reads the synchronisation state before anything else and exits without
-acting unless the clock is synchronised. Without it the feature has a failure mode that
-strands the installation.
+Each tick of `pi-sleep.service` reads the synchronisation state before anything else and
+acts on nothing unless the clock is synchronised. Without it the feature has a failure
+mode that strands the installation.
 
 The measured sequence on this Pi, after a mains-off period: the RTC hands the kernel
 `1970-01-01T00:00:14`, systemd advances the clock to the timestamp file's mtime —
@@ -353,10 +363,18 @@ first:
   validated* write. A passwordless `halt` anywhere on the box moves the honest answer
   toward "immediate", and the grant would outlive the reasoning that let it in.
 
+**`reenable` and `restart` of `pi-sleep.service` are granted to `michi`, and no other verb
+on it.** They are the two `install.sh` uses (D2). A restart inside an open window halts
+the board, but only through the enactor's own order of a tick: a synchronised clock, a
+window in the stored schedule, the briefing protected (D4), the lead ahead (D11) and an
+alarm read back (D3). It buys no halt the schedule does not already call for, and a
+restart outside a window does nothing at all.
+
 `tests/test_install_allowlist.py` asserts that no power-off verb — `halt`, `poweroff`,
 `reboot`, `shutdown`, or `systemctl` carrying any of them — appears in the documented file
-for either principal. The decision is a mechanism and not a sentence, because the next
-agent to edit the allowlist is not guaranteed to have read this ADR first.
+for either principal, and that `pi-sleep.service` takes `reenable` and `restart` alone.
+The decision is a mechanism and not a sentence, because the next agent to edit the
+allowlist is not guaranteed to have read this ADR first.
 
 ### D10 — `check-config` reads the schedule itself, names what it cannot read, and still exits 0
 
@@ -395,11 +413,11 @@ both are already `2`.
 Then an unreadable schedule is a broken release rather than a reader without a key, and it
 should stop a deploy.
 
-### D11 — The enactor halts only with the wake at least five minutes away, and a window lasts at least ten
+### D11 — The enactor halts only with the wake at least five minutes away, and a window lasts at least six
 
 The enactor stays up when the wake is less than **5 minutes** away, as one more
 short-circuit in D8's order of a tick, logged as its own decision. The schedule refuses a
-window shorter than **10 minutes**, in the panel and at the boundary model, so the panel
+window shorter than **6 minutes**, in the panel and at the boundary model, so the panel
 reports it as a form error.
 
 The lead is for the shutdown. An alarm that fires before the board is off is consumed
@@ -407,10 +425,11 @@ while it still runs, and only the power button brings it back (*Context*). The s
 length cannot be read from the archive, so the lead is sized against the stop timeouts
 instead: five minutes is more than three times the longest any one unit may take, 90 s.
 
-The minimum window is the lead plus one tick. A tick lands at most five minutes into a
-window (D2), so any window of ten minutes or more meets a tick with the wake still at
-least five minutes ahead, and no accepted window is skipped. A window shorter than that
-would be accepted by the panel and then never enacted.
+The minimum window is the lead plus one tick, `sleep.schedule.SHORTEST`. Windows are set
+to the minute and the first tick inside one lands a second after it opens (D2), so any
+window of six minutes or more meets a tick with the wake still at least five minutes
+ahead, and no accepted window is skipped. A window shorter than that would be accepted by
+the panel and then never enacted.
 
 ## Consequences
 
@@ -437,13 +456,19 @@ Pi 5. Worth writing down because `WAKE_ON_GPIO=0` reads like it disables exactly
 **Nothing in the agent track is touched.** The agent does not learn about sleeping; it is
 stopped and started by the host coming and going, which is what systemd already handles.
 
-**A sleep window is five minutes shorter than configured, at worst.** The halt waits for
-the first tick inside the window (D2), and the wake is the configured end.
+**A sleep window starts about a second late.** The halt waits for the first tick inside
+the window (D2), and the wake is the configured end.
 
-**A window under ten minutes cannot be set** (D11). On a board that halts at night, no
+**A window under six minutes cannot be set** (D11). On a board that halts at night, no
 useful window is that short.
 
-**The sentinel reports a stopped `pi-sleep.timer` after 15 minutes instead of 5** (D2).
+**The sentinel reports `pi-sleep.service` restarting on its own**, as it does every
+long-running unit (D2). Nothing reports a loop that is running and has stopped deciding;
+the watchdog restarts one whose event loop has stalled.
+
+**Retiring `pi-sleep.timer` is a manual step on the Pi**, once, after the first promotion
+that ships the loop: no sudoers verb on the timer survives it. Until then the old timer
+starts a unit that is already running, which does nothing.
 
 **The procedure and the numbers of the observed wake are in `docs/MANUAL_STEPS.md`**, so
 the next person can repeat it rather than re-derive it, and D9 is what makes the arming
@@ -451,30 +476,22 @@ half repeatable without somebody at the keyboard.
 
 ## Alternatives considered
 
+**A timer every five minutes**, `pi-sleep.timer` with `OnCalendar=*:0/5` starting a
+oneshot, as shipped under #771. Rejected under #797: 288 interpreter starts and about
+1,150 journal lines a day, a halt up to five minutes into a window, and a minimum window
+twice the lead, against one process that holds no standing privilege since ADR 0038 D2.
+**Revisit if** `pi-sleep` runs as root again, or the loop's memory comes to matter on
+the board.
+
 **The minutely timer**, `OnCalendar=*:0/1`, as first shipped. Rejected under #771: 1,440
-starts a day at 0.31 s of CPU each, 7.4 CPU-minutes and about 5,800 journal lines a day,
-to start a halt up to four minutes sooner. ADR 0021 D10 rejected the same shape for
-metrics over "1,440 interpreter starts a day". **Revisit if** a halt within a minute of a
-window's start starts to matter, for a window short enough that five minutes is a real
-share of it.
-
-**The minutely timer with per-tick trims** — the ledger imported only on the halt path,
-`staying up` logged only when the decision changes. Rejected under #771: the ledger is 24
-ms of the 0.31 s, most of a run is importing code every tick needs, and `staying up` is
-the only record of each decision. **Revisit if** a tick's import cost falls far enough
-that the minutely rate costs about what five minutes does now.
-
-**A resident loop**, `pi-sleep` as a `Type=notify` service. Rejected under #771: one start
-a day instead of 288, for a root process that runs all the time, which makes the exposure
-#773 weighs permanent rather than a few hundred milliseconds per tick. **Revisit if**
-`pi-sleep` no longer runs as root (#773), so a long-running process costs no standing
-privilege.
+starts a day at 0.31 s of CPU each, 7.4 CPU-minutes and about 5,800 journal lines a day.
+The resident loop reaches the same minute for one start a boot. **Revisit if** the loop
+is withdrawn and a halt within a minute of a window's start matters again.
 
 **A timer armed at the next transition**, re-armed by a `.path` unit on
-`sleep-schedule.json`. The `.path` unit removes the reason first given against it, a
-privileged path from the panel into systemd. Rejected under #771: it needs `systemd-run`
-from root at runtime and two more units, the most moving parts for the least gain over
-five minutes. **Revisit if** a halt must start at the minute a window opens.
+`sleep-schedule.json`. Rejected under #771: it needs `systemd-run` from root at runtime
+and two more units. The resident loop starts a halt within a second of the window
+opening with neither. **Revisit if** a long-running process on the board is ruled out.
 
 **Arming the wake later instead of staying up** when it is too close — at least the lead
 from now. Rejected in D11: it wakes the board after the time the operator set, and can
@@ -482,9 +499,9 @@ push the wake into D4's margin before the briefing. Staying up is the inert answ
 D8. **Revisit if** windows are routinely entered late enough that the lead skips them,
 which D11's minimum window rules out today.
 
-**A minimum window equal to the lead.** Rejected in D11: a window of five to ten minutes
-would pass the panel and then, with a tick landing up to five minutes into it, almost
-never leave the lead ahead. **Never**, while the tick is five minutes.
+**A minimum window equal to the lead.** Rejected in D11: a window of exactly five minutes
+would pass the panel and then, with the first tick a second into it, never leave the lead
+ahead. **Never**, while a tick lands after a window opens.
 
 **Sizing the lead from a measured shutdown.** Not possible from what the Pi keeps: each
 archived boot ends at `journal-archive`'s `ExecStop=`. **Revisit if** a halt is witnessed
@@ -540,3 +557,6 @@ than by accepting it.
 1. #784: start `pi-sleep` every five minutes, allow it fifteen in `LIMITS`, stay up
    with the wake under five minutes away, refuse a window under ten, and say "every five
    minutes" wherever the docs say "every minute" of it (D2, D11).
+2. #797: run `pi-sleep` as a resident loop, retire `pi-sleep.timer`, grant
+   `pi-sleep.service` `reenable` and `restart`, and refuse a window under six (D2, D9,
+   D11).

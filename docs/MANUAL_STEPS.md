@@ -39,8 +39,9 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 16 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
 | 17 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
 | 18 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
-| 19 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
-| 20 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
-| 21 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
-| 22 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
-| 23 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |
+| 19 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
+| 20 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
+| 21 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
+| 22 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
+| 23 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
+| 24 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |

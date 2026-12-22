@@ -22,6 +22,11 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 - The last attended run, #490, owes no reboot. It left `tailscale 1.104.2` and
   `rpi-eeprom 28.34-1`, whose bootloader image did not move — `CURRENT` is still the
   release [*The bootloader EEPROM*](bootloader-eeprom.md) names.
+- **A security release that needs a package new to the host is held back, by design.**
+  The new package comes from `trixie` itself, which is not an allowed origin, so
+  `unattended-upgrades.log` says `fails to be marked for upgrade` and `kept back` every day.
+  The attended upgrade takes it, or the package comes off: LibreOffice did, under #787. →
+  [*LibreOffice*](libreoffice.md).
 - **18 packages are held back, 0 of them security**: the `libcamera`, `rpicam-apps` and
   `pipewire` cluster, which moves only if `libcamera0.6` is removed. `apt upgrade` will
   not take it, and taking it is its own decision. → ADR 0013, D3.

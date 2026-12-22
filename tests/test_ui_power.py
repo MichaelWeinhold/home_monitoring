@@ -333,11 +333,11 @@ def test_a_window_that_starts_and_ends_in_the_same_minute_is_refused(tmp_path: P
     response = client(place).post("/config/power", data=nights(end="23:00"), headers=ME)
 
     assert response.status_code == 422
-    assert "less than 10 minutes" in response.text
+    assert "less than 6 minutes" in response.text
     assert not place.state.exists()
 
 
-def test_a_window_shorter_than_ten_minutes_is_a_form_error(tmp_path: Path) -> None:
+def test_a_window_shorter_than_six_minutes_is_a_form_error(tmp_path: Path) -> None:
     place = power(tmp_path)
 
     response = client(place).post(
@@ -345,7 +345,7 @@ def test_a_window_shorter_than_ten_minutes_is_a_form_error(tmp_path: Path) -> No
     )
 
     assert response.status_code == 422
-    assert "less than 10 minutes" in response.text
+    assert "less than 6 minutes" in response.text
     assert not place.state.exists()
 
 

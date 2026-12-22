@@ -17,7 +17,6 @@ NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
 METRICS_UNIT = DEPLOY / "platform-metrics.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
-SLEEP_TIMER = DEPLOY / "pi-sleep.timer"
 WIFI_UNIT = DEPLOY / "pi-wifi.service"
 WIFI_TIMER = DEPLOY / "pi-wifi.timer"
 UPDATES_UNIT = DEPLOY / "platform-updates.service"
@@ -29,7 +28,7 @@ TARGET = DEPLOY / "home-monitoring.target"
 BROKER_LOG = DEPLOY.parent / "mosquitto" / "log.conf"
 SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
-TRIGGERED = (SLEEP_UNIT.name, WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
+TRIGGERED = (WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
 INSTALLED = (
     UNIT,
@@ -38,7 +37,6 @@ INSTALLED = (
     SENTINEL_UNIT,
     METRICS_UNIT,
     SLEEP_UNIT,
-    SLEEP_TIMER,
     WIFI_UNIT,
     WIFI_TIMER,
     UPDATES_UNIT,
@@ -48,9 +46,8 @@ INSTALLED = (
     SNAPSHOT_TIMER,
     TARGET,
 )
-LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT)
+LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT, SLEEP_UNIT)
 PAIRS = (
-    (SLEEP_UNIT, SLEEP_TIMER),
     (WIFI_UNIT, WIFI_TIMER),
     (UPDATES_UNIT, UPDATES_TIMER),
     (SNAPSHOT_UNIT, SNAPSHOT_TIMER),
@@ -218,7 +215,7 @@ def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: s
         "NOTIFIER_UNIT",
         "SENTINEL_UNIT",
         "METRICS_UNIT",
-        "SLEEP_TIMER",
+        "SLEEP_UNIT",
         "WIFI_TIMER",
         "UPDATES_TIMER",
         "ARCHIVE_UNIT",

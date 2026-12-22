@@ -367,8 +367,8 @@ connection, but one rule for timer-triggered units is the point.
 `platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
 about running the check by hand, and keeping one rule for timer-triggered units is worth more
 than the convenience. It is not the same privilege, though: it runs as `platform-updates`,
-because every reading it takes is one that account may take — the apt lists, `/var/log/apt/history.log`,
-the timer stamp under `/var/lib/systemd/timers/`, and `/proc/device-tree/chosen/bootloader`,
+because every reading it takes is one that account may take — the apt lists,
+`/var/log/apt/history.log`, `/var/run/reboot-required` and `/proc/device-tree/chosen/bootloader`,
 which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
 `/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
 Its `ReadWritePaths=` is empty rather than absent, and its one write is

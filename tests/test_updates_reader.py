@@ -20,7 +20,6 @@ from home_platform.updates.reader import (
     kernel_of,
     last_attended_of,
     metapackage_of,
-    modified,
     pending_of,
     read,
 )
@@ -184,18 +183,26 @@ def test_a_malformed_timestamp_drops_the_entry_rather_than_the_file() -> None:
     assert entries_of("Start-Date: 2026-13-45  99:99:99\nCommandline: apt upgrade\n") == []
 
 
-def test_an_absent_stamp_file_is_none(tmp_path: Path) -> None:
-    assert modified(tmp_path / "absent") is None
+def test_the_reading_refuses_a_profile_without_packages_before_it_touches_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    touched: list[Path] = []
+    monkeypatch.setattr(
+        "home_platform.updates.reader.last_attended_of", lambda path: touched.append(path)
+    )
+    fake = Fake(
+        {
+            UPGRADABLE: UPGRADABLE_OUTPUT,
+            (*QUERY, "linux-image-rpi-2712"): "linux-image-6.18.50+rpt-rpi-2712",
+            EEPROM: EEPROM_OUTPUT,
+        }
+    )
 
+    with pytest.raises(CapabilityError, match="packages"):
+        read(Profile.DEVELOPMENT, fake, Paths(history=tmp_path / "history.log"))
 
-def test_a_present_stamp_file_is_its_mtime(tmp_path: Path) -> None:
-    stamp = tmp_path / "stamp"
-    stamp.write_bytes(b"")
-
-    found = modified(stamp)
-
-    assert found is not None
-    assert found.tzinfo is UTC
+    assert fake.asked == []
+    assert touched == []
 
 
 def test_the_reading_asks_the_three_commands_and_nothing_else(
@@ -215,14 +222,13 @@ def test_the_reading_asks_the_three_commands_and_nothing_else(
     reading = read(
         Profile.PRODUCTION,
         fake,
-        Paths(history=history, stamp=tmp_path / "stamp", flag=tmp_path / "flag"),
+        Paths(history=history, flag=tmp_path / "flag"),
     )
 
     assert fake.asked == [UPGRADABLE, (*QUERY, "linux-image-rpi-2712"), EEPROM]
     assert reading.pending.security == 2
     assert not reading.reboot_pending
     assert reading.firmware.behind
-    assert reading.last_unattended is None
 
 
 def test_the_reboot_flag_alone_is_a_pending_reboot(
@@ -242,7 +248,7 @@ def test_the_reboot_flag_alone_is_a_pending_reboot(
     reading = read(
         Profile.PRODUCTION,
         fake,
-        Paths(history=tmp_path / "history.log", stamp=tmp_path / "stamp", flag=flag),
+        Paths(history=tmp_path / "history.log", flag=flag),
     )
 
     assert not reading.kernel.reboot_pending
@@ -287,6 +293,16 @@ def test_a_tool_whose_status_carries_nothing_still_refuses_a_non_zero_one(
     monkeypatch.setenv("PATH", str(tmp_path))
 
     with pytest.raises(UpdatesError, match="failed"):
+        Shell(Profile.PRODUCTION).run(UPGRADABLE)
+
+
+def test_a_failing_command_carries_what_it_wrote_to_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub(tmp_path, "apt", "echo 'E: Could not get lock /var/lib/dpkg/lock-frontend' >&2\nexit 100")
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(UpdatesError, match="Could not get lock"):
         Shell(Profile.PRODUCTION).run(UPGRADABLE)
 
 

@@ -13,7 +13,7 @@ from home_platform.bus.topics import BusError
 from home_platform.host import EXHAUSTED
 from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
-from home_platform.metrics.store import DAY, Store, Trend
+from home_platform.metrics.store import DAY, SERVICE, Store, Trend
 from home_platform.notify.rules import Rule, loaded
 
 WINDOW: Final = timedelta(days=7)
@@ -21,7 +21,6 @@ DAYS: Final = 3
 HORIZON: Final = 14.0
 RESEND: Final = timedelta(hours=24)
 EVERY: Final = timedelta(hours=1)
-SERVICE: Final = "metrics"
 TITLE: Final = "The card is filling"
 UNKNOWN: Final = f"no forecast before {DAYS} days of samples"
 STEADY: Final = "not filling at this rate"

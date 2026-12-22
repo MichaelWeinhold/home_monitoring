@@ -1,8 +1,9 @@
-# 8. Scheduled sleep is a halt plus an RTC alarm, enacted by root and only configured by the UI
+# 8. Scheduled sleep is a halt plus an RTC alarm, enacted by its own user and set by the UI
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-22
-- **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771
+- **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771; D2, D5 and
+  D9 under #791
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
 
@@ -113,9 +114,9 @@ calling it sleep is a figure of speech this ADR does not design around.
 
 `platform-ui.service` runs as its own system user, `platform-ui` (ADR 0024 D5), and
 `/etc/sudoers.d/020_briefing-deploy` grants `platform-ui` nothing. Writing `wakealarm` and
-calling `halt` are root. So the privileged half of this feature is not the web process,
-and the question this ADR answers is not "how does the UI halt the Pi" but "what does the
-UI write, and what reads it".
+calling `halt` take root, or a grant made for them. So the privileged half of this feature
+is not the web process, and the question this ADR answers is not "how does the UI halt the
+Pi" but "what does the UI write, and what reads it".
 
 ### A planned halt is told from an outage by the boot ledger
 
@@ -160,25 +161,27 @@ from any choice: the window is a full outage, wake costs a 14.4 s cold boot, and
 that configures the schedule is unreachable for exactly as long as the schedule is in
 effect.
 
-### D2 — The UI writes the schedule; a root unit started every five minutes enacts it
+### D2 — The UI writes the schedule; its own unit, started every five minutes, enacts it
 
 `platform-ui` gains **no sudo**. Two units ship in `deploy/systemd/`, installed by
 `install.sh` like the others:
 
-- `pi-sleep.service` — `Type=oneshot`, runs as root, reads the schedule, and is the only
-  code in this repository that writes `wakealarm` or calls `halt`.
+- `pi-sleep.service` — `Type=oneshot`, runs as the system user `pi-sleep`, reads the
+  schedule, and is the only code in this repository that writes `wakealarm` or calls
+  `halt`. Two `ExecStartPre=+` lines hand it `wakealarm`, group `pi-sleep`, mode `0664`,
+  on every start, and polkit grants that user `halt` and nothing else (ADR 0038 D2).
 - `pi-sleep.timer` — `OnCalendar=*:0/5`, so the enactor re-reads the schedule every five
   minutes and a change made in the panel needs no reload, no signal and no privileged
   write path back into systemd. `sentinel.timers.LIMITS` allows it 15 minutes, three
   periods, before it reports the timer overdue.
 
-A timer-started root oneshot is correct under editing: the schedule can change between two
+A timer-started oneshot is correct under editing: the schedule can change between two
 ticks and the next tick simply reads the new one. Five minutes costs 1.5 CPU-minutes and
 about 1,150 journal lines a day, a fifth of the minutely timer's, which is the same trade
 ADR 0036 D2 made for `pi-wifi`. The sudoers additions are install-time only and take the
 shape `BRIEFING_UNIT` and `BRIEFING_CTL` already have — install the two unit files,
 `daemon-reload`, enable and start the timer. **No new verb runs at runtime through
-`sudo`**, because the enactor *is* root.
+`sudo`**, because the enactor holds its two privileges through its own unit and polkit.
 
 What the rate costs, on a board that halts at night:
 
@@ -241,9 +244,9 @@ inherited.
 
 **What a forged header buys, precisely:** the ability to write a future, bounded power
 schedule — not to halt the host now, not to set an arbitrary alarm, and not to reach any
-privileged verb. Every bound in D3, D4 and D11 is enforced by the enactor, which runs as
-root from a file in `production` and reads nothing a web request can influence except the
-schedule itself.
+privileged verb. Every bound in D3, D4 and D11 is enforced by the enactor, which runs
+as `pi-sleep` from a file in `production` and reads nothing a web request can influence
+except the schedule itself.
 
 **Only `platform-ui` can write the schedule file.** It lives in `platform-ui`'s state
 directory, which no other unit can write (ADR 0024 D5); `pi-sleep` reads it through
@@ -342,9 +345,10 @@ first:
   over the network.** Everything in the Pi skill's **Change** set self-recovers — a bad
   `restart` leaves a unit to diagnose and a host that answers. A halt leaves nothing to
   ask: the recovery path is a finger on a button in one specific room.
-- **Production never needs it.** D2 puts the enactor in a root unit, and root does not
-  consult sudoers. The entry would exist only so that an SSH session — or an agent holding
-  that key — can turn the platform off without being asked for a password.
+- **Production never needs it.** D2 gives the enactor `halt` through polkit, as
+  `pi-sleep`, a `nologin` user only systemd starts and as whom `michi` may run only `true`
+  and `test` (ADR 0038 D4). The entry would exist only so that an SSH session — or an
+  agent holding that key — can turn the platform off without being asked for a password.
 - **It would widen D5 on its own.** What carries D5 is that a forgery buys a *future,
   validated* write. A passwordless `halt` anywhere on the box moves the honest answer
   toward "immediate", and the grant would outlive the reasoning that let it in.
@@ -377,14 +381,15 @@ unreadable schedule must never halt the board, which is D3's arm-then-read-back 
 one level up, and the enactor is the caller that reasoning is for.
 
 **It exits 0, and `install.sh` goes on installing.** The enactor reads the file correctly
-as root and the board does sleep and wake, so nothing about the release is wrong; the
-schedule is `platform-ui`'s runtime state and is in no release at all (D6). A validation
-step that refused to install because the *operator* lacks a read on a service user's state
-would be a new way to break a deploy on a healthy host, and the cheapest way out of it
-would be widening who may read platform state — the opposite of what `docs/SECURITY.md`
-asks for. What keeps the exit code is what the release can actually be wrong about:
-`[briefing] send_at` unreadable in `config.toml`, and a window that covers the briefing
-(D4). Both come out of the file the operator is installing and both are already `2`.
+through `platform-ui`'s group and the board does sleep and wake, so nothing about the
+release is wrong; the schedule is `platform-ui`'s runtime state and is in no release at
+all (D6). A validation step that refused to install because the *operator* lacks a read on
+a service user's state would be a new way to break a deploy on a healthy host, and the
+cheapest way out of it would be widening who may read platform state — the opposite of
+what `docs/SECURITY.md` asks for. What keeps the exit code is what the release can
+actually be wrong about: `[briefing] send_at` unreadable in `config.toml`, and a window
+that covers the briefing (D4). Both come out of the file the operator is installing and
+both are already `2`.
 
 **Revisit if** that validation ever runs as `platform-ui` rather than as the operator.
 Then an unreadable schedule is a broken release rather than a reader without a key, and it
@@ -507,10 +512,10 @@ larger change than the feature it would protect. **Revisit if** D5 is reopened b
 now" action, where the comparison that carries D5 no longer applies.
 
 **New sudoers entries so the UI can halt directly.** Rejected under D2: it hands the web
-process the privilege instead of keeping it in a root unit shipped in `production`, and it
-makes the forgery in D5 buy an immediate halt rather than a validated future one. It is
-also more code, not less — the validation in D4 would have to be trusted on the side that
-can be lied to.
+process the privilege instead of keeping it in the enactor's unit shipped in `production`,
+and it makes the forgery in D5 buy an immediate halt rather than a validated future one.
+It is also more code, not less — the validation in D4 would have to be trusted on the side
+that can be lied to.
 
 **`rtcwake` instead of writing `wakealarm` directly.** Not installed, and installing it
 adds a package to a device whose state is supposed to be derivable from `production`. The

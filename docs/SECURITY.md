@@ -88,9 +88,9 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive`, `journal-snapshot` and `pi-sleep` are granted none and
-  run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1
-  and D5.
+  the credstore. `journal-archive` and `journal-snapshot` are granted none and run as
+  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and
+  D5.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
   in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
@@ -131,7 +131,8 @@ Restart=on-failure
 `/proc/<pid>/environ` only when both run as the same uid, so one unit no longer reads another
 unit's credentials from its environment. A read across units is a `SupplementaryGroups=` line
 naming the writer's group, and it grants read access only. The UI reads `platform-metrics`;
-the sentinel and `pi-sleep` read `platform-ui`. Nothing joins `briefing`, so no other unit can
+the sentinel and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
+halt intent. Nothing joins `briefing`, so no other unit can
 reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
 `config.toml` and the interpreter, and gives every unit read access to the code and nothing
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
@@ -142,14 +143,19 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**Three units on the box run as root, and all three are oneshots.** `pi-sleep.service` is a
-oneshot fired by `pi-sleep.timer` every five minutes; it reads a schedule file and is the only
-code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
-five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
-and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer can
-make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
-the network: the one thing that can influence it is the schedule file, whose every bound is
-re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+**Two units on the box run as root, and both are oneshots**: `journal-archive` and
+`journal-snapshot`. `pi-sleep.service` is a oneshot fired by `pi-sleep.timer` every five
+minutes, and runs as its own user, `pi-sleep`; it reads a schedule file and is the only
+code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. Two
+`ExecStartPre=+` lines, fixed commands that read no input, hand it the alarm, and the
+polkit file grants it `org.freedesktop.login1.halt` and `halt-multiple-sessions`, and
+nothing else. It carries the five confinement settings and an empty `ReadWritePaths=`, and
+writes only its halt intent, in `StateDirectory=pi-sleep`. It has no `[Install]` section
+and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer
+can make it run, and `halt` stays a verb no login on this Pi can reach: `michi` may run
+only `true` and `test` as `pi-sleep`. It takes no input from the network: the one thing
+that can influence it is the schedule file, whose every bound is re-validated here rather
+than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9; ADR 0038 D2 to D4.
 
 `pi-wifi.service` is a oneshot fired by `pi-wifi.timer` every five minutes, and runs as its own
 user, `pi-wifi`. An empty bounding set does not confine root: a root unit can still ask systemd
@@ -249,18 +255,18 @@ a forgery gets it is exactly the set the UI is permitted to do.
 
 **That set stopped being empty with #210, and ADR 0008 D5 is where it was re-argued.** Its
 first member, and the one that was argued hardest, is writing a **future, bounded,
-validated** power schedule to a file.
-Not halting the host now, not setting an arbitrary alarm, not reaching any privileged verb —
-the UI runs as `platform-ui` and still has no sudo, and `pi-sleep.service` enforces every bound
-again as root from a file in `production`. What carries the acceptance is that the realistic
-principal is `briefing`, which **is** the agent: a compromised `briefing` can already stop the
-briefing from happening by not doing its job, and what the schedule adds is that the outage
-becomes the host rather than the agent — recoverable with a button press, and bounded so that
-it cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
+validated** power schedule to a file. Not halting the host now, not setting an arbitrary
+alarm, not reaching any privileged verb — the UI runs as `platform-ui` and still has no
+sudo, and `pi-sleep.service` enforces every bound again as `pi-sleep` from a file in
+`production`. What carries the acceptance is that the realistic principal is `briefing`,
+which **is** the agent: a compromised `briefing` can already stop the briefing from
+happening by not doing its job, and what the schedule adds is that the outage becomes the
+host rather than the agent — recoverable with a button press, and bounded so that it
+cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
 away. **Reopen it if the panel gains a "sleep now" action, or any action that takes effect
-without a schedule**, because that turns a future validated write into an immediate privileged
-one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named this as its own
-reopen condition rather than assuming it away.
+without a schedule**, because that turns a future validated write into an immediate
+privileged one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named
+this as its own reopen condition rather than assuming it away.
 
 **Two things joined that set afterwards, and neither was re-argued from scratch.** #7 gave
 the UI start, stop and restart of the units in `home_platform.registry`, bounded by the

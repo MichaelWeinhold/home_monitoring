@@ -291,52 +291,59 @@ day and negligible for SD card wear.
 
 ## Deployment
 
-The layout borrows the shape of `RasperyPi/deploy/systemd/` — copied by hand, not
-shared: a `.service` file with a `__ROOT__`
-placeholder and an `install.sh` that substitutes the real path, runs `uv sync`, and
-enables the unit. Every unit carries `Environment=HOME_PLATFORM_PROFILE=production`, and
-`install.sh` verifies that line is present and validates the configuration under that
-profile before installing anything — so the pre-install check exercises the same paths
-the running unit will. Five long-running services, `briefing-agent.service`,
-`platform-ui.service`, `platform-notifier.service`, `platform-sentinel.service` and
-`platform-metrics.service`, all `After=network-online.target` and all `Type=notify`: the agent
-sends `READY=1` once Telegram answers, the UI once it listens, the notifier once the broker has
-accepted it and Telegram answers, the sentinel once the broker has accepted it and `journalctl`
-has started, and the metrics sampler once the broker has accepted it, through
+The layout borrows the shape of `RasperyPi/deploy/systemd/` — copied by hand, not shared:
+a `.service` file with a `__ROOT__` placeholder and an `install.sh` that substitutes the
+real path, runs `uv sync`, and enables the unit. Every unit carries
+`Environment=HOME_PLATFORM_PROFILE=production`, and `install.sh` verifies that line is
+present and validates the configuration under that profile before installing anything — so
+the pre-install check exercises the same paths the running unit will. Five long-running
+services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
+`platform-sentinel.service` and `platform-metrics.service`, all
+`After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once
+Telegram answers, the UI once it listens, the notifier once the broker has accepted it and
+Telegram answers, the sentinel once the broker has accepted it and `journalctl` has
+started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
-sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
-`home/notify/+`, so until it ran nothing published there reached anyone. Then three
-oneshots fired by timers: `pi-sleep.service`, every five minutes by `pi-sleep.timer` and as root
-because writing the RTC alarm is, `pi-wifi.service`, every five minutes by `pi-wifi.timer` and as
-`pi-wifi`, which polkit lets bring a NetworkManager connection up and nothing else (ADR 0038
-D1) — it re-activates a Wi-Fi NetworkManager gave up on after a failed handshake (#545) — and `platform-updates.service`, once a day by
-`platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
-what the host still has to install and publishes a retained status plus a Telegram alert
-when what is due changes, and once a week while it stays due. Its timer is `Persistent=true`, because a day the Pi spends powered off
-is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
-about. Another unit, `journal-archive.service`, is a root oneshot that does most of its work in
-`ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
-(ADR 0011). `journal-snapshot.service`, every four hours by `journal-snapshot.timer` and as
-root for the same reason, copies the running boot's journal into that same directory, so a
-boot cut at the wall or by a crash keeps everything up to its last snapshot. It shares one
-lock with the archive and is ordered `After=journal-archive.service`, so at shutdown it stops
-first and the archive replaces its copy (ADR 0011, D8). All of them are grouped by `home-monitoring.target`, which is the unit `install.sh`
-enables into `multi-user.target` — ADR 0001 D3. Each is `PartOf=` the target, so one
-`systemctl stop` on it takes the stack down. The exception is `journal-archive.service`: a stop
-of the target would archive at that moment, and the real shutdown after it would then archive
-nothing. `platform-notifier.service`, `platform-sentinel.service` and
-`platform-metrics.service` order themselves `After=mosquitto.service`; when the MQTT signal
-source lands, the agent will too.
+sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of `home/notify/+`,
+so until it ran nothing published there reached anyone. Then three oneshots fired by
+timers: `pi-sleep.service`, every five minutes by `pi-sleep.timer` and as `pi-sleep`,
+which its unit hands the RTC alarm and polkit lets halt the board (ADR 0038 D2),
+`pi-wifi.service`, every five minutes by `pi-wifi.timer` and as `pi-wifi`, which polkit
+lets bring a NetworkManager connection up and nothing else (ADR 0038 D1) — it re-activates
+a Wi-Fi NetworkManager gave up on after a failed handshake (#545) — and
+`platform-updates.service`, once a day by `platform-updates.timer` and as `platform-updates` — the
+update check ADR 0013 D1 decided, which reads what the host still has to install and
+publishes a retained status plus a Telegram alert when what is due changes, and once a
+week while it stays due. Its timer is `Persistent=true`, because a day the Pi spends
+powered off is a day the check would otherwise skip in silence, which is the failure ADR
+0013 was written about. Another unit, `journal-archive.service`, is a root oneshot that
+does most of its work in `ExecStop=`. It copies the volatile journal into
+`/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown (ADR 0011).
+`journal-snapshot.service`, every four hours by `journal-snapshot.timer` and as root for
+the same reason, copies the running boot's journal into that same directory, so a boot cut
+at the wall or by a crash keeps everything up to its last snapshot. It shares one lock
+with the archive and is ordered `After=journal-archive.service`, so at shutdown it stops
+first and the archive replaces its copy (ADR 0011, D8). All of them are grouped by
+`home-monitoring.target`, which is the unit `install.sh` enables into `multi-user.target`
+— ADR 0001 D3. Each is `PartOf=` the target, so one `systemctl stop` on it takes the stack
+down. The exception is `journal-archive.service`: a stop of the target would archive at
+that moment, and the real shutdown after it would then archive nothing.
+`platform-notifier.service`, `platform-sentinel.service` and `platform-metrics.service`
+order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
+will too.
 
-**The boot ledger is written by the two root units that already run at the two moments**, so
-ADR 0022 shipped no new unit, no sudoers line and no manual step. `journal-archive.service`
-writes at both ends: its `ExecStart=` resolves the previous boot's reason while that boot's
-own clock evidence is still readable and opens a row for this one, and its `ExecStop=`
-appends the shutdown record before it flushes, then marks the row archived once the copy is
-done — so an archive that fails reads as "orderly, logs lost" rather than as a power cut.
-`pi-sleep.service` writes the third record, the halt intent with its wake time, immediately
-before it calls `halt`, which is what tells a scheduled halt from an orderly one. No ledger
-write may block a shutdown or a halt: each logs and returns, and the boot-side one is
+**The boot ledger is written by the two root units that already run at the two moments**,
+so ADR 0022 shipped no new unit, no sudoers line and no manual step.
+`journal-archive.service` writes at both ends: its `ExecStart=` resolves the previous
+boot's reason while that boot's own clock evidence is still readable and opens a row for
+this one, and its `ExecStop=` appends the shutdown record before it flushes, then marks
+the row archived once the copy is done — so an archive that fails reads as "orderly, logs
+lost" rather than as a power cut. `pi-sleep.service` writes the third record, the halt
+intent with its wake time, immediately before it calls `halt`, which is what tells a
+scheduled halt from an orderly one. It writes it to `halt-intent.json` in its own state
+directory, never to the ledger, and withdraws it on a tick that stays up; the next boot's
+ledger write attaches it to the row of the boot it names. → ADR 0038 D3. No ledger write
+may block a shutdown or a halt: each logs and returns, and the boot-side one is
 `ExecStart=-`. → ADR 0022, D2 and D3.
 
 **A hung unit is restarted, and a looping one stops.** The five long-running units carry
@@ -360,37 +367,39 @@ carries no `[Install]` section and appears nowhere in the sudoers allowlist, bec
 window is open — which would be a passwordless `halt` by another route, and ADR 0008 D9
 refuses that. So the schedule is read a minute at a time by a unit nobody can trigger by
 hand, and `install.sh` reenables and starts only `pi-sleep.timer`. `install.sh` refuses a
-`pi-sleep.service` that has grown an `[Install]` section or a `User=`, and
-`tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
+`pi-sleep.service` that has grown an `[Install]` section or runs as anyone but `pi-sleep`,
+and `tests/test_install_allowlist.py` refuses a `systemctl` verb that names it.
 `pi-wifi.service` is held to the same rule: a by-hand start would only re-activate a
 connection, but one rule for timer-triggered units is the point.
-`platform-updates.service` is the same shape for a milder reason — there is nothing dangerous
-about running the check by hand, and keeping one rule for timer-triggered units is worth more
-than the convenience. It is not the same privilege, though: it runs as `platform-updates`,
-because every reading it takes is one that account may take — the apt lists,
-`/var/log/apt/history.log`, `/var/run/reboot-required` and `/proc/device-tree/chosen/bootloader`,
-which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
-`/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
-Its `ReadWritePaths=` is empty rather than absent, and its one write is
-`StateDirectory=platform-updates`, where it records the last alert it sent (ADR 0013 D1).
-That directory exists only after the timer's first run, which `scripts/pi_preflight.py`
-check 5 allows for.
+`platform-updates.service` is the same shape for a milder reason — there is nothing
+dangerous about running the check by hand, and keeping one rule for timer-triggered units
+is worth more than the convenience. It is not the same privilege, though: it runs as
+`platform-updates`, because every reading it takes is one that account may take — the apt
+lists, `/var/log/apt/history.log`, `/var/run/reboot-required` and
+`/proc/device-tree/chosen/bootloader`, which is where `rpi-eeprom-update` reads the
+running bootloader's timestamp without opening `/dev/vcio`. `install.sh` demands that
+`User=` line the way it demands `pi-sleep.service`'s. Its `ReadWritePaths=` is empty
+rather than absent, and its one write is `StateDirectory=platform-updates`, where it
+records the last alert it sent (ADR 0013 D1). That directory exists only after the timer's
+first run, which `scripts/pi_preflight.py` check 5 allows for.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`
-and `StateDirectory=platform-ui`, which systemd makes writable under `ProtectSystem=strict`
-and nothing else. `briefing-agent.service` carries the same five settings under #158, with
-`StateDirectory=briefing-agent`, and so do the sentinel and the sampler. Each unit that keeps
-state has its own `StateDirectory=` with `StateDirectoryMode=0750`, and its `ReadWritePaths=`
-is empty. Every one of them logs to the journal and opens no log file.
-`pi-sleep.service` carries the same five, with `ReadWritePaths=/run/systemd` so that the
-root oneshot can reach systemd to call `halt`; `/sys` needs no entry, because
-`ProtectSystem=strict` leaves the API filesystems writable and the RTC alarm is one file
-under `/sys` that root owns.
+and `StateDirectory=platform-ui`, which systemd makes writable under
+`ProtectSystem=strict` and nothing else. `briefing-agent.service` carries the same five
+settings under #158, with `StateDirectory=briefing-agent`, and so do the sentinel and the
+sampler. Each unit that keeps state has its own `StateDirectory=` with
+`StateDirectoryMode=0750`, and its `ReadWritePaths=` is empty. Every one of them logs to
+the journal and opens no log file. `pi-sleep.service` carries the same five and
+`StateDirectory=pi-sleep`; it calls `halt` through logind over D-Bus, which needs no
+writable path. `/sys` needs no entry, because `ProtectSystem=strict` leaves the API
+filesystems writable, and two `ExecStartPre=+` lines make the RTC alarm group `pi-sleep`,
+mode `0664`, on every start.
 
-**Every long-running unit and the update check runs as its own `nologin` system user, and
-that user's own group is its primary group.** The users are `briefing`, `platform-ui`,
-`platform-notifier`, `platform-sentinel`, `platform-metrics` and `platform-updates`. A process
+**Every long-running unit and every timer-fired unit but the journal's runs as its own
+`nologin` system user, and that user's own group is its primary group.** The users are
+`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
+`platform-updates`, `pi-wifi` and `pi-sleep`. A process
 can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
 directory can be entered only by its owner and its group, so a compromised UI no longer reads
 the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` declares each
@@ -403,7 +412,8 @@ unit's `user`, whether it has `state`, and the `groups` it joins.
 group gives access to the code and to nothing else. The two root oneshots run with
 `Group=home-platform`. An empty `CapabilityBoundingSet=` takes away root's permission
 override, so a root unit is just uid 0, and without that group it could not enter the checkout.
-`pi-sleep.service` also joins `platform-ui` to read the sleep schedule. → #258.
+`pi-sleep.service` also joins `platform-ui` to read the sleep schedule, and
+`journal-archive.service` joins `pi-sleep` to read the halt intent. → #258, ADR 0038 D3.
 
 **Two units read the journal: the UI and the sentinel, and no others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:

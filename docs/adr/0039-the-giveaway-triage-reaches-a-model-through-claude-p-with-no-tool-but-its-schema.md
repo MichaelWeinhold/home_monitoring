@@ -1,4 +1,4 @@
-# 38. The giveaway triage reaches a model through `claude -p` on the operator's subscription, with no tool but its answer's schema
+# 39. The giveaway triage reaches a model through `claude -p` on the operator's subscription, with no tool but its answer's schema
 
 - **Status:** Accepted
 - **Date:** 2026-12-22
@@ -185,7 +185,7 @@ measured rate, inside both models' 1,000,000-token window.
 
 - **Architecture rule 2** reads: "**Call a model with no tool but its answer's schema.**
   Every call returns schema-validated JSON; Python acts. A Claude Code session runs with
-  `--tools ""`. → ADR 0038, D3."
+  `--tools ""`. → ADR 0039, D3."
 - **ADR 0020** records `home_platform.llm` as inactive: the module stays, and no part of
   the daily agent calls it. #661 and #648 change nothing here.
 - **`docs/SECURITY.md`** defence 1 names the locked session; defence 2 names Python's

@@ -5,7 +5,9 @@ from typing import Final
 
 from pydantic import ValidationError
 
+from home_platform.boots import intent
 from home_platform.boots.evidence import Host, Pi, Tail
+from home_platform.boots.intent import Planned
 from home_platform.boots.ledger import (
     Clock,
     End,
@@ -134,7 +136,24 @@ def started(host: Host) -> datetime | None:
     return host.now() - host.uptime() if host.synchronised() else None
 
 
-def opened(file: Path, directory: Path, host: Host) -> Row:
+def planned(file: Path) -> Planned | None:
+    try:
+        return intent.read(file)
+    except LedgerError as error:
+        log.error("the halt intent could not be read and was ignored", error=str(error))
+        return None
+
+
+def attached(ledger: Ledger, found: Planned | None, boot: str) -> Ledger:
+    if found is None or found.boot == boot:
+        return ledger
+    row = ledger.find(found.boot)
+    if row is None or row.intent is not None or row.reason is not Reason.RUNNING:
+        return ledger
+    return ledger.put(revised(row, intent=found.intent))
+
+
+def opened(file: Path, directory: Path, host: Host, intents: Path) -> Row:
     boot = host.booted()
     ledger = kept(file, host)
     found = ledger.find(boot)
@@ -145,6 +164,7 @@ def opened(file: Path, directory: Path, host: Host) -> Row:
         write(file, ledger.put(withdrawn))
         log.warning("a halt intent outlived its boot and was withdrawn", boot=boot)
         return withdrawn
+    ledger = attached(ledger, planned(intents), boot)
     clock = host.clock()
     last = ledger.last
     for row in ledger.rows:
@@ -186,16 +206,23 @@ def archived(file: Path, host: Host, done: bool) -> Row | None:
     return marked
 
 
-def intended(file: Path, host: Host, wakes: datetime) -> Row:
-    boot = host.booted()
-    ledger = kept(file, host)
-    row = revised(current(ledger, boot), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC)))
-    write(file, ledger.put(row))
-    return row
+def intended(file: Path, host: Host, wakes: datetime) -> Planned:
+    found = Planned(
+        boot=host.booted(), intent=Intent(at=host.now(), wakes=wakes.astimezone(UTC))
+    )
+    intent.write(file, found)
+    return found
+
+
+def stood(file: Path, host: Host) -> bool:
+    withdrawn = intent.withdraw(file, host.booted())
+    if withdrawn:
+        log.warning("a halt intent outlived its boot and was withdrawn", boot=host.booted())
+    return withdrawn
 
 
 def boot(profile: Profile) -> Row:
-    return opened(path(profile), layout(profile).journal, Pi(profile))
+    return opened(path(profile), layout(profile).journal, Pi(profile), intent.path(profile))
 
 
 def shutdown(profile: Profile) -> Row:
@@ -206,8 +233,12 @@ def archive(profile: Profile, done: bool) -> Row | None:
     return archived(path(profile), Pi(profile), done)
 
 
-def halting(profile: Profile, wakes: datetime) -> Row:
-    return intended(path(profile), Pi(profile), wakes)
+def halting(profile: Profile, wakes: datetime) -> Planned:
+    return intended(intent.path(profile), Pi(profile), wakes)
+
+
+def staying(profile: Profile) -> bool:
+    return stood(intent.path(profile), Pi(profile))
 
 
 def recorded[T](write: Callable[[], T]) -> T | None:

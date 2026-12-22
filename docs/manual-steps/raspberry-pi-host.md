@@ -87,19 +87,10 @@ ADR 0008 was accepted on what this host does across a halt.
 - **`pi-sleep.service` ticks every minute**, as a resident loop. With no
   `/var/lib/platform-ui/sleep-schedule.json` the host never sleeps (ADR 0008 D6). The
   panel at `/config/power` writes that file; no deploy writes or clears it.
-
-- [ ] **Retire `pi-sleep.timer`, once, after the promotion that carries #797**, at the
-      keyboard: no sudoers verb names the timer any more. Each line alone:
-
-      ```bash
-      sudo systemctl disable --now pi-sleep.timer
-      sudo rm /etc/systemd/system/pi-sleep.timer
-      sudo systemctl daemon-reload
-      ```
-
-      Check: `systemctl list-timers --all | grep pi-sleep` prints nothing, and
-      `systemctl is-active pi-sleep.service` prints `active`. Until then the timer only
-      starts a unit that is already running. → ADR 0008 D2.
+- **`pi-sleep.timer` is gone.** The operator disabled it, removed its unit file and
+  reloaded systemd at the keyboard on 2026-12-22, after the promotion of `c6e2c60`; no
+  deploy installs it and no sudoers verb names it. `systemctl list-timers --all | grep
+  pi-sleep` prints nothing. → ADR 0008 D2, #797, #805.
 
 ⚠️ `halt` is in no allowlist. Arming the alarm by hand is interactive `sudo` at the keyboard,
 never `sudo -n`, and a board that does not wake needs the power button. → ADR 0008 D9.

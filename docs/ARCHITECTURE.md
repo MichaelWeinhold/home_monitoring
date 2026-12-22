@@ -239,6 +239,7 @@ unwritable. See the profile section of the README.
 | `notification-rules.json` | `platform-ui` | `platform-sentinel` | the alert rules the dashboard edits |
 | `sleep-schedule.json` | `platform-ui` | `pi-sleep` | the sleep window the dashboard edits |
 | `sentinel-cursor.json`, `sentinel-boot.json` | `platform-sentinel` | — | where the sentinel's journal reading stopped |
+| `updates-sent.json` | `platform-updates` | — | the reasons the last updates alert carried and when it went out (ADR 0013, D1) |
 | `metrics.db` | `platform-metrics` | `platform-ui` | `home_platform.metrics`, the host's health a minute at a time, kept 90 days (ADR 0021, D1; built under #459) |
 
 A reader is in the writer's group, through `SupplementaryGroups=`. The directory is `0750`
@@ -310,8 +311,8 @@ because writing the RTC alarm is, `pi-wifi.service`, every five minutes by `pi-w
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
 gave up on after a failed handshake (#545) — and `platform-updates.service`, once a day by
 `platform-updates.timer` and as `briefing` — the update check ADR 0013 D1 decided, which reads
-what the host still has to install and publishes a retained status plus a Telegram alert only
-when something is due. Its timer is `Persistent=true`, because a day the Pi spends powered off
+what the host still has to install and publishes a retained status plus a Telegram alert
+when what is due changes, and once a week while it stays due. Its timer is `Persistent=true`, because a day the Pi spends powered off
 is a day the check would otherwise skip in silence, which is the failure ADR 0013 was written
 about. Another unit, `journal-archive.service`, is a root oneshot that does most of its work in
 `ExecStop=`. It copies the volatile journal into `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown
@@ -370,9 +371,10 @@ because every reading it takes is one that account may take — the apt lists, `
 the timer stamp under `/var/lib/systemd/timers/`, and `/proc/device-tree/chosen/bootloader`,
 which is where `rpi-eeprom-update` reads the running bootloader's timestamp without opening
 `/dev/vcio`. `install.sh` demands that `User=` line the way it refuses `pi-sleep.service`'s.
-Its `ReadWritePaths=` is empty rather than absent: the check only reads, so ADR 0001 D10's
-"limited to its state and log directories" limits it to nothing, and saying so explicitly is
-what distinguishes that from a setting somebody forgot.
+Its `ReadWritePaths=` is empty rather than absent, and its one write is
+`StateDirectory=platform-updates`, where it records the last alert it sent (ADR 0013 D1).
+That directory exists only after the timer's first run, which `scripts/pi_preflight.py`
+check 5 allows for.
 
 `platform-ui.service` is confined the way ADR 0001 D10 says — `NoNewPrivileges=`,
 `ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, an empty `CapabilityBoundingSet=`

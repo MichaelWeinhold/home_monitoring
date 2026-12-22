@@ -128,6 +128,15 @@ METRICS_UNIT: Final = Unit(
     user="platform-metrics",
     state=True,
 )
+UPDATES_UNIT: Final = Unit(
+    "platform-updates.service",
+    Control.WATCH,
+    bus="updates",
+    alerts=True,
+    credentials=(broker("updates"),),
+    user="platform-updates",
+    state=True,
+)
 
 UNITS: Final = (
     AGENT_UNIT,
@@ -153,14 +162,7 @@ UNITS: Final = (
     Unit("pi-wifi.timer", Control.WATCH),
     Unit("pi-wifi.service", Control.WATCH),
     Unit("platform-updates.timer", Control.WATCH),
-    Unit(
-        "platform-updates.service",
-        Control.WATCH,
-        bus="updates",
-        alerts=True,
-        credentials=(broker("updates"),),
-        user="platform-updates",
-    ),
+    UPDATES_UNIT,
     Unit("mosquitto.service", Control.WATCH, shipped=False),
 )
 

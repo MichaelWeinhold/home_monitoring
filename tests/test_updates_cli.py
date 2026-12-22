@@ -53,7 +53,8 @@ def test_check_config_reports_what_it_would_read(
 
     printed = capsys.readouterr().out
     assert "home/system/updates/status, retained" in printed
-    assert "only when something is due" in printed
+    assert "when what is due changes, and every 7 days while it stays due" in printed
+    assert "updates-sent.json" in printed
     assert f"stale after {STALE_AFTER.days} days" in printed
     assert "apt list --upgradable" in printed
     assert "rpi-eeprom-update" in printed

@@ -133,6 +133,15 @@ done
 Exit `0` for the first four and `2` for the last two is the pass. polkit answers about another
 account's process only to root, so that `sudo` is the operator's password.
 
+The rule's second grant is `pi-wifi`'s, and NetworkManager answers it for its caller:
+
+```bash
+cd / && sudo -u pi-wifi nmcli general permissions | grep network-control
+cd / && sudo -u platform-ui nmcli general permissions | grep network-control
+```
+
+`yes` for `pi-wifi` and `auth` for `platform-ui` is the pass. → ADR 0038 D1.
+
 **Undo.** `sudo rm /etc/sudoers.d/020_briefing-deploy`. `install.sh` then stops at its first
 `sudo -n`.
 

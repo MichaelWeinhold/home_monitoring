@@ -11,12 +11,18 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     --shell /usr/sbin/nologin --groups home-platform platform-metrics, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform platform-updates, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-wifi, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-sleep, \
     /usr/sbin/usermod --append --groups home-platform briefing, \
     /usr/sbin/usermod --append --groups home-platform platform-ui, \
     /usr/sbin/usermod --append --groups home-platform platform-notifier, \
     /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
     /usr/sbin/usermod --append --groups home-platform platform-metrics, \
-    /usr/sbin/usermod --append --groups home-platform platform-updates
+    /usr/sbin/usermod --append --groups home-platform platform-updates, \
+    /usr/sbin/usermod --append --groups home-platform pi-wifi, \
+    /usr/sbin/usermod --append --groups home-platform pi-sleep
 Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
     /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
@@ -164,3 +170,5 @@ michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-sentinel) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-metrics) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-updates) NOPASSWD: BRIEFING_PROBE
+michi ALL=(pi-wifi) NOPASSWD: BRIEFING_PROBE
+michi ALL=(pi-sleep) NOPASSWD: BRIEFING_PROBE

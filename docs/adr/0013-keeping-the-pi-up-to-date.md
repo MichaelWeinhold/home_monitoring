@@ -1,6 +1,6 @@
 # 13. Keeping the Pi up to date — the timer takes Debian, and a check takes the remembering
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #298; D4's record under #348; when D1 sends under #774; D1's readings and the
   rewrite under #772

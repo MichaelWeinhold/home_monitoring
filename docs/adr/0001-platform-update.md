@@ -1,6 +1,6 @@
 # 1. Updating the platform on the Pi
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #12; D6's readiness under #248; the rewrite under #772
 - **Supersedes:** nothing. First ADR in this repo.

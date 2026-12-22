@@ -1,7 +1,7 @@
 # 24. Each service gets its own user and only its own credentials, delivered by systemd and declared in the registry
 
-- **Status:** Accepted
-- **Date:** 2026-10-26
+- **Status:** Proposed
+- **Date:** 2026-12-22
 - **Issue:** #476
 - **Supersedes:** the *Secrets* section of `docs/SECURITY.md` as it stands — one `.env`, read by
   every unit — and its "optional hardening" line about `.env.age`, which D3 answers. The broker
@@ -152,8 +152,9 @@ refresh tokens. It becomes `agent.token-encryption-key`.
 ### D5 — Each unit runs as its own system user
 
 `briefing` stays the agent's user, since it owns `state.db` and the refresh tokens. The UI, the
-notifier, the sentinel and the update check each get their own `nologin` system user, named
-after the unit (`platform-ui`, …). With separate UIDs, fact 4's environment read and ptrace attach
+notifier, the sentinel, the metrics sampler, the update check, `pi-wifi` and `pi-sleep` each get
+their own `nologin` system user, named after the unit (`platform-ui`, …); the last two hold
+their one privileged action through polkit (ADR 0038). With separate UIDs, fact 4's environment read and ptrace attach
 fail on ordinary permissions, and D1's grant becomes the boundary.
 
 The shared state directory (fact 6) is split the same way: each unit gets its own

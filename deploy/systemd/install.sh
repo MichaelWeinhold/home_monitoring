@@ -32,7 +32,8 @@ NOTIFIER_USER="platform-notifier"
 SENTINEL_USER="platform-sentinel"
 METRICS_USER="platform-metrics"
 UPDATES_USER="platform-updates"
-UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER")
+WIFI_USER="pi-wifi"
+UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER")
 CHECKOUT_GROUP="home-platform"
 STATE_DIR="/var/lib/briefing-agent"
 MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
@@ -274,10 +275,10 @@ if grep -q "^\[Install\]" "$HERE/$WIFI_UNIT"; then
 may trigger it."
 fi
 
-if grep -q "^User=" "$HERE/$WIFI_UNIT"; then
-    fail "$WIFI_UNIT names a User=, but activating a NetworkManager connection is root, and
-no polkit grant hands it to a service account."
-fi
+grep -qx "User=$WIFI_USER" "$HERE/$WIFI_UNIT" \
+    || fail "$WIFI_UNIT does not run as $WIFI_USER. A root unit with no capabilities still
+starts a fully privileged one through systemd, so ADR 0038 D1 runs it as its own user, and
+$POLKIT_RULE grants that user network-control and nothing else."
 
 grep -qx "Unit=$WIFI_UNIT" "$HERE/$WIFI_TIMER" \
     || fail "$WIFI_TIMER does not name $WIFI_UNIT, so a Wi-Fi NetworkManager gave up on would
@@ -379,7 +380,8 @@ INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
 
 for pair in "$SERVICE_USER:$ENTRY_POINT" "$UI_USER:$UI_ENTRY_POINT" \
     "$NOTIFIER_USER:$NOTIFIER_ENTRY_POINT" "$SENTINEL_USER:$SENTINEL_ENTRY_POINT" \
-    "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT"; do
+    "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT" \
+    "$WIFI_USER:$WIFI_ENTRY_POINT"; do
     user="${pair%%:*}"
     entry="${pair#*:}"
     as_user "$user" test -x "$entry" \
@@ -457,8 +459,8 @@ sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_TIMER" "/etc/systemd/sy
     || fail "sudo refused the install of $STAGED_SNAPSHOT_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
-that lets $UI_USER start, stop and restart the units the dashboard controls, and nothing else; polkit reads it
-without a restart. See $ALLOWLIST"
+that lets $UI_USER start, stop and restart the units the dashboard controls, and $WIFI_USER
+bring a connection up, and nothing else; polkit reads it without a restart. See $ALLOWLIST"
 getent group "$BROKER_GROUP" >/dev/null \
     || fail "there is no group $BROKER_GROUP, so mosquitto is not installed and $BROKER_ACL has
 no reader. See $BROKER"

@@ -88,8 +88,9 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive`, `journal-snapshot`, `pi-sleep` and `pi-wifi` are granted
-  none and run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+  the credstore. `journal-archive`, `journal-snapshot` and `pi-sleep` are granted none and
+  run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1
+  and D5.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
   in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
@@ -150,12 +151,15 @@ make it run, and `halt` stays a verb no account on this Pi can reach. It takes n
 the network: the one thing that can influence it is the schedule file, whose every bound is
 re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
 
-`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every five minutes, and root because
-activating a NetworkManager connection is and no polkit grant hands it to a service account.
-It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
-`nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it
-reads no file and takes no input but `nmcli`'s own output, parsed field by field and refused
-on a wrong shape. → #545.
+`pi-wifi.service` is a oneshot fired by `pi-wifi.timer` every five minutes, and runs as its own
+user, `pi-wifi`. An empty bounding set does not confine root: a root unit can still ask systemd
+for a fully privileged transient one. So the unit holds no root at all, and
+`deploy/polkit/50-home-monitoring.rules` grants `pi-wifi` the one action it needs,
+`org.freedesktop.NetworkManager.network-control`, and nothing else. It carries the five
+confinement settings and an empty `ReadWritePaths=`. Its only action is `nmcli connection up`
+on a connection NetworkManager already holds with autoconnect on; it reads no file and takes no
+input but `nmcli`'s own output, parsed field by field and refused on a wrong shape. → ADR 0038
+D1, #545.
 
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the

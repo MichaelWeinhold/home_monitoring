@@ -6,7 +6,8 @@ PartOf=home-monitoring.target
 
 [Service]
 Type=oneshot
-Group=home-platform
+User=pi-wifi
+Group=pi-wifi
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 ExecStart=__ROOT__/.venv/bin/pi-wifi run

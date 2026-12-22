@@ -15,3 +15,16 @@ polkit.addRule(function (action, subject) {
     }
     return polkit.Result.NOT_HANDLED;
 });
+
+polkit.addRule(function (action, subject) {
+    var granted = {
+        "org.freedesktop.NetworkManager.network-control": "pi-wifi"
+    };
+    if (!Object.prototype.hasOwnProperty.call(granted, action.id)) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (subject.user === granted[action.id]) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

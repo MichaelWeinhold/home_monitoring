@@ -84,7 +84,7 @@ ADR 0008 was accepted on what this host does across a halt.
 - **With the PSU live, a halt keeps the RTC's time and the alarm wakes the board.** By hand on
   2026-10-07, and by `pi-sleep.timer` itself on 2026-10-09, the kernel started about 14 s after
   the alarm epoch, and the alarm cleared itself.
-- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/platform-ui/sleep-schedule.json`
+- **`pi-sleep.timer` ticks every five minutes.** With no `/var/lib/platform-ui/sleep-schedule.json`
   the host never sleeps (ADR 0008 D6). The panel at `/config/power` writes that file; no deploy
   writes or clears it.
 

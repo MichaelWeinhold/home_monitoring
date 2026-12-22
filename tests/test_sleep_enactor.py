@@ -252,3 +252,24 @@ def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(
 
     assert allowed.tick() is Decision.SLEEPING
     assert refused.tick() is Decision.PROTECTED
+
+
+@pytest.mark.parametrize("minute", [26, 29])
+def test_a_wake_under_five_minutes_away_is_never_halted_into(tmp_path: Path, minute: int) -> None:
+    host = Fake()
+    enactor = build(
+        tmp_path, Schedule(sleep=window()), at(8, 6, minute), host, armed="2000000000\n"
+    )
+
+    assert enactor.tick() is Decision.IMMINENT
+    assert host.halts == 0
+    assert host.intents == []
+    assert enactor.alarm.read_text(encoding="ascii").strip() == CLEARED
+
+
+def test_a_wake_five_minutes_away_is_still_halted_into(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window()), at(8, 6, 25), host)
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert host.halts == 1

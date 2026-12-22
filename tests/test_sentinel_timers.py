@@ -56,13 +56,19 @@ def test_timers_firing_on_time_raise_nothing() -> None:
     assert twice(Timers(), healthy(8 * HOUR)) == []
 
 
-def test_a_minutely_timer_silent_past_its_limit_raises_one_alert() -> None:
+def test_the_sleep_timer_silent_past_fifteen_minutes_raises_one_alert() -> None:
     tracker = Timers()
-    stuck = read(8 * HOUR, shown(SLEEP, f"{int(8 * HOUR - 7 * MINUTE)}s"), shown(UPDATES, "1h"))
+    stuck = read(8 * HOUR, shown(SLEEP, f"{int(8 * HOUR - 16 * MINUTE)}s"), shown(UPDATES, "1h"))
 
     sent = [title for _ in range(20) for title in twice(tracker, stuck)]
 
-    assert sent == [f"{SLEEP} has not fired for 7 minutes"]
+    assert sent == [f"{SLEEP} has not fired for 16 minutes"]
+
+
+def test_the_sleep_timer_is_allowed_fourteen_minutes_of_silence() -> None:
+    quiet = read(8 * HOUR, shown(SLEEP, f"{int(8 * HOUR - 14 * MINUTE)}s"), shown(UPDATES, "1h"))
+
+    assert twice(Timers(), quiet) == []
 
 
 @pytest.mark.parametrize(

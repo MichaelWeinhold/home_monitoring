@@ -142,7 +142,7 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 against it.
 
 **Three units on the box run as root, and all three are oneshots.** `pi-sleep.service` is a
-oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
+oneshot fired by `pi-sleep.timer` every five minutes; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
 five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
 and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer can

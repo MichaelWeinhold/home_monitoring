@@ -1,17 +1,9 @@
 # 1. Updating the platform on the Pi
 
 - **Status:** Accepted
-- **Date:** 2026-09-01
-- **Issue:** #12
+- **Date:** 2026-12-22
+- **Issue:** #12; D6's readiness under #248; the rewrite under #772
 - **Supersedes:** nothing. First ADR in this repo.
-- **Amended:** 2026-10-09 under #248, when D6 was built. **D6's "outbound dependencies
-  answering" is read per unit.** `briefing-agent` sends `READY=1` once its state is open and
-  Telegram answers `getMe`. `platform-ui` sends it once it is listening, and the broker is
-  **not** a readiness dependency of the UI: the UI is where a dead broker is diagnosed — it
-  serves the log view and says the bus is unreachable — so withholding readiness would turn a
-  broker outage into a UI outage. The deploy's wait is `systemctl restart` itself, which for a
-  `Type=notify` unit blocks until `READY=1` and fails if the unit exits or exceeds
-  `TimeoutStartSec=90`, longer than one `RestartSec=10` cycle.
 
 ## Context
 
@@ -65,10 +57,24 @@ subprocesses" with no process hunting.
 
 ### D6 — Health is a readiness signal, not process liveness
 
-Every platform unit uses `Type=notify` and sends `READY=1` only once genuinely
-initialised — config loaded, state DB open, outbound dependencies answering. A deploy
-waits on those signals with a timeout longer than one restart cycle, rather than
-calling the stack up because the processes exist.
+Every long-running platform unit uses `Type=notify` and sends `READY=1` only once
+genuinely initialised — config loaded, state open, and the outbound dependencies it
+cannot work without answering. Which dependencies those are is read per unit:
+
+- `briefing-agent` sends it once its state is open and Telegram answers `getMe`.
+- `platform-ui` sends it once it is listening. The broker is **not** a readiness
+  dependency of the UI: the UI is where a dead broker is diagnosed — it serves the log
+  view and says the bus is unreachable — so withholding readiness would turn a broker
+  outage into a UI outage.
+
+A deploy waits on those signals rather than calling the stack up because the processes
+exist. The wait is `systemctl restart` itself, which for a `Type=notify` unit blocks
+until `READY=1` and fails if the unit exits or exceeds `TimeoutStartSec=90`, longer than
+one `RestartSec=10` cycle.
+
+**A oneshot has no readiness.** It runs to an end, so its health is its exit code, and
+for one a timer starts, the sentinel's limit on the timer's last trigger says when it
+stopped firing (ADR 0010 D2).
 
 `systemctl is-active` is wrong twice over: with `Restart=on-failure` and
 `RestartSec=10` a crash-looping unit reads as active between attempts, so the
@@ -94,11 +100,13 @@ timestamps; `--since`/`--until`, `-p`, and `-f` cover the rest. Journald **curso
 (`--after-cursor`) are the right primitive for "load more" and for resuming a live
 tail after a reconnect.
 
-Three settings are required or this does not work:
+Three things are required or this does not work:
 
 - Remove `StandardOutput=append:/var/log/briefing-agent/agent.log` from the unit. It writes to a file, so the agent is not in the journal at all today.
 - `LogRateLimitIntervalSec=0` on platform units. Journald drops messages per service beyond 1000–10000 per 30s, and a crash-looping service after a bad update is both the high-volume case and the case being investigated.
-- `SystemMaxUse=` sized against the Log2Ram volume, since `/var/log/journal` lives on it.
+- A journal that outlives the boot it records. It is volatile, in `/run/log/journal`, and
+  is snapshotted every four hours and archived at every orderly shutdown (ADR 0011). There
+  is no Log2Ram on this host, so no `SystemMaxUse=` is sized against one.
 
 ### D10 — Confinement comes from systemd, not containers
 

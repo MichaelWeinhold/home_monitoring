@@ -12,7 +12,7 @@ from home_platform.clock import ask, synchronised
 from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
-from home_platform.sleep.schedule import ScheduleError, loaded, send_at
+from home_platform.sleep.schedule import LEAD, ScheduleError, loaded, send_at
 
 WAKEALARM: Final = Path("/sys/class/rtc/rtc0/wakealarm")
 CLEARED: Final = "0"
@@ -25,6 +25,7 @@ class Decision(StrEnum):
     UNSYNCHRONISED = "the clock is not synchronised"
     AWAKE = "outside every sleep window"
     PROTECTED = "the window would cover the briefing"
+    IMMINENT = "the wake is less than 5 minutes away"
     UNARMED = "the wake alarm did not take"
     UNAVAILABLE = "the host could not be asked"
     SLEEPING = "armed and halting"
@@ -81,11 +82,14 @@ class Enactor:
             log.info("staying up", decision=Decision.UNSYNCHRONISED.value)
             return Decision.UNSYNCHRONISED
         schedule = loaded(self.state)
-        wakes = schedule.wake_at(self.clock())
+        now = self.clock()
+        wakes = schedule.wake_at(now)
         if wakes is None:
             return self._stay(Decision.AWAKE)
         if schedule.covers(send_at(self.config)):
             return self._stay(Decision.PROTECTED)
+        if wakes - now < LEAD:
+            return self._stay(Decision.IMMINENT)
         if not self._arm(wakes):
             return self._stay(Decision.UNARMED)
         log.warning(Marker.HALTING, wakes=wakes.isoformat(timespec="minutes"))

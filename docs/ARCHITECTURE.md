@@ -306,7 +306,7 @@ has started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of
 `home/notify/+`, so until it ran nothing published there reached anyone. Then three
-oneshots fired by timers: `pi-sleep.service`, every minute by `pi-sleep.timer` and as root
+oneshots fired by timers: `pi-sleep.service`, every five minutes by `pi-sleep.timer` and as root
 because writing the RTC alarm is, `pi-wifi.service`, every five minutes by `pi-wifi.timer` and as
 root because activating a NetworkManager connection is — it re-activates a Wi-Fi NetworkManager
 gave up on after a failed handshake (#545) — and `platform-updates.service`, once a day by
@@ -600,7 +600,7 @@ evidence that a timer ran, so the same tick reads `LastTriggerUSecMonotonic` and
 as a timespan from boot — `13h 58min 34.283975s` — and as `0` when the timer has not fired
 this boot, so the idle time is counted from the last trigger or from boot, on the monotonic
 clock. A night halted and a day powered off then reset it, and `Persistent=true` catching up
-at boot lands well inside the limit. The limits are 5 minutes for the minutely timers, 26
+at boot lands well inside the limit. The limits are 15 minutes for the two five-minute timers, 26
 hours for the daily one — a day, its 5-minute randomised delay, and an hour for a clock
 change — and 5 hours for the four-hourly snapshot. A timer that is inactive is reported as stopped while its unit file is enabled and as
 disabled otherwise, never as overdue, and a trigger the reader cannot parse is reported as

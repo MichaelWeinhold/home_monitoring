@@ -1,11 +1,14 @@
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 
+import httpx
 import pytest
 from structlog.testing import capture_logs
 
 from briefing_agent import __version__
+from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation
 from briefing_agent.app import Application
 from briefing_agent.config import Config, TelegramConfig, WeatherConfig
 from briefing_agent.domain import Command
@@ -39,6 +42,65 @@ class SilentlyBrokenConversation(FakeConversation):
         await asyncio.sleep(0)
         self.polls += 1
         raise RuntimeError
+
+
+class RefusingConversation(FakeConversation):
+    async def answer(self, command: Command, text: str) -> None:
+        raise RuntimeError("Bad Request: message is too long")
+
+
+class FakeTelegram:
+    def __init__(self, texts: list[str], failures: int = 0) -> None:
+        self.updates = [
+            {
+                "update_id": number,
+                "message": {"message_id": number, "chat": {"id": 4711}, "text": text},
+            }
+            for number, text in enumerate(texts, start=1)
+        ]
+        self.failures = failures
+        self.polls = 0
+        self.sent: list[str] = []
+        self.attempts = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        if request.url.path.endswith("/getUpdates"):
+            self.polls += 1
+            offset = payload.get("offset", 0)
+            pending = [update for update in self.updates if update["update_id"] >= offset]
+            return httpx.Response(200, json={"ok": True, "result": pending})
+        self.attempts += 1
+        if self.failures:
+            self.failures -= 1
+            raise httpx.ConnectError("connection reset", request=request)
+        text = payload["text"]
+        if len(text.encode("utf-16-le")) // 2 > 4096:
+            return httpx.Response(
+                400, json={"ok": False, "description": "Bad Request: message is too long"}
+            )
+        self.sent.append(text)
+        return httpx.Response(200, json={"ok": True, "result": {}})
+
+
+async def run_against(
+    telegram: FakeTelegram, config: Config, connection: sqlite3.Connection
+) -> list[str]:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(telegram))
+    client = TelegramClient("token", client=http, api_base="https://telegram.test")
+    application = Application(
+        config, TelegramConversation(client, 4711), connection, error_backoff=0.0
+    )
+    stop = asyncio.Event()
+
+    def alive() -> None:
+        if telegram.polls >= 4:
+            stop.set()
+
+    with capture_logs() as entries:
+        await application.run(stop, alive)
+    await http.aclose()
+    return [str(entry["error"]) for entry in entries if entry["event"] == "answer failed"]
 
 
 def command(name: str) -> Command:
@@ -171,3 +233,48 @@ async def test_every_finished_poll_proves_the_agent_alive(
     await application.run(stop, alive)
 
     assert beats == [1, 2, 3]
+
+
+async def test_a_refused_answer_is_logged_and_the_loop_polls_on(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    conversation = RefusingConversation([[command("ping")]])
+    application = Application(config, conversation, connection)
+    stop = asyncio.Event()
+
+    def alive() -> None:
+        if conversation.polls >= 3:
+            stop.set()
+
+    with capture_logs() as entries:
+        await application.run(stop, alive)
+
+    failures = [entry for entry in entries if entry["event"] == "answer failed"]
+    assert conversation.polls == 3
+    assert [entry["log_level"] for entry in failures] == ["warning"]
+    assert failures[0]["name"] == "ping"
+    assert "message is too long" in str(failures[0]["error"])
+
+
+async def test_an_answer_lost_on_the_network_is_confirmed_and_not_replayed(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    telegram = FakeTelegram(["/ping"], failures=1)
+
+    errors = await run_against(telegram, config, connection)
+
+    assert telegram.attempts == 1
+    assert telegram.sent == []
+    assert [error.split(":")[0] for error in errors] == ["ConnectError"]
+
+
+async def test_an_unknown_command_too_long_to_echo_is_still_answered(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    telegram = FakeTelegram(["/" + "x" * 4090])
+
+    errors = await run_against(telegram, config, connection)
+
+    assert errors == []
+    assert len(telegram.sent) == 1
+    assert telegram.sent[0].startswith("unknown command: /xxx")

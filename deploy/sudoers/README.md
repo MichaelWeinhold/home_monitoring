@@ -40,10 +40,13 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
 - **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
   unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
   person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
-- **A timer carries the verbs and the service it triggers carries none**: `pi-sleep.timer`,
-  `pi-wifi.timer`, `platform-updates.timer` and `journal-snapshot.timer`. `systemctl start pi-sleep.service` would halt
-  the board when the window is open, and nothing non-interactive starts
-  `platform-updates.service`, ADR 0018 D2. The by-hand runs are in `docs/manual-steps/ssh-and-sudo.md`.
+- **A timer carries the verbs and the service it triggers carries none**: `pi-wifi.timer`,
+  `platform-updates.timer` and `journal-snapshot.timer`. Nothing non-interactive starts
+  `platform-updates.service`, ADR 0018 D2. The by-hand runs are in
+  `docs/manual-steps/ssh-and-sudo.md`.
+- **`pi-sleep.service` has `reenable` and `restart` only**, the two `install.sh` uses.
+  Inside an open window its first tick halts the board, so no other verb reaches it.
+  → ADR 0008 D9.
 - **`journal-archive.service` has no `stop` and no `restart`.** Its `ExecStop=` is the
   archive, so either one archives in the middle of a boot. `install.sh` reenables and starts
   it, and a start of a running unit does nothing. → ADR 0011 D2; #710.

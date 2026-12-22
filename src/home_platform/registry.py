@@ -160,7 +160,6 @@ UNITS: Final = (
     Unit("journal-archive.service", Control.WATCH, groups=("pi-sleep",)),
     Unit("journal-snapshot.timer", Control.WATCH),
     Unit("journal-snapshot.service", Control.WATCH),
-    Unit("pi-sleep.timer", Control.WATCH),
     SLEEP_UNIT,
     Unit("pi-wifi.timer", Control.WATCH),
     Unit("pi-wifi.service", Control.WATCH, user="pi-wifi"),

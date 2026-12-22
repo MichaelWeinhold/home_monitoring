@@ -7,7 +7,6 @@ NOTIFIER_UNIT="platform-notifier.service"
 SENTINEL_UNIT="platform-sentinel.service"
 METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
-SLEEP_TIMER="pi-sleep.timer"
 WIFI_UNIT="pi-wifi.service"
 WIFI_TIMER="pi-wifi.timer"
 UPDATES_UNIT="platform-updates.service"
@@ -56,7 +55,6 @@ STAGED_NOTIFIER_UNIT="$STAGE_DIR/$NOTIFIER_UNIT"
 STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
 STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
 STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
-STAGED_SLEEP_TIMER="$STAGE_DIR/$SLEEP_TIMER"
 STAGED_WIFI_UNIT="$STAGE_DIR/$WIFI_UNIT"
 STAGED_WIFI_TIMER="$STAGE_DIR/$WIFI_TIMER"
 STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
@@ -225,24 +223,18 @@ for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT"
         || fail "$name does not set HOME_PLATFORM_PROFILE=production"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" "$SLEEP_TIMER" \
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
     "$WIFI_UNIT" "$WIFI_TIMER" "$UPDATES_UNIT" "$UPDATES_TIMER"; do
     grep -qx "PartOf=$TARGET" "$HERE/$name" \
         || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
 done
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_TIMER" \
+for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
     "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
     grep -qx "WantedBy=$TARGET" "$HERE/$name" \
         || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
 done
-
-if grep -q "^\[Install\]" "$HERE/$SLEEP_UNIT"; then
-    fail "$SLEEP_UNIT carries an [Install] section, but $SLEEP_TIMER is the only thing that
-may trigger it. Enabled, it would run a tick every time $TARGET starts — and a tick inside a
-sleep window arms the alarm and halts the board, which is what a deploy must not do."
-fi
 
 grep -qx "User=$SLEEP_USER" "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not run as $SLEEP_USER. ADR 0038 D2 runs it as its own user,
@@ -266,9 +258,6 @@ still be copying when the archive starts. ADR 0011 D8 stops the snapshot first."
 grep -qx "Unit=$SNAPSHOT_UNIT" "$HERE/$SNAPSHOT_TIMER" \
     || fail "$SNAPSHOT_TIMER does not name $SNAPSHOT_UNIT, so a boot cut at the wall would keep
 no logs"
-
-grep -qx "Unit=$SLEEP_UNIT" "$HERE/$SLEEP_TIMER" \
-    || fail "$SLEEP_TIMER does not name $SLEEP_UNIT, so the schedule would never be read"
 
 if grep -q "^\[Install\]" "$HERE/$WIFI_UNIT"; then
     fail "$WIFI_UNIT carries an [Install] section, but $WIFI_TIMER is the only thing that
@@ -408,7 +397,6 @@ stage "$NOTIFIER_UNIT" "$STAGED_NOTIFIER_UNIT"
 stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
 stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
 stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
-stage "$SLEEP_TIMER" "$STAGED_SLEEP_TIMER"
 stage "$WIFI_UNIT" "$STAGED_WIFI_UNIT"
 stage "$WIFI_TIMER" "$STAGED_WIFI_TIMER"
 stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
@@ -441,8 +429,6 @@ sudo -n install -o root -g root -m 644 "$STAGED_NOTIFIER_UNIT" "/etc/systemd/sys
 $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system/$SLEEP_UNIT" \
     || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_TIMER" "/etc/systemd/system/$SLEEP_TIMER" \
-    || fail "sudo refused the install of $STAGED_SLEEP_TIMER into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_WIFI_UNIT" "/etc/systemd/system/$WIFI_UNIT" \
     || fail "sudo refused the install of $STAGED_WIFI_UNIT into /etc/systemd/system. See $ALLOWLIST"
 sudo -n install -o root -g root -m 644 "$STAGED_WIFI_TIMER" "/etc/systemd/system/$WIFI_TIMER" \
@@ -481,7 +467,7 @@ DROPIN_INSTALLED="$(
 LOG_INSTALLED="$(
     sudo -n install -C -v -o root -g root -m 644 "$STAGED_LOG" "$BROKER_LOG"
 )" || fail "sudo refused the install of $STAGED_LOG as $BROKER_LOG. See $ALLOWLIST"
-rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" "$STAGED_SLEEP_TIMER" \
+rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" \
     "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_SNAPSHOT_UNIT" "$STAGED_SNAPSHOT_TIMER" "$STAGED_POLKIT_RULE" \
     "$STAGED_ACL" "$STAGED_DROPIN" "$STAGED_LOG"
 
@@ -501,21 +487,19 @@ sudo -n systemctl reenable "$SENTINEL_UNIT" \
     || fail "sudo refused systemctl reenable $SENTINEL_UNIT. See $ALLOWLIST"
 sudo -n systemctl reenable "$METRICS_UNIT" \
     || fail "sudo refused systemctl reenable $METRICS_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$SLEEP_TIMER" \
-    || fail "sudo refused systemctl reenable $SLEEP_TIMER. The timer is what gets enabled —
-$SLEEP_UNIT is triggered and never enabled, and no verb on it is in the allowlist at all,
-because starting it by hand is a halt. See $ALLOWLIST"
+sudo -n systemctl reenable "$SLEEP_UNIT" \
+    || fail "sudo refused systemctl reenable $SLEEP_UNIT. See $ALLOWLIST"
 sudo -n systemctl reenable "$WIFI_TIMER" \
     || fail "sudo refused systemctl reenable $WIFI_TIMER. The timer is what gets enabled —
-$WIFI_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
+$WIFI_UNIT is triggered and never enabled. See $ALLOWLIST"
 sudo -n systemctl reenable "$UPDATES_TIMER" \
     || fail "sudo refused systemctl reenable $UPDATES_TIMER. The timer is what gets enabled —
-$UPDATES_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
+$UPDATES_UNIT is triggered and never enabled, the same way $WIFI_UNIT is. See $ALLOWLIST"
 sudo -n systemctl reenable "$ARCHIVE_UNIT" \
     || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
 sudo -n systemctl reenable "$SNAPSHOT_TIMER" \
     || fail "sudo refused systemctl reenable $SNAPSHOT_TIMER. The timer is what gets enabled —
-$SNAPSHOT_UNIT is triggered and never enabled, the same way $SLEEP_UNIT is. See $ALLOWLIST"
+$SNAPSHOT_UNIT is triggered and never enabled, the same way $WIFI_UNIT is. See $ALLOWLIST"
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 not_ready() {
@@ -534,8 +518,6 @@ sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
 sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
 sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
-sudo -n systemctl start "$SLEEP_TIMER" \
-    || fail "sudo refused systemctl start $SLEEP_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$WIFI_TIMER" \
     || fail "sudo refused systemctl start $WIFI_TIMER. See $ALLOWLIST"
 sudo -n systemctl start "$UPDATES_TIMER" \
@@ -545,13 +527,15 @@ sudo -n systemctl start "$ARCHIVE_UNIT" \
 in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
 sudo -n systemctl start "$SNAPSHOT_TIMER" \
     || fail "sudo refused systemctl start $SNAPSHOT_TIMER. See $ALLOWLIST"
+note "restarting $SLEEP_UNIT last: inside a sleep window its first tick halts the board"
+sudo -n systemctl restart "$SLEEP_UNIT" || not_ready "$SLEEP_UNIT"
 
 for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
-    "$SLEEP_TIMER" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT" "$SNAPSHOT_TIMER"; do
+    "$SLEEP_UNIT" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT" "$SNAPSHOT_TIMER"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_TIMER, $WIFI_TIMER, $UPDATES_TIMER, $ARCHIVE_UNIT and $SNAPSHOT_TIMER installed from $ROOT and running"
+echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_UNIT, $WIFI_TIMER, $UPDATES_TIMER, $ARCHIVE_UNIT and $SNAPSHOT_TIMER installed from $ROOT and running"

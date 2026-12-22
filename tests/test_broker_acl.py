@@ -73,5 +73,5 @@ def test_a_unit_added_to_the_registry_changes_the_acl() -> None:
 
 
 def test_a_unit_without_a_bus_name_has_no_account() -> None:
-    assert grants(Unit("pi-sleep.timer", Control.WATCH)) == ()
+    assert grants(Unit("pi-wifi.timer", Control.WATCH)) == ()
     assert "pi-sleep" not in render()

@@ -333,7 +333,7 @@ def test_a_timer_units_state_directory_may_wait_for_its_first_run(
 
 
 def test_only_a_timer_started_unit_may_lack_its_state_directory() -> None:
-    assert scheduled() == frozenset({"/var/lib/platform-updates", "/var/lib/pi-sleep"})
+    assert scheduled() == frozenset({"/var/lib/platform-updates"})
 
 
 def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:
@@ -549,7 +549,6 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "journal-snapshot.service",
         "journal-snapshot.timer",
         "pi-sleep.service",
-        "pi-sleep.timer",
         "pi-wifi.service",
         "pi-wifi.timer",
         "platform-metrics.service",

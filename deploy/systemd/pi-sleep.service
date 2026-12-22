@@ -3,9 +3,11 @@ Description=Enact the Pi sleep schedule
 Documentation=https://github.com/MichaelWeinhold/home_monitoring
 After=time-sync.target
 PartOf=home-monitoring.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
-Type=oneshot
+Type=notify
 User=pi-sleep
 Group=pi-sleep
 WorkingDirectory=__ROOT__
@@ -13,7 +15,11 @@ Environment=HOME_PLATFORM_PROFILE=production
 ExecStartPre=+/usr/bin/chgrp pi-sleep /sys/class/rtc/rtc0/wakealarm
 ExecStartPre=+/usr/bin/chmod 0664 /sys/class/rtc/rtc0/wakealarm
 ExecStart=__ROOT__/.venv/bin/pi-sleep --config __ROOT__/config.toml run
+Restart=on-failure
+RestartSec=10
 TimeoutStartSec=60
+TimeoutStopSec=30
+WatchdogSec=180
 LogRateLimitIntervalSec=0
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -24,3 +30,6 @@ CapabilityBoundingSet=
 StateDirectory=pi-sleep
 StateDirectoryMode=0750
 ReadWritePaths=
+
+[Install]
+WantedBy=home-monitoring.target

@@ -1,5 +1,7 @@
+import asyncio
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -13,11 +15,14 @@ from home_platform.commands import ask
 from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
-from home_platform.sleep.schedule import LEAD, ScheduleError, loaded, send_at
+from home_platform.readiness import Keepalive
+from home_platform.sleep.schedule import LEAD, TICK, ScheduleError, loaded, send_at
 
 WAKEALARM: Final = Path("/sys/class/rtc/rtc0/wakealarm")
 CLEARED: Final = "0"
 HALT: Final = ("systemctl", "halt")
+PERIOD: Final = TICK.total_seconds()
+SETTLE: Final = 1.0
 
 log: Final = get_logger("home_platform.sleep")
 
@@ -30,6 +35,12 @@ class Decision(StrEnum):
     UNARMED = "the wake alarm did not take"
     UNAVAILABLE = "the host could not be asked"
     SLEEPING = "armed and halting"
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    decision: Decision
+    error: str | None = None
 
 
 class Host(Protocol):
@@ -77,15 +88,16 @@ class Enactor:
     clock: Callable[[], datetime] = field(default=local)
 
     def tick(self) -> Decision:
+        return self.decide().decision
+
+    def decide(self) -> Outcome:
         try:
-            return self._decide()
+            return Outcome(self._decide())
         except (CapabilityError, ScheduleError) as error:
-            log.warning("the sleep schedule was not enacted", error=str(error))
-            return Decision.UNAVAILABLE
+            return Outcome(Decision.UNAVAILABLE, str(error))
 
     def _decide(self) -> Decision:
         if not self.host.synchronised():
-            log.info("staying up", decision=Decision.UNSYNCHRONISED.value)
             return Decision.UNSYNCHRONISED
         schedule = loaded(self.state)
         now = self.clock()
@@ -106,7 +118,6 @@ class Enactor:
     def _stay(self, decision: Decision) -> Decision:
         self._clear()
         self.host.stay()
-        log.info("staying up", decision=decision.value)
         return decision
 
     def _arm(self, wakes: datetime) -> bool:
@@ -139,3 +150,38 @@ class Enactor:
             self.alarm.write_text(f"{value}\n", encoding="ascii")
         except OSError as error:
             raise CapabilityError(f"{self.alarm} refused {value}: {error}") from error
+
+
+def pause(now: float) -> float:
+    return PERIOD - now % PERIOD + SETTLE
+
+
+def report(outcome: Outcome) -> None:
+    if outcome.decision is Decision.SLEEPING:
+        return
+    if outcome.error is not None:
+        log.warning("the sleep schedule was not enacted", error=outcome.error)
+        return
+    log.info("staying up", decision=outcome.decision.value)
+
+
+@dataclass(slots=True)
+class Vigil:
+    enactor: Enactor
+    keepalive: Keepalive = field(default_factory=Keepalive)
+    wall: Callable[[], float] = time.time
+    last: Outcome | None = None
+
+    def once(self) -> Outcome:
+        outcome = self.enactor.decide()
+        if outcome != self.last:
+            report(outcome)
+        self.last = outcome
+        return outcome
+
+    async def run(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            self.once()
+            self.keepalive.beat()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), pause(self.wall()))

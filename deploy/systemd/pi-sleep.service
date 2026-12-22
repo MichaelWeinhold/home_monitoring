@@ -6,9 +6,12 @@ PartOf=home-monitoring.target
 
 [Service]
 Type=oneshot
-Group=home-platform
+User=pi-sleep
+Group=pi-sleep
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
+ExecStartPre=+/usr/bin/chgrp pi-sleep /sys/class/rtc/rtc0/wakealarm
+ExecStartPre=+/usr/bin/chmod 0664 /sys/class/rtc/rtc0/wakealarm
 ExecStart=__ROOT__/.venv/bin/pi-sleep --config __ROOT__/config.toml run
 TimeoutStartSec=60
 LogRateLimitIntervalSec=0
@@ -18,4 +21,6 @@ ProtectHome=yes
 PrivateTmp=yes
 SupplementaryGroups=platform-ui
 CapabilityBoundingSet=
-ReadWritePaths=/run/systemd __JOURNAL_DIR__
+StateDirectory=pi-sleep
+StateDirectoryMode=0750
+ReadWritePaths=

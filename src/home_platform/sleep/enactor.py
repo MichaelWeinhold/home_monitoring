@@ -6,7 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
-from home_platform.boots.recorder import halting, recorded
+from home_platform.boots.recorder import halting, recorded, staying
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.clock import synchronised
 from home_platform.commands import ask
@@ -37,6 +37,8 @@ class Host(Protocol):
 
     def intend(self, wakes: datetime) -> None: ...
 
+    def stay(self) -> None: ...
+
     def halt(self) -> None: ...
 
 
@@ -49,6 +51,9 @@ class Systemd:
 
     def intend(self, wakes: datetime) -> None:
         recorded(lambda: halting(self._profile, wakes))
+
+    def stay(self) -> None:
+        recorded(lambda: staying(self._profile))
 
     def halt(self) -> None:
         ask(self._profile, HALT)
@@ -100,6 +105,7 @@ class Enactor:
 
     def _stay(self, decision: Decision) -> Decision:
         self._clear()
+        self.host.stay()
         log.info("staying up", decision=decision.value)
         return decision
 

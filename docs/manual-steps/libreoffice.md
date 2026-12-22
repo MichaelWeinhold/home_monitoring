@@ -20,14 +20,15 @@ autoremovable, because `apt autoremove` is left alone, for the reason
 apt-get -s purge '~n^libreoffice' '~n^libuno-' \
   '~n^ure' uno-libs-private python3-uno \
   libunoloader-java liblibreoffice-java \
-  fonts-opensymbol | tail -n 1
+  fonts-opensymbol | grep 'to remove'
 sudo apt purge '~n^libreoffice' '~n^libuno-' \
   '~n^ure' uno-libs-private python3-uno \
   libunoloader-java liblibreoffice-java \
   fonts-opensymbol
 ```
 
-⚠️ The simulation must end `0 upgraded, 0 newly installed, 51 to remove`. Any other count
+⚠️ The simulation must read `0 upgraded, 0 newly installed, 51 to remove`; it prints the
+summary before its `Purg` lines, so `tail` shows a package, not the count. Any other count
 means a pattern caught a package outside LibreOffice: purge nothing and list it.
 
 **Verify.**

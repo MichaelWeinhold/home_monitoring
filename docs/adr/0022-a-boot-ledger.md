@@ -31,7 +31,7 @@ as a history of boots.
 host that is the intent of ADR 0008 and not what the archive shows. Of the 14 archived boots —
 2026-10-09 to 2026-10-24, the whole archive — **exactly one** ended in a scheduled halt, and
 that one was #209's end-to-end test. Nine ended with the power key, four with a `reboot`. The
-enactor reports `outside every sleep window` every minute, which an absent schedule and a
+enactor reports `outside every sleep window` on every tick, which an absent schedule and a
 schedule whose window is elsewhere both produce (ADR 0008 D10, one level down).
 
 So the ordinary case here is **the operator switching the board off, usually at the wall as

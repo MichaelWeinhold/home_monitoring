@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from home_platform import clock as system_clock
+from home_platform.boots import intent, recorder
 from home_platform.boots import ledger as ledger_module
-from home_platform.boots import recorder
 from home_platform.boots.evidence import POWER_KEY, SHUTDOWN, Pi, Tail, clock, tail
 from home_platform.boots.ledger import (
     FILE_MODE,
@@ -75,6 +75,10 @@ def ledger_file(tmp_path: Path) -> Path:
     return tmp_path / "journal" / "boot-ledger.json"
 
 
+def intent_file(tmp_path: Path) -> Path:
+    return tmp_path / "pi-sleep" / "halt-intent.json"
+
+
 def archive(tmp_path: Path, boot: str) -> None:
     (tmp_path / "journal" / boot).mkdir(parents=True)
 
@@ -89,9 +93,9 @@ def lived(
     synced: bool = True,
 ) -> FakeHost:
     host = FakeHost(boot, synced=synced)
-    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path))
     if halting:
-        recorder.intended(ledger_file(tmp_path), host, datetime(2026, 10, 10, 6, 30))
+        recorder.intended(intent_file(tmp_path), host, datetime(2026, 10, 10, 6, 30))
     if orderly:
         host.at = STARTED + timedelta(hours=1)
         host.up = timedelta(hours=1, seconds=20)
@@ -109,7 +113,7 @@ def next_boot(
         boot, at=STARTED + timedelta(hours=3), up=timedelta(seconds=30), evidence=evidence
     )
     host.tails = previous.tails
-    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path))
     return read(ledger_file(tmp_path)), row
 
 
@@ -136,7 +140,7 @@ def test_the_first_boot_in_an_empty_ledger_has_no_predecessor_and_is_not_an_exce
 ) -> None:
     host = FakeHost(FIRST, evidence=HELD)
 
-    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path))
 
     ledger = read(ledger_file(tmp_path))
     assert row.predecessor is None
@@ -147,7 +151,7 @@ def test_the_first_boot_in_an_empty_ledger_has_no_predecessor_and_is_not_an_exce
 def test_the_row_for_the_boot_that_is_up_is_running_with_its_true_start(tmp_path: Path) -> None:
     host = FakeHost(FIRST, up=timedelta(seconds=20), evidence=HELD)
 
-    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path))
 
     assert row.reason is Reason.RUNNING
     assert row.started == STARTED - timedelta(seconds=20)
@@ -158,7 +162,7 @@ def test_the_row_for_the_boot_that_is_up_is_running_with_its_true_start(tmp_path
 def test_a_boot_opened_before_the_clock_is_synchronised_has_no_start(tmp_path: Path) -> None:
     host = FakeHost(FIRST, synced=False)
 
-    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path))
 
     assert row.started is None
 
@@ -379,15 +383,101 @@ def test_a_shutdown_record_with_no_time_never_ends_at_the_snapshot(tmp_path: Pat
     assert first.ended is None
 
 
-def test_a_halt_intent_whose_boot_is_still_running_is_withdrawn(tmp_path: Path) -> None:
+def test_a_halt_intent_a_later_tick_of_its_boot_outlives_is_withdrawn(tmp_path: Path) -> None:
     host = lived(tmp_path, halting=True)
 
-    row = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    withdrawn = recorder.stood(intent_file(tmp_path), host)
     ledger, _ = next_boot(tmp_path, host, HELD)
 
-    assert row.intent is None
+    assert withdrawn
+    assert not intent_file(tmp_path).exists()
     assert resolved(ledger).intent is None
     assert resolved(ledger).reason is Reason.CRASH_OR_RESET
+
+
+def test_a_tick_that_stays_up_leaves_another_boots_intent_for_the_recorder(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, halting=True, archived=ended(Route.HALT))
+
+    withdrawn = recorder.stood(intent_file(tmp_path), FakeHost(SECOND))
+    ledger, _ = next_boot(tmp_path, previous, HELD)
+
+    assert not withdrawn
+    assert resolved(ledger).reason is Reason.SCHEDULED_HALT
+
+
+def test_a_halt_intent_is_attached_to_the_boot_it_names_and_never_to_the_next(
+    tmp_path: Path,
+) -> None:
+    previous = lived(tmp_path, orderly=True, halting=True, archived=ended(Route.HALT))
+    next_boot(tmp_path, previous, HELD)
+
+    ledger, row = next_boot(tmp_path, FakeHost(SECOND), HELD, THIRD)
+
+    assert row.intent is None
+    second = ledger.find(SECOND)
+    assert second is not None
+    assert second.intent is None
+
+
+def test_a_halt_intent_the_ledger_holds_for_the_running_boot_is_withdrawn(
+    tmp_path: Path,
+) -> None:
+    host = lived(tmp_path)
+    found = read(ledger_file(tmp_path))
+    row = found.find(FIRST)
+    assert row is not None
+    planned = recorder.intended(intent_file(tmp_path), host, datetime(2026, 10, 10, 6, 30))
+    write(ledger_file(tmp_path), found.put(recorder.revised(row, intent=planned.intent)))
+
+    again = recorder.opened(
+        ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path)
+    )
+
+    assert again.intent is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"not json", b'{"boot": "nope"}', b"x" * 2048],
+    ids=["garbled", "short", "long"],
+)
+def test_an_unreadable_halt_intent_is_ignored_and_the_boot_still_opens(
+    tmp_path: Path, content: bytes
+) -> None:
+    previous = lived(tmp_path, orderly=True, archived=ended(Route.HALT))
+    intent_file(tmp_path).parent.mkdir(parents=True)
+    intent_file(tmp_path).write_bytes(content)
+
+    ledger, row = next_boot(tmp_path, previous, HELD)
+
+    assert row.boot == SECOND
+    assert resolved(ledger).intent is None
+
+
+def test_a_halt_intent_behind_a_link_is_refused(tmp_path: Path) -> None:
+    host = lived(tmp_path)
+    target = tmp_path / "elsewhere.json"
+    recorder.intended(target, host, datetime(2026, 10, 10, 6, 30))
+    intent_file(tmp_path).parent.mkdir(parents=True)
+    intent_file(tmp_path).symlink_to(target)
+
+    with pytest.raises(LedgerError):
+        intent.read(intent_file(tmp_path))
+
+
+def test_a_halt_intent_is_written_group_readable_and_names_its_boot(tmp_path: Path) -> None:
+    host = lived(tmp_path, halting=True)
+
+    found = intent.read(intent_file(tmp_path))
+
+    assert found is not None
+    assert found.boot == FIRST
+    assert found.intent.wakes == datetime(2026, 10, 10, 6, 30).astimezone(UTC)
+    assert stat.S_IMODE(intent_file(tmp_path).stat().st_mode) == intent.FILE_MODE
+    assert not recorder.stood(intent_file(tmp_path), FakeHost(SECOND))
+    assert recorder.stood(intent_file(tmp_path), host)
 
 
 def test_a_halt_intent_the_route_contradicts_is_not_a_scheduled_halt(tmp_path: Path) -> None:
@@ -428,7 +518,7 @@ def test_a_resolved_row_is_never_recomputed(tmp_path: Path) -> None:
     archive(tmp_path, SECOND)
     third = FakeHost(THIRD, evidence=LOST, tails={FIRST: ended(Route.HALT)})
 
-    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", third)
+    recorder.opened(ledger_file(tmp_path), tmp_path / "journal", third, intent_file(tmp_path))
 
     ledger = read(ledger_file(tmp_path))
     assert resolved(ledger) == before
@@ -450,9 +540,13 @@ def test_only_the_last_row_is_resolved_with_this_boots_clock(tmp_path: Path) -> 
 
 def test_opening_the_running_boot_again_changes_nothing(tmp_path: Path) -> None:
     host = FakeHost(FIRST, evidence=HELD)
-    first = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    first = recorder.opened(
+        ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path)
+    )
 
-    again = recorder.opened(ledger_file(tmp_path), tmp_path / "journal", host)
+    again = recorder.opened(
+        ledger_file(tmp_path), tmp_path / "journal", host, intent_file(tmp_path)
+    )
 
     assert again == first
     assert len(read(ledger_file(tmp_path)).rows) == 1
@@ -571,7 +665,7 @@ def test_an_unreadable_ledger_is_set_aside_and_a_new_one_started(
     file.parent.mkdir(parents=True)
     file.write_bytes(content)
 
-    row = recorder.opened(file, tmp_path / "journal", FakeHost(SECOND))
+    row = recorder.opened(file, tmp_path / "journal", FakeHost(SECOND), intent_file(tmp_path))
 
     aside = sorted(file.parent.glob("boot-ledger.json.unreadable-*"))
     assert [each.read_bytes() for each in aside] == [content]
@@ -595,7 +689,7 @@ def test_a_ledger_set_aside_twice_at_the_same_time_overwrites_neither(tmp_path: 
     file.parent.mkdir(parents=True)
     for content in ("{", "["):
         file.write_text(content, encoding="utf-8")
-        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST), intent_file(tmp_path))
 
     aside = file.parent.glob("boot-ledger.json.unreadable-*")
     assert sorted(each.read_text(encoding="utf-8") for each in aside) == ["[", "{"]
@@ -606,7 +700,7 @@ def test_a_ledger_that_cannot_be_opened_is_left_where_it_is(tmp_path: Path) -> N
     file.mkdir(parents=True)
 
     with pytest.raises(LedgerError, match="could not be read"):
-        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST))
+        recorder.opened(file, tmp_path / "journal", FakeHost(FIRST), intent_file(tmp_path))
 
     assert list(file.parent.glob("boot-ledger.json.unreadable-*")) == []
     assert file.is_dir()
@@ -755,6 +849,8 @@ def test_every_write_path_raises_on_the_development_profile() -> None:
         recorder.archive(Profile.DEVELOPMENT, True)
     with pytest.raises(CapabilityError):
         recorder.halting(Profile.DEVELOPMENT, datetime(2026, 10, 10, 6, 30))
+    with pytest.raises(CapabilityError):
+        recorder.staying(Profile.DEVELOPMENT)
 
 
 @pytest.mark.parametrize(

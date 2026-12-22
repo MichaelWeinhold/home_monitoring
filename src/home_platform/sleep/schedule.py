@@ -15,6 +15,9 @@ from home_platform.validation import complaints
 
 FILENAME: Final = "sleep-schedule.json"
 MARGIN: Final = timedelta(minutes=10)
+LEAD: Final = timedelta(minutes=5)
+TICK: Final = timedelta(minutes=1)
+SHORTEST: Final = LEAD + TICK
 DAY: Final = timedelta(days=1)
 
 log: Final = get_logger("home_platform.sleep")
@@ -79,8 +82,8 @@ class Window(BaseModel):
 
     @model_validator(mode="after")
     def spans_time(self) -> Self:
-        if self.start == self.end:
-            raise ValueError("starts and ends in the same minute")
+        if self.length < SHORTEST:
+            raise ValueError(f"lasts less than {SHORTEST.seconds // 60} minutes")
         return self
 
     @property

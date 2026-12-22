@@ -143,7 +143,7 @@ When a precondition is unmet, name which one and stop.
 
 ## The end-to-end sleep test
 
-Run it after any change to the enactor, `pi-sleep.timer`, or the host's boot path. It
+Run it after any change to the enactor, `pi-sleep.service`, or the host's boot path. It
 halts the board, so it is an **Ask**: name it, wait for the yes, and write the run into
 its issue. → ADR 0008.
 
@@ -157,7 +157,7 @@ reading `System clock synchronized: yes`.
 
 ```bash
 sudo .venv/bin/pi-sleep --config config.toml check-config
-systemctl list-timers pi-sleep.timer
+systemctl is-active pi-sleep.service
 systemctl is-active journal-archive.service
 ls /var/lib/home-platform-journal
 ```
@@ -166,8 +166,10 @@ ls /var/lib/home-platform-journal
 whether this minute is inside a window. **Write down how many boot directories `ls`
 listed.**
 
-**2. Write a window** that opens two minutes from now and closes five minutes after that,
-note when it closes, and leave the board alone for ten minutes. Use the panel, or the
+**2. Write a window** that opens two minutes from now and closes fifteen minutes after
+that, note when it closes, and leave the board alone for twenty-five minutes. A window
+under six minutes is refused, and the halt starts a second after the window opens.
+→ ADR 0008, D2 and D11. Use the panel, or the
 loopback route ADR 0005 D7 sanctions, with a login that names the session:
 
 ```bash
@@ -187,7 +189,7 @@ clock gate holds the enactor off until the clock is synchronised. → ADR 0008, 
 | `ls /var/lib/home-platform-journal` | one boot directory more than before. A scheduled halt is an orderly shutdown, so it is archived |
 | `journalctl --directory=/var/lib/home-platform-journal/<new boot id> -u pi-sleep.service -n 30` | `{"event": "halting until the window ends", "wakes": …}` — when the boot that went to sleep expected to be back |
 | `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
-| `systemctl show pi-sleep.service -p Result -p ExecMainStatus -p NRestarts` | a clean oneshot on the boot that came back |
+| `systemctl show pi-sleep.service -p ActiveState -p NRestarts` | `active` and `NRestarts=0` on the boot that came back |
 
 **4. Decide which of four outcomes it was:**
 
@@ -196,7 +198,7 @@ clock gate holds the enactor off until the clock is synchronised. → ADR 0008, 
 | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of its `wakes` value | **a pass** |
 | **Woke on time, `wlan0` did not reassociate** | the same, once anybody can read it | **also a pass.** ⚠️ A `ping` calls it a failure |
 | **Did not wake** | nothing readable until the board is powered on by hand; then the archive directory **is** there, and the boot time is the button press, well past `wakes` | the one unrecoverable state. ⚠️ The recovery is the power button, which is why `halt` is in no allowlist |
-| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
+| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing`, `the wake is less than 5 minutes away` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
 
 Tell rows two and three apart by the real boot time against the archived `wakes` value.
 

@@ -1,12 +1,12 @@
 # 36. A timer starts `pi-wifi` every five minutes to re-activate an abandoned Wi-Fi
 
 - **Status:** Accepted
-- **Date:** 2026-12-21
+- **Date:** 2026-12-22
 - **Issue:** #765
 
 In the context of a Pi whose Wi-Fi NetworkManager abandons for good after a failed rekey,
 facing a recoverer that has worked since #545 but was never decided in writing and is
-started 1,440 times a day, we decided for #545's confined root oneshot started by a timer
+started 1,440 times a day, we decided for #545's confined oneshot started by a timer
 every five minutes, and against the minutely timer, a NetworkManager dispatcher hook and
 a NetworkManager setting, to achieve a recovery that cannot be missed at a fifth of the
 starts and journal lines, accepting about three minutes offline per lockout instead of
@@ -48,18 +48,18 @@ about seventy seconds.
 
 ## Decision
 
-### D1 — `pi-wifi` is a confined root oneshot that activates a `disconnected` Wi-Fi
+### D1 — `pi-wifi` is a confined oneshot that activates a `disconnected` Wi-Fi
 
 `pi-wifi.service` reads `nmcli device status`. When a `wifi` device is `disconnected`, it
 waits 30 s and reads again; when the device is still `disconnected`, it runs
 `nmcli --wait 25 connection up uuid <id>` on each autoconnect Wi-Fi profile, best priority
 first, until one comes up. Any other device state is left to NetworkManager.
 
-It runs as root, because NetworkManager lets uid 0 activate a connection over D-Bus
-without a polkit rule, and with `CapabilityBoundingSet=` empty, `NoNewPrivileges=`,
-`ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=` and no writable path, so that root
-can do nothing else. The 30 s grace tells a lockout from NetworkManager's own retry.
-Whether it stays root is #580's running list, item 1, and not this ADR's question.
+It runs as its own user, `pi-wifi`, which polkit grants
+`org.freedesktop.NetworkManager.network-control` and nothing else (ADR 0038 D1), with
+`CapabilityBoundingSet=` empty, `NoNewPrivileges=`, `ProtectSystem=strict`,
+`ProtectHome=`, `PrivateTmp=` and no writable path. The 30 s grace tells a lockout from
+NetworkManager's own retry.
 
 ### D2 — A timer starts `pi-wifi` every five minutes, and the sentinel allows it fifteen
 
@@ -98,8 +98,9 @@ so one late or failed tick raises nothing.
 ## Confirmation
 
 - D1: `deploy/systemd/pi-wifi.service`, its confinement held by
-  `tests/test_install_script.py` and its lack of a `User=` by `tests/test_unit_users.py`;
-  the mechanism by `tests/test_wifi_recover.py`. `docs/SECURITY.md` states it.
+  `tests/test_install_script.py`, its `User=` by `tests/test_unit_users.py` and its grant
+  by `tests/test_polkit_rule.py`; the mechanism by `tests/test_wifi_recover.py`.
+  `docs/SECURITY.md` states it.
 - D2: `OnCalendar=*:0/5` in `deploy/systemd/pi-wifi.timer`, and
   `LIMITS["pi-wifi.timer"]` in `src/home_platform/sentinel/timers.py`, held by
   `tests/test_sentinel_timers.py`. `docs/ARCHITECTURE.md`, `docs/SECURITY.md` and

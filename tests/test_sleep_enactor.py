@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -6,8 +7,19 @@ import pytest
 from structlog.testing import capture_logs
 
 from home_platform.capabilities import CapabilityError
+from home_platform.commands import CommandError
 from home_platform.profile import Profile
-from home_platform.sleep.enactor import CLEARED, Decision, Enactor, Systemd, epoch
+from home_platform.readiness import Keepalive
+from home_platform.sleep.enactor import (
+    CLEARED,
+    Decision,
+    Enactor,
+    Outcome,
+    Systemd,
+    Vigil,
+    epoch,
+    pause,
+)
 from home_platform.sleep.schedule import FILENAME, Schedule, Window, write
 
 NIGHTS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -27,6 +39,9 @@ class Fake:
     def intend(self, wakes: datetime) -> None:
         self.intents.append(wakes)
         self.steps.append("intend")
+
+    def stay(self) -> None:
+        self.steps.append("stay")
 
     def halt(self) -> None:
         self.halts += 1
@@ -158,6 +173,19 @@ def test_a_stale_alarm_is_cleared_on_a_tick_that_stays_up(tmp_path: Path) -> Non
     assert enactor.alarm.read_text(encoding="ascii").strip() == CLEARED
 
 
+def test_a_tick_that_stays_up_withdraws_the_halt_intent_and_one_that_halts_never_does(
+    tmp_path: Path,
+) -> None:
+    host = Fake()
+    awake = build(tmp_path, Schedule(), at(7, 23, 30), host)
+    awake.tick()
+    enactor, halting, _ = tonight(tmp_path / "tonight")
+    enactor.tick()
+
+    assert host.steps == ["stay"]
+    assert "stay" not in halting.steps
+
+
 def test_an_alarm_already_set_is_cleared_before_the_new_one_is_written(tmp_path: Path) -> None:
     enactor, _, alarm = tonight(tmp_path)
     alarm.write_text("2000000000\n", encoding="ascii")
@@ -244,6 +272,13 @@ def test_a_halt_intent_that_cannot_be_recorded_never_stops_the_halt() -> None:
     assert [entry["event"] for entry in logs] == ["the boot ledger was not written"]
 
 
+def test_a_halt_intent_that_cannot_be_withdrawn_never_stops_the_tick() -> None:
+    with capture_logs() as logs:
+        Systemd(Profile.DEVELOPMENT).stay()
+
+    assert [entry["event"] for entry in logs] == ["the boot ledger was not written"]
+
+
 def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(
     tmp_path: Path,
 ) -> None:
@@ -252,3 +287,111 @@ def test_the_margin_is_what_separates_a_refused_window_from_an_allowed_one(
 
     assert allowed.tick() is Decision.SLEEPING
     assert refused.tick() is Decision.PROTECTED
+
+
+@pytest.mark.parametrize("minute", [26, 29])
+def test_a_wake_under_five_minutes_away_is_never_halted_into(tmp_path: Path, minute: int) -> None:
+    host = Fake()
+    enactor = build(
+        tmp_path, Schedule(sleep=window()), at(8, 6, minute), host, armed="2000000000\n"
+    )
+
+    assert enactor.tick() is Decision.IMMINENT
+    assert host.halts == 0
+    assert host.intents == []
+    assert enactor.alarm.read_text(encoding="ascii").strip() == CLEARED
+
+
+def test_a_wake_five_minutes_away_is_still_halted_into(tmp_path: Path) -> None:
+    host = Fake()
+    enactor = build(tmp_path, Schedule(sleep=window()), at(8, 6, 25), host)
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert host.halts == 1
+
+
+class Refused(Fake):
+    def halt(self) -> None:
+        super().halt()
+        raise CommandError("systemctl halt failed: Access denied")
+
+
+class Stopping(Fake):
+    def __init__(self, stop: asyncio.Event) -> None:
+        super().__init__()
+        self.stop = stop
+        self.asked = 0
+
+    def synchronised(self) -> bool:
+        self.asked += 1
+        self.stop.set()
+        return True
+
+
+@pytest.mark.parametrize(("now", "wait"), [(120.0, 61.0), (120.5, 60.5), (179.0, 2.0)])
+def test_the_loop_waits_until_just_after_the_next_whole_minute(now: float, wait: float) -> None:
+    assert pause(now) == pytest.approx(wait)
+
+
+def test_the_loop_logs_a_decision_only_when_it_changes(tmp_path: Path) -> None:
+    moments = iter([at(8, 12), at(8, 12, 1), at(8, 12, 2)])
+    host = Fake(synchronised=True)
+    vigil = Vigil(
+        build(tmp_path, Schedule(sleep=window()), at(8, 12), host, clock=lambda: next(moments))
+    )
+
+    with capture_logs() as logs:
+        outcomes = [vigil.once(), vigil.once()]
+    host._synchronised = False
+    with capture_logs() as later:
+        vigil.once()
+
+    assert outcomes == [Outcome(Decision.AWAKE), Outcome(Decision.AWAKE)]
+    assert [entry["event"] for entry in logs] == ["staying up"]
+    assert [entry["decision"] for entry in later] == [Decision.UNSYNCHRONISED.value]
+
+
+def test_a_halt_that_is_refused_leaves_the_loop_running(tmp_path: Path) -> None:
+    host = Refused()
+    vigil = Vigil(build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host))
+
+    with capture_logs() as logs:
+        first = vigil.once()
+        second = vigil.once()
+
+    assert first.decision is second.decision is Decision.UNAVAILABLE
+    assert host.halts == 2
+    assert [entry["event"] for entry in logs if entry["log_level"] == "warning"].count(
+        "the sleep schedule was not enacted"
+    ) == 1
+
+
+def test_an_unreadable_alarm_leaves_the_loop_running(tmp_path: Path) -> None:
+    enactor, host, alarm = tonight(tmp_path)
+    alarm.unlink()
+    vigil = Vigil(enactor)
+
+    assert vigil.once().decision is Decision.UNAVAILABLE
+    assert vigil.once().decision is Decision.UNAVAILABLE
+    assert host.halts == 0
+
+
+async def test_the_loop_ticks_and_beats_until_it_is_stopped(tmp_path: Path) -> None:
+    stop = asyncio.Event()
+    host = Stopping(stop)
+    keepalive = Keepalive(limit=180.0)
+    vigil = Vigil(build(tmp_path, Schedule(), at(8, 12), host), keepalive, wall=lambda: 0.0)
+
+    await asyncio.wait_for(vigil.run(stop), 1.0)
+
+    assert host.asked == 1
+    assert keepalive.last is not None
+
+
+def test_the_shortest_window_halts_at_the_tick_just_after_it_opens(tmp_path: Path) -> None:
+    host = Fake()
+    opened = datetime(2026, 10, 7, 23, 0, 1)
+    enactor = build(tmp_path, Schedule(sleep=window(end="23:06")), opened, host)
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert host.intents == [at(7, 23, 6)]

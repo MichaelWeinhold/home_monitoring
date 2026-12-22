@@ -70,6 +70,9 @@ class Halts:
     def halt(self) -> None:
         self.halted = True
 
+    def stay(self) -> None:
+        self.stayed = True
+
 
 def power(tmp_path: Path, send_at: str = "06:45") -> Power:
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -330,7 +333,19 @@ def test_a_window_that_starts_and_ends_in_the_same_minute_is_refused(tmp_path: P
     response = client(place).post("/config/power", data=nights(end="23:00"), headers=ME)
 
     assert response.status_code == 422
-    assert "same minute" in response.text
+    assert "less than 6 minutes" in response.text
+    assert not place.state.exists()
+
+
+def test_a_window_shorter_than_six_minutes_is_a_form_error(tmp_path: Path) -> None:
+    place = power(tmp_path)
+
+    response = client(place).post(
+        "/config/power", data=nights(start="23:00", end="23:05"), headers=ME
+    )
+
+    assert response.status_code == 422
+    assert "less than 6 minutes" in response.text
     assert not place.state.exists()
 
 

@@ -51,7 +51,7 @@ it: the decision is taken by `polkitd`, in its own process, against the caller's
 
 ADR 0008 put the first privileged effect behind the UI: a sleep schedule. It gave the UI **no**
 sudo and no runtime verb, and made a root `oneshot` the only thing that enacts. That works because
-a schedule is a **future, validated** write that root re-reads every minute; ADR 0008 D5 says in
+a schedule is a **future, validated** write that root re-reads every five minutes; ADR 0008 D5 says in
 as many words that an **immediate** privileged action breaks the comparison carrying it. Start and
 stop are immediate. So the question this ADR answers is not "how does the UI reach root" but "what
 is the smallest grant that lets one named uid do one named verb to one named unit, now".

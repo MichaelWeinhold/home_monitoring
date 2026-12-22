@@ -84,9 +84,22 @@ ADR 0008 was accepted on what this host does across a halt.
 - **With the PSU live, a halt keeps the RTC's time and the alarm wakes the board.** By hand on
   2026-10-07, and by `pi-sleep.timer` itself on 2026-10-09, the kernel started about 14 s after
   the alarm epoch, and the alarm cleared itself.
-- **`pi-sleep.timer` ticks every minute.** With no `/var/lib/platform-ui/sleep-schedule.json`
-  the host never sleeps (ADR 0008 D6). The panel at `/config/power` writes that file; no deploy
-  writes or clears it.
+- **`pi-sleep.service` ticks every minute**, as a resident loop. With no
+  `/var/lib/platform-ui/sleep-schedule.json` the host never sleeps (ADR 0008 D6). The
+  panel at `/config/power` writes that file; no deploy writes or clears it.
+
+- [ ] **Retire `pi-sleep.timer`, once, after the promotion that carries #797**, at the
+      keyboard: no sudoers verb names the timer any more. Each line alone:
+
+      ```bash
+      sudo systemctl disable --now pi-sleep.timer
+      sudo rm /etc/systemd/system/pi-sleep.timer
+      sudo systemctl daemon-reload
+      ```
+
+      Check: `systemctl list-timers --all | grep pi-sleep` prints nothing, and
+      `systemctl is-active pi-sleep.service` prints `active`. Until then the timer only
+      starts a unit that is already running. → ADR 0008 D2.
 
 ⚠️ `halt` is in no allowlist. Arming the alarm by hand is interactive `sudo` at the keyboard,
 never `sudo -n`, and a board that does not wake needs the power button. → ADR 0008 D9.
@@ -99,7 +112,7 @@ it prints `window      unknown — … [Errno 13] Permission denied` and exits `
 file's mode or put the operator in group `platform-ui` to quiet it. To see the window, run
 `sudo .venv/bin/pi-sleep --config config.toml check-config` at the keyboard. → ADR 0008 D10.
 
-**Verify** after any change to the enactor, the timer or the host's boot path:
+**Verify** after any change to the enactor, its unit or the host's boot path:
 `.claude/skills/using-the-raspberry-pi/SKILL.md`, *The end-to-end sleep test*.
 
 ## The link this host is on
@@ -109,9 +122,20 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
 - **`wlan0` is on 5 GHz with a thin margin**: −71 to −83 dBm on 2026-10-09, `power_save` on,
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
-- **`pi-wifi.timer` re-activates, every five minutes, a Wi-Fi NetworkManager gave up on.** A failed rekey ends in
-  `failed (no-secrets)` with autoconnect blocked for good; a `wifi` device still `disconnected`
-  after 30 s gets `nmcli connection up`, and the journal says `activated again`. → #545.
+- **The Wi-Fi firmware does not roam on its own.** `/etc/modprobe.d/brcmfmac.conf` holds
+  `options brcmfmac roamoff=1`, written by hand on 2026-12-21, and
+  `sudo cat /sys/module/brcmfmac/parameters/roamoff` reads `1` after a boot. Delete the file
+  and reboot to revert it. → ADR 0037, #764.
+
+  ```bash
+  echo 'options brcmfmac roamoff=1' | sudo tee /etc/modprobe.d/brcmfmac.conf
+  sudo systemctl reboot
+  ```
+
+- **`pi-wifi.timer` re-activates, every five minutes, a Wi-Fi NetworkManager gave up on.** A
+  failed handshake ends in `failed (no-secrets)` with autoconnect blocked for good; a `wifi`
+  device still `disconnected` after 30 s gets `nmcli connection up`, and the journal says
+  `activated again`. → #545, ADR 0036.
 
 ⚠️ Early in a boot the wall clock is the previous boot's anchor until NTP corrects it, by
 eight hours once here. Read `ExecMainStartTimestampMonotonic` against `/proc/uptime`, never

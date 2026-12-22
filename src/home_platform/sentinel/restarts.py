@@ -14,6 +14,7 @@ WATCHED: Final = (
     "platform-notifier.service",
     "platform-sentinel.service",
     "platform-metrics.service",
+    "pi-sleep.service",
 )
 
 

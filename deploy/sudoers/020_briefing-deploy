@@ -11,12 +11,18 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     --shell /usr/sbin/nologin --groups home-platform platform-metrics, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform platform-updates, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-wifi, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-sleep, \
     /usr/sbin/usermod --append --groups home-platform briefing, \
     /usr/sbin/usermod --append --groups home-platform platform-ui, \
     /usr/sbin/usermod --append --groups home-platform platform-notifier, \
     /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
     /usr/sbin/usermod --append --groups home-platform platform-metrics, \
-    /usr/sbin/usermod --append --groups home-platform platform-updates
+    /usr/sbin/usermod --append --groups home-platform platform-updates, \
+    /usr/sbin/usermod --append --groups home-platform pi-wifi, \
+    /usr/sbin/usermod --append --groups home-platform pi-sleep
 Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
     /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
@@ -45,9 +51,6 @@ Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-sleep.timer \
-    /etc/systemd/system/pi-sleep.timer, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/briefing-agent-deploy/pi-wifi.service \
     /etc/systemd/system/pi-wifi.service, \
@@ -103,12 +106,8 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-metrics.service, \
     /usr/bin/systemctl stop platform-metrics.service, \
     /usr/bin/systemctl restart platform-metrics.service, \
-    /usr/bin/systemctl enable pi-sleep.timer, \
-    /usr/bin/systemctl reenable pi-sleep.timer, \
-    /usr/bin/systemctl disable pi-sleep.timer, \
-    /usr/bin/systemctl start pi-sleep.timer, \
-    /usr/bin/systemctl stop pi-sleep.timer, \
-    /usr/bin/systemctl restart pi-sleep.timer, \
+    /usr/bin/systemctl reenable pi-sleep.service, \
+    /usr/bin/systemctl restart pi-sleep.service, \
     /usr/bin/systemctl enable pi-wifi.timer, \
     /usr/bin/systemctl reenable pi-wifi.timer, \
     /usr/bin/systemctl disable pi-wifi.timer, \
@@ -164,3 +163,5 @@ michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-sentinel) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-metrics) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-updates) NOPASSWD: BRIEFING_PROBE
+michi ALL=(pi-wifi) NOPASSWD: BRIEFING_PROBE
+michi ALL=(pi-sleep) NOPASSWD: BRIEFING_PROBE

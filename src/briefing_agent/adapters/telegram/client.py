@@ -1,10 +1,24 @@
 from collections.abc import Mapping, Sequence
+from typing import Final
 
 import httpx
 
 from briefing_agent.domain import Button
 
 TELEGRAM_API = "https://api.telegram.org"
+LIMIT: Final = 4096
+TRUNCATED: Final = "\n… (truncated)"
+
+
+def units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def clip(text: str) -> str:
+    if units(text) <= LIMIT:
+        return text
+    room = (LIMIT - units(TRUNCATED)) * 2
+    return text.encode("utf-16-le")[:room].decode("utf-16-le", errors="ignore") + TRUNCATED
 
 
 class TelegramError(RuntimeError):
@@ -50,7 +64,7 @@ class TelegramClient:
         text: str,
         buttons: Sequence[Button] = (),
     ) -> None:
-        payload: dict[str, object] = {"chat_id": chat_id, "text": text}
+        payload: dict[str, object] = {"chat_id": chat_id, "text": clip(text)}
         if buttons:
             keyboard = [
                 [{"text": button.text, "callback_data": button.callback_data}] for button in buttons

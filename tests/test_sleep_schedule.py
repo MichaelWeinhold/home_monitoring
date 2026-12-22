@@ -97,7 +97,16 @@ def test_a_window_may_not_name_a_day_twice() -> None:
 
 
 def test_a_window_may_not_start_and_end_in_the_same_minute() -> None:
-    assert "same minute" in refusal(days=NIGHTS, start="23:00", end="23:00")
+    assert "less than 6 minutes" in refusal(days=NIGHTS, start="23:00", end="23:00")
+
+
+@pytest.mark.parametrize(("start", "end"), [("23:00", "23:05"), ("23:57", "00:02")])
+def test_a_window_shorter_than_six_minutes_is_refused(start: str, end: str) -> None:
+    assert "less than 6 minutes" in refusal(days=NIGHTS, start=start, end=end)
+
+
+def test_a_window_of_six_minutes_is_accepted() -> None:
+    assert window(start="23:57", end="00:03").length == timedelta(minutes=6)
 
 
 def test_a_window_is_a_local_time_of_day_to_the_minute() -> None:

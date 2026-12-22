@@ -36,8 +36,8 @@ afternoon created it with `log_level` alone. Off is the state the operator chose
 lists `log_level` alone. Switching it on is the operator's choice, as `restarts` was.
 
 - [ ] **Watch a stopped timer become one alert, after the promotion that carries #451,
-      with `timers` on.** `sudo systemctl stop pi-sleep.timer`, wait a minute for exactly one
-      `pi-sleep.timer is stopped`, then `sudo systemctl start pi-sleep.timer`. Both verbs
+      with `timers` on.** `sudo systemctl stop pi-wifi.timer`, wait a minute for exactly one
+      `pi-wifi.timer is stopped`, then `sudo systemctl start pi-wifi.timer`. Both verbs
       are in the allowlist. Record it in the issue.
 
 ⚠️ **`boot_unexpected` (#483), `storage_forecast` (#462) and `boot_power_loss` (#725) read

@@ -21,3 +21,5 @@ ProtectHome=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
 ReadWritePaths=
+StateDirectory=platform-updates
+StateDirectoryMode=0750

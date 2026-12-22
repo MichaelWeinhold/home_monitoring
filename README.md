@@ -26,7 +26,7 @@ the briefing normalises to one `Signal` type.
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Critical alerts | **Built.** `platform-sentinel`, which follows the whole journal and sends a Telegram message for every record at critical or above, repeats collapsed and storms capped. Decided in ADR 0015 and built under [#311](https://github.com/MichaelWeinhold/home_monitoring/issues/311); the level and the switch are the ones the config page stores — [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313). |
 | Service management | **Built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry, its dashboard rows, and start, stop and restart from the UI, each audited before it runs and granted by polkit — [#250](https://github.com/MichaelWeinhold/home_monitoring/issues/250). |
-| Host updates | **Built.** `platform-updates`, a daily oneshot that reads what the Pi still has to install and says so — a retained status every run, a Telegram message only when something is due. Decided in ADR 0013 under [#298](https://github.com/MichaelWeinhold/home_monitoring/issues/298), built under [#302](https://github.com/MichaelWeinhold/home_monitoring/issues/302). |
+| Host updates | **Built.** `platform-updates`, a daily oneshot that reads what the Pi still has to install and says so — a retained status every run, a Telegram message when what is due changes and once a week while it stays due (ADR 0013 D1, #774). Decided in ADR 0013 under [#298](https://github.com/MichaelWeinhold/home_monitoring/issues/298), built under [#302](https://github.com/MichaelWeinhold/home_monitoring/issues/302). |
 | Platform UI | **Built.** `platform-ui`, HTMX on loopback, reached through a tunnel: the dashboard, the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — the Pi's own health — [#276](https://github.com/MichaelWeinhold/home_monitoring/issues/276) — and the config page, whose sections hold the sleep schedule — [#210](https://github.com/MichaelWeinhold/home_monitoring/issues/210) — and the notification rules — [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313). Stack decided in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
 
 The design is in `docs/`:
@@ -277,7 +277,7 @@ place that reads it.
 A state or config path is written in `home_platform.profile` and nowhere else; every
 other module gets it from `layout(profile)`. A path that is the operating system's own
 interface — a thermal zone under `/sys`, `/proc/device-tree/model`, the journal under
-`/run/log/journal`, a timer stamp under `/var/lib/systemd` — is not a place we choose,
+`/run/log/journal`, the apt history under `/var/log/apt` — is not a place we choose,
 so it is written where it is read, behind a capability (see *Capabilities* below).
 
 | | `development` | `production` |

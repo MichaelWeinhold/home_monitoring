@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from home_platform.journal.records import UNITS as JOURNALED
-from home_platform.metrics import sampler
+from home_platform.metrics import sampler, store
 from home_platform.notify import settings
 from home_platform.registry import BY_NAME, UNITS, Control
 from home_platform.sentinel import watch
@@ -52,7 +52,7 @@ def test_a_unit_the_repository_does_not_ship_is_only_ever_watched() -> None:
         (server.UNIT, server.SERVICE),
         (settings.UNIT, settings.SERVICE),
         (watch.UNIT, watch.SERVICE),
-        (sampler.UNIT, sampler.SERVICE),
+        (sampler.UNIT, store.SERVICE),
         (state.UNIT, state.SERVICE),
     ],
 )

@@ -441,7 +441,7 @@ async def test_a_unit_restarting_on_its_own_becomes_one_notification(
 
 
 def stopped_timer() -> dict[str, Observed]:
-    return {"pi-sleep.timer": Observed("loaded", "inactive", "dead", None, None, file="enabled")}
+    return {"pi-wifi.timer": Observed("loaded", "inactive", "dead", None, None, file="enabled")}
 
 
 async def test_a_timer_that_stays_stopped_becomes_one_notification(
@@ -455,7 +455,7 @@ async def test_a_timer_that_stays_stopped_becomes_one_notification(
 
     assert await drive(service, lambda: len(units.asked) > 4)
 
-    assert [sent.title for sent in notifications(bus)] == ["pi-sleep.timer is stopped"]
+    assert [sent.title for sent in notifications(bus)] == ["pi-wifi.timer is stopped"]
 
 
 async def test_no_timer_alert_is_sent_while_its_rule_is_off(

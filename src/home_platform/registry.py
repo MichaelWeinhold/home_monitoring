@@ -128,6 +128,18 @@ METRICS_UNIT: Final = Unit(
     user="platform-metrics",
     state=True,
 )
+UPDATES_UNIT: Final = Unit(
+    "platform-updates.service",
+    Control.WATCH,
+    bus="updates",
+    alerts=True,
+    credentials=(broker("updates"),),
+    user="platform-updates",
+    state=True,
+)
+SLEEP_UNIT: Final = Unit(
+    "pi-sleep.service", Control.WATCH, user="pi-sleep", state=True, groups=("platform-ui",)
+)
 
 UNITS: Final = (
     AGENT_UNIT,
@@ -145,22 +157,14 @@ UNITS: Final = (
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
-    Unit("journal-archive.service", Control.WATCH),
+    Unit("journal-archive.service", Control.WATCH, groups=("pi-sleep",)),
     Unit("journal-snapshot.timer", Control.WATCH),
     Unit("journal-snapshot.service", Control.WATCH),
-    Unit("pi-sleep.timer", Control.WATCH),
-    Unit("pi-sleep.service", Control.WATCH, groups=("platform-ui",)),
+    SLEEP_UNIT,
     Unit("pi-wifi.timer", Control.WATCH),
-    Unit("pi-wifi.service", Control.WATCH),
+    Unit("pi-wifi.service", Control.WATCH, user="pi-wifi"),
     Unit("platform-updates.timer", Control.WATCH),
-    Unit(
-        "platform-updates.service",
-        Control.WATCH,
-        bus="updates",
-        alerts=True,
-        credentials=(broker("updates"),),
-        user="platform-updates",
-    ),
+    UPDATES_UNIT,
     Unit("mosquitto.service", Control.WATCH, shipped=False),
 )
 

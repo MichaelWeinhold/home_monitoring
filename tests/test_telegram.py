@@ -140,3 +140,28 @@ async def test_http_error_raises() -> None:
         await client.get_updates(None, 1)
 
     await http.aclose()
+
+
+@pytest.mark.parametrize("text", ["x" * 5000, "😀" * 3000])
+async def test_a_message_over_the_limit_is_clipped_to_one_message(text: str) -> None:
+    seen: list[httpx.Request] = []
+    client, http = build_client(responder([], seen))
+
+    await client.send_message(CHAT_ID, text)
+
+    sent = json.loads(seen[0].content)["text"]
+    assert len(seen) == 1
+    assert len(sent.encode("utf-16-le")) // 2 <= 4096
+    assert sent.startswith(text[:100])
+    assert sent.endswith("… (truncated)")
+    await http.aclose()
+
+
+async def test_a_message_at_the_limit_is_sent_whole() -> None:
+    seen: list[httpx.Request] = []
+    client, http = build_client(responder([], seen))
+
+    await client.send_message(CHAT_ID, "x" * 4096)
+
+    assert json.loads(seen[0].content)["text"] == "x" * 4096
+    await http.aclose()

@@ -23,8 +23,7 @@ from home_platform.bus.mqtt import MqttBus, probe_identifier, read_identifier
 from home_platform.bus.settings import BrokerSettings
 from home_platform.bus.topics import decode, encode
 from home_platform.config_file import ChannelName
-from home_platform.metrics.forecast import SERVICE as METRICS
-from home_platform.metrics.sampler import SERVICE as SAMPLER
+from home_platform.metrics.store import SERVICE as METRICS
 from home_platform.notify.__main__ import run
 from home_platform.notify.port import NotifyError, Unanswered
 from home_platform.notify.publisher import BusNotifier
@@ -393,7 +392,7 @@ async def test_an_alert_queued_while_the_notifier_was_away_reaches_telegram_on_c
         arrived.set()
         return httpx.Response(200, json={"ok": True})
 
-    path = notification(SAMPLER).path
+    path = notification(METRICS).path
     broker = QueueingBroker(aiomqtt.Message(path, encode(alert()), 1, False, 1, None))
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
     bus = MqttBus(QUICK, persistent=True)
@@ -427,7 +426,7 @@ async def test_every_other_bus_connects_with_a_clean_session(
 ) -> None:
     broker = QueueingBroker()
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", broker)
-    bus = MqttBus(QUICK.model_copy(update={"identifier": SAMPLER}))
+    bus = MqttBus(QUICK.model_copy(update={"identifier": METRICS}))
     await bus.start()
     await bus.stop()
 
@@ -439,7 +438,7 @@ def test_no_other_client_connects_under_the_notifier_session() -> None:
     others = {
         UI,
         SENTINEL,
-        SAMPLER,
+        METRICS,
         UPDATES,
         probe,
         probe_identifier(probe, anonymous=True),

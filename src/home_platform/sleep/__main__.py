@@ -1,11 +1,14 @@
 import argparse
+import asyncio
 import sys
 from pathlib import Path
 
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.sleep.enactor import Decision, Enactor, Systemd, local
+from home_platform.readiness import ready
+from home_platform.runtime import install_signal_handlers, run_until_complete
+from home_platform.sleep.enactor import PERIOD, Enactor, Systemd, Vigil, local
 from home_platform.sleep.schedule import (
     MARGIN,
     Schedule,
@@ -48,6 +51,7 @@ def check_config(profile: Profile, config: Path) -> int:
     print(f"schedule    {path(profile)}")
     print(f"window      {window_of(schedule)}")
     print(f"margin      {int(MARGIN.total_seconds()) // 60} min")
+    print(f"tick        every {int(PERIOD)} s, on the minute")
     try:
         briefing = send_at(config)
     except ScheduleError as error:
@@ -55,7 +59,7 @@ def check_config(profile: Profile, config: Path) -> int:
         return 2
     print(f"briefing    {briefing.isoformat(timespec='minutes')} from {config}")
     if isinstance(schedule, ScheduleError):
-        print("now         unknown — the enactor reads that file as root, this reader could not")
+        print("now         unknown — pi-sleep reads that file, this reader could not")
         print(f"host        {describe(profile)}")
         return 0
     if schedule.covers(briefing):
@@ -65,6 +69,14 @@ def check_config(profile: Profile, config: Path) -> int:
     standing = f"in a window until {wake.isoformat()}" if wake else "outside every window"
     print(f"now         {standing}")
     print(f"host        {describe(profile)}")
+    return 0
+
+
+async def run(enactor: Enactor) -> int:
+    stop = asyncio.Event()
+    install_signal_handlers(stop)
+    ready()
+    await Vigil(enactor).run(stop)
     return 0
 
 
@@ -79,7 +91,7 @@ def main() -> int:
     config = Path(arguments.config)
     if arguments.command == "check-config":
         return check_config(profile, config)
-    return 0 if enactor(profile, config).tick() is not Decision.UNAVAILABLE else 1
+    return run_until_complete(run(enactor(profile, config)))
 
 
 if __name__ == "__main__":

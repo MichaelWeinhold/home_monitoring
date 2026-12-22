@@ -23,7 +23,7 @@ CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 UNIT = "briefing-agent.service"
-TRIGGERED = "pi-sleep.service"
+ENACTOR = "pi-sleep.service"
 INSTALLED = (
     "briefing-agent.service",
     "platform-ui.service",
@@ -31,7 +31,6 @@ INSTALLED = (
     "platform-sentinel.service",
     "platform-metrics.service",
     "pi-sleep.service",
-    "pi-sleep.timer",
     "pi-wifi.service",
     "pi-wifi.timer",
     "platform-updates.service",
@@ -211,17 +210,16 @@ def test_the_wake_alarm_write_is_pinned_to_the_one_sysfs_path() -> None:
     assert "tee" not in {command[0] for command in granted(allowlist(), "briefing")}
 
 
-def test_the_timer_is_controllable_and_the_unit_it_triggers_is_not() -> None:
+def test_the_enactor_takes_only_the_two_verbs_a_deploy_uses() -> None:
     text = allowlist()
-    allowed = granted(text, "root")
+    verbs = {
+        (runas, command[1])
+        for runas in ("root", *ACCOUNTS)
+        for command in granted(text, runas)
+        if command[0] == "systemctl" and ENACTOR in command
+    }
 
-    assert ["systemctl", "reenable", "pi-sleep.timer"] in allowed
-    assert ["systemctl", "start", "pi-sleep.timer"] in allowed
-    for runas in ("root", *ACCOUNTS):
-        for command in granted(text, runas):
-            assert command[0] != "systemctl" or TRIGGERED not in command, (
-                f"granted to {runas}: {shlex.join(command)} — starting it is a halt"
-            )
+    assert verbs == {("root", "reenable"), ("root", "restart")}
 
 
 def test_no_power_off_verb_is_in_the_allowlist() -> None:

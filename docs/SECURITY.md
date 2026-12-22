@@ -88,8 +88,9 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive`, `journal-snapshot`, `pi-sleep` and `pi-wifi` are granted
-  none and run as root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and D5.
+  the credstore. `journal-archive` and `journal-snapshot` are granted none and run as
+  root, which could read the credstore; they were never in D5's scope. → ADR 0024, D1 and
+  D5.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
   in `deploy/systemd/` to it. `home_platform.secrets` is the only reader, and its registry
@@ -130,7 +131,8 @@ Restart=on-failure
 `/proc/<pid>/environ` only when both run as the same uid, so one unit no longer reads another
 unit's credentials from its environment. A read across units is a `SupplementaryGroups=` line
 naming the writer's group, and it grants read access only. The UI reads `platform-metrics`;
-the sentinel and `pi-sleep` read `platform-ui`. Nothing joins `briefing`, so no other unit can
+the sentinel and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
+halt intent. Nothing joins `briefing`, so no other unit can
 reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
 `config.toml` and the interpreter, and gives every unit read access to the code and nothing
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
@@ -141,21 +143,30 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**Three units on the box run as root, and all three are oneshots.** `pi-sleep.service` is a
-oneshot fired by `pi-sleep.timer` every minute; it reads a schedule file and is the only
-code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. It carries the same
-five confinement settings with `ReadWritePaths=/run/systemd`, it has no `[Install]` section
-and no `systemctl` verb naming it is in the sudoers allowlist — so nothing but the timer can
-make it run, and `halt` stays a verb no account on this Pi can reach. It takes no input from
-the network: the one thing that can influence it is the schedule file, whose every bound is
-re-validated here rather than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9.
+**Two units on the box run as root, and both are oneshots**: `journal-archive` and
+`journal-snapshot`. `pi-sleep.service` is a resident loop that ticks every minute, and
+runs as its own user, `pi-sleep`; it reads a schedule file and is the only
+code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. Two
+`ExecStartPre=+` lines, fixed commands that read no input, hand it the alarm, and the
+polkit file grants it `org.freedesktop.login1.halt` and `halt-multiple-sessions`, and
+nothing else. It carries the five confinement settings and an empty `ReadWritePaths=`, and
+writes only its halt intent, in `StateDirectory=pi-sleep`. The sudoers allowlist names
+`reenable` and `restart` on it and no other verb; a restart halts the board only inside an
+open window, through the enactor's own checks, so it buys no halt the schedule does not
+already call for. `halt` stays a verb no login on this Pi can reach: `michi` may run only
+`true` and `test` as `pi-sleep`. It takes no input from the network: the one thing
+that can influence it is the schedule file, whose every bound is re-validated here rather
+than trusted from whoever wrote it. → ADR 0008 D2, D5 and D9; ADR 0038 D2 to D4.
 
-`pi-wifi.service` is the same shape, fired by `pi-wifi.timer` every five minutes, and root because
-activating a NetworkManager connection is and no polkit grant hands it to a service account.
-It carries the five confinement settings and an empty `ReadWritePaths=`. Its only action is
-`nmcli connection up` on a connection NetworkManager already holds with autoconnect on; it
-reads no file and takes no input but `nmcli`'s own output, parsed field by field and refused
-on a wrong shape. → #545.
+`pi-wifi.service` is a oneshot fired by `pi-wifi.timer` every five minutes, and runs as its own
+user, `pi-wifi`. An empty bounding set does not confine root: a root unit can still ask systemd
+for a fully privileged transient one. So the unit holds no root at all, and
+`deploy/polkit/50-home-monitoring.rules` grants `pi-wifi` the one action it needs,
+`org.freedesktop.NetworkManager.network-control`, and nothing else. It carries the five
+confinement settings and an empty `ReadWritePaths=`. Its only action is `nmcli connection up`
+on a connection NetworkManager already holds with autoconnect on; it reads no file and takes no
+input but `nmcli`'s own output, parsed field by field and refused on a wrong shape. → ADR 0038
+D1, #545.
 
 `journal-archive.service` is root in order to own, not in order to act.
 `/var/lib/home-platform-journal` is `root:systemd-journal 2750`, so the directory's owner is the
@@ -166,14 +177,14 @@ same root, with the same empty bounding set and the same two writable paths, eve
 → ADR 0011 D2, D6, D8.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
-reading the daily update check takes — the apt lists, `/var/log/apt/history.log`, the
-`stamp-apt-daily-upgrade.timer` mtime, `/proc/device-tree/chosen/bootloader`, where
+reading the daily update check takes — the apt lists, `/var/log/apt/history.log`,
+`/var/run/reboot-required`, `/proc/device-tree/chosen/bootloader`, where
 `rpi-eeprom-update` finds the running bootloader's timestamp without opening the root-only
 `/dev/vcio` — was put to the kernel as a service account with `sudo -n -u briefing test -r`
 before the unit was written, and every one answered yes. So it runs as its own `platform-updates`
 user, which holds nothing but read access to the code, with an empty
 `ReadWritePaths=`, and it installs nothing: `install.sh` demands that `User=` line the way it
-refuses one on `pi-sleep.service`. → ADR 0013 D1.
+demands `pi-sleep.service`'s. → ADR 0013 D1.
 
 ## The polkit grant
 
@@ -191,7 +202,7 @@ verb are in its table — start, stop and restart on `briefing-agent.service`, r
 0024 D5, `platform-ui` no longer owns the agent's process and cannot signal it. The grant is
 therefore the only way the UI can reach the agent. The reach is the agent's lifecycle and nothing
 inside it, because a start runs fixed code from the checkout under the agent's own uid and
-sandbox. No other unit is named — not `mosquitto`, not `ssh`, not `pi-sleep.timer`. The table is
+sandbox. No other unit is named — not `mosquitto`, not `ssh`, not `pi-sleep.service`. The table is
 held equal to `home_platform.registry` by `tests/test_polkit_rule.py`, so a unit becomes
 controllable in one place and the test refuses the other two drifting from it. Measured on the Pi
 before it was accepted, under #7 on 2026-10-09: ADR 0010, D4.
@@ -245,18 +256,18 @@ a forgery gets it is exactly the set the UI is permitted to do.
 
 **That set stopped being empty with #210, and ADR 0008 D5 is where it was re-argued.** Its
 first member, and the one that was argued hardest, is writing a **future, bounded,
-validated** power schedule to a file.
-Not halting the host now, not setting an arbitrary alarm, not reaching any privileged verb —
-the UI runs as `platform-ui` and still has no sudo, and `pi-sleep.service` enforces every bound
-again as root from a file in `production`. What carries the acceptance is that the realistic
-principal is `briefing`, which **is** the agent: a compromised `briefing` can already stop the
-briefing from happening by not doing its job, and what the schedule adds is that the outage
-becomes the host rather than the agent — recoverable with a button press, and bounded so that
-it cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
+validated** power schedule to a file. Not halting the host now, not setting an arbitrary
+alarm, not reaching any privileged verb — the UI runs as `platform-ui` and still has no
+sudo, and `pi-sleep.service` enforces every bound again as `pi-sleep` from a file in
+`production`. What carries the acceptance is that the realistic principal is `briefing`,
+which **is** the agent: a compromised `briefing` can already stop the briefing from
+happening by not doing its job, and what the schedule adds is that the outage becomes the
+host rather than the agent — recoverable with a button press, and bounded so that it
+cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
 away. **Reopen it if the panel gains a "sleep now" action, or any action that takes effect
-without a schedule**, because that turns a future validated write into an immediate privileged
-one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named this as its own
-reopen condition rather than assuming it away.
+without a schedule**, because that turns a future validated write into an immediate
+privileged one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named
+this as its own reopen condition rather than assuming it away.
 
 **Two things joined that set afterwards, and neither was re-argued from scratch.** #7 gave
 the UI start, stop and restart of the units in `home_platform.registry`, bounded by the

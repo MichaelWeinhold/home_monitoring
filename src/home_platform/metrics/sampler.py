@@ -14,7 +14,6 @@ from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 
 BATCH: Final = 15
-SERVICE: Final = "metrics"
 UNIT: Final = "platform-metrics.service"
 
 log: Final = get_logger("home_platform.metrics")

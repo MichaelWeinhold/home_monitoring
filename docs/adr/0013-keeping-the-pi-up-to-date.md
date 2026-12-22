@@ -1,6 +1,6 @@
 # 13. Keeping the Pi up to date — the timer takes Debian, and a check takes the remembering
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #298; when D1 sends rewritten under #774
 - **Supersedes:** nothing. It answers the question ADR 0012 D2's #281 amendment declined —

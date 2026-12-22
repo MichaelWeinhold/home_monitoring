@@ -68,11 +68,12 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 21512360`: re-installed on 2026-12-18 under #722,
-adding `journal-snapshot.service` and `.timer` installs and the timer's six verbs; `grep -o
-journal-snapshot | wc -l` is 10. `sudo -n -l` lists `groupadd`, six
-`useradd`, six `usermod`, both `pi-wifi.service` entries, the broker's three `install -C -v`
-lines, its drop-in directory, `reload` and `restart`.
+byte for byte, `-r--r----- root root`, `sha256 42d78736`: re-installed on 2026-12-22 under
+#790, #791 and #797, adding the `pi-wifi` and `pi-sleep` users, the `pi-wifi.timer` verbs,
+`reenable` and `restart` on `pi-sleep.service`, and `true` and `test` as each new user, and
+dropping every `pi-sleep.timer` entry. `sudo -n -l` lists `groupadd`, eight `useradd`, eight
+`usermod`, the broker's three `install -C -v` lines, its drop-in directory, `reload` and
+`restart`, and no `pi-sleep.timer`.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

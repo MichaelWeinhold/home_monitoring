@@ -1,14 +1,11 @@
 # 21. The host's health is sampled once a minute into its own SQLite file, by its own unit, and only a storage forecast alerts
 
-- **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #446
+- **Status:** Proposed
+- **Date:** 2026-12-22
+- **Issue:** #446; the rewrite under #772
 - **Supersedes:** nothing. It corrects the write-volume sentence in `docs/ARCHITECTURE.md`,
   *Storage*, which this decision makes an order of magnitude too small, and the same section's
   claim that `/var/log` is Log2Ram-backed, which the host contradicts.
-- **Amended:** 2026-10-26 under #446, before any of it was built. **D4 commits every fifteen
-  samples, not every sample**, at the operator's call that the card's write count matters more
-  than the minutes before a crash. The rejected alternative changes places with it.
 
 ## Context
 
@@ -97,10 +94,10 @@ The issue asks ten questions. D1 answers 1, D2 answers 2, D3 answers 3, D4 answe
 
 ### D1 — The series is `metrics.db`, a SQLite file of its own under `layout(profile).state`
 
-Beside `state.db` and `platform-audit.db`, in the directory `home_platform.profile.layout` gives
-for the profile, never a literal path (architecture rule 5). It is the platform's, so it is not a
-table in `state.db`, which is the agent's (rule 7). WAL, `synchronous=NORMAL`, `STRICT` tables,
-as `docs/ARCHITECTURE.md`, *Storage*, already prescribes for SQLite here.
+In `platform-metrics`'s own state directory, `layout(profile).state("platform-metrics")`,
+never a literal path (architecture rule 5). It is the platform's, so it is not a table in
+`state.db`, which is the agent's (rule 7). WAL, `synchronous=NORMAL`, `STRICT` tables, as
+`docs/ARCHITECTURE.md`, *Storage*, already prescribes for SQLite here.
 
 The code is `home_platform.metrics`, beside the agents and the services and inside neither: the
 store, the sampler and the forecast, with the UI and the sampling unit both importing it.
@@ -164,15 +161,17 @@ What it costs is the samples not yet committed:
 
 - **A stop commits what it holds.** `SIGTERM`, the nightly halt (ADR 0008) and a deploy's
   restart all flush the batch before the process exits, so an orderly stop loses nothing.
-- **A crash or a power cut loses up to fifteen minutes** — the minutes before it, which are the
-  ones "did load spike before the halt" asks about. The operator chose the card over those
-  minutes on 2026-10-26. The live gauges on `/monitor` still read the host directly.
+- **A crash or a power cut loses up to fifteen minutes** — the minutes before it, which
+  are the ones "did load spike before the halt" asks about. The operator chose the card
+  over those minutes on 2026-10-26, under #446 and before any of this was built: one
+  commit a sample was the first answer, and is now a rejected alternative. The live gauges
+  on `/monitor` still read the host directly.
 - **The series lags the gauges by up to fifteen minutes.** The sparkline ends at the last
   commit, and says when that was.
 
 `synchronous=NORMAL` and the default `wal_autocheckpoint` stay.
 
-### D5 — The gap is drawn as a gap, the boot id says which kind, and #450 says why
+### D5 — The gap is drawn as a gap, the boot id says which kind, and the ledger says why
 
 The sampler writes nothing until `NTPSynchronized` is `yes`, read the way ADR 0008 D8's enactor
 reads it, and that check moves out of `home_platform.sleep` into a shared module so both use one
@@ -183,11 +182,12 @@ simply absent.
 intervals apart are a gap, and the page breaks the line there. The rows on either side say which
 kind of gap it is, and that is all the series says:
 
-- **a different boot id** — the host was down. Whether that was a scheduled halt, an orderly
-  reboot or a power cut is a question about the boot, and #450's ledger answers it. Until the
-  ledger exists the page says "the Pi was off" and nothing more.
-- **the same boot id** — the host was up and the sampler was not. That is the sampler's own
-  outage, and its `SystemStatus` and journal say why.
+- **a different boot id** — the host was down. Whether that was a scheduled halt, an
+  orderly reboot or a power cut is a question about the boot, and the boot ledger
+  (ADR 0022) answers it. `ui/history.py` labels the gap "the Pi was off", followed by the
+  ledger's reason for that boot, and with no reason when the ledger has none worth saying.
+- **the same boot id** — the host was up and the sampler was not. The page says "the
+  sampler was not running", and its `SystemStatus` and journal say why.
 
 The series does not read `sleep-schedule.json` to label a gap as planned. ADR 0008 D7 computes
 the *next* transition from the schedule; a past gap labelled from today's schedule is a guess
@@ -216,8 +216,9 @@ on journal records; this is not one. It carries its own, which is simpler becaus
 alert: sent at most once per 24 hours while the forecast holds, with the last send's time kept in
 `metrics.db` so a nightly boot does not resend it.
 
-The constants are placeholders, as ADR 0015 D4's were, until a real month of the card's free
-space has been read.
+The constants are placeholders until a month of the card's free space has been read on a
+board that runs all day. The samples so far come from a board that is off most days, and a
+7-day fit over those says little.
 
 ### D7 — The bus gains nothing
 
@@ -241,8 +242,9 @@ library from a CDN would break. `PAGES` does not change, because `/monitor` alre
 health page; a second page for the same readings in the past tense would split one subject across
 two addresses.
 
-`platform-ui.service` already runs as `briefing` with `ReadWritePaths=__STATE_DIR__`, so it reads
-`metrics.db` through the same uid and needs no new grant. It opens the file read-only.
+`platform-ui.service` runs as its own user and reads `metrics.db` through
+`SupplementaryGroups=platform-metrics`, a read grant into the sampler's state directory
+(`docs/SECURITY.md`). It opens the file read-only.
 
 ### D9 — In development there is no series, and the page says why
 
@@ -258,12 +260,13 @@ not a profile default.
 
 ### D10 — `platform-metrics` is its own long-running unit
 
-A console script with `run` and `check-config`, `platform-metrics.service` with `Type=notify`,
-`PartOf=home-monitoring.target`, `After=mosquitto.service`, `READY=1` once the broker has
-accepted it, and one line in `home_platform.registry.UNITS` at `Control.WATCH` with
-`bus="metrics"` — the shape ADR 0015 D1 gave the sentinel. It needs no supplementary group,
-because `/proc`, `/sys/class/thermal` and `/sys/class/hwmon` are world-readable;
-`ReadWritePaths=__STATE_DIR__` and ADR 0001 D10's confinement otherwise. It opens no port (rule 4).
+A console script with `run` and `check-config`, `platform-metrics.service` with
+`Type=notify`, `PartOf=home-monitoring.target`, `After=mosquitto.service`, `READY=1` once
+the broker has accepted it, and one line in `home_platform.registry.UNITS` at
+`Control.WATCH` with `bus="metrics"` — the shape ADR 0015 D1 gave the sentinel. It runs as
+its own user, `platform-metrics`, writes only to `StateDirectory=platform-metrics`, and
+needs no supplementary group, because `/proc`, `/sys/class/thermal` and `/sys/class/hwmon`
+are world-readable; ADR 0001 D10's confinement otherwise. It opens no port (rule 4).
 
 **Not a job in `platform-ui`**: that ties the series to the page's lifetime, the UI holds
 `Control.RESTART` from its own dashboard, and every restart would be a hole in the series —
@@ -302,10 +305,10 @@ Filed under #446, which closes when the last of them closes. #460, #461 and #462
   promotion that carries it has a manual step.
 - "Was it throttling" stays an inference from the temperature. The direct answer needs a grant
   this ADR refuses below.
-- A gap is labelled only as "down" or "sampler down" until #450 lands. When it does, the page
-  takes the ledger's reason for each boot, and nothing in the series changes.
-- The forecast's three constants are placeholders until a month of real samples exists, and say
-  so beside them in the code.
+- A gap is labelled "the Pi was off", with the ledger's reason for that boot, or "the
+  sampler was not running". The series itself carries no reason.
+- The forecast's three constants are placeholders until a month of samples exists from a
+  board that runs all day.
 
 ## Alternatives considered
 
@@ -325,9 +328,10 @@ is a C library with a format the rest of the platform cannot query, beside a SQL
 uses. **Reopens** if a measured write rate from `metrics.db` ever matters to the card.
 
 **One commit per sample.** Keeps every minute up to a crash, at fifteen times D4's writes.
-Accepted first and reversed by the amendment: a write a minute for years is the pattern that wears
-a card out. **Reopens** if a crash is diagnosed and the fifteen minutes before it are what was
-missing, or if the state directory moves to storage that is not an SD card.
+Rejected in D4 on the operator's call of 2026-10-26: a write a minute for years is the
+pattern that wears a card out. **Reopens** if a crash is diagnosed and the fifteen minutes
+before it are what was missing, or if the state directory moves to storage that is not an
+SD card.
 
 **The series in `/run`, copied to the card at shutdown**, the way ADR 0011 archives the journal.
 No card writes while running. Rejected because a crash or a power cut loses the whole boot's
@@ -338,11 +342,12 @@ D4's rate still causes.
 is 44 ms on the laptop. **Reopens** if that read, timed on the Pi, is slow enough to be felt on a
 page load — the measurement this ADR did not make.
 
-**Granting `briefing` access to `/dev/vcio`**, so the throttle bitfield can be sampled. The direct
-answer to "was it throttling". Rejected because the VideoCore mailbox is a firmware interface that
-can set clocks and voltages, and a process that may ask it the throttle state may ask it anything;
-a temperature from sysfs answers almost the same question with no grant. **Reopens** if a
-throttle event is ever seen that the temperature series does not explain.
+**Granting `platform-metrics` access to `/dev/vcio`**, so the throttle bitfield can be
+sampled. The direct answer to "was it throttling". Rejected because the VideoCore mailbox
+is a firmware interface that can set clocks and voltages, and a process that may ask it
+the throttle state may ask it anything; a temperature from sysfs answers almost the same
+question with no grant. **Reopens** if a throttle event is ever seen that the temperature
+series does not explain.
 
 **A `platform-metrics` that publishes every sample on the bus**, for a later subscriber. Rejected
 in D7: no subscriber exists, and the broker dies with the host. **Reopens** when a consumer

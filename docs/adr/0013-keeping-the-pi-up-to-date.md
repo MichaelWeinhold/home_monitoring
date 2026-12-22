@@ -1,8 +1,9 @@
 # 13. Keeping the Pi up to date — the timer takes Debian, and a check takes the remembering
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-22
-- **Issue:** #298; when D1 sends rewritten under #774
+- **Issue:** #298; D4's record under #348; when D1 sends under #774; D1's readings and the
+  rewrite under #772
 - **Supersedes:** nothing. It answers the question ADR 0012 D2's #281 amendment declined —
   "Widening the origins would reopen the `+rpt` argument above, and nobody has decided
   that. Issue 298 is the research that decides it" — and leaves D2's three conditions
@@ -11,9 +12,6 @@
   make the blast radius of a blanket upgrade much smaller". That condition **has** been
   met; D4 group two was applied on 2026-10-09. So this ADR is the reopening D2 asked
   for, and not a second opinion on it.
-- **Amended:** 2026-10-12 under #348, by kit ADR 0010, D4. **D4's "with their output" now means
-  with the output in the run's issue**; `docs/MANUAL_STEPS.md` keeps
-  the state the last run left.
 
 ## Context
 
@@ -229,19 +227,30 @@ to 2026-12-22 that repeated the same `critical`.
 
 </details>
 
-**It reads, and it never installs.** The readings are the ones this ADR took and they need
-no root: `apt-get -s upgrade` for the totals, `apt list --upgradable` for the origins,
-`unattended-upgrade --dry-run` for what the policy would take, the mtime of
-`/var/lib/systemd/timers/stamp-apt-daily-upgrade.timer` for when the timer last ran,
-`/var/log/apt/history.log` for when a person last upgraded, and `rpi-eeprom-update` for the
-firmware pair. A check that could install would be a second thing that changes this host
-outside the deploy path, and ADR 0004 D2 exists to stop that.
+**It reads, and it never installs.** Five readings answer the table above, and none needs
+root:
+
+- `apt list --upgradable` for what is pending, and which of it comes from a `-security`
+  suite;
+- `dpkg-query` on the running kernel's metapackage for the image the next boot takes,
+  which says a new kernel is installed and not yet running;
+- `/var/run/reboot-required` for a reboot a package has asked for;
+- `/var/log/apt/history.log*`, the rotated files included, for when a person last
+  upgraded;
+- `rpi-eeprom-update` for the firmware pair.
+
+**It needs neither `apt-get -s upgrade` nor `unattended-upgrade --dry-run`.** A pending
+`-security` package already says the timer missed one, which is all either would add. No
+condition turns on when the timer last ran, so its stamp is not read either. A check that
+could install would be a second thing that changes this host outside the deploy path, and
+ADR 0004 D2 exists to stop that.
 
 **It goes behind a `Capability`, and it raises rather than guessing.** `apt`, `dpkg` and
 `rpi-eeprom-update` exist on the Pi and not on the laptops, which is architecture rule 8
-exactly. `Capability` gains a third member beside `PI_HARDWARE` and `SYSTEMD`, and
-`require` raises on a development profile — a check that returned "0 pending" on a laptop
-would be a plausible default, which rule 8 forbids by name.
+exactly. `Capability.PACKAGES` is one of four, beside `PI_HARDWARE`, `SYSTEMD` and
+`NETWORK` (ADR 0030), and `require` raises on a development profile — a check that
+returned "0 pending" on a laptop would be a plausible default, which rule 8 forbids by
+name.
 
 **It is a service, not a capability on its own.** Rule 7 wants a new kind of thing to be
 additive, and this is a peer of `pi-sleep`: it imports nothing from the agent and the agent
@@ -332,7 +341,8 @@ turns "hold the kernel back and pin it" from a rollback step in D5 into a standi
 
 ### D4 — The attended routine is a skill, not a section of prose
 
-**Verdict: a skill, with `docs/MANUAL_STEPS.md` keeping the record of each run.**
+**Verdict: a skill, with each run's output in its own issue and `docs/MANUAL_STEPS.md`
+keeping the state the last run left.**
 
 `AGENTS.md`, *Where a new rule goes*, is explicit: a multi-step procedure is a skill. The
 routine is a procedure — read first, upgrade, verify, record — and it has the property that
@@ -340,10 +350,11 @@ makes a skill worth it: it is read by whoever is doing it, after a reminder, hav
 done it a month ago.
 
 The division of labour is the one the repository already uses. The **skill** carries the
-steps, in order, with the reasons; `docs/MANUAL_STEPS.md` carries **what the last run
-did**, with its commands and their output, because that is what keeps the host derivable
-from the tip of `production` plus that file. The #281 record is the shape to follow — it
-has the read-first table, the surprise, and the verification.
+steps, in order, with the reasons. **Each run's issue** carries what that run did, with
+its commands and their output (kit ADR 0010, D4). `docs/MANUAL_STEPS.md` keeps **the state
+the last run left**, because that is what keeps the host derivable from the tip of
+`production` plus that file. The #281 record is the shape to follow — it has the
+read-first table, the surprise, and the verification.
 
 Four things the skill must carry that nothing else would preserve:
 
@@ -434,10 +445,10 @@ Raspberry Pi archive moving to a new codename before Debian does.
   `home-monitoring.target`, with a timer, a registry line and a `Capability`. The
   `UNITS` table grows a row and the UI's unit control gains it at `Control.WATCH` — it
   has nothing worth restarting.
-- **`Capability` gains a third member**, and with it the first capability that is not
-  hardware or `systemd`. `require` raising on a development profile is the behaviour, so
-  `platform-updates run` on a laptop fails loudly and `check-config` is what a laptop can
-  usefully run.
+- **`Capability.PACKAGES` is one of four** (ADR 0030), and the one that is neither
+  hardware, `systemd` nor the network. `require` raising on a development profile is the
+  behaviour, so `platform-updates run` on a laptop fails loudly and `check-config` is what
+  a laptop can usefully run.
 - **The unattended policy covers two Debian suites and no third-party archive.** The file
   on the Pi gains one line, which is a console change on a live host, so by ADR 0004 D2 it
   is a `docs/MANUAL_STEPS.md` step written before it is applied.

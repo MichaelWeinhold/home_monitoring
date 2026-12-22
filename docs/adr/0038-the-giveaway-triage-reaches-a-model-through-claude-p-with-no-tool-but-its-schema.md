@@ -1,6 +1,6 @@
 # 38. The giveaway triage reaches a model through `claude -p` on the operator's subscription, with no tool but its answer's schema
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #777
 
@@ -238,7 +238,7 @@ measured rate, inside both models' 1,000,000-token window.
 
 ## Follow-ups
 
-Filed under #777 once this ADR is accepted; #780 runs the result daily.
+Filed under #777; #780 runs the result daily.
 
 1. **Feat** — `giveaways triage`: Python builds the prompt, runs the locked `claude -p`,
    joins and validates the plan against the batch, applies it and reports (D1, D3, D4,

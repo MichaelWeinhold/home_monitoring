@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 from home_platform.profile import PRODUCTION_STATE
-from home_platform.registry import CHECKOUT, UNITS, Unit
+from home_platform.registry import BY_NAME, CHECKOUT, UNITS, Unit
 
 HOST_ENV: Final = "HOME_MONITORING_PI_HOST"
 ROOT_ENV: Final = "HOME_MONITORING_PI_ROOT"
@@ -319,6 +319,14 @@ def owned() -> list[tuple[str, str]]:
     return [(unit.user, directory_of(unit)) for unit in UNITS if unit.state and unit.user]
 
 
+def scheduled() -> frozenset[str]:
+    return frozenset(
+        directory_of(unit)
+        for unit in UNITS
+        if unit.state and unit.user and f"{unit.directory}.timer" in BY_NAME
+    )
+
+
 def barred() -> list[tuple[str, str]]:
     joined = {unit.user: unit.groups for unit in UNITS if unit.user}
     return [
@@ -346,7 +354,9 @@ def check_account(remote: Remote) -> str:
     unaskable = marked(result, "unaskable")
     if unaskable:
         raise PreflightError(refused_sudo(unaskable[0]), SUDO_SECTION)
-    missing = marked(result, "absent")
+    absent = marked(result, "absent")
+    unmade = [directory for directory in absent if directory in scheduled()]
+    missing = [directory for directory in absent if directory not in scheduled()]
     if missing:
         raise PreflightError(
             f"{remote.host} has no {', '.join(missing)} — a unit's state directory is made by "
@@ -370,10 +380,13 @@ def check_account(remote: Remote) -> str:
             "keep them apart",
             SPLIT_SECTION,
         )
-    return (
+    made = (
         f"{len(accounts())} unit users exist, each can write its own state directory under "
         f"{PRODUCTION_STATE.as_posix()}, and none can enter one not shared with it"
     )
+    if not unmade:
+        return made
+    return f"{made}; {', '.join(unmade)} is made by its timer's first run"
 
 
 DEPLOYMENT_SCRIPT: Final = """

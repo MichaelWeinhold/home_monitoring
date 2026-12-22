@@ -12,7 +12,9 @@ from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.runtime import run_until_complete
 from home_platform.secrets import described
+from home_platform.updates import sent
 from home_platform.updates.reader import EEPROM, QUERY, UPGRADABLE, Paths, Shell
+from home_platform.updates.sent import REMIND_AFTER
 from home_platform.updates.service import UpdatesService
 from home_platform.updates.state import SERVICE, STALE_AFTER, UNIT
 
@@ -34,7 +36,11 @@ def check_config(profile: Profile, broker: BrokerTable, paths: Paths) -> int:
     print(f"identifier  {SERVICE}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"status      home/system/{SERVICE}/status, retained")
-    print(f"alerts      {notification(SERVICE).path}, only when something is due")
+    print(
+        f"alerts      {notification(SERVICE).path}, when what is due changes, "
+        f"and every {REMIND_AFTER.days} days while it stays due"
+    )
+    print(f"record      {sent.path(profile)}")
     print(f"stale after {STALE_AFTER.days} days")
     print(f"history     {paths.history}")
     print(f"stamp       {paths.stamp}")
@@ -53,7 +59,7 @@ async def run(profile: Profile, broker: BrokerSettings, paths: Paths) -> int:
         log.error("the bus could not be reached", error=str(error))
         return 1
     try:
-        state = await UpdatesService(bus, profile, Shell(profile), paths).tick()
+        state = await UpdatesService(bus, profile, Shell(profile), sent.path(profile), paths).tick()
     except CapabilityError as error:
         log.error("the host cannot be read on this profile", error=str(error))
         return 1

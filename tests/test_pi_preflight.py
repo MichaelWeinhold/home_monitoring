@@ -23,6 +23,7 @@ from pi_preflight import (
     main,
     owned,
     platform_units,
+    scheduled,
 )
 
 HOST = "rp5"
@@ -313,7 +314,23 @@ def test_every_state_directory_is_written_by_its_own_user() -> None:
         ("platform-ui", "/var/lib/platform-ui"),
         ("platform-sentinel", "/var/lib/platform-sentinel"),
         ("platform-metrics", "/var/lib/platform-metrics"),
+        ("platform-updates", "/var/lib/platform-updates"),
     ]
+
+
+def test_a_timer_units_state_directory_may_wait_for_its_first_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy("absent /var/lib/platform-updates\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+
+    assert run(ssh) == 0
+
+    printed = capsys.readouterr().out
+    assert "/var/lib/platform-updates is made by its timer's first run" in printed
+
+
+def test_only_a_timer_started_unit_may_lack_its_state_directory() -> None:
+    assert scheduled() == frozenset({"/var/lib/platform-updates"})
 
 
 def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:

@@ -1,6 +1,6 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by root and only configured by the UI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —

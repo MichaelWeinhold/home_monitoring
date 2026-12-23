@@ -11,9 +11,8 @@ from starlette.routing import Route
 
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Kind
-from home_platform.journal.records import Entry, JournalError, Priority, cursor
+from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
 from home_platform.ui.api.common import Strict, answer, event, parts, stream
-from home_platform.ui.history import Extent, Series
 from home_platform.ui.journal import PAGE, Around, Filter, Page, paged, starts
 from home_platform.ui.queries import log_filter, query_data, resume_from
 
@@ -33,20 +32,13 @@ class Lines(Strict):
     at_start: bool
 
 
-class Range(Strict):
-    series: Series
-    note: str | None
-    low: float | None
-    high: float | None
-
-
 class Logs(Strict):
     rows: list[Line]
     at_start: bool
     after: str | None
     archived: int
     unavailable: str | None
-    readings: list[Range] | None
+    units: list[str]
 
 
 class Window(Strict):
@@ -70,11 +62,6 @@ def lines(page: Page, chosen: Filter) -> list[Line]:
     return [line(entry, page.starts) for entry in ordered]
 
 
-def ranged(extent: Extent) -> Range:
-    low, high = extent.bounds or (None, None)
-    return Range(series=extent.series, note=extent.note, low=low, high=high)
-
-
 async def logs(request: Request) -> Response:
     found = parts(request)
     chosen = log_filter(request)
@@ -86,7 +73,6 @@ async def logs(request: Request) -> Response:
         archived = await asyncio.to_thread(found.journal.archived)
     except (CapabilityError, JournalError) as error:
         unavailable = str(error)
-    readings = found.monitor.readings(chosen.since, chosen.until)
     return answer(
         Logs(
             rows=lines(page, chosen),
@@ -94,7 +80,7 @@ async def logs(request: Request) -> Response:
             after=page.rows[-1].cursor if page.rows else None,
             archived=archived,
             unavailable=unavailable,
-            readings=None if readings is None else [ranged(extent) for extent in readings],
+            units=list(UNITS),
         )
     )
 

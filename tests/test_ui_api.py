@@ -78,16 +78,19 @@ INDEX = f"""<!doctype html>
 	</body>
 </html>
 """
+LOGS = INDEX.replace("<h1>Home platform</h1>", "<h1>Logs</h1>").replace(
+    "form: null", "form: undefined"
+)
 PAYLOADS: list[type[BaseModel]] = [
     Failure,
     status.Service,
+    status.Secret,
     status.UnitRow,
     status.Status,
     status.UnitRequest,
     status.Done,
     logs.Line,
     logs.Lines,
-    logs.Range,
     logs.Logs,
     logs.Window,
     monitor.Point,
@@ -203,6 +206,7 @@ def built(tmp_path: Path) -> Frontend:
     build = tmp_path / "build"
     (build / "_app" / "immutable" / "entry").mkdir(parents=True)
     (build / "index.html").write_text(INDEX, encoding="utf-8")
+    (build / "logs.html").write_text(LOGS, encoding="utf-8")
     (build / "_app" / "immutable" / "entry" / "start.DNuNA6-G.js").write_text("export {}\n")
     (build / "_app" / "version.json").write_text('{"version":"home-platform-ui"}\n')
     frontend = Frontend.read(build)
@@ -228,7 +232,10 @@ def test_every_response_allows_the_boot_script_by_its_hash_and_nothing_inline(
     sources = " ".join(directives).split()
 
     assert "default-src 'self'" in directives
-    assert [source for source in sources if "sha256-" in source] == [f"'{boot_script_hash(INDEX)}'"]
+    assert [source for source in sources if "sha256-" in source] == [
+        f"'{boot_script_hash(INDEX)}'",
+        f"'{boot_script_hash(LOGS)}'",
+    ]
     assert "'unsafe-inline'" not in sources
     assert "frame-ancestors 'none'" in directives
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -267,11 +274,19 @@ def test_the_build_is_served_with_its_hashed_files_cached_for_good(tmp_path: Pat
     assert versioned.headers["cache-control"] == "no-cache"
 
 
-def test_the_jinja_dashboard_still_owns_the_root(tmp_path: Path) -> None:
-    response = client(platform(tmp_path), built(tmp_path)).get("/")
+@pytest.mark.parametrize(("path", "heading"), [("/", "Home platform"), ("/logs", "Logs")])
+def test_the_build_serves_each_page_at_its_path(tmp_path: Path, path: str, heading: str) -> None:
+    response = client(platform(tmp_path), built(tmp_path)).get(path)
 
     assert response.status_code == 200
-    assert "Home platform</h1></main>" not in response.text
+    assert f"<h1>{heading}</h1></main>" in response.text
+
+
+def test_a_path_with_neither_a_page_nor_a_file_is_not_found(tmp_path: Path) -> None:
+    app = client(platform(tmp_path), built(tmp_path))
+
+    assert app.get("/nowhere").status_code == 404
+    assert app.get("/nowhere.js").status_code == 404
 
 
 def test_the_build_is_found_through_the_profile() -> None:
@@ -306,6 +321,31 @@ def test_the_status_route_sends_units_and_instants_as_data(tmp_path: Path) -> No
     assert found.controls
     assert (agent.active, agent.restarts, agent.reading) == ("active", 2, "running")
     assert agent.verbs == list(AGENT.verbs)
+
+
+def test_the_status_route_names_each_units_credentials_and_never_a_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "credstore"
+    store.mkdir()
+    values: list[str] = []
+    for unit in UNITS:
+        for credential in unit.credentials:
+            value = f"secret-{credential.store}-value"
+            values.append(value)
+            (store / credential.name).write_text(value, encoding="utf-8")
+            monkeypatch.setenv(credential.env_key, value)
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(store))
+
+    response = client(platform(tmp_path)).get("/api/status", headers={HEADER: ME})
+    found = status.Status.model_validate_json(response.text)
+
+    assert {row.name: [secret.name for secret in row.credentials] for row in found.units} == {
+        unit.name: [credential.name for credential in unit.credentials] for unit in UNITS
+    }
+    assert values
+    assert not [value for value in values if value in response.text]
+    assert "credstore" not in response.text
 
 
 def test_the_log_route_pages_in_display_order_with_iso_instants(tmp_path: Path) -> None:

@@ -46,10 +46,6 @@ class Include(StrEnum):
     SEVERE = "severe"
     MILD = "mild"
 
-    def following(self) -> Self:
-        members = list(type(self))
-        return members[(members.index(self) + 1) % len(members)]
-
 
 class Order(StrEnum):
     OLDEST = "oldest"
@@ -151,9 +147,6 @@ class Filter(BaseModel):
     @property
     def newest_first(self) -> bool:
         return self.order is Order.NEWEST
-
-    def cycled(self) -> Self:
-        return self.model_copy(update={"include": self.include.following()})
 
     def levels(self) -> tuple[Priority, ...]:
         if self.level is None:

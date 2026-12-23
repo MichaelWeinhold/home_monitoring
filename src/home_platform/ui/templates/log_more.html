@@ -1,4 +1,0 @@
-<div class="log-more" id="log-more"{% if oob %} hx-swap-oob="true"{% endif %}>
-  <button type="button" hx-get="/logs/older{% if chosen.query() %}?{{ chosen.query() }}{% endif %}" hx-target="#log" hx-swap="{% if chosen.newest_first %}beforeend{% else %}afterbegin{% endif %}" hx-trigger="click, intersect root:#log-box"{% if at_start %} hidden{% endif %}>Load older</button>
-  <small class="log-start"{% if not at_start %} hidden{% endif %}>Start of the boot</small>
-</div>

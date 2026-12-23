@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Final
 
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -14,6 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from home_platform.logging import get_logger
 
 INDEX: Final = "index.html"
+PAGE: Final = ".html"
 IMMUTABLE: Final = "_app/immutable/"
 FOREVER: Final = "public, max-age=31536000, immutable"
 DEFAULT: Final = "default-src 'self'"
@@ -53,6 +55,10 @@ def hashes(page: str) -> tuple[str, ...]:
     return tuple(digest(script) for script in parser.scripts)
 
 
+def pages(build: Path) -> list[Path]:
+    return sorted(path for path in build.glob(f"*{PAGE}") if path.is_file())
+
+
 @dataclass(frozen=True, slots=True)
 class Frontend:
     build: Path
@@ -61,11 +67,15 @@ class Frontend:
     @classmethod
     def read(cls, build: Path) -> "Frontend | None":
         try:
-            page = (build / INDEX).read_text(encoding="utf-8")
+            read = [page.read_text(encoding="utf-8") for page in pages(build)]
         except OSError as error:
-            log.warning("the frontend build is absent", build=str(build), error=str(error))
+            log.warning("the frontend build is unreadable", build=str(build), error=str(error))
             return None
-        return cls(build, hashes(page))
+        if not (build / INDEX).is_file():
+            log.warning("the frontend build is absent", build=str(build))
+            return None
+        found = [script for page in read for script in hashes(page)]
+        return cls(build, tuple(dict.fromkeys(found)))
 
 
 def policy(frontend: Frontend | None) -> str:
@@ -105,7 +115,12 @@ class Secured:
 
 class Built(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
-        response = await super().get_response(path, scope)
+        try:
+            response = await super().get_response(path, scope)
+        except HTTPException as error:
+            if error.status_code != HTTPStatus.NOT_FOUND or not path or Path(path).suffix:
+                raise
+            response = await super().get_response(f"{path}{PAGE}", scope)
         lasting = path.startswith(IMMUTABLE) and response.status_code == HTTPStatus.OK
         response.headers["Cache-Control"] = FOREVER if lasting else "no-cache"
         return response

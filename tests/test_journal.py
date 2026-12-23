@@ -22,7 +22,7 @@ from home_platform.journal.records import (
     entry,
 )
 from home_platform.profile import Profile
-from home_platform.ui.journal import Around, Filter, Include, Journalctl, Order, matches
+from home_platform.ui.journal import Around, Filter, Journalctl, Order, matches
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -449,18 +449,6 @@ def test_a_level_and_its_direction_become_a_priority_range(
 
 def test_a_level_alone_means_exactly_that_level() -> None:
     assert Filter.model_validate({"level": "warning"}).levels() == (Priority.WARNING,)
-
-
-def test_the_direction_cycles_exact_then_more_then_less_severe() -> None:
-    chosen = Filter.model_validate({"level": "warning"})
-
-    seen = [chosen.include]
-    for _ in range(3):
-        chosen = chosen.cycled()
-        seen.append(chosen.include)
-
-    assert seen == [Include.EXACT, Include.SEVERE, Include.MILD, Include.EXACT]
-    assert chosen.level is Priority.WARNING
 
 
 def test_a_day_range_covers_whole_days_in_the_hosts_local_time() -> None:

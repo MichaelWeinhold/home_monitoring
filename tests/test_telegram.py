@@ -104,6 +104,39 @@ async def test_poll_advances_the_offset_past_dropped_updates() -> None:
     await http.aclose()
 
 
+async def test_acknowledge_confirms_the_offset_without_waiting() -> None:
+    seen: list[httpx.Request] = []
+    client, http = build_client(responder([[message_update(7, CHAT_ID, "/ping")]], seen))
+    conversation = TelegramConversation(client, CHAT_ID)
+
+    await conversation.poll()
+    await conversation.acknowledge()
+
+    assert json.loads(seen[-1].content) == {
+        "timeout": 0,
+        "allowed_updates": ["message"],
+        "offset": 8,
+    }
+    await http.aclose()
+
+
+@pytest.mark.parametrize("batches", [[], [[]], [[message_update(7, CHAT_ID, "/ping")], []]])
+async def test_acknowledge_sends_nothing_when_telegram_has_every_offset(
+    batches: list[list[dict[str, object]]],
+) -> None:
+    seen: list[httpx.Request] = []
+    client, http = build_client(responder(list(batches), seen))
+    conversation = TelegramConversation(client, CHAT_ID)
+    for _ in batches:
+        await conversation.poll()
+    polled = len(seen)
+
+    await conversation.acknowledge()
+
+    assert len(seen) == polled
+    await http.aclose()
+
+
 async def test_answer_sends_to_the_originating_chat() -> None:
     seen: list[httpx.Request] = []
     client, http = build_client(responder([[message_update(1, CHAT_ID, "/ping")]], seen))

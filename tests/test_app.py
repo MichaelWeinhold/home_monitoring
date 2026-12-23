@@ -20,6 +20,7 @@ class FakeConversation:
         self.batches = batches
         self.answers: list[tuple[Command, str]] = []
         self.polls = 0
+        self.acknowledged = 0
 
     async def poll(self) -> list[Command]:
         await asyncio.sleep(0)
@@ -28,6 +29,9 @@ class FakeConversation:
 
     async def answer(self, command: Command, text: str) -> None:
         self.answers.append((command, text))
+
+    async def acknowledge(self) -> None:
+        self.acknowledged += 1
 
 
 class BrokenConversation(FakeConversation):
@@ -49,6 +53,26 @@ class RefusingConversation(FakeConversation):
         raise RuntimeError("Bad Request: message is too long")
 
 
+class HangingConversation(FakeConversation):
+    def __init__(self) -> None:
+        super().__init__([])
+        self.cancelled = False
+
+    async def poll(self) -> list[Command]:
+        self.polls += 1
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        return []
+
+
+class StuckAcknowledgement(FakeConversation):
+    async def acknowledge(self) -> None:
+        await asyncio.Event().wait()
+
+
 class FakeTelegram:
     def __init__(self, texts: list[str], failures: int = 0) -> None:
         self.updates = [
@@ -68,6 +92,7 @@ class FakeTelegram:
         if request.url.path.endswith("/getUpdates"):
             self.polls += 1
             offset = payload.get("offset", 0)
+            self.updates = [update for update in self.updates if update["update_id"] >= offset]
             pending = [update for update in self.updates if update["update_id"] >= offset]
             return httpx.Response(200, json={"ok": True, "result": pending})
         self.attempts += 1
@@ -278,3 +303,72 @@ async def test_an_unknown_command_too_long_to_echo_is_still_answered(
     assert errors == []
     assert len(telegram.sent) == 1
     assert telegram.sent[0].startswith("unknown command: /xxx")
+
+
+async def test_a_stop_cancels_the_poll_in_progress(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    conversation = HangingConversation()
+    application = Application(config, conversation, connection)
+    stop = asyncio.Event()
+    running = asyncio.create_task(application.run(stop))
+    while conversation.polls < 1:
+        await asyncio.sleep(0)
+
+    stop.set()
+    await asyncio.wait_for(running, 1.0)
+
+    assert conversation.cancelled
+    assert conversation.acknowledged == 1
+
+
+async def test_a_stop_ends_the_backoff_after_a_failed_poll(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    conversation = BrokenConversation([])
+    application = Application(config, conversation, connection, error_backoff=3600.0)
+    stop = asyncio.Event()
+    running = asyncio.create_task(application.run(stop))
+    while conversation.polls < 1:
+        await asyncio.sleep(0)
+
+    stop.set()
+    await asyncio.wait_for(running, 1.0)
+
+    assert conversation.polls == 1
+
+
+async def test_an_acknowledgement_that_hangs_does_not_hold_the_stop(
+    config: Config, connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("briefing_agent.app.ACKNOWLEDGE_TIMEOUT", 0.01)
+    conversation = StuckAcknowledgement([])
+    application = Application(config, conversation, connection)
+    stop = asyncio.Event()
+    stop.set()
+
+    with capture_logs() as entries:
+        await asyncio.wait_for(application.run(stop), 1.0)
+
+    assert [entry["event"] for entry in entries][-2:] == ["acknowledge failed", "stopped"]
+
+
+async def test_a_command_handled_before_a_stop_is_not_answered_again_after_a_restart(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    telegram = FakeTelegram(["/ping"])
+    http = httpx.AsyncClient(transport=httpx.MockTransport(telegram))
+    client = TelegramClient("token", client=http, api_base="https://telegram.test")
+
+    for _ in range(2):
+        conversation = TelegramConversation(client, 4711)
+        application = Application(config, conversation, connection)
+        stop = asyncio.Event()
+
+        def alive(stop: asyncio.Event = stop) -> None:
+            stop.set()
+
+        await application.run(stop, alive)
+
+    await http.aclose()
+    assert telegram.sent == [f"pong — briefing-agent {__version__}"]

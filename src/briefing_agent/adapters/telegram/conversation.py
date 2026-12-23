@@ -37,10 +37,12 @@ class TelegramConversation:
         self._chat_id = chat_id
         self._poll_timeout = poll_timeout
         self._offset: int | None = None
+        self._confirmed: int | None = None
         self._log = get_logger("telegram.conversation")
 
     async def poll(self) -> list[Command]:
         updates = await self._client.get_updates(self._offset, self._poll_timeout)
+        self._confirmed = self._offset
         commands: list[Command] = []
         for update in updates:
             update_id = field(update, "update_id")
@@ -54,6 +56,12 @@ class TelegramConversation:
             if command is not None:
                 commands.append(command)
         return commands
+
+    async def acknowledge(self) -> None:
+        if self._offset is None or self._offset == self._confirmed:
+            return
+        await self._client.get_updates(self._offset, 0)
+        self._confirmed = self._offset
 
     async def answer(self, command: Command, text: str) -> None:
         await self._client.send_message(command.chat_id, text)

@@ -35,7 +35,8 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
 
 **Reproduce.** The operator's, in their own terminal, **near the board**: `wpasupplicant` is
 among the packages on a Wi-Fi-only host. Take the attended catch-up first, then the policy,
-then the package. Copy the policy to `~/52home-monitoring` from a named revision, then:
+then the package. Copy the policy to `~/52home-monitoring` from a named revision and compare
+the `sha256` at both ends, as [*1. The sudoers allowlist*](ssh-and-sudo.md#1-the-sudoers-allowlist) does, then:
 
 ```bash
 sudo apt update

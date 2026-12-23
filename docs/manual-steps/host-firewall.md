@@ -50,7 +50,8 @@ ssh rp5 'unshare -rn sh -c "r=\$(cat); printf %s\\\\n \"\$r\" | /usr/sbin/nft -f
 ```
 
 Loaded twice and one table listed is the pass. Then copy both files to `~` from a named
-revision, and in the operator's terminal:
+revision and compare the `sha256` at both ends, as [*1. The sudoers allowlist*](ssh-and-sudo.md#1-the-sudoers-allowlist) does, and in
+the operator's terminal:
 
 ```bash
 sudo install -o root -g root -m 755 ~/nftables.conf /etc/nftables.conf

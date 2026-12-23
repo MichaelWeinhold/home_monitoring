@@ -231,3 +231,8 @@ root = "Giveaways"
 body_max_chars = 6000
 # Days after a giveaway's end date before no win counts as not won.
 grace_days = 14
+# The model `giveaways triage` asks through `claude -p`, on the operator's subscription:
+# an alias such as "haiku" or "sonnet", or a full model ID. → ADR 0039, D8.
+model = "haiku"
+# Seconds before one `claude -p` call is killed and the run reports a timeout.
+timeout_seconds = 300

@@ -2,38 +2,34 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
 
 import httpx
 
+from giveaway_agent import claude
 from giveaway_agent.auth import Authenticator, AuthError, TokenStore, private
+from giveaway_agent.claude import ClaudeError
 from giveaway_agent.dashboard import render
-from giveaway_agent.graph import Graph, GraphError, Message
-from giveaway_agent.plan import Category, PlanError, plan
+from giveaway_agent.graph import Graph, GraphError
+from giveaway_agent.plan import PlanError, plan
 from giveaway_agent.report import lines, report
 from giveaway_agent.settings import settings, state
 from giveaway_agent.tracker import Tracker, TrackerError
+from giveaway_agent.triage import EMPTIED, SUBFOLDERS, SYSTEM, record, schema, target, triage
 from home_platform.config_file import ConfigFileError, GiveawaysTable
 from home_platform.logging import configure_logging, get_logger
-from home_platform.profile import ProfileError, resolve
+from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.registry import AGENT_UNIT
+from home_platform.secrets import SecretsError, credentials
 
 SIGN_IN: Final = "token.json"
 DASHBOARD: Final = "dashboard.html"
 TIMEOUT: Final = 30.0
-SUBFOLDERS: Final = {
-    Category.ENTERED: "Teilgenommen",
-    Category.WON: "Gewonnen",
-    Category.LOST: "Nicht gewonnen",
-    Category.OTHER: "Sonstiges",
-}
-FIXED: Final = {
-    Category.MARKETING: "deleteditems",
-    Category.CONFIRM_ENTRY: "deleteditems",
-    Category.SCAM: "deleteditems",
-}
-EMPTIED: Final = frozenset({"inbox", "junkemail"})
+CLAUDE_CREDENTIAL: Final = "claude-oauth-token"
+RUNS: Final = "runs"
 
 log = get_logger(__name__)
 
@@ -46,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="giveaways")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--log-level", type=str, default=None)
+    parser.add_argument("--env-file", type=Path, default=Path(".env"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("login")
     commands.add_parser("logout")
@@ -60,14 +57,9 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("plan", type=Path)
     apply.add_argument("--dry-run", action="store_true")
     commands.add_parser("report")
+    commands.add_parser("triage")
     commands.add_parser("dashboard")
     return parser
-
-
-def target(category: Category, root: str) -> str:
-    if category in FIXED:
-        return FIXED[category]
-    return f"{root}/{SUBFOLDERS[category]}"
 
 
 def shown(message: str) -> None:
@@ -83,22 +75,12 @@ def checked(graph: Graph, table: GiveawaysTable) -> str:
     return address
 
 
-def record(message: Message, body_max_chars: int) -> dict[str, object]:
-    sender = message.sender.email if message.sender else None
-    body = message.body.content if message.body else ""
-    return {
-        "id": message.id,
-        "received": message.received.isoformat(),
-        "sender_name": sender.name if sender else "",
-        "sender": sender.address if sender else "",
-        "subject": message.subject or "",
-        "list_unsubscribe": message.unsubscribe,
-        "body": " ".join(body.split())[:body_max_chars],
-    }
+def rendered(tracker: Tracker, page: Path, grace_days: int) -> None:
+    private(page, render(report(tracker.ledger, date.today(), grace_days), date.today()))
 
 
 def published(tracker: Tracker, page: Path, grace_days: int) -> None:
-    private(page, render(report(tracker.ledger, date.today(), grace_days), date.today()))
+    rendered(tracker, page, grace_days)
     print(f"dashboard   {page}")
 
 
@@ -166,6 +148,46 @@ def apply(
     return 0
 
 
+def signed_in(profile: Profile, env_file: Path) -> str:
+    try:
+        found = credentials(AGENT_UNIT.name, (CLAUDE_CREDENTIAL,), profile, env_file)
+    except SecretsError as error:
+        raise ClaudeError(f"no Claude sign-in: {error}") from None
+    token = found.get(CLAUDE_CREDENTIAL)
+    if token is None:
+        raise ClaudeError(
+            "no Claude sign-in: store agent.claude-oauth-token → docs/manual-steps/claude-code.md"
+        )
+    return token
+
+
+def asker(profile: Profile, table: GiveawaysTable, token: str) -> Callable[[str], object]:
+    command = claude.arguments(claude.binary(profile), schema(), SYSTEM, table.model)
+    runs = state(profile) / RUNS
+
+    def ask(prompt: str) -> object:
+        return claude.run(command, prompt, token, table.timeout_seconds, runs)
+
+    return ask
+
+
+def triaged(
+    graph: Graph, table: GiveawaysTable, tracker: Tracker, profile: Profile, env_file: Path
+) -> int:
+    try:
+        checked(graph, table)
+        ask = asker(profile, table, signed_in(profile, env_file))
+    except AuthError:
+        print("The giveaway sign-in lapsed — run: giveaways login")
+        return 1
+    except (ClaudeError, GraphError, WrongMailboxError) as error:
+        print(error)
+        return 1
+    run = triage(graph, table, tracker, ask)
+    print("\n".join(run.lines))
+    return 0 if run.ok else 1
+
+
 def main() -> int:
     arguments = build_parser().parse_args()
     try:
@@ -198,6 +220,10 @@ def main() -> int:
             if arguments.command == "logout":
                 auth.logout()
                 return 0
+            if arguments.command == "triage":
+                outcome = triaged(graph, table, tracker, profile, arguments.env_file)
+                rendered(tracker, page, table.grace_days)
+                return outcome
             print(f"mailbox     {checked(graph, table)}")
             if arguments.command == "whoami":
                 return 0

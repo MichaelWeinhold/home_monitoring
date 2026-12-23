@@ -1,12 +1,13 @@
 # The print stack
 
-**Decided by the operator on 2026-12-23 under #875**, by ADR 0012 D4 group two: nobody
-prints from this Pi, and nobody plans to. `cupsd` ran as root behind `127.0.0.1:631` and
-`[::1]:631` with nothing to do.
+**Decided by the operator on 2026-12-23 and applied the same day under #875**, by ADR 0012
+D4 group two: nobody prints from this Pi, and nobody plans to. `cupsd` ran as root behind
+`127.0.0.1:631` and `[::1]:631` with nothing to do.
 
-**State.** Installed, `enabled active`, until the box below is done.
-
-- [ ] The operator runs **Reproduce** and **Verify**.
+**State.** Not installed: the 18 packages the table below marks as going. `cups.service`,
+`cups.socket` and `cups.path` are gone, and nothing listens on `631`. `/etc/cups` holds only
+`subscriptions.conf` and `subscriptions.conf.O`, which `cupsd` wrote and no package owns.
+`/usr/share/hplip/data/models/models.dat` is `libsane-hpaio`'s, which stays.
 
 **What goes, and what stays.**
 

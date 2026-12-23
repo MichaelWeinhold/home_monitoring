@@ -1,6 +1,6 @@
 # 12. The Pi's security posture — the image is the risk, not the two protocols
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #195
 - **Supersedes:** nothing. It answers the question ADR 0004 D10 declined — "This ADR does

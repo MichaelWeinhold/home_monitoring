@@ -15,7 +15,7 @@ paths:
 - Keep `version.name` in `vite.config.ts` a fixed string, so two builds of one commit are
   byte-identical. → ADR 41, *Delivery*.
 - **Keep every inline `style` out**, of `app.html` and of a generated component alike; the
-  CSP allows none. → ADR 41, D4.
+  CSP allows none. → ADR 41, D7.
 - Follow the OS for dark mode, through `prefers-color-scheme` in `layout.css`, with no
   `.dark` class. Leave out `mode-watcher`, `@internationalized/date` and any web font.
   → ADR 41, D5.

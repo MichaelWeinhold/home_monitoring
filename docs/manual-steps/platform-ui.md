@@ -51,8 +51,9 @@ source. No `apt`, NodeSource or `sudo` takes part, and nothing is put on `PATH`.
   `0700` and the unit sets `ProtectHome=yes`. `install.sh` asks the kernel both, as
   `platform-ui`.
 
-- [ ] The first promotion carrying #836 builds it for the first time; then run *Verify* and
-  replace this line with what it showed.
+The Pi first built it at the promotion of #863, with Node 26.15.1 in about 30 s. *Verify*
+then showed every expected line: the tree `274a780…` twice, and 262 MB under
+`~/.local/share/home-platform-ui`.
 
 ⚠️ An install whose `frontend/` changed needs `registry.npmjs.org`, and `nodejs.org` too when
 the pin changed. Without them it fails before `uv sync`: re-run it once the link is back,

@@ -21,6 +21,9 @@ The `sudoers` job runs `visudo -c -f` on `deploy/sudoers/020_briefing-deploy`. *
 out of the `check` job**: that job's steps are compared to the `## Tooling` block of
 `CLAUDE.md` for equality. → ADR 0018, D5.
 
+The `frontend` job installs, type-checks and builds `frontend/`. **Keep it out of the
+`check` job** too, since `scripts/run_checks.py` runs only `uv`. → ADR 41, D6.
+
 ## Deployment
 
 Only `production` is ever deployed, and by hand; nothing deploys `main`. **Add no

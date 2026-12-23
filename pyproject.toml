@@ -47,10 +47,12 @@ dev = [
 ]
 
 [tool.agent-kit]
+manifests = ["pyproject.toml", "package.json"]
 required-checks = [
   "checks / check",
   "checks / secrets",
   "checks / sudoers",
+  "checks / frontend",
   "kit / closing-references",
   "kit / dependencies",
   "kit / bug-test",

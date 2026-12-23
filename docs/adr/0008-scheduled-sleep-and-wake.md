@@ -1,9 +1,9 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by its own user and set by the UI
 
 - **Status:** Accepted
-- **Date:** 2026-12-22
+- **Date:** 2026-12-23
 - **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771; D2, D5 and
-  D9 under #791; D2, D9 and D11 as a resident loop under #797
+  D9 under #791; D2, D9 and D11 as a resident loop under #797; D9 under #870
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
 
@@ -336,17 +336,11 @@ deliberate, so an implementation must not add a fallback that treats a plausible
 RTC reading as good enough — D3's clock check is a second guard, never a substitute for
 this one.
 
-### D9 — A pinned `wakealarm` write joins the allowlist; `halt` never does
+### D9 — The allowlist grants `halt` to nobody, and `pi-sleep.service` only two verbs
 
-Both documented commands had been run by hand and accepted, so should both become
-passwordless? They are not the same kind of thing, and the answer differs.
-
-**`/usr/bin/tee /sys/class/rtc/rtc0/wakealarm` is granted** to `michi`, as root, pinned to
-that one path. It is the half that diagnoses without committing anything: arm an alarm,
-read it back, clear it with a `0`, and find out whether this RTC holds a value across a
-power-off at all. Its blast radius is one sysfs file whose driver takes an integer and
-rejects everything else, and a `0` undoes it. `install.sh` does not use it and it is no
-part of the deploy path: it is there so that measurement needs no person at a keyboard.
+Both documented commands — the `wakealarm` write and `halt` — stay interactive `sudo` at
+the keyboard. The measurement the write was once granted for is recorded under *The wake is
+observed*, and `pi-sleep` writes the alarm through its own unit (ADR 0038 D2).
 
 **`halt` is granted to nobody, and a test keeps it that way.** Three reasons, heaviest
 first:
@@ -471,8 +465,7 @@ that ships the loop: no sudoers verb on the timer survives it. Until then the ol
 starts a unit that is already running, which does nothing.
 
 **The procedure and the numbers of the observed wake are in `docs/MANUAL_STEPS.md`**, so
-the next person can repeat it rather than re-derive it, and D9 is what makes the arming
-half repeatable without somebody at the keyboard.
+the next person can repeat it rather than re-derive it, with `sudo` at the keyboard (D9).
 
 ## Alternatives considered
 

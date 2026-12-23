@@ -23,8 +23,8 @@ to be the real one.
 
 `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry in the same position, and only a token
-the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips the
-escaped colon before comparing, because sudoers syntax is not content, and it checks the
+the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips
+sudoers escapes before comparing, because sudoers syntax is not content, and it checks the
 `sha256` below against the tracked file. It cannot see the Pi, so that hash is the whole of
 what ties this repository to the host, and it cannot check a target *under* `$ROOT`.
 
@@ -38,9 +38,6 @@ deliberate. Read it before changing the file.
 ⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
 ADR's open measurement, and **an attended command is not a reason**: a password prompt at
 the board is correct. → ADR 0018 D1.
-
-⚠️ `BRIEFING_WAKE` expires: it comes off once whether this RTC holds an alarm across a
-power-off is measured and recorded. → ADR 0008 D9.
 
 `pi-sleep.service` takes `reenable` and `restart` alone, the two `install.sh` uses, and a
 restart inside an open window halts the board (ADR 0008 D9). To see what the enactor would
@@ -69,12 +66,10 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 42d78736`: re-installed on 2026-12-22 under
-#790, #791 and #797, adding the `pi-wifi` and `pi-sleep` users, the `pi-wifi.timer` verbs,
-`reenable` and `restart` on `pi-sleep.service`, and `true` and `test` as each new user, and
-dropping every `pi-sleep.timer` entry. `sudo -n -l` lists `groupadd`, eight `useradd`, eight
-`usermod`, the broker's three `install -C -v` lines, its drop-in directory, `reload` and
-`restart`, and no `pi-sleep.timer`.
+byte for byte, `-r--r----- root root`, `sha256 930acb25`: re-installed on 2026-12-23 under
+#870, dropping `BRIEFING_WAKE` and `BRIEFING_REPAIR`'s two `.env` lines. `sudo -n -l` lists
+`groupadd`, eight `useradd`, eight `usermod`, the broker's three `install -C -v` lines, its
+drop-in directory, `reload` and `restart`, and no `pi-sleep.timer`, `tee` or `.env`.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

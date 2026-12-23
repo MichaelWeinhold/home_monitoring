@@ -25,8 +25,6 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/usermod --append --groups home-platform pi-sleep
 Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
-    /usr/bin/chown michi\:briefing /srv/home_monitoring/.env, \
-    /usr/bin/chmod 640 /srv/home_monitoring/.env, \
     /usr/bin/chgrp home-platform /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
 Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o root -g systemd-journal -m 2750 \
@@ -152,11 +150,9 @@ Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 
     /usr/bin/systemctl reload mosquitto.service, \
     /usr/bin/systemctl restart mosquitto.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
-Cmnd_Alias BRIEFING_WAKE = /usr/bin/tee /sys/class/rtc/rtc0/wakealarm
 
 michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_WAKE, \
-    BRIEFING_BROKER
+    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_BROKER
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-ui) NOPASSWD: BRIEFING_PROBE
 michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE

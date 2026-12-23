@@ -1,6 +1,6 @@
 # 43. Every platform unit reaches only what its outbound class allows
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #868
 

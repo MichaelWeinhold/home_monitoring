@@ -43,10 +43,16 @@ source. No `apt`, NodeSource or `sudo` takes part, and nothing is put on `PATH`.
 - **The build** is `git archive` of `HEAD:frontend` into `~/.local/share/home-platform-ui/work`,
   then `npm ci --ignore-scripts` and `npm run build` there, with npm's cache in `npm-cache`
   beside it.
-- **The served build** is `/srv/home_monitoring/frontend/build`, ignored by git. A build lands
-  there only once it succeeded, replacing the old one, and `built-from` records its tree.
+- **The served build** is `/srv/home_monitoring/frontend/build`, ignored by git. A build that
+  succeeded waits in `build.new` and replaces it straight after `briefing-agent` restarts,
+  immediately before `platform-ui` does; `built-from` then records its tree. `platform-ui`
+  hashes each page's boot script as it starts, so a build swapped under a running UI would
+  be served under the old policy, and the browser would block every page of it.
 - **A failed build** stops the install before `uv sync`, leaving the served build and every
   unit as they were, and `work` stays for reading until the next install.
+- **An install that fails after the build and before `platform-ui` restarts** leaves the UI
+  serving the old build from the old code, as it was. `build.new` lies unused until the next
+  install builds again or finds the frontend unchanged and removes it.
 - **`platform-ui` reads the served build and nothing of the toolchain**: `/home/michi` is
   `0700` and the unit sets `ProtectHome=yes`. `install.sh` asks the kernel both, as
   `platform-ui`.

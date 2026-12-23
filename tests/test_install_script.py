@@ -580,7 +580,7 @@ def test_the_toolchain_lives_in_the_operators_home_where_no_unit_reaches(script:
     for variable in ("UI_WORK", "UI_BUILT_FROM", "NPM_CACHE"):
         assert assigned(script, variable).startswith("$TOOLCHAIN/"), variable
     assert "ProtectHome=yes" in UI_UNIT.read_text(encoding="utf-8").splitlines()
-    assert 'as_user "$UI_USER" test -r "$SERVED_UI/index.html"' in script
+    assert 'as_user "$UI_USER" test -r "$UI_NEXT/index.html"' in script
     assert 'if as_user "$UI_USER" test -e "$TOOLCHAIN"; then' in script
 
 
@@ -598,6 +598,30 @@ def test_the_served_build_is_replaced_only_after_a_build_succeeds(script: str) -
     stamped = script.index('printf \'%s\\n\' "$UI_TREE" >"$UI_BUILT_FROM"')
 
     assert built < failed < swapped < stamped
+
+
+def called(script: str, line: str) -> int:
+    at = script.index(line)
+    [*_, function] = re.findall(r"^(\w+)\(\) \{$", script[:at], flags=re.MULTILINE)
+    return script.index(f"\n    {function}\n")
+
+
+def test_the_new_build_is_swapped_in_only_as_platform_ui_restarts(script: str) -> None:
+    swapped = called(script, 'mv "$SERVED_UI.new" "$SERVED_UI"')
+    agent = script.index('sudo -n systemctl restart "$UNIT"')
+    ui = script.index('sudo -n systemctl restart "$UI_UNIT"')
+
+    assert script.index('"$UV" sync') < swapped
+    assert agent < swapped < ui
+    assert "systemctl" not in script[swapped:ui]
+
+
+def test_only_a_build_this_install_made_is_swapped_in(script: str) -> None:
+    staged = re.findall(r'^\s*UI_NEXT="([^"]+)"$', script, flags=re.MULTILINE)
+
+    assert staged == ["$SERVED_UI.new", "$SERVED_UI"]
+    assert called(script, 'UI_NEXT="$SERVED_UI.new"') == script.index("\n    build_frontend\n")
+    assert 'if [ "$UI_NEXT" != "$SERVED_UI" ]; then\n    swap_frontend\nfi' in script
 
 
 def test_the_frontend_is_built_before_anything_is_synced_or_restarted(script: str) -> None:

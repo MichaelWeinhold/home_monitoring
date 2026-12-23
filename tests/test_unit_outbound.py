@@ -18,10 +18,6 @@ PENDING = frozenset(
         "platform-sentinel.service",
         "platform-metrics.service",
         "platform-updates.service",
-        "pi-sleep.service",
-        "pi-wifi.service",
-        "journal-archive.service",
-        "journal-snapshot.service",
     }
 )
 

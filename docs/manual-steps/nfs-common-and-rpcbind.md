@@ -25,6 +25,6 @@ and must not be in that list.
 ⚠️ Purge `rpcbind` by name, never through a blanket `autoremove`: that takes the desktop too.
 
 **Verify.** `ss -tulnH` has lost exactly the `111` rows and gained none, `dpkg -l` knows neither
-`rpcbind` nor `libnfsidmap1`, and the preflight is **7/7**.
+`rpcbind` nor `libnfsidmap1`, and the preflight is **8/8**.
 
 **Undo.** `sudo apt install nfs-common rpd-wayland-core rpd-x-core`.

@@ -128,7 +128,7 @@ board. On the way back up, read `systemd-analyze`, `systemctl is-system-running`
 | a password login from the laptop | `Permission denied (publickey)`, exit 255 — the sshd drop-in survived |
 | `systemctl --failed`, and `NRestarts=` per platform unit | empty, and `0` |
 | the UI over the tailnet | HTTP 200 |
-| `scripts/pi_preflight.py` | **7/7** |
+| `scripts/pi_preflight.py` | **8/8** |
 
 **Read `NRestarts=` as above, never `is-active`**: with `Restart=on-failure` a
 crash-looping unit reads as active between attempts. → `using-the-raspberry-pi`,

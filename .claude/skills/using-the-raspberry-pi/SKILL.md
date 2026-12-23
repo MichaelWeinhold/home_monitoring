@@ -36,6 +36,10 @@ when you run `install.sh`** — a non-interactive `ssh` command gets a minimal `
   shebang names**. → #107, #117, #498.
 - `[system]` — check 7, a `note` that never fails: systemd's state and each platform
   unit's enabled and active state, restart count and start time.
+- `[system]` — check 8: each world-readable hand-installed file under `/etc` hashes the
+  same as its tracked file in the checkout. A promotion that changes one fails here until
+  the operator re-installs it by hand. The sudoers, polkit and broker ACL files stay
+  compared by hand. → #871.
 
 **Read the failing line's principal before concluding anything.** A `[units]` failure
 looks like nothing is wrong: the operator sees every file and the unit still cannot start.

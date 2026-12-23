@@ -24,6 +24,6 @@ sudo apt purge libmbim-glib4 libmbim-proxy libmbim-utils libqmi-glib5 \
 stays, for the reason [*Cockpit*](cockpit.md) gives.
 
 **Verify.** `systemctl is-active` reads `not-found` for the three and `active` for `cups` and
-`avahi-daemon`; `ss -tulnH` gains and loses no row; the preflight is **7/7**.
+`avahi-daemon`; `ss -tulnH` gains and loses no row; the preflight is **8/8**.
 
 **Undo.** `sudo apt install modemmanager cups-browsed bluez pulseaudio-module-bluetooth`.

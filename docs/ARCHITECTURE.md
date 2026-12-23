@@ -452,7 +452,7 @@ is `Capability.SYSTEMD`; in development the page says it is unavailable rather t
 an empty log. → #61, #838.
 
 **Those same two units are the boot ledger's only readers, and both only read it.** The UI
-answers the boot rows at `/api/boots`, for the `/boots` page (#839), the sentinel decides its one alert per boot, and
+answers the boot rows at `/api/boots`, for the `/boots` page, the sentinel decides its one alert per boot, and
 neither derives a reason: a row was resolved once, by the boot after the one it describes,
 and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
 keeps the reason and loses its log link, and the page says the logs are gone. The one value
@@ -460,7 +460,10 @@ the section computes is the running boot's start: now minus the uptime once the 
 synchronised, and "not known yet" before (ADR 0022, D2). A boot ended by a cut reads "up for
 at least", from the latest of its clock anchor, its last snapshot and its last metrics
 sample, and names which one dated its end (D5); a boot resolved from a snapshot says its
-logs end there (D10). An absent
+logs end there (D10). `/boots` shows one row per boot, each linked to `/logs` for its span,
+and above them the archive's depth — how many earlier boots `journal.archived` counts, the
+running one left out (ADR 0011, D7); a row whose logs were pruned is marked "logs gone", and
+one that kept only its snapshot "snapshot only" (ADR 0022, D6). An absent
 ledger and an unreadable one are different answers, and neither is a default: a missing file
 reads as "no boot has been recorded yet", while one that is not JSON or is refused by the
 model says it could not be read, through `validation.complaints` and never the raw
@@ -469,9 +472,8 @@ because the boot id and `journalctl` are `Capability.SYSTEMD` (ADR 0022, D9).
 
 **The UI is one sidebar over Dashboard `/`, Logs `/logs`, Boots `/boots`, Monitor
 `/monitor` and Settings, which is `/settings/power` and `/settings/notifications`.** The
-sidebar is `frontend/src/routes/+layout.svelte`, and the Jinja pages still standing draw the
-same list from `PAGES` in `home_platform.ui.app`; the two are changed together until #839
-moves the rest. `/` is the dashboard: the service status, tallied, and one card per service
+sidebar is `frontend/src/routes/+layout.svelte`, the one place the list is kept, and an
+entry is active on its own path and every path below it. `/` is the dashboard: the service status, tallied, and one card per service
 that shows its name, its systemd state and its bus status as separate facts with its detail
 line set apart; below it one row per registered unit with systemd's state and the bus's side
 by side, its declared credential names in the unit's detail, and its controls, all live over
@@ -479,16 +481,12 @@ by side, its declared credential names in the unit's detail, and its controls, a
 window and scrolls inside itself while the page does not. ADR 0022 D6 gives the boots their
 own page, `/boots`, and ADR 0026 D4 drops the readings from `/logs`. → #838.
 
-**Settings are sections, and each section is its own address.** `SECTIONS` in
-`home_platform.ui.app` pairs each section's path with its label, `config.html` renders the
-rail from it and marks the current entry `aria-current="page"`, and each section is a template
-extending that shell and filling its `pane` block. Today they are `/settings/power`, the
-sleep window, and `/settings/notifications`, which holds *Level*, the journal priority at or
-above which a Telegram message is sent, and *What may notify*, one switch per rule allowed to
-send. The old `/power`, `/config` and `/config/…` addresses are gone. One
-section renders at a time, which is what makes a refusal re-render its own form and nothing
-else; the two notification groups are one form inside one section, because they are one
-stored decision. What the page stores is what `platform-sentinel` reads while it runs, within
+**Settings are sections, and each section is its own page.** They are `/settings/power`,
+the sleep window, and `/settings/notifications`, which holds *Level*, the journal priority at
+or above which a Telegram message is sent, and *What may notify*, one switch per rule allowed
+to send. Each page reads its section from `/api/settings/<section>` and saves it with a `POST`
+there; a refusal is shown above that page's save and leaves the other section's file
+untouched. The two notification groups are one form, because they are one stored decision. What the page stores is what `platform-sentinel` reads while it runs, within
 half a minute of the save and without a restart — a missing file means on at `CRITICAL`, and
 one that does not parse is logged at `error` and treated as missing, because a Pi that has
 stopped pinging over a typo is the failure that page exists to prevent.
@@ -500,7 +498,12 @@ directory, and two hwmon sensors found by name — `rpi_volt` for under-voltage 
 `pwmfan` for the fan — because the `hwmonN` numbering is not stable across boots. Every
 reading is `Capability.PI_HARDWARE`, so a development page says each one is unavailable
 rather than showing the laptop's numbers, and one reading that fails leaves the others
-standing. It refreshes over `/monitor/stream` every five seconds. Throttling since boot is
+standing. It refreshes over `/api/monitor/stream` every five seconds, and each gauge with a
+history draws its last 24 hours; `/monitor/<series>` draws the last 7 or 90 days from
+`/api/monitor/<series>?days=`. A series is inline SVG with no charting library, one line per
+unbroken run: a gap in the record is drawn as absence, the line breaking and the background
+showing through, with the ledger's reason on hover and listed below the chart, never as a
+filled block (ADR 0021, D5 and D8). Throttling since boot is
 not shown: `vcgencmd get_throttled` needs `/dev/vcio`, which is group `video`, and giving
 the UI that group grants it the firmware mailbox for one status flag. → #276.
 
@@ -517,19 +520,16 @@ D7. **Every acting route refuses a request another page sent**:
 `identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
 login header to a cross-site post exactly as to one from this page.
 
-`POST /settings/power` and `POST /settings/notifications` are the two writers, and the `GET` at
-each of those same two addresses renders what it stored. Only the `POST` goes through
-`identity.privileged`, so without a valid `Tailscale-User-Login` neither write exists at all
-while both pages still render read-only. Both bodies are parsed as
-`application/x-www-form-urlencoded` by hand — `home_platform.ui.forms.parsed`,
-`urllib.parse.parse_qs` against a per-form allowlist of field names and a 4 KiB bound —
-rather than through `request.form()`, which would add `python-multipart` to a device whose
-state has to stay derivable from `production`. A field outside the allowlist is a refusal,
-not a field that gets ignored. On success the file is written and the response is a `303`
-back to that section; on refusal that section alone comes back at `422` with the reason above
-its form and the submitted values still in it, the other section's stored file untouched, and
-`home_platform.validation.complaints` is what formats it, so no `ValidationError` ever
-carries the submitted values into the page. The sleep window's overlap with
+`POST /api/settings/power` and `POST /api/settings/notifications` are the two writers, and
+the `GET` at each of those same two addresses answers what it stored, with `controls` true
+only for a viewer with a valid `Tailscale-User-Login`. Each `POST` passes `api.common.guarded`,
+which refuses it with 403 without that login, so a page opened without one renders read-only
+and no write exists for it. Each body is JSON validated against the stored model itself —
+`sleep.schedule.Schedule` or `notify.rules.Rules`, both `extra="forbid"` — so a field outside
+the model is a refusal, not a field that gets ignored. On success the file is written and the
+answer is the section as stored; on refusal it is a `Failure` at 422, worded by
+`home_platform.validation.complaints`, so no `ValidationError` ever carries the submitted
+values into the page. The sleep window's overlap with
 `[briefing] send_at` is refused here **and again** in the enactor, which is the copy that
 counts — ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
 floor and the set of rules allowed to fire, stored by name under `layout(profile).state` as
@@ -537,10 +537,6 @@ floor and the set of rules allowed to fire, stored by name under `layout(profile
 rather than silence. No bus topic is added by either: the broker dies with the host, so a
 retained "sleeping until" message could not outlive the thing it explains, and the page
 computes the next transition from the schedule file instead. → ADR 0008 D5 and D7.
-
-`platform.css` is mobile first: it is written for the
-narrowest screen and widened with `min-width` queries only, and a test refuses a
-`max-width` in it. → #190.
 
 **The SvelteKit pages read `/api/…`, and every answer there is a pydantic model with
 `extra="forbid"`.** `home_platform.ui.api` holds one module per area — `status`, `logs`,
@@ -555,11 +551,13 @@ sizes bytes. Every `POST` passes `api.common.guarded` — 413, 415, 422 worded b
 `acted` is false when the audit could not record the request, so nothing ran, and true when
 the action ran but its outcome row could not be written, which is still logged and announced.
 The monitor computes the gauges once per tick, off the event loop, for every follower at once.
-`build_app` mounts `layout(profile).frontend` — `frontend/build` in the checkout — at `/` after
-the Jinja routes, with `_app/immutable/` cached for a year and everything else `no-cache`. The
-build prerenders one HTML file per page, `index.html` and `logs.html`, and a path with no file
-of its own is served from `<path>.html`, so `/logs` is `logs.html`. The prerender does not
-crawl, because the sidebar links to pages Jinja still serves. → ADR 41, D1; #837, #838.
+`build_app` only assembles the routes: the API's, the `/logs/around` redirect, and
+`layout(profile).frontend` — `frontend/build` in the checkout — mounted at `/`, with
+`_app/immutable/` cached for a year and everything else `no-cache`. Starlette renders no page.
+The build prerenders one HTML file per page, the five series under `monitor/` and the two
+settings sections under `settings/`, and a path with no file of its own is served from
+`<path>.html`, so `/logs` is `logs.html` and `/settings/power` is `settings/power.html`. The
+CSP hashes the boot script of every one of them. → ADR 41, D1; #837, #838, #839.
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the

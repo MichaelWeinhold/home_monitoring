@@ -28,6 +28,7 @@ HOME_PLATFORM_PROFILE=production .venv/bin/journal-archive check-config
 
 `active (exited)` (its work is in `ExecStop=`); the timer's next run at most four hours out; one
 32-hex directory per orderly shutdown, plus the running boot's once it has run four hours; the
-Logs page saying "With N earlier boots archived" with N leaving out the running boot. If a
+Boots page saying "N earlier boots are archived, besides the running one" with N leaving out
+the running boot. If a
 directory is missing, `sudo systemctl stop journal-archive.service` and read
 `journalctl -u journal-archive.service` while the journal is still live.

@@ -13,7 +13,6 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 			version: { name: "home-platform-ui" },
-			prerender: { crawl: false },
 		}),
 	],
 });

@@ -34,7 +34,8 @@ exactly one listener, `127.0.0.1:8080` — nothing on `0.0.0.0`, `[::]` or the L
 
 **State.** Node and npm are not installed, and `/tmp/ui-spike` does not exist. ADR 0041's
 measurements ran there as `michi` on `127.0.0.1:8090` and removed it, with Node unpacked
-into it rather than installed; no platform unit was touched. → ADR 0041, D3.
+into it rather than installed; no platform unit was touched. `install.sh` brings in the
+pinned Node and the build under #836, which replaces this section. → ADR 0041, D2 and D3.
 
 **Verify.**
 

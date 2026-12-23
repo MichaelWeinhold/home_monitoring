@@ -414,7 +414,8 @@ def test_the_sleep_tick_writes_only_its_own_state_and_the_alarm_handed_to_it() -
     ]
     handed = [line for line in lines if line.startswith("ExecStartPre=")]
 
-    assert writable == [""]
+    assert writable == ["/sys/class/rtc/rtc0/wakealarm"]
+    assert "ProtectKernelTunables=yes" in lines
     assert handed == [
         "ExecStartPre=+/usr/bin/chgrp pi-sleep /sys/class/rtc/rtc0/wakealarm",
         "ExecStartPre=+/usr/bin/chmod 0664 /sys/class/rtc/rtc0/wakealarm",

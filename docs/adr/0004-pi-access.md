@@ -399,9 +399,9 @@ is reached".
 - **Passwordless, the sudoers allowlist and nothing else.**
   `deploy/sudoers/020_briefing-deploy` pins each deploy verb to an exact argument vector,
   and ADR 0018 decides what it carries.
-- **`(ALL : ALL) ALL` behind `michi`'s password**, from `%sudo`. Under
-  `timestamp_type=global`, a password typed in any `michi` session on the Pi opens it to an
-  agent's `sudo -n` until the timestamp expires. #876 decides whether that stays so.
+- **`(ALL : ALL) ALL` behind `michi`'s password**, from `%sudo`. A password
+  typed in one terminal answers that terminal alone, so an agent's non-interactive
+  `sudo -n` never inherits it. → ADR 0018 D7.
 - **Root through the deploy path.** Installing a unit file as root is root-equivalent, so
   the allowlist does not stop `michi` escalating, and an agent is `michi`.
 

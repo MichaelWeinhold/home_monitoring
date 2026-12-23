@@ -25,6 +25,11 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
 
 ## Deliberate, and kept that way
 
+- **`Defaults:michi timestamp_type=tty` keys a typed password to its terminal.** It
+  overrides `010_global-tty`'s `timestamp_type=global` for `michi`, so an agent's
+  non-interactive `ssh rp5 sudo -n …` never inherits a password typed elsewhere. It lives
+  here because `020` sorts after `010`, and no `NOPASSWD` entry reads a timestamp.
+  → ADR 0018 D7.
 - **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
 - **`BRIEFING_PROBE` takes no argument restriction**, runs as each unit user, changes nothing.
   It is how `install.sh` and the preflight ask what a unit user may reach, so it survives

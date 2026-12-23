@@ -25,7 +25,7 @@ The preflight's check 8 fails when either differs from its tracked file in the c
 command before setting the new one. If an `nftables` upgrade asks about `/etc/nftables.conf`,
 answer **N**.
 
-**The expected listening set**, as read on 2026-10-10 after the reboot onto 6.18.50.
+**The expected listening set.**
 ⚠️ Compare `ss -tulnH` with it at every promotion: a row nobody can account for is the
 finding, as `rpcbind` and Cockpit both were. → ADR 0012 D10.
 
@@ -35,9 +35,9 @@ finding, as `rpcbind` and Cockpit both were. → ADR 0012 D10.
 | `0.0.0.0:5353/udp`, `*:5353/udp`, and two ephemeral UDP ports that move every boot | `avahi-daemon`, uid `101` | the LAN |
 | `127.0.0.1:1883`, `[::1]:1883` | `mosquitto` | loopback only |
 | `127.0.0.1:8080` | `platform-ui` | loopback only |
-| `127.0.0.1:631`, `[::1]:631` | `cups` | loopback only |
 | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
 | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
+| `100.69.36.62:59956`, `[fd7a:…]:52118` | `tailscaled`'s peer API, ports of its own choosing that `tailscale status --json` names as `Self.PeerAPIURL` | the tailnet only |
 | `[fe80::…]:546/udp` | `NetworkManager`, DHCPv6 | link-local |
 
 **Reproduce.** ⚠️ **The operator's**: `sudo nft` is not in the allowlist. Only after

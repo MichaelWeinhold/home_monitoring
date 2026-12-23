@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-23
-- **Issue:** #403; D1 and D4 under #870
+- **Issue:** #403; D1 and D4 under #870; D6 and D7 under #876
 - **Amended:** 2026-10-27 under #498, when ADR 0024 D5 gave each unit its own user. The
   membership principle is unchanged. `BRIEFING_USER` now creates the group `home-platform` and six
   users, `BRIEFING_PROBE` is granted as each of them, `BRIEFING_DIRS` creates only the journal
@@ -81,6 +81,27 @@ markdown punctuation.
 The four vendor drop-ins are Raspberry Pi OS defaults and not this platform's to own, but
 `010_global-tty` is why `install.sh` completing proves nothing about an individual entry
 unless `sudo -k` ran first (#162), and that file is recorded nowhere.
+
+### One typed password opens every `michi` session
+
+Read on `rp5` on 2026-12-23 for #876, with no change made:
+
+- **sudo is 1.9.16p2**, and `sudo -n -l` lists `timestamp_type=global` among `michi`'s
+  defaults, from `010_global-tty`.
+- **`sudo -n true` as root succeeded at 21:55 from a non-interactive `ssh`** with no tty.
+  No `NOPASSWD` entry grants `true` as root, so a password typed in another session was
+  answering it. An agent's `ssh rp5 sudo -n …` held `(ALL : ALL) ALL` at that moment.
+- **`install.sh` makes 55 `sudo -n` calls and `scripts/pi_preflight.py` 9**, and neither
+  runs a `sudo` that can prompt.
+- **`%sudo` has one member, `michi`**, and neither `tmux` nor `screen` is installed.
+- **sudoers 1.9.16 keeps a record per terminal under `timestamp_type=tty`, its upstream
+  default, and falls back to the parent process when there is no terminal.** Each record
+  holds the session ID and the start time of the session leader or parent, so a later
+  session reusing a terminal or a PID does not match it. → sudoers(5), *User
+  Authentication* and `timestamp_type`.
+- **Defaults apply in order, a later one overriding an earlier one**, and
+  `/etc/sudoers.d` is read in lexical order. → sudoers(5), *Defaults* and *Including other
+  files from within sudoers*.
 
 ## Decision
 
@@ -190,13 +211,40 @@ the SSH key sits inside the operator's session. The allowlist makes the password
 enumerable and keeps a second account off it; it is not a confinement, and ADR 0004 D10 said so
 first.
 
-**It does not cover the four vendor drop-ins.** They are Raspberry Pi OS's, they change what
-`sudo` does on this host, and the repository records none of them. Recording their effect is
-worth doing and is not this decision.
+**It overrides one vendor drop-in setting, and only for `michi`.** D7 replaces
+`010_global-tty`'s `timestamp_type=global`. `use_pty`, the proxy `env_keep` and the other
+two drop-ins stay Raspberry Pi OS's, recorded in `docs/manual-steps/ssh-and-sudo.md` and
+not changed, since none of them widens what a session reaches.
 
 **It does not merge the two grant surfaces.** Sudoers grants `michi`; polkit grants `briefing`.
 They answer different questions and keeping them apart is deliberate — but D1 applies to the
 polkit rule too, and it should cite its caller the same way.
+
+### D7 — A password `michi` types is good for that terminal alone
+
+`deploy/sudoers/020_briefing-deploy` carries `Defaults:michi timestamp_type=tty`. The
+password then answers the session it was typed in, and an agent's non-interactive `ssh`
+never inherits it.
+
+- **It lives in `020_briefing-deploy`.** That file sorts after `010_global-tty`, so the
+  override wins whichever way sudo orders user Defaults against generic ones. It is also
+  already tracked, checked by `visudo -c -f` in CI, and installed by a written procedure.
+  A file of its own would need all three again.
+- **It holds without a tty.** A non-interactive `ssh rp5 sudo -n …` has no terminal, so
+  sudo keys it on the parent process. Each `ssh` connection runs under a new `sshd`
+  process, so no record matches and `sudo -n` refuses. This rests on sudoers(5) until the
+  implementation measures it on the Pi.
+- **`install.sh` and the preflight are unaffected.** They use only `NOPASSWD` entries, and
+  a `NOPASSWD` entry consults no timestamp.
+- **The operator types the password once per terminal.** Commands in one login shell
+  share it for `timestamp_timeout`, which keeps its default. A second `ssh rp5` window
+  asks again.
+
+The reason is ADR 0004 D1: an agent borrows `michi`'s session, so a shared timestamp made
+every password the operator typed, for the upgrade or a credential under ADR 0024 D8, a
+grant to whatever agent ran next. D6's first paragraph still holds: `michi` stays
+root-equivalent through the deploy path. D7 makes the non-interactive reach the allowlist
+again, and nothing more.
 
 ## Consequences
 
@@ -210,6 +258,20 @@ polkit rule too, and it should cite its caller the same way.
   `pi-sleep.service`, which would halt the board, and `platform-updates.service` per D2.
 - `tests/test_install_allowlist.py`, `docs/MANUAL_STEPS.md` and the deploy tree change together
   under D5, and a promotion that carries the move needs the hand step run before it.
+- Under D7, `install.sh` run over a non-interactive `ssh` completing proves every entry it
+  called, with no `sudo -k` first. Run from a terminal that typed the password, it still
+  proves nothing.
+- Under D7, the attended upgrade asks for the password in each terminal the operator
+  opens, where today it asks once per expiry.
+- D7 changes `/etc/sudoers.d`, so it reaches the Pi only by the hand re-install in
+  `docs/manual-steps/ssh-and-sudo.md`.
+
+## Confirmation
+
+- D7: `docs/manual-steps/ssh-and-sudo.md`, *1. The sudoers allowlist*, records the
+  override and the measurement that holds it: `sudo -n true` over a non-interactive `ssh`
+  refused right after a password typed in another session. `deploy/sudoers/README.md`
+  says why the line is in the file.
 
 ## Alternatives considered
 
@@ -234,3 +296,30 @@ checkout path and the entry-point set into sudoers, and every new console script
 file re-installed before the preflight could see it. `true` and `test` print nothing, which is
 why free arguments are tolerable here and nowhere else. → reopened if either ever gains an
 output mode.
+
+**Keep `timestamp_type=global` and run `sudo -k` after each attended session.** Rejected:
+it depends on a person remembering, and the window stays open to every session until they
+do.
+→ reopened never.
+
+**`timestamp_type=ppid`.** Rejected: it behaves as `tty` within one shell and with no tty,
+and re-asks only when `sudo` runs inside a script, a cost with no extra safety for the
+attended routines. → reopened if a tty record is ever measured answering a session other
+than the one it was typed in.
+
+**`timestamp_timeout=0`.** Rejected: the operator would type the password for every
+command of the attended upgrade, and D7 already closes the window to other sessions.
+→ reopened if D7's measurement on the Pi fails.
+
+**Set `timestamp_type=tty` for every user, not `michi` alone.** Rejected: `michi` is the
+only member of `%sudo`, so the wider line changes nothing today and claims more than it
+was measured for. → reopened when a second account gains a password `sudo` rule.
+
+**Override it in a file of its own.** Rejected: a second hand-installed file needs its own
+`visudo` check, hash and procedure, and `020_briefing-deploy` already has all three.
+→ reopened if the allowlist file ever moves to automated installation and this line
+should not.
+
+D7 does not stop a process that can type into the operator's terminal — a terminal
+multiplexer would let one. → reopened if `tmux`, `screen` or the like is installed on the
+Pi.

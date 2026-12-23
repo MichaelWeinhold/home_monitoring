@@ -26,6 +26,26 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 SupplementaryGroups=systemd-journal pi-sleep
 CapabilityBoundingSet=
+UMask=0027
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
 ReadWritePaths=__JOURNAL_DIR__
 
 [Install]

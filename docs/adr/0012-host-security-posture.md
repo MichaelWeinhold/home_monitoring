@@ -1,7 +1,7 @@
 # 12. The Pi's security posture — the image is the risk, not the two protocols
 
 - **Status:** Accepted
-- **Date:** 2026-10-09
+- **Date:** 2026-12-23
 - **Issue:** #195
 - **Supersedes:** nothing. It answers the question ADR 0004 D10 declined — "This ADR does
   not characterise the Pi's exposure … the inbound surface of the host is a different
@@ -284,11 +284,11 @@ reading shows anything using the thing.
 | `cups-browsed.service` | network printer discovery, and the component with the 2024 remote-code-execution chain; no UDP 631 was listening on 2026-10-09, so it is off its exposed path today and is one configuration change away from being on it |
 | `bluetooth.service` | adapter `hci0` is present, so this one is a *use* question rather than a hardware one — and nothing in this repository has ever used Bluetooth |
 
-**Group two — `cups` itself, `avahi-daemon`, and `lightdm` with `graphical.target`.** These
-are **not** decided here, deliberately, and for the same reason ADR 0004 D8 refused to
-decide `PermitRootLogin no` on its own: each is a question about how the household uses the
+**Group two — `cups` itself, `avahi-daemon`, and `lightdm` with `graphical.target`.** Each
+is the operator's to decide, for the same reason ADR 0004 D8 refused to decide
+`PermitRootLogin no` on its own: each is a question about how the household uses the
 machine, not about this repository. `cups` on loopback prints nothing to the LAN but is a
-print stack; `avahi` publishes `0.0.0.0:5353` and is **load-bearing** — `rasperypi5.local`
+print stack running as root; `avahi` publishes `0.0.0.0:5353` and is **load-bearing** — `rasperypi5.local`
 is mDNS, so the preflight's check 1 and every `ssh rp5` at home go through it, and removing
 it would break the access this repository's own skill depends on; `lightdm` and
 `graphical.target` are a desktop somebody may sit in front of, and this Pi has a power key
@@ -298,6 +298,11 @@ So group two gets a **recommendation and a question**, not a decision: `systemct
 set-default multi-user.target` is the single reversible change that takes the desktop out
 of the boot path without uninstalling it, and it is worth doing **if** nobody uses a
 screen on this Pi. **`avahi-daemon` stays** either way.
+
+**`cups` comes off, with its drivers and filters.** The operator answered on 2026-12-23
+that nobody prints from this Pi, and nobody plans to, so the root daemon behind
+`127.0.0.1:631` has nothing to do. The client libraries the desktop links against stay.
+→ `docs/manual-steps/print-stack.md`.
 
 **There is a second argument for group two that is not a security one, and it is ADR
 0008's.** On the wake boot the RTC alarm brought up at 20:47:14 on 2026-10-09,
@@ -350,7 +355,8 @@ The power button works either way, so this is a real cost and a small one; it be
 question put to the operator, not in an argument against asking.
 
 **What would reopen group one:** plugging in a USB modem, wanting network printer
-discovery, or using a Bluetooth device on the Pi.
+discovery, or using a Bluetooth device on the Pi. **What would reopen `cups`:** somebody
+wanting to print from the Pi.
 
 ### D5 — The 2026-09-30 credential directory is emptied, and the token reissued
 

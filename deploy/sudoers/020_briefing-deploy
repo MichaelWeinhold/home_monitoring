@@ -1,3 +1,5 @@
+Defaults:michi timestamp_type=tty
+
 Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform briefing, \

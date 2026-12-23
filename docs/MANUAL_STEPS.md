@@ -39,10 +39,11 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 16 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
 | 17 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
 | 18 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
-| 19 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
-| 20 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
-| 21 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
-| 22 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
-| 23 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
-| 24 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
-| 25 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |
+| 19 | [print-stack.md](manual-steps/print-stack.md) | The print stack, removed |
+| 20 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
+| 21 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
+| 22 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
+| 23 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
+| 24 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
+| 25 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
+| 26 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |

@@ -8,11 +8,12 @@ paths:
 The kit's `pipeline.md` holds the shared pipeline rules; this file holds what this
 repository adds to them.
 
-## A third entry point
+## Two more entry points
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `production.yml` | push to `production`, or manual dispatch | The checks. **It runs the checks only**, never an install job, by ADR 0001 D1. |
+| `outbound-ranges.yml` | Mondays, or manual dispatch | `scripts/check_outbound_ranges.py`: fails, naming the unit and the prefix, when a range the registry pins differs from its source. It needs the network, so it gates no PR. → ADR 0043, D4. |
 
 `pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets `main`.
 The kit's gates run on a PR into either.

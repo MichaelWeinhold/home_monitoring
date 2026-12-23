@@ -5,9 +5,9 @@
 **State.** Not installed: `modemmanager`, `cups-browsed`, `bluez` and
 `pulseaudio-module-bluetooth`, and the seven `libmbim`/`libqmi`/`libqrtr` libraries
 `ModemManager` left behind. `/etc/bluetooth`, `/var/lib/bluetooth`, `/etc/ModemManager` and
-`/etc/cups/cups-browsed.conf` are gone. `bluez-firmware` stays; it is files only. `cups` and
-`avahi-daemon` stay `enabled active`, and **`avahi-daemon` is load-bearing**:
-`rasperypi5.local` is mDNS.
+`/etc/cups/cups-browsed.conf` are gone. `bluez-firmware` stays; it is files only.
+`avahi-daemon` stays `enabled active`, and is **load-bearing**: `rasperypi5.local` is mDNS.
+`cups` is [*The print stack*](print-stack.md).
 
 **Reproduce.** The operator's. Stop before removing, then purge by name:
 
@@ -23,7 +23,7 @@ sudo apt purge libmbim-glib4 libmbim-proxy libmbim-utils libqmi-glib5 \
 `avahi-daemon`. Read `-s autoremove` and purge by name: it also offers `libwlroots-0.18`, which
 stays, for the reason [*Cockpit*](cockpit.md) gives.
 
-**Verify.** `systemctl is-active` reads `not-found` for the three and `active` for `cups` and
+**Verify.** `systemctl is-active` reads `not-found` for the three and `active` for
 `avahi-daemon`; `ss -tulnH` gains and loses no row; the preflight is **8/8**.
 
 **Undo.** `sudo apt install modemmanager cups-browsed bluez pulseaudio-module-bluetooth`.

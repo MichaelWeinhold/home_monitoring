@@ -191,18 +191,25 @@ registry.npmjs.org whenever the frontend changed. See $FRONTEND_STEPS"
         || fail "the frontend build wrote no index.html, so $SERVED_UI is as it was"
     mv "$UI_WORK/build" "$SERVED_UI.new"
     chmod -R u=rwX,go=rX "$SERVED_UI.new"
-    if [ -e "$SERVED_UI" ]; then
-        mv "$SERVED_UI" "$SERVED_UI.old"
-    fi
-    mv "$SERVED_UI.new" "$SERVED_UI"
-    printf '%s\n' "$UI_TREE" >"$UI_BUILT_FROM"
-    rm -rf "$SERVED_UI.old" "$UI_WORK"
+    UI_NEXT="$SERVED_UI.new"
+    rm -rf "$UI_WORK"
     for old in "$TOOLCHAIN"/node-v*; do
         if [ "$old" != "$NODE_HOME" ]; then
             rm -rf "$old"
         fi
     done
-    note "built the frontend into $SERVED_UI"
+    note "built the frontend into $SERVED_UI.new, which replaces $SERVED_UI as $UI_UNIT restarts"
+}
+
+swap_frontend() {
+    if [ -e "$SERVED_UI" ]; then
+        mv "$SERVED_UI" "$SERVED_UI.old"
+    fi
+    mv "$SERVED_UI.new" "$SERVED_UI"
+    printf '%s\n' "$UI_TREE" >"$UI_BUILT_FROM"
+    rm -rf "$SERVED_UI.old"
+    note "swapped the frontend built from tree $UI_TREE into $SERVED_UI. $UI_UNIT hashes each
+page's boot script as it starts, so it restarts next, before it serves a page of this build"
 }
 
 command -v uv >/dev/null 2>&1 || fail "uv is not on PATH"
@@ -414,14 +421,16 @@ SHASUMS256.txt. See $FRONTEND_STEPS"
 NODE_HOME="$TOOLCHAIN/node-v$NODE_VERSION-$NODE_ARCH"
 UI_TREE="$(git -C "$ROOT" rev-parse --verify --quiet HEAD:frontend)" \
     || fail "git cannot name the frontend's tree at HEAD in $ROOT"
+UI_NEXT="$SERVED_UI"
 if [ -f "$SERVED_UI/index.html" ] && [ "$(cat "$UI_BUILT_FROM" 2>/dev/null)" = "$UI_TREE" ]; then
     note "the frontend in $SERVED_UI is built from tree $UI_TREE already, which holds the Node
 pin, the lockfile and the source"
+    rm -rf "$SERVED_UI.new"
 else
     build_frontend
 fi
-as_user "$UI_USER" test -r "$SERVED_UI/index.html" \
-    || fail "$UI_USER cannot read $SERVED_UI/index.html, which it serves. See $FRONTEND_STEPS"
+as_user "$UI_USER" test -r "$UI_NEXT/index.html" \
+    || fail "$UI_USER cannot read $UI_NEXT/index.html, which it is to serve. See $FRONTEND_STEPS"
 if as_user "$UI_USER" test -e "$TOOLCHAIN"; then
     fail "$UI_USER can reach $TOOLCHAIN, which holds Node, node_modules and the npm cache. It
 may read the built files in $SERVED_UI and nothing of the toolchain. See $FRONTEND_STEPS"
@@ -628,6 +637,9 @@ if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then
     sudo -n systemctl restart "$BROKER_UNIT" || not_ready "$BROKER_UNIT"
 fi
 sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
+if [ "$UI_NEXT" != "$SERVED_UI" ]; then
+    swap_frontend
+fi
 sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
 sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
 sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"

@@ -29,7 +29,9 @@ the first) and **services** (the units on the Pi, ADR 0010; the UI, ADR 0005). â
 The numbers are stable: cite them, and keep them consecutive when one is added.
 
 1. **Import ports, never adapters, from the pipeline.** A stage naming a provider errs.
-2. **Call the LLM without tools.** Every call returns schema-validated JSON; Python acts.
+2. **Call a model with no tool but its answer's schema.** Every call returns
+   schema-validated JSON; Python acts. A Claude Code session runs with `--tools ""`.
+   â†’ ADR 0039, D3.
 3. **Compute recipients from the thread.** The drafting schema has no recipient field.
 4. **Listen on no network socket beyond the platform UI**, which binds loopback behind a
    tunnel. **Take a request only on a Unix socket** under `/run/home-platform/`.

@@ -59,6 +59,7 @@ AGENT: Final = (
         Credential(name, f"agent.{name}", required=False)
         for name in (
             "anthropic-api-key",
+            "claude-oauth-token",
             "gemini-api-key",
             "google-client-id",
             "google-client-secret",

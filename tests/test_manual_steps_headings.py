@@ -56,6 +56,10 @@ def cited() -> list[tuple[str, tuple[str, str]]]:
         ("pi_preflight.PI_SECTION", preflight(pi_preflight.PI_SECTION)),
         ("pi_preflight.SUDO_SECTION", preflight(pi_preflight.SUDO_SECTION)),
         ("pi_preflight.SPLIT_SECTION", preflight(pi_preflight.SPLIT_SECTION)),
+        *(
+            (f"pi_preflight.HOST_FILES {file.tracked}", preflight(file.section))
+            for file in pi_preflight.HOST_FILES
+        ),
         ("prompt_audit.SECTION", (Path(prompt_audit.STEPS).name, prompt_audit.SECTION)),
         *((f"install.sh {name}", pair) for name, pair in install_citations().items()),
     ]

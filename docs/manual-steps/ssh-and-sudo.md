@@ -170,7 +170,7 @@ staging-path failure from an allowlist failure.
 
 **Verify.** `sudo -l` lists `(ALL : ALL) ALL`, the `(root) NOPASSWD:` allowlist and
 `(<user>) NOPASSWD: /usr/bin/true, /usr/bin/test` per unit user, no `(ALL) NOPASSWD: ALL`.
-The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlist.
+The preflight is **8/8**: its gate, `sudo -n -u <user> true`, is in the allowlist.
 
 **Undo.** `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd`, with the password.
 
@@ -181,13 +181,13 @@ and there is one human account.
 
 **State.** `/etc/ssh/sshd_config.d/10-hardening.conf` is `deploy/ssh/10-hardening.conf` byte
 for byte, `root:root 644`, `sha256 707ade3a`: `PasswordAuthentication`,
-`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`.
+`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`. The preflight's check 8
+fails when it differs from its tracked file in the checkout.
 `KbdInteractiveAuthentication no` is already effective and is written anyway: with `UsePAM yes`
 it is the second route a password takes into `sshd`.
 
 **Reproduce.** The operator's: none of these commands is in the allowlist, nor should be.
-Copy the file to `~/10-hardening.conf` from a named revision and compare the `sha256` at both
-ends, as *1. The sudoers allowlist* does, then:
+Copy the file to `~/10-hardening.conf` from a named revision, then:
 
 ```bash
 sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
@@ -211,7 +211,8 @@ reads `no` three times. Then ask the server, which is worth more than the parsed
 ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
 ```
 
-`Permission denied (publickey).`, exit 255.
+`Permission denied (publickey).`, exit 255. Then the preflight, whose check 8 compares the
+installed file with the checkout.
 
 **Undo.** `sudo rm /etc/ssh/sshd_config.d/10-hardening.conf && sudo systemctl reload ssh`.
 

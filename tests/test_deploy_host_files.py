@@ -6,16 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from pi_preflight import FILES
+from pi_preflight import HOST_FILES as PREFLIGHT_HOST_FILES
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STEPS = REPO_ROOT / "docs" / "manual-steps"
 RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 
-HOST_FILES = {
-    "deploy/nftables/nftables.conf": "host-firewall.md",
-    "deploy/nftables/10-home-monitoring.conf": "host-firewall.md",
-    "deploy/apt/52home-monitoring": "security-updates.md",
-    "deploy/ssh/10-hardening.conf": "ssh-and-sudo.md",
-}
+HOST_FILES = {file.tracked: FILES[file.section] for file in PREFLIGHT_HOST_FILES}
 
 CONTENTS = (
     "chain input {",

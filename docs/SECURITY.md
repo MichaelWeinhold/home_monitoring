@@ -148,13 +148,42 @@ reach `state.db` or the mail tokens. The shared group `home-platform` owns the c
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
 preflight asks the kernel on the Pi whether each user can enter each directory.
 
-P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=`,
-`ProtectControlGroups=` and `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` — once the
-agent has mail and LLM adapters whose needs can be measured against it.
+P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=` and
+`ProtectControlGroups=` — once the agent has mail and LLM adapters whose needs can be
+measured against it.
 
 **No unit sets `MemoryMax=`, and none is planned.** The Pi's firmware puts
 `cgroup_disable=memory` on the kernel command line ahead of `cmdline.txt`, so a memory limit
 would be inert. #575 judged it not worth changing at about 250 MiB RSS on 4 GiB.
+
+### Outbound classes
+
+**Each platform unit reaches only what its outbound class allows.** `home_platform.registry`
+gives every unit one class, and `tests/test_unit_outbound.py` holds its unit file, or the
+broker's drop-in, to exactly these lines:
+
+| Class | It may reach | Units |
+|---|---|---|
+| `none` | nothing: `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX` | `pi-sleep`, `pi-wifi`, `journal-archive`, `journal-snapshot` |
+| `loopback` | `localhost` only: `IPAddressDeny=any`, `IPAddressAllow=localhost`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` | `platform-ui`, `platform-sentinel`, `platform-metrics`, `platform-updates`, `mosquitto` |
+| `named` | `loopback`, plus the resolver and each named service's published prefixes | `platform-notifier` and `briefing-agent`: Telegram |
+| `open` | anything but link-local, multicast and the private ranges, plus `localhost` and the resolver | none today |
+
+The resolver is tailscaled, at `100.100.100.100` and `fd7a:115c:a1e0::53`. A named service
+is the prefix list its provider publishes, copied into the unit with its URL and the date
+read on the line above; `outbound-ranges.yml` compares each with its source every Monday
+and fails on a difference. A service with no published fixed range — Google, Microsoft
+Graph, Open-Meteo — makes its unit `open`. → ADR 0043, D1 to D4.
+
+**A block is a silent timeout, not an error that names itself.** A TCP connect to an address
+`IPAddressDeny=` covers hangs until the client's timeout, and a name lookup from a unit that
+cannot reach the resolver fails with `EAI_AGAIN`, the same text a resolver outage gives.
+Read a timeout from a confined unit as a possible block first: compare the peer with the
+unit's `IPAddressAllow=` lines before calling it the provider's outage. → ADR 0043, D4.
+
+**The host's own services stay unconfined.** apt, `systemd-timesyncd` and `tailscaled` are
+the operating system's, not the platform's, and no class applies to them; the platform
+confines the units it ships.
 
 **No platform unit runs as root.** Three hold root only in fixed `+` lines that read no
 input: `pi-sleep`'s alarm, and the two journal units' `journalctl` calls. `pi-sleep.service` is a resident loop that ticks every

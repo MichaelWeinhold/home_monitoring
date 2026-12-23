@@ -70,6 +70,33 @@ jobs:
       - name: Validate the Pi's sudoers allowlist
         run: visudo -c -f deploy/sudoers/020_briefing-deploy
 
+  # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
+  # Pi, so a build that needs an install script fails here first.
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install packages
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run check
+
+      - name: Build
+        run: npm run build
+
   host-files:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -1,19 +1,20 @@
-# 41. The platform UI is a SvelteKit static app with shadcn-svelte, built in CI and committed beside its source
+# 41. The platform UI is a SvelteKit static app with shadcn-svelte in TypeScript, built on the Pi at install
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #810
 
 In the context of a platform UI whose look the operator finds dated and whose development
 they find clumsy, facing a choice between a prebuilt component stylesheet on today's HTMX
 and Jinja and a single-page app with a component library and a build, we decided for a
-SvelteKit `adapter-static` app with shadcn-svelte, built in CI and committed with a check
-that rebuilds it, with Starlette left serving JSON, SSE and POST, and against Basecoat on
-HTMX and Jinja, a Tailwind build under today's templates, today's Pico, a build on the Pi
-and a release download, to achieve a component library whose log view stays within ADR
-0005 D2's budget and a Pi that still updates by `git pull` alone, accepting a second
-language, about 99 npm packages at build time, a committed build and six to seven times
-the shipped bytes.
+SvelteKit `adapter-static` app with shadcn-svelte in TypeScript, built on the Pi by
+`install.sh` with a pinned Node runtime and type-checked in CI, with Starlette left
+serving JSON, SSE and POST, and against Basecoat on HTMX and Jinja, a Tailwind build under
+today's templates, today's Pico, a committed build and a release download, to achieve a
+component library whose log view stays within ADR 0005 D2's budget and a Pi that updates
+by `git pull` and `install.sh` with nothing generated in git, accepting a second language,
+about 99 npm packages, Node on the Pi, the npm registry on the install path and six to
+seven times the shipped bytes.
 
 ## Context
 
@@ -23,6 +24,9 @@ the shipped bytes.
   prebuilt CSS and Jinja templates on today's stack (A), and SvelteKit 3 `adapter-static`
   with shadcn-svelte, built in CI (C). The operator also said yes to the Pi measurements
   below.
+- **The operator accepted C on 2026-12-23, with Svelte and TypeScript, and chose the build
+  on the Pi**, in the session: "i accept case C and that it uses svelt and typescritp", "i
+  wanna have the build on the pi".
 - **Both finalists rebuilt the status page and `/logs` outside the repository**, with the
   same Starlette server, the same fake journal of 20 000 records and the same CSP
   `default-src 'self'`. Neither prototype is committed, as under ADR 0005.
@@ -135,22 +139,26 @@ A needed Basecoat's `data:` icons copied to files, since `img-src` falls back to
 
 ### D1 — The platform UI's pages are a SvelteKit `adapter-static` app with shadcn-svelte
 
-Starlette serves the built files, JSON, SSE and POST, and renders no page. It is the one
-finalist that meets ADR 0005 D2's budget while giving the operator a component library,
-and the operator accepted the bytes and memory that buys.
+The pages are Svelte with TypeScript in strict mode. Starlette serves the built files,
+JSON, SSE and POST, and renders no page. It is the one finalist that meets ADR 0005 D2's
+budget while giving the operator a component library, and the operator accepted the bytes
+and memory that buys.
 
-### D2 — The frontend's build output is committed beside its source
+### D2 — `install.sh` builds the frontend on the Pi from the committed source and lockfile
 
-`git pull` stays the whole update under ADR 0001 D1. A promotion carries the build that
-the pull request reviewed, and a rollback is a revert of that commit. SvelteKit's
-`version.name` is pinned to a constant, so that a build depends on its source and lockfile
-only.
+`git pull` and `install.sh` stay the whole update under ADR 0001 D1, and nothing generated
+is committed. The build runs as the operator's login with `npm ci --ignore-scripts` and
+`vite build`, into a fresh directory that replaces the served one only once it succeeds,
+so a failed build fails the install and leaves the running UI as it was. The operator
+chose it on 2026-12-23. It replaces ADR 0005 D9; the Pi builds in about 31 s at 600 MB
+peak.
 
-### D3 — CI rebuilds the frontend and fails when it differs from the committed build
+### D3 — The Pi's Node runtime is pinned by version and SHA-256 in the repository
 
-The Pi never runs Node or npm. A committed build that its source does not reproduce would
-ship code nobody reviewed, so the check is what makes D2 safe. This replaces ADR 0005 D9,
-whose measurement still holds: the Pi can build, at 10 s and 600 MB, and does not.
+`install.sh` fetches that tarball from nodejs.org, checks it against the committed hash
+and unpacks it into a directory outside git, as `uv` manages the Pi's Python. No `apt`, no
+NodeSource and no `sudo` take part. A new Node version is a commit, so the Pi stays
+derivable from the tip of `production`.
 
 ### D4 — The CSP stays `default-src 'self'` and allows SvelteKit's boot script by its hash
 
@@ -164,16 +172,22 @@ are edited to carry no inline `style`.
 questions in the pull request that adds it. Packages no page needs are left out:
 `mode-watcher`, `@internationalized/date` and the Inter font.
 
+### D6 — CI installs, type-checks and builds the frontend on every pull request
+
+`npm ci`, `svelte-check` under TypeScript strict and `vite build` run as a `checks` job,
+and CI commits nothing. A build the Pi would fail on is caught before a promotion, so D2's
+install never discovers a type error.
+
 ## Rejected alternatives
 
 | Option | Why not | Reopens if |
 |---|---|---|
 | A: Basecoat's prebuilt CSS on HTMX and Jinja | its selectors put the log view at 210 ms p95 a batch against a 32 ms budget, and pruning or `content-visibility` brings it to 75 ms at best | a Basecoat release measures within 10% of the control on this harness |
-| HTMX and Jinja with a Tailwind build and our own components | not prototyped; it fixes the look, leaves every component ours to write and still adds a build | D3's check cannot be made to hold, or npm packages are refused under D5 |
+| HTMX and Jinja with a Tailwind build and our own components | not prototyped; it fixes the look, leaves every component ours to write and still adds a build | npm packages are refused under D5 |
 | Today's stack: HTMX, Jinja and Pico | the operator calls the look dated and development clumsy | the operator withdraws the request |
 | React with shadcn/ui | not prototyped; the same build and supply chain as D1, with a larger runtime | shadcn-svelte or `bits-ui` stops being maintained |
-| A release asset from CI, fetched by `install.sh` by its SHA-256 | a second download beside `git pull` on the install path | a macOS build and the CI build differ byte for byte, so D3 cannot pass from a laptop |
-| A build on the Pi at install | Node on the Pi, and the npm registry on every release's critical path | never |
+| A build in CI, committed beside its source and checked by a rebuild | proposed first; the operator chose the build on the Pi, which keeps generated files out of git | the Pi's build stops fitting its memory, or the registry's reachability fails installs |
+| A release asset from CI, fetched by `install.sh` by its SHA-256 | an artifact store to keep beside `git pull`, for a build the Pi can run itself | as the row above |
 | NiceGUI | each client's state on the server over a websocket, against ADR 0005 D4's cursor resume | never |
 | FastHTML with MonsterUI | MonsterUI loads Tailwind from a CDN, which the CSP refuses | it ships a prebuilt stylesheet |
 | Reflex | compiles to a Node frontend anyway, behind a Python layer | never |
@@ -189,39 +203,47 @@ questions in the pull request that adds it. Packages no page needs are left out:
   Jinja templates never were.
 - **Good:** the log view keeps ADR 0005 D2's cap and budget, and D2–D4 of that ADR carry
   over unchanged: the server projects, SSE resumes by the cursor.
-- **Good:** the Pi changes nothing: RSS, CPU and page times are within noise of A's, and
-  it runs no Node.
+- **Good:** serving changes nothing on the Pi: RSS, CPU and page times are within noise of
+  A's.
+- **Good:** nothing generated is in git, and a rollback of the commit rebuilds the old UI.
 - **Bad:** a second language, Svelte with TypeScript, in a Python repository.
 - **Bad:** about 99 npm packages at build time, three of the shipped ones from a single
   maintainer.
 - **Bad:** 165–183 KB brotli on a first load, against 26 KB today.
 - **Bad:** every template is rewritten, and the UI's routes split into pages and a JSON
   API.
-- **Bad:** about 1 MB of build output in git, rewritten on each frontend change, and 2,460
-  lines of generated components to own.
+- **Bad:** Node on the Pi, about 200 MB unpacked plus 311 MB of `node_modules`, and an
+  install about 31 s longer at 600 MB peak.
+- **Bad:** an install needs nodejs.org and registry.npmjs.org reachable whenever the Node
+  pin or the lockfile changes.
+- **Bad:** 2,460 lines of generated components to own.
 - **Bad:** the browser reports one blocked inline style, SvelteKit's route announcer, on
   every load.
 
 ## Confirmation
 
 - D1: `.claude/rules/platform-ui.md`, with `paths:` on the frontend's directory, states
-  the stack and the API split.
-- D2: the frontend's config pins `version.name`; the rules file states it.
-- D3: a `checks` job rebuilds the frontend and runs `git diff --exit-code` on the build.
+  the stack, TypeScript strict and the API split.
+- D2: `install.sh` runs the build; `docs/manual-steps/platform-ui.md` states where it
+  lands and how a failed one is left.
+- D3: the pinned version and hash are committed, and `install.sh` refuses a tarball whose
+  hash differs.
 - D4: a test asserts the CSP header carries `default-src 'self'`, one `sha256-` source
   matching the built boot script, and no `'unsafe-inline'`.
 - D5: `kit / dependencies` reads `package.json` and requires each section.
+- D6: a `checks` job runs `npm ci`, `svelte-check` and `vite build`.
 
 ## Follow-ups
 
 1. Change ADR 0005 by `writing-an-adr`: delete D1 and D9, the Tailwind consequence and the
-   SvelteKit alternative, and point their citations at this ADR (D1, D3).
-2. Add the frontend scaffold, the pinned build, the CI rebuild check, `package.json` in
-   `manifests` with a dependency section per package, and the rules file (D2, D3, D5).
-3. Serve the JSON and SSE API beside today's pages, with the CSP hash and ADR 0005 D7's
+   SvelteKit alternative, and point their citations at this ADR (D1, D2).
+2. Add the frontend scaffold in TypeScript strict, `package.json` in `manifests` with a
+   dependency section per package, the CI job and the rules file (D1, D5, D6).
+3. Pin Node and build the frontend in `install.sh`, with its manual steps (D2, D3).
+4. Serve the JSON and SSE API beside today's pages, with the CSP hash and ADR 0005 D7's
    identity on every POST (D1, D4).
-4. Rebuild the status page and `/logs` in the frontend, keeping ADR 0005 D2–D4 (D1).
-5. Rebuild `/monitor`, the boot history and the config pages, then remove Jinja, HTMX and
+5. Rebuild the status page and `/logs` in the frontend, keeping ADR 0005 D2–D4 (D1).
+6. Rebuild `/monitor`, the boot history and the config pages, then remove Jinja, HTMX and
    Pico (D1).
 
 ## Sources

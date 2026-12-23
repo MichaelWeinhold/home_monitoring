@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+UNITS=(
+    "briefing-agent.service    briefing          ExecStart=briefing-agent    restart"
+    "platform-ui.service       platform-ui       ExecStart=platform-ui       restart"
+    "platform-notifier.service platform-notifier ExecStart=platform-notifier restart"
+    "platform-sentinel.service platform-sentinel ExecStart=platform-sentinel restart"
+    "platform-metrics.service  platform-metrics  ExecStart=platform-metrics  restart"
+    "pi-sleep.service          pi-sleep          ExecStart=pi-sleep          restart-last"
+    "pi-wifi.service           pi-wifi           ExecStart=pi-wifi           triggered"
+    "pi-wifi.timer             -                 -                           start"
+    "platform-updates.service  platform-updates  ExecStart=platform-updates  triggered"
+    "platform-updates.timer    -                 -                           start"
+    "journal-archive.service   journal-archive   ExecStop=journal-archive    start-once"
+    "journal-snapshot.service  journal-archive   ExecStart=journal-archive   triggered"
+    "journal-snapshot.timer    -                 -                           start"
+)
+ENABLED_KINDS="restart restart-last start start-once"
 UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
-NOTIFIER_UNIT="platform-notifier.service"
-SENTINEL_UNIT="platform-sentinel.service"
-METRICS_UNIT="platform-metrics.service"
 SLEEP_UNIT="pi-sleep.service"
 WIFI_UNIT="pi-wifi.service"
 WIFI_TIMER="pi-wifi.timer"
@@ -27,42 +40,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SERVICE_USER="briefing"
 UI_USER="platform-ui"
-NOTIFIER_USER="platform-notifier"
-SENTINEL_USER="platform-sentinel"
-METRICS_USER="platform-metrics"
 UPDATES_USER="platform-updates"
 WIFI_USER="pi-wifi"
 SLEEP_USER="pi-sleep"
 ARCHIVE_USER="journal-archive"
-UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER" "$SLEEP_USER" "$ARCHIVE_USER")
 CHECKOUT_GROUP="home-platform"
 STATE_DIR="/var/lib/briefing-agent"
 MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
 JOURNAL_DIR="/var/lib/home-platform-journal"
 JOURNAL_GROUP="systemd-journal"
-ENTRY_POINT="$ROOT/.venv/bin/briefing-agent"
-UI_ENTRY_POINT="$ROOT/.venv/bin/platform-ui"
-NOTIFIER_ENTRY_POINT="$ROOT/.venv/bin/platform-notifier"
-SENTINEL_ENTRY_POINT="$ROOT/.venv/bin/platform-sentinel"
-METRICS_ENTRY_POINT="$ROOT/.venv/bin/platform-metrics"
-SLEEP_ENTRY_POINT="$ROOT/.venv/bin/pi-sleep"
-WIFI_ENTRY_POINT="$ROOT/.venv/bin/pi-wifi"
-UPDATES_ENTRY_POINT="$ROOT/.venv/bin/platform-updates"
-ARCHIVE_ENTRY_POINT="$ROOT/.venv/bin/journal-archive"
+BIN="$ROOT/.venv/bin"
 STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
-STAGED_UNIT="$STAGE_DIR/$UNIT"
-STAGED_UI_UNIT="$STAGE_DIR/$UI_UNIT"
-STAGED_NOTIFIER_UNIT="$STAGE_DIR/$NOTIFIER_UNIT"
-STAGED_SENTINEL_UNIT="$STAGE_DIR/$SENTINEL_UNIT"
-STAGED_METRICS_UNIT="$STAGE_DIR/$METRICS_UNIT"
-STAGED_SLEEP_UNIT="$STAGE_DIR/$SLEEP_UNIT"
-STAGED_WIFI_UNIT="$STAGE_DIR/$WIFI_UNIT"
-STAGED_WIFI_TIMER="$STAGE_DIR/$WIFI_TIMER"
-STAGED_UPDATES_UNIT="$STAGE_DIR/$UPDATES_UNIT"
-STAGED_UPDATES_TIMER="$STAGE_DIR/$UPDATES_TIMER"
-STAGED_ARCHIVE_UNIT="$STAGE_DIR/$ARCHIVE_UNIT"
-STAGED_SNAPSHOT_UNIT="$STAGE_DIR/$SNAPSHOT_UNIT"
-STAGED_SNAPSHOT_TIMER="$STAGE_DIR/$SNAPSHOT_TIMER"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
 STAGED_ACL="$STAGE_DIR/mosquitto.acl"
@@ -103,6 +91,26 @@ stage() {
         rm -f "$2"
         fail "$1 still holds a placeholder this script does not substitute"
     fi
+}
+
+units() {
+    local record name kind
+    for record in "${UNITS[@]}"; do
+        read -r name _ _ kind <<<"$record"
+        case " ${*:-$kind} " in
+            *" $kind "*) echo "$name" ;;
+        esac
+    done
+}
+
+unit_users() {
+    local record user
+    for record in "${UNITS[@]}"; do
+        read -r _ user _ _ <<<"$record"
+        if [ "$user" != - ]; then
+            echo "$user"
+        fi
+    done | awk '!seen[$0]++'
 }
 
 as_service() {
@@ -230,7 +238,7 @@ if ! getent group "$CHECKOUT_GROUP" >/dev/null; then
         || fail "could not create the group $CHECKOUT_GROUP. See $ALLOWLIST"
 fi
 
-for user in "${UNIT_USERS[@]}"; do
+for user in $(unit_users); do
     if ! id "$user" >/dev/null 2>&1; then
         note "creating the service account $user"
         sudo -n useradd --system --user-group --no-create-home --shell "$NOLOGIN" --groups "$CHECKOUT_GROUP" "$user" \
@@ -282,7 +290,7 @@ if ! as_service test -r "$ROOT/config.toml"; then
         || fail "could not set the mode of $ROOT/config.toml. See $ALLOWLIST"
 fi
 
-for user in "${UNIT_USERS[@]}"; do
+for user in $(unit_users); do
     as_user "$user" test -x "$ROOT" \
         || fail "$user still cannot traverse $ROOT after repairing it, so its unit would be
 enabled and never start. See $STEPS"
@@ -303,23 +311,34 @@ if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
     rm -rf "$ROOT/.venv"
 fi
 
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
-    "$WIFI_UNIT" "$UPDATES_UNIT" "$ARCHIVE_UNIT"; do
-    grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
-        || fail "$name does not set HOME_PLATFORM_PROFILE=production"
-done
-
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
-    "$WIFI_UNIT" "$WIFI_TIMER" "$UPDATES_UNIT" "$UPDATES_TIMER"; do
-    grep -qx "PartOf=$TARGET" "$HERE/$name" \
-        || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
-done
-
-for name in "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" "$SLEEP_UNIT" \
-    "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT"; do
-    grep -qx "WantedBy=$TARGET" "$HERE/$name" \
-        || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
+for record in "${UNITS[@]}"; do
+    read -r name _ exec kind <<<"$record"
+    if [ "$exec" != - ]; then
+        grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
+            || fail "$name does not set HOME_PLATFORM_PROFILE=production"
+        grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$HERE/$name" \
+            || fail "$name does not start the entry point this script builds at $BIN/${exec#*=}"
+    fi
+    if [ "$kind" = start-once ]; then
+        if grep -q "^PartOf=" "$HERE/$name"; then
+            fail "$name is PartOf= a target. Its work is in ExecStop=, so stopping that target
+would run it then, and the shutdown that follows would find the unit already stopped and run
+nothing."
+        fi
+    else
+        grep -qx "PartOf=$TARGET" "$HERE/$name" \
+            || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
+    fi
+    if [ "$kind" = triggered ]; then
+        if grep -q "^\[Install\]" "$HERE/$name"; then
+            fail "$name carries an [Install] section, but its timer is the only thing that may
+trigger it."
+        fi
+    else
+        grep -qx "WantedBy=$TARGET" "$HERE/$name" \
+            || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
+    fi
 done
 
 grep -qx "User=$SLEEP_USER" "$HERE/$SLEEP_UNIT" \
@@ -332,17 +351,6 @@ for journal_unit in "$ARCHIVE_UNIT" "$SNAPSHOT_UNIT"; do
 as that user and holds root only in fixed journalctl lines."
 done
 
-if grep -q "^PartOf=" "$HERE/$ARCHIVE_UNIT"; then
-    fail "$ARCHIVE_UNIT is PartOf= a target. Its work is in ExecStop=, so stopping that target
-would archive the journal then, and the shutdown that follows would find the unit already
-stopped and archive nothing."
-fi
-
-if grep -q "^\[Install\]" "$HERE/$SNAPSHOT_UNIT"; then
-    fail "$SNAPSHOT_UNIT carries an [Install] section, but $SNAPSHOT_TIMER is the only thing
-that may trigger it."
-fi
-
 grep -qx "After=$ARCHIVE_UNIT systemd-journald.service local-fs.target" "$HERE/$SNAPSHOT_UNIT" \
     || fail "$SNAPSHOT_UNIT is not ordered after $ARCHIVE_UNIT, so at shutdown a snapshot could
 still be copying when the archive starts. ADR 0011 D8 stops the snapshot first."
@@ -350,11 +358,6 @@ still be copying when the archive starts. ADR 0011 D8 stops the snapshot first."
 grep -qx "Unit=$SNAPSHOT_UNIT" "$HERE/$SNAPSHOT_TIMER" \
     || fail "$SNAPSHOT_TIMER does not name $SNAPSHOT_UNIT, so a boot cut at the wall would keep
 no logs"
-
-if grep -q "^\[Install\]" "$HERE/$WIFI_UNIT"; then
-    fail "$WIFI_UNIT carries an [Install] section, but $WIFI_TIMER is the only thing that
-may trigger it."
-fi
 
 grep -qx "User=$WIFI_USER" "$HERE/$WIFI_UNIT" \
     || fail "$WIFI_UNIT does not run as $WIFI_USER. A root unit with no capabilities still
@@ -376,41 +379,6 @@ grep -qx "Persistent=true" "$HERE/$UPDATES_TIMER" \
     || fail "$UPDATES_TIMER is not Persistent=true, so a day the Pi spends powered off would
 drop the check for that day instead of catching it up at the next boot. ADR 0013 D1 exists
 because a missed window that nobody is told about is the failure being fixed."
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/briefing-agent " "$HERE/$UNIT" \
-    || fail "$UNIT does not start the entry point this script builds at $ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/platform-ui " "$HERE/$UI_UNIT" \
-    || fail "$UI_UNIT does not start the entry point this script builds at $UI_ENTRY_POINT"
-grep -q "^ExecStart=__ROOT__/.venv/bin/platform-notifier " "$HERE/$NOTIFIER_UNIT" \
-    || fail "$NOTIFIER_UNIT does not start the entry point this script builds at
-$NOTIFIER_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/platform-sentinel " "$HERE/$SENTINEL_UNIT" \
-    || fail "$SENTINEL_UNIT does not start the entry point this script builds at
-$SENTINEL_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/platform-metrics " "$HERE/$METRICS_UNIT" \
-    || fail "$METRICS_UNIT does not start the entry point this script builds at
-$METRICS_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/pi-sleep " "$HERE/$SLEEP_UNIT" \
-    || fail "$SLEEP_UNIT does not start the entry point this script builds at $SLEEP_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/pi-wifi " "$HERE/$WIFI_UNIT" \
-    || fail "$WIFI_UNIT does not start the entry point this script builds at $WIFI_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/platform-updates " "$HERE/$UPDATES_UNIT" \
-    || fail "$UPDATES_UNIT does not start the entry point this script builds at
-$UPDATES_ENTRY_POINT"
-
-grep -q "^ExecStop=__ROOT__/.venv/bin/journal-archive " "$HERE/$ARCHIVE_UNIT" \
-    || fail "$ARCHIVE_UNIT does not stop through the entry point this script builds at
-$ARCHIVE_ENTRY_POINT"
-
-grep -q "^ExecStart=__ROOT__/.venv/bin/journal-archive " "$HERE/$SNAPSHOT_UNIT" \
-    || fail "$SNAPSHOT_UNIT does not start the entry point this script builds at
-$ARCHIVE_ENTRY_POINT"
 
 NODE_VERSION="$(cat "$NODE_VERSION_FILE")" || fail "$NODE_VERSION_FILE is missing"
 read -r _ NODE_TARBALL <"$NODE_PIN" || fail "$NODE_PIN is missing or empty. See $FRONTEND_STEPS"
@@ -483,13 +451,14 @@ was supplied: a unit missing a required credential exits before it reports ready
 INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
     || fail "$VENV_PYTHON does not resolve to an interpreter after uv sync"
 
-for pair in "$SERVICE_USER:$ENTRY_POINT" "$UI_USER:$UI_ENTRY_POINT" \
-    "$NOTIFIER_USER:$NOTIFIER_ENTRY_POINT" "$SENTINEL_USER:$SENTINEL_ENTRY_POINT" \
-    "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT" \
-    "$WIFI_USER:$WIFI_ENTRY_POINT" "$SLEEP_USER:$SLEEP_ENTRY_POINT" \
-    "$ARCHIVE_USER:$ARCHIVE_ENTRY_POINT"; do
-    user="${pair%%:*}"
-    entry="${pair#*:}"
+PROBED=" "
+for record in "${UNITS[@]}"; do
+    read -r _ user exec _ <<<"$record"
+    entry="$BIN/${exec#*=}"
+    case "$exec $PROBED" in
+        "- "* | *" $user:$entry "*) continue ;;
+    esac
+    PROBED="$PROBED$user:$entry "
     as_user "$user" test -x "$entry" \
         || fail "$user cannot execute $entry, which is what its unit's ExecStart names.
 uv sync built it as $OWNER, and $user has to be able to run it. See $STEPS"
@@ -514,19 +483,9 @@ argument. See $ALLOWLIST"
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
 stage "$TARGET" "$STAGED_TARGET"
-stage "$UNIT" "$STAGED_UNIT"
-stage "$UI_UNIT" "$STAGED_UI_UNIT"
-stage "$NOTIFIER_UNIT" "$STAGED_NOTIFIER_UNIT"
-stage "$SENTINEL_UNIT" "$STAGED_SENTINEL_UNIT"
-stage "$METRICS_UNIT" "$STAGED_METRICS_UNIT"
-stage "$SLEEP_UNIT" "$STAGED_SLEEP_UNIT"
-stage "$WIFI_UNIT" "$STAGED_WIFI_UNIT"
-stage "$WIFI_TIMER" "$STAGED_WIFI_TIMER"
-stage "$UPDATES_UNIT" "$STAGED_UPDATES_UNIT"
-stage "$UPDATES_TIMER" "$STAGED_UPDATES_TIMER"
-stage "$ARCHIVE_UNIT" "$STAGED_ARCHIVE_UNIT"
-stage "$SNAPSHOT_UNIT" "$STAGED_SNAPSHOT_UNIT"
-stage "$SNAPSHOT_TIMER" "$STAGED_SNAPSHOT_TIMER"
+for name in $(units); do
+    stage "$name" "$STAGE_DIR/$name"
+done
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"
 install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"
@@ -534,38 +493,12 @@ install -m 600 "$ROOT/deploy/mosquitto/log.conf" "$STAGED_LOG"
 
 sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_UNIT" "/etc/systemd/system/$UNIT" \
-    || fail "sudo refused the install of $STAGED_UNIT into /etc/systemd/system. The
+for name in $(units); do
+    sudo -n install -o root -g root -m 644 "$STAGE_DIR/$name" "/etc/systemd/system/$name" \
+        || fail "sudo refused the install of $STAGE_DIR/$name into /etc/systemd/system. The
 allowlist pins that exact source path, and it is a directory only the operator can write,
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_UI_UNIT" "/etc/systemd/system/$UI_UNIT" \
-    || fail "sudo refused the install of $STAGED_UI_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_SENTINEL_UNIT" "/etc/systemd/system/$SENTINEL_UNIT" \
-    || fail "sudo refused the install of $STAGED_SENTINEL_UNIT into /etc/systemd/system. See
-$ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_METRICS_UNIT" "/etc/systemd/system/$METRICS_UNIT" \
-    || fail "sudo refused the install of $STAGED_METRICS_UNIT into /etc/systemd/system. See
-$ALLOWLIST"
-
-sudo -n install -o root -g root -m 644 "$STAGED_NOTIFIER_UNIT" "/etc/systemd/system/$NOTIFIER_UNIT" \
-    || fail "sudo refused the install of $STAGED_NOTIFIER_UNIT into /etc/systemd/system. See
-$ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_SLEEP_UNIT" "/etc/systemd/system/$SLEEP_UNIT" \
-    || fail "sudo refused the install of $STAGED_SLEEP_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_WIFI_UNIT" "/etc/systemd/system/$WIFI_UNIT" \
-    || fail "sudo refused the install of $STAGED_WIFI_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_WIFI_TIMER" "/etc/systemd/system/$WIFI_TIMER" \
-    || fail "sudo refused the install of $STAGED_WIFI_TIMER into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_UNIT" "/etc/systemd/system/$UPDATES_UNIT" \
-    || fail "sudo refused the install of $STAGED_UPDATES_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_UPDATES_TIMER" "/etc/systemd/system/$UPDATES_TIMER" \
-    || fail "sudo refused the install of $STAGED_UPDATES_TIMER into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_ARCHIVE_UNIT" "/etc/systemd/system/$ARCHIVE_UNIT" \
-    || fail "sudo refused the install of $STAGED_ARCHIVE_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_UNIT" "/etc/systemd/system/$SNAPSHOT_UNIT" \
-    || fail "sudo refused the install of $STAGED_SNAPSHOT_UNIT into /etc/systemd/system. See $ALLOWLIST"
-sudo -n install -o root -g root -m 644 "$STAGED_SNAPSHOT_TIMER" "/etc/systemd/system/$SNAPSHOT_TIMER" \
-    || fail "sudo refused the install of $STAGED_SNAPSHOT_TIMER into /etc/systemd/system. See $ALLOWLIST"
+done
 sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE" \
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
 that lets $UI_USER start, stop and restart the units the dashboard controls, $WIFI_USER
@@ -590,39 +523,22 @@ DROPIN_INSTALLED="$(
 LOG_INSTALLED="$(
     sudo -n install -C -v -o root -g root -m 644 "$STAGED_LOG" "$BROKER_LOG"
 )" || fail "sudo refused the install of $STAGED_LOG as $BROKER_LOG. See $ALLOWLIST"
-rm -f "$STAGED_TARGET" "$STAGED_UNIT" "$STAGED_UI_UNIT" "$STAGED_NOTIFIER_UNIT" "$STAGED_SENTINEL_UNIT" "$STAGED_SLEEP_UNIT" \
-    "$STAGED_WIFI_UNIT" "$STAGED_WIFI_TIMER" "$STAGED_METRICS_UNIT" "$STAGED_UPDATES_UNIT" "$STAGED_UPDATES_TIMER" "$STAGED_ARCHIVE_UNIT" "$STAGED_SNAPSHOT_UNIT" "$STAGED_SNAPSHOT_TIMER" "$STAGED_POLKIT_RULE" \
-    "$STAGED_ACL" "$STAGED_DROPIN" "$STAGED_LOG"
+for name in $(units); do
+    rm -f "$STAGE_DIR/$name"
+done
+rm -f "$STAGED_TARGET" "$STAGED_POLKIT_RULE" "$STAGED_ACL" "$STAGED_DROPIN" "$STAGED_LOG"
 
 sudo -n systemctl daemon-reload \
     || fail "sudo refused systemctl daemon-reload. See $ALLOWLIST"
 sudo -n systemctl reenable "$TARGET" \
     || fail "sudo refused systemctl reenable $TARGET. See $ALLOWLIST"
-sudo -n systemctl reenable "$UNIT" \
-    || fail "sudo refused systemctl reenable $UNIT. Reenable rather than enable, because a
-unit that moved from multi-user.target into $TARGET keeps its old symlink otherwise. See $ALLOWLIST"
-sudo -n systemctl reenable "$UI_UNIT" \
-    || fail "sudo refused systemctl reenable $UI_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$NOTIFIER_UNIT" \
-    || fail "sudo refused systemctl reenable $NOTIFIER_UNIT. See $ALLOWLIST"
-
-sudo -n systemctl reenable "$SENTINEL_UNIT" \
-    || fail "sudo refused systemctl reenable $SENTINEL_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$METRICS_UNIT" \
-    || fail "sudo refused systemctl reenable $METRICS_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$SLEEP_UNIT" \
-    || fail "sudo refused systemctl reenable $SLEEP_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$WIFI_TIMER" \
-    || fail "sudo refused systemctl reenable $WIFI_TIMER. The timer is what gets enabled —
-$WIFI_UNIT is triggered and never enabled. See $ALLOWLIST"
-sudo -n systemctl reenable "$UPDATES_TIMER" \
-    || fail "sudo refused systemctl reenable $UPDATES_TIMER. The timer is what gets enabled —
-$UPDATES_UNIT is triggered and never enabled, the same way $WIFI_UNIT is. See $ALLOWLIST"
-sudo -n systemctl reenable "$ARCHIVE_UNIT" \
-    || fail "sudo refused systemctl reenable $ARCHIVE_UNIT. See $ALLOWLIST"
-sudo -n systemctl reenable "$SNAPSHOT_TIMER" \
-    || fail "sudo refused systemctl reenable $SNAPSHOT_TIMER. The timer is what gets enabled —
-$SNAPSHOT_UNIT is triggered and never enabled, the same way $WIFI_UNIT is. See $ALLOWLIST"
+ENABLED_UNITS=($(units $ENABLED_KINDS))
+for name in "${ENABLED_UNITS[@]}"; do
+    sudo -n systemctl reenable "$name" \
+        || fail "sudo refused systemctl reenable $name. Reenable rather than enable, because a
+unit that moved from multi-user.target into $TARGET keeps its old symlink otherwise. A unit its
+timer triggers is never enabled; the timer is. See $ALLOWLIST"
+done
 sudo -n systemctl start "$TARGET" \
     || fail "sudo refused systemctl start $TARGET. See $ALLOWLIST"
 not_ready() {
@@ -636,32 +552,34 @@ if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then
     note "$BROKER_DROPIN or $BROKER_LOG changed — restarting the broker, which drops every client until the units below restart"
     sudo -n systemctl restart "$BROKER_UNIT" || not_ready "$BROKER_UNIT"
 fi
-sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"
-if [ "$UI_NEXT" != "$SERVED_UI" ]; then
-    swap_frontend
-fi
-sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"
-sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"
-sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"
-sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"
-sudo -n systemctl start "$WIFI_TIMER" \
-    || fail "sudo refused systemctl start $WIFI_TIMER. See $ALLOWLIST"
-sudo -n systemctl start "$UPDATES_TIMER" \
-    || fail "sudo refused systemctl start $UPDATES_TIMER. See $ALLOWLIST"
-sudo -n systemctl start "$ARCHIVE_UNIT" \
-    || fail "sudo refused systemctl start $ARCHIVE_UNIT. Start and never restart: its work is
-in ExecStop=, so a restart would archive the journal in the middle of a boot. See $ALLOWLIST"
-sudo -n systemctl start "$SNAPSHOT_TIMER" \
-    || fail "sudo refused systemctl start $SNAPSHOT_TIMER. See $ALLOWLIST"
-note "restarting $SLEEP_UNIT last: inside a sleep window its first tick halts the board"
-sudo -n systemctl restart "$SLEEP_UNIT" || not_ready "$SLEEP_UNIT"
+for name in $(units restart); do
+    if [ "$name" = "$UI_UNIT" ] && [ "$UI_NEXT" != "$SERVED_UI" ]; then
+        swap_frontend
+    fi
+    sudo -n systemctl restart "$name" || not_ready "$name"
+done
+for name in $(units start start-once); do
+    sudo -n systemctl start "$name" \
+        || fail "sudo refused systemctl start $name. A unit whose work is in ExecStop= is
+started and never restarted, since a restart would run that work in the middle of a boot. See
+$ALLOWLIST"
+done
+for name in $(units restart-last); do
+    note "restarting $name last: inside a sleep window its first tick halts the board"
+    sudo -n systemctl restart "$name" || not_ready "$name"
+done
 
-for name in "$TARGET" "$UNIT" "$UI_UNIT" "$NOTIFIER_UNIT" "$SENTINEL_UNIT" "$METRICS_UNIT" \
-    "$SLEEP_UNIT" "$WIFI_TIMER" "$UPDATES_TIMER" "$ARCHIVE_UNIT" "$SNAPSHOT_TIMER"; do
+RUNNING="$TARGET"
+LAST="${ENABLED_UNITS[${#ENABLED_UNITS[@]} - 1]}"
+for name in "$TARGET" "${ENABLED_UNITS[@]}"; do
     systemctl is-active --quiet "$name" || {
         systemctl --no-pager --lines=30 status "$name" >&2 || true
         fail "$name is not active"
     }
+    case "$name" in
+        "$TARGET" | "$LAST") ;;
+        *) RUNNING="$RUNNING, $name" ;;
+    esac
 done
 
-echo "$TARGET, $UNIT, $UI_UNIT, $NOTIFIER_UNIT, $SENTINEL_UNIT, $METRICS_UNIT, $SLEEP_UNIT, $WIFI_TIMER, $UPDATES_TIMER, $ARCHIVE_UNIT and $SNAPSHOT_TIMER installed from $ROOT and running"
+echo "$RUNNING and $LAST installed from $ROOT and running"

@@ -24,22 +24,7 @@ STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 UNIT = "briefing-agent.service"
 ENACTOR = "pi-sleep.service"
-INSTALLED = (
-    "briefing-agent.service",
-    "platform-ui.service",
-    "platform-notifier.service",
-    "platform-sentinel.service",
-    "platform-metrics.service",
-    "pi-sleep.service",
-    "pi-wifi.service",
-    "pi-wifi.timer",
-    "platform-updates.service",
-    "platform-updates.timer",
-    "journal-archive.service",
-    "journal-snapshot.service",
-    "journal-snapshot.timer",
-    "home-monitoring.target",
-)
+INSTALLED = (*(unit.name for unit in UNITS if unit.shipped), "home-monitoring.target")
 UNRESOLVED = "$"
 ACCOUNTS = sorted({unit.user for unit in UNITS if unit.user})
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"

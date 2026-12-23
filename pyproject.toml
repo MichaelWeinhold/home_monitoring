@@ -100,6 +100,9 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # The staging path assertions name /tmp in order to refuse it: the sudoers allowlist
 # pins the source path install.sh stages the unit at, and /tmp is world-writable.
 "tests/test_install_allowlist.py" = ["S108"]
+# The trace runs install.sh under bash, with every command that reaches the host replaced
+# by a stub on PATH, and names /tmp only through tmp_path.
+"tests/test_install_trace.py" = ["S603"]
 # The bus contracts must use explicit TypeVars, so UP046/UP047 are wrong here.
 # PEP 695 classes get automatic variance inference, and a frozen dataclass whose
 # only type-carrying field is `type[P]` is inferred covariant — which makes

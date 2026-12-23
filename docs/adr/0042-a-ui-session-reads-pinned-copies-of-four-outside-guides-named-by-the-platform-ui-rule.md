@@ -1,6 +1,6 @@
 # 42. A UI session reads pinned copies of four outside guides, named by the platform-ui rule
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #833
 

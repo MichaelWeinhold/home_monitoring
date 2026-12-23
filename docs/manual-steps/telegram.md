@@ -35,3 +35,27 @@ channels, the chat and the topic, never the token. `install.sh` runs it on every
       the proof the new ACL confines them, run by the operator since it needs sudo's
       password. Each account was accepted, anonymous refused, exit `0`; `platform-ui` was
       delivered 5 retained statuses, `notifier`, `sentinel`, `metrics` and `updates` none.
+
+## Telegram — reached through its published ranges only
+
+**State.** `briefing-agent` and `platform-notifier` are ADR 0043's `named` class: each
+reaches `localhost`, the resolver at `100.100.100.100` and `fd7a:115c:a1e0::53`, and the
+prefixes in `https://core.telegram.org/resources/cidr.txt`, pinned in its unit file with
+the date read. No hand step sets it; `install.sh` installs the units. `outbound-ranges.yml`
+fails on a Monday when Telegram's list differs from the pin.
+
+**Verify**, after a promotion: the notifier delivers an alert, the agent answers a message,
+and each unit reads back its lines:
+
+```bash
+systemctl show platform-notifier.service \
+  -p RestrictAddressFamilies -p IPAddressDeny -p IPAddressAllow
+```
+
+⚠️ A name lookup needs no `AF_NETLINK`: glibc's netlink probe is refused and the lookup
+still answers, measured as `platform-notifier` in a transient unit with these lines on
+2026-12-23 (#898).
+
+⚠️ A blocked address is a silent timeout, and a blocked resolver an `EAI_AGAIN`. Read
+either from these units as a range that moved before calling it Telegram's outage.
+→ `docs/SECURITY.md`, *Outbound classes*.

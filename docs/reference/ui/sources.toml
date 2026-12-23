@@ -1,0 +1,179 @@
+[[file]]
+path = "huntabyte-shadcn-svelte/LICENSE.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "230594c9dedb06fb0759381a520b449c1b47b0f63b95fc88ef9d7e851e2540a9"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/SKILL.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "1c11b03e380578beb93807b46f3a0c4b243e1aeeef27e8782fe8bf2c8dfcf862"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/cli.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "01a82fbd642d3bf0850264d0dad8890ac9c5c12e004aa61860979cdaa00f8013"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/customization.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "47b7a33b50fa9eb4ec57475b268cb7ee2698e6ee135ae46aba5d67587656abf8"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/rules/composition.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "e14fe6271369db30706b859a3de6805eeba2c14d41920508633d2f7dcea93bd0"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/rules/forms.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "614363e74742e97acb775c8030d738635da230f8ccd8c5fa1d12171e68bfd318"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/rules/icons.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "cd291c6bf9b916b0e5d625eaf2ee1699e1dda4bbf7802a2c07ef18182a04d848"
+
+[[file]]
+path = "huntabyte-shadcn-svelte/skills/shadcn-svelte/rules/styling.md"
+repository = "huntabyte/shadcn-svelte"
+commit = "bca34ee5996de4a66df8be376961b09a1d95cdb2"
+sha256 = "62d661d54f36f0188a123a7f0dd30ea20c37f6ca2843404f3eaa0ba1ac77f575"
+
+[[file]]
+path = "sveltejs-ai-tools/LICENSE"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "b94e2313723c4920d2919417a85261d02123a9ee3a0deb79a43c2cd960d5dd1d"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/SKILL.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "96e025333e54533a31d37f70c7094da8df8b89c3c622a70d7edbf6332b84da47"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/attach.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "3c38d00f0274bda6e869fd53c111ab9929a603c58e6dc86641bdc3762a7abc01"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/await-expressions.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "ec1790bdf4519c1b7216d8a47938bb63b65bdb5dbe18f537941711f4bf7581fc"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/bind.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "5ced04c7951c6b11bbc4beedd4887e58569f460147aaa348aa83da1ea574c8af"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/each.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "5ba456d6a1655e361cb37de1575a56e2f04af7be61023e309747ec8a2e1b2c3e"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/hydratable.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "23b7c39345461671ef5ef2568b37f7bd56c354cb96e5ca20f34480edcd4ff2e6"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/inspect.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "935945566e3a7d12ca1db345ff8bfc478ae984f5995dd0d34bb9289f12d8e475"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/render.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "372f1ca7ee3205d7d9e4aaa687b1d4a5e71bcc5937e1cce7f3c98a51d8b1f746"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/snippet.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "b7924dc1babe16e5f938ce257041636e21a0eb585015bde3561aabd1bec3d52b"
+
+[[file]]
+path = "sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/references/svelte-reactivity.md"
+repository = "sveltejs/ai-tools"
+commit = "32e081d9b0e5f444bbdfda1cdad6a67a57275692"
+sha256 = "962d86eca94fc2377b8ffddbe35c556e23a5b3e941ec04d6320e85828c727487"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/LICENSE"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/accessibility/accessibility.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "752d3998044bbcdd2736262906ba0951fd6e334efeb52ebf1f8f54cbb6e21217"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/accessibility/respect-os-text-scale.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "c6bc60d7b68cb2723dee1ac1cc6b5801bf2fec1b1957c7751a36e05030e38904"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/css/responsive-design.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "4bd7f40d677cbaeaebddac90aa2b23a81701ef6c2215b689148906f8d4d2da8f"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/ui-atoms/responsive-table.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "b1b1c84034398b83cda29a04fbd152c94aced38b11151791b3eb1c9d05af7666"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/browser-ui-theming.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "1276ba601bb6c69f2197bb0d50e645017f6cd5825ac63bd579a528944eebd845"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/color.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "4a6051491fddc3c9b7c2f88affb3a9b15ac4ff815bf8b271aa1b6f4757965b67"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/dark-mode.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "c57fdef7a64529c61a2579969fc8d8a2053f80ae874b09174b00167b3a25d124"
+
+[[file]]
+path = "GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/typography.md"
+repository = "GoogleChrome/modern-web-guidance"
+commit = "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+sha256 = "f72047c1af0828ba0def676c58900bdc8ba3f9f3205507852172af00eadfc828"
+
+[[file]]
+path = "vercel-labs-web-interface-guidelines/LICENSE"
+repository = "vercel-labs/web-interface-guidelines"
+commit = "434b7f91364665f2f733b310ec54809bf8f37937"
+sha256 = "6cd1609c9c12233507cdd2ce0d32e9a721e3c27494951be06b90090deeeb7af2"
+
+[[file]]
+path = "vercel-labs-web-interface-guidelines/command.md"
+repository = "vercel-labs/web-interface-guidelines"
+commit = "434b7f91364665f2f733b310ec54809bf8f37937"
+sha256 = "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234"

@@ -1,8 +1,8 @@
 # 18. The Pi's sudo allowlist — the principle that decides membership, and where the file lives
 
-- **Status:** Accepted
-- **Date:** 2026-10-24
-- **Issue:** #403
+- **Status:** Proposed
+- **Date:** 2026-12-23
+- **Issue:** #403; D1 and D4 under #870
 - **Amended:** 2026-10-27 under #498, when ADR 0024 D5 gave each unit its own user. The
   membership principle is unchanged. `BRIEFING_USER` now creates the group `home-platform` and six
   users, `BRIEFING_PROBE` is granted as each of them, `BRIEFING_DIRS` creates only the journal
@@ -11,7 +11,7 @@
   `docs/MANUAL_STEPS.md` holds the file as it is now.
 - **Supersedes:** nothing. **ADR 0004 D2 and D8 are unchanged**: that the allowlist exists, and
   the Observe / Change / Ask boundary it encodes, stay decided. **ADR 0008 D9 is unchanged**:
-  the `wakealarm` grant and the refusal of `halt` are reaffirmed here, not revisited. This ADR
+  the refusal of `halt` is reaffirmed here, not revisited. This ADR
   adds the membership principle ADR 0004 never wrote down, answers the two gaps #308 found, and
   decides where the artifact lives.
 
@@ -34,13 +34,12 @@ is evidence about the **grant in effect**, not about the file's bytes.
 | Alias | Grants | As | Called by |
 |---|---|---|---|
 | `BRIEFING_USER` | `useradd` for the service account | root | `install.sh:97` |
-| `BRIEFING_REPAIR` | six `chgrp`/`chmod`/`chown` on the checkout, `.env`, `config.toml` | root | `install.sh:111–136` |
+| `BRIEFING_REPAIR` | four `chgrp`/`chmod` on the checkout and `config.toml` | root | `install.sh:111–136` |
 | `BRIEFING_DIRS` | `install -d` for the state and journal-archive directories | root | `install.sh:290,294` |
 | `BRIEFING_PYTHON` | `install -d` for `/opt/uv` and `/opt/uv/python` | root | `install.sh:150` |
 | `BRIEFING_UNIT` | `install` of ten staged units into `/etc/systemd/system` | root | `install.sh:312–335` |
 | `BRIEFING_POLKIT` | `install` of the polkit rule | root | `install.sh:337` |
 | `BRIEFING_CTL` | `daemon-reload`, plus six verbs across eight units and the target | root | `install.sh:344–383`, and the Pi skill's **Change** set |
-| `BRIEFING_WAKE` | `tee /sys/class/rtc/rtc0/wakealarm` | root | nothing in the tree — ADR 0008 D9 |
 | `BRIEFING_PROBE` | `true` and `test`, arguments unrestricted | `briefing` | `install.sh:65`, `pi_preflight.py:272–329` |
 
 The live resolution matches the block recorded in `docs/MANUAL_STEPS.md` command for command,
@@ -60,10 +59,10 @@ Pi skill's **Change** set. So membership already has two sources, and the file h
 `ls /var/lib/briefing-agent` as `michi` returns `Permission denied` against `drwxr-x---
 briefing:briefing`. Reading the sleep schedule genuinely needs `-u briefing` or root.
 
-**`/srv/home_monitoring/.env` is `michi:briefing` mode 640**, so the operator already reads it
-with no `sudo` at all. A `cat` granted as `briefing` would therefore widen `michi`'s reach to
-the *state directory*, not to the secrets — which is a smaller claim than #403 made, and still
-decides the case below.
+**The secrets are not in the checkout.** They are in `/etc/credstore`, and each unit takes
+its own through systemd (ADR 0024 D1). A `cat` granted as `briefing` would therefore widen
+`michi`'s reach to the *state directory*, not to the secrets — which is a smaller claim than
+#403 made, and still decides the case below.
 
 ### Three grant surfaces, and only one of them is prose
 
@@ -96,8 +95,9 @@ Three sources, and an entry that cites none of them comes off:
    else, and that is legitimate — but it is a second source, and the file must say so rather
    than let them read as deploy leftovers.
 3. **An ADR left a measurement open that a session should be able to take unattended.**
-   `BRIEFING_WAKE` is the only entry in this class, and the class exists so that "nothing uses
-   it" stops being an argument for removal on its own.
+   No entry is in this class today. The class exists so that "nothing uses it" stops being an
+   argument for removal on its own, and an entry in it comes off once its measurement is
+   recorded.
 
 **The corollary is the operative half: an attended command is not a reason.** The password
 prompt is correct when a person is at the board, and the routines that most look like they want
@@ -140,7 +140,7 @@ non-interactive reads the sleep schedule.
 directory permanently and invisibly, to solve one read in one attended routine, and no later
 reader of `id michi` would find out why.
 
-### D4 — Nothing comes off, and every entry now names why it stays
+### D4 — Every entry names why it stays
 
 Measured against D1, the current file is correct. That is the honest answer to #403's second
 question, and it is worth more written down than discovered again in a year.
@@ -150,13 +150,7 @@ question, and it is worth more written down than discovered again in a year.
 | `BRIEFING_USER`, `BRIEFING_REPAIR`, `BRIEFING_DIRS`, `BRIEFING_PYTHON`, `BRIEFING_UNIT`, `BRIEFING_POLKIT` | D1.1 — `install.sh` | keep |
 | `BRIEFING_CTL`: `daemon-reload`, `reenable`, `start`, `restart` | D1.1 — `install.sh` | keep |
 | `BRIEFING_CTL`: `enable`, `disable`, `stop` | D1.2 — the Change set | keep, and labelled as such |
-| `BRIEFING_WAKE` | D1.3 — ADR 0008 D9's open question | keep, **with its expiry named** |
 | `BRIEFING_PROBE` | D1.1 — the preflight's checks 5 and 6 | keep; it survives any narrowing or those checks become unaskable |
-
-`BRIEFING_WAKE` is the entry the current documentation calls unused. It is not: ADR 0008 D9
-granted it so that whether this RTC holds an alarm across a power-off could be measured without
-a person at a keyboard. **It comes off when that measurement is recorded**, and the entry says
-so from now on. No other entry in the file has an expiry, and none should acquire one silently.
 
 ### D5 — The allowlist becomes `deploy/sudoers/020_briefing-deploy`
 

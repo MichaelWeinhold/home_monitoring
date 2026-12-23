@@ -468,13 +468,14 @@ because the boot id and `journalctl` are `Capability.SYSTEMD` (ADR 0022, D9).
 and carded, and below it one row per registered unit with systemd's state and the bus's side
 by side, all live over `/status/stream` — `/logs` is the log view above, in a box that
 fills the window and scrolls inside itself while the page does not, under a `Boots` section
-that is one row per recorded boot with its reason, its uptime and the gap before it
-(ADR 0022, D6; the archive's index and the archive's reader on one address) and a
+that is one row per recorded boot with its reason, its uptime and the gap before it, and a
 `Host readings` section that, for a window of an hour or less, is each reading's lowest and
-highest sample in it, and for a longer one links to `/monitor`'s range views (ADR 0026, D4),
+highest sample in it, and for a longer one links to `/monitor`'s range views,
 `/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
 `home_platform.ui.app` lists them, and a new page is added there with its content, never
-ahead of it.
+ahead of it. Both sections above the log view are the code's and no longer a decision's:
+ADR 0022 D6 gives the boots their own page, `/boots`, ADR 0026 D4 drops the readings from
+`/logs`, and #838 and #839 carry that out.
 
 **`/config` is a rail of sections, and each section is its own address.** `SECTIONS` in
 `home_platform.ui.app` pairs each section's path with its label, `config.html` renders the

@@ -1,6 +1,6 @@
 # 26. The journal already is the time axis, so correlation is a query over it and no new store is created
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #447; D2, D3, D4, D6 and D7 under #841
 - **Supersedes:** nothing. It answers ADR 0010 D7's *"the log view shows it in place among the

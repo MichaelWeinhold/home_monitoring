@@ -1,6 +1,6 @@
 # 22. Every boot gets a reason, resolved at the next boot and recorded where the journal cannot reach
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #450; D10 and the rewrite under #709; D6 under #841
 - **Supersedes:** nothing. It settles the open item ADR 0021 D5 hands to this issue — a gap in

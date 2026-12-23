@@ -1,6 +1,6 @@
 # 11. The journal stays volatile, is snapshotted every four hours, and is archived at every orderly shutdown
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #196; D8 under #708; rewritten under #808
 - **Supersedes:** nothing. Settles the open item ADR 0008 *Consequences* handed to #196.

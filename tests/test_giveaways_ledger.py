@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from giveaway_agent.__main__ import target
 from giveaway_agent.plan import Category, Decision, GiveawayRef, PlanError, plan
 from giveaway_agent.report import lines, report
 from giveaway_agent.tracker import Status, Tracker, TrackerError
+from giveaway_agent.triage import target
 
 AT = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 

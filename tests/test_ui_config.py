@@ -25,6 +25,7 @@ from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 
@@ -71,14 +72,16 @@ def client(settings: Notifications) -> TestClient:
     power = Power(state / SCHEDULE, config)
     return TestClient(
         build_app(
-            StatusBoard(),
-            NoJournal(),
-            power,
-            NoUnits(),
-            Controller(NoUnits(), Audit(state / AUDIT), Unheard()),
-            Monitor(Profile.DEVELOPMENT),
-            settings,
-            Boots(Profile.DEVELOPMENT),
+            Parts(
+                StatusBoard(),
+                NoJournal(),
+                power,
+                NoUnits(),
+                Controller(NoUnits(), Audit(state / AUDIT), Unheard()),
+                Monitor(Profile.DEVELOPMENT),
+                settings,
+                Boots(Profile.DEVELOPMENT),
+            )
         ),
         follow_redirects=False,
     )

@@ -22,6 +22,7 @@ from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 
@@ -88,14 +89,16 @@ def control(place: Power) -> Controller:
 def client(place: Power) -> TestClient:
     return TestClient(
         build_app(
-            StatusBoard(),
-            NoJournal(),
-            place,
-            NoUnits(),
-            control(place),
-            Monitor(Profile.DEVELOPMENT),
-            Notifications(place.state.parent / RULES),
-            Boots(Profile.DEVELOPMENT),
+            Parts(
+                StatusBoard(),
+                NoJournal(),
+                place,
+                NoUnits(),
+                control(place),
+                Monitor(Profile.DEVELOPMENT),
+                Notifications(place.state.parent / RULES),
+                Boots(Profile.DEVELOPMENT),
+            )
         ),
         follow_redirects=False,
     )

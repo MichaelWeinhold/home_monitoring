@@ -10,8 +10,9 @@ from urllib.parse import parse_qs, quote
 from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
+from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response, StreamingResponse
+from starlette.responses import RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
@@ -25,36 +26,36 @@ from home_platform.journal.records import UNITS, Entry, JournalError, Priority, 
 from home_platform.logging import get_logger
 from home_platform.notify.rules import RULES, Rules
 from home_platform.sleep.schedule import WEEKDAYS, Change, Schedule, ScheduleError
-from home_platform.systemd import UnitError, headline
-from home_platform.ui.boots import Boots
-from home_platform.ui.control import ControlError, Controller, requested
-from home_platform.ui.forms import LIMIT, FormError
+from home_platform.systemd import headline
+from home_platform.ui.api import ROUTES
+from home_platform.ui.api.common import REFRESH_SECONDS, event, stream
+from home_platform.ui.control import AuditError, ControlError, requested
+from home_platform.ui.forms import FormError
+from home_platform.ui.frontend import Built, Frontend, Secured, security
 from home_platform.ui.history import HEIGHT, SPANS, WIDTH, Series
-from home_platform.ui.identity import privileged, same_origin, viewer
+from home_platform.ui.identity import oversized, privileged, same_origin, viewer
 from home_platform.ui.journal import (
     PAGE,
     SEARCH,
     Around,
     Filter,
     Include,
-    Journal,
     Page,
     paged,
     starts,
 )
-from home_platform.ui.monitor import LABELS, Gauge, Monitor, duration
-from home_platform.ui.notifications import Notifications
+from home_platform.ui.monitor import LABELS, Gauge, duration
 from home_platform.ui.notifications import submitted as rules_submitted
-from home_platform.ui.power import Power, now, refusal
+from home_platform.ui.parts import Parts
+from home_platform.ui.power import now, refusal
 from home_platform.ui.power import submitted as window_submitted
-from home_platform.ui.status import StatusBoard
-from home_platform.ui.units import Row, Units, rows
+from home_platform.ui.queries import log_filter, query_data, resume_from
+from home_platform.ui.units import Row
+from home_platform.ui.units import table as table_of
 
 PACKAGE: Final = Path(__file__).resolve().parent
 STATIC: Final = PACKAGE / "static"
-RETRY_MILLISECONDS: Final = 500
 HUES: Final = 10
-REFRESH_SECONDS: Final = 30.0
 UNKNOWN: Final = "time unknown"
 PAGES: Final = (
     ("/", "Dashboard", "dashboard"),
@@ -68,15 +69,11 @@ SECTIONS: Final = (
     (POWER, "Power"),
     (NOTIFICATIONS, "Notifications"),
 )
-MONITOR_SECONDS: Final = 5.0
 DEFAULT_DAYS: Final = "7"
 REFUSED: Final = 422
 UNDONE: Final = 502
-HEADERS: Final = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
-}
+UNRECORDED: Final = 500
+NO_STORE: Final = {"Cache-Control": "no-store"}
 IMMUTABLE: Final = "public, max-age=31536000, immutable"
 
 log: Final = get_logger("home_platform.ui")
@@ -199,12 +196,6 @@ templates.env.globals["spans"] = SPANS
 templates.env.globals["series_labels"] = LABELS
 
 
-def event(name: str, data: str, identifier: str | None = None) -> str:
-    lines = "".join(f"data: {line}\n" for line in data.splitlines())
-    prefix = f"id: {identifier}\n" if identifier is not None else ""
-    return f"{prefix}event: {name}\n{lines}\n"
-
-
 def stream_url(entries: list[Entry], chosen: Filter) -> str:
     pairs = [chosen.query()] if chosen.query() else []
     if entries:
@@ -226,36 +217,6 @@ def log_more(entries: list[Entry], chosen: Filter, oob: bool) -> str:
     return templates.get_template("log_more.html").render(
         at_start=len(entries) < PAGE, chosen=chosen, oob=oob
     )
-
-
-def query_data(request: Request, *own: str) -> dict[str, object]:
-    params = request.query_params
-    data: dict[str, object] = {}
-    for key in dict.fromkeys(params.keys()):
-        if key in own:
-            continue
-        values = params.getlist(key)
-        if key != "unit" and len(values) > 1:
-            raise HTTPException(status_code=400)
-        data[key] = tuple(values) if key == "unit" else values[0]
-    return data
-
-
-def log_filter(request: Request, *own: str) -> Filter:
-    try:
-        return Filter.model_validate(query_data(request, *own))
-    except ValidationError:
-        raise HTTPException(status_code=400) from None
-
-
-def resume_from(request: Request) -> str | None:
-    value = request.headers.get("last-event-id") or request.query_params.get("after")
-    if not value:
-        return None
-    try:
-        return cursor(value)
-    except JournalError:
-        raise HTTPException(status_code=400) from None
 
 
 def status_strip(
@@ -280,25 +241,15 @@ def gauge_grid(gauges: list[Gauge]) -> str:
     return templates.get_template("gauges.html").render(gauges=gauges)
 
 
-async def unit_table(
-    units: Units, services: Mapping[str, SystemStatus]
-) -> tuple[list[Row], str | None]:
-    try:
-        return rows(await units.observe(), services), None
-    except (CapabilityError, UnitError) as error:
-        return rows(None, services), str(error)
+def build_app(parts: Parts, frontend: Frontend | None = None) -> Starlette:
+    board, journal, power, units = parts.board, parts.journal, parts.power, parts.units
+    control, monitor, notifications, boots = (
+        parts.control,
+        parts.monitor,
+        parts.notifications,
+        parts.boots,
+    )
 
-
-def build_app(
-    board: StatusBoard,
-    journal: Journal,
-    power: Power,
-    units: Units,
-    control: Controller,
-    monitor: Monitor,
-    notifications: Notifications,
-    boots: Boots,
-) -> Starlette:
     def page(
         request: Request, name: str, context: dict[str, object], status: int = 200
     ) -> Response:
@@ -307,7 +258,6 @@ def build_app(
             name,
             {"viewer": viewer(request), "current": top(request.url.path), **context},
             status_code=status,
-            headers=HEADERS,
         )
 
     async def index(request: Request) -> Response:
@@ -317,7 +267,7 @@ def build_app(
         request: Request, problem: str | None = None, status: int = 200
     ) -> Response:
         services = board.snapshot()
-        table, unread = await unit_table(units, services)
+        table, unread = await table_of(units, services)
         return page(
             request,
             "index.html",
@@ -364,15 +314,10 @@ def build_app(
 
     async def monitor_stream(request: Request) -> Response:
         async def events() -> AsyncIterator[str]:
-            yield f"retry: {RETRY_MILLISECONDS}\n\n"
-            async for gauges in monitor.changes(MONITOR_SECONDS):
+            async for gauges in monitor.changes():
                 yield event("gauges", gauge_grid(gauges))
 
-        return StreamingResponse(
-            events(),
-            media_type="text/event-stream",
-            headers={**HEADERS, "Cache-Control": "no-store"},
-        )
+        return stream(events())
 
     async def monitor_range(request: Request) -> Response:
         try:
@@ -423,20 +368,16 @@ def build_app(
         )
 
     async def config_moved(request: Request) -> Response:
-        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
+        return RedirectResponse(POWER, status_code=303)
 
     async def power_moved(request: Request) -> Response:
-        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
+        return RedirectResponse(POWER, status_code=303)
 
     async def power_view(request: Request) -> Response:
         return power_page(request, power.current())
 
     async def notifications_view(request: Request) -> Response:
         return notifications_page(request, notifications.current())
-
-    def oversized(request: Request) -> bool:
-        length = request.headers.get("content-length", "")
-        return length.isdigit() and int(length) > LIMIT
 
     async def power_set(request: Request, login: str) -> Response:
         if oversized(request):
@@ -456,7 +397,7 @@ def build_app(
         log.info(
             Marker.SLEEP_SCHEDULE_SAVED, login=login, schedule=schedule.model_dump(mode="json")
         )
-        return RedirectResponse(POWER, status_code=303, headers=HEADERS)
+        return RedirectResponse(POWER, status_code=303)
 
     async def notifications_set(request: Request, login: str) -> Response:
         if oversized(request):
@@ -472,11 +413,10 @@ def build_app(
         log.info(
             Marker.NOTIFICATION_RULES_SAVED, login=login, rules=allowed.model_dump(mode="json")
         )
-        return RedirectResponse(NOTIFICATIONS, status_code=303, headers=HEADERS)
+        return RedirectResponse(NOTIFICATIONS, status_code=303)
 
     async def unit_control(request: Request) -> Response:
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > LIMIT:
+        if oversized(request):
             raise HTTPException(status_code=413)
         try:
             unit, verb = requested(request.headers.get("content-type", ""), await request.body())
@@ -484,20 +424,24 @@ def build_app(
             raise HTTPException(status_code=400) from None
         try:
             outcome = await control.perform(viewer(request), unit, verb, same_origin(request))
+        except AuditError as error:
+            return await index_page(request, str(error), UNRECORDED)
         except CapabilityError as error:
-            return Response(str(error), status_code=409, media_type="text/plain", headers=HEADERS)
+            return Response(str(error), status_code=409, media_type="text/plain")
         if outcome.result is Result.REFUSED:
             raise HTTPException(status_code=403)
         if outcome.result is Result.FAILED:
             said = headline(outcome.reason) or "systemctl gave no reason"
             return await index_page(request, f"{verb} {unit.name} failed: {said}", UNDONE)
-        return RedirectResponse("/", status_code=303, headers=HEADERS)
+        if not outcome.recorded:
+            ran = f"{verb} {unit.name} ran, but the audit could not record its outcome"
+            return await index_page(request, ran, UNRECORDED)
+        return RedirectResponse("/", status_code=303)
 
     async def status_stream(request: Request) -> Response:
         async def events() -> AsyncIterator[str]:
-            yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for services in board.changes(REFRESH_SECONDS):
-                table, unread = await unit_table(units, services)
+                table, unread = await table_of(units, services)
                 strip = status_strip(
                     services,
                     datetime.now(UTC),
@@ -508,11 +452,7 @@ def build_app(
                 )
                 yield event("status", strip)
 
-        return StreamingResponse(
-            events(),
-            media_type="text/event-stream",
-            headers={**HEADERS, "Cache-Control": "no-store"},
-        )
+        return stream(events())
 
     async def log_stream(request: Request) -> Response:
         chosen = log_filter(request, "after")
@@ -524,25 +464,20 @@ def build_app(
 
         async def events() -> AsyncIterator[str]:
             previous = after
-            yield f"retry: {RETRY_MILLISECONDS}\n\n"
             async for batch in batches:
                 yield event(
                     "log", log_rows(Page(batch, starts(batch, previous)), chosen), batch[-1].cursor
                 )
                 previous = batch[-1].cursor
 
-        return StreamingResponse(
-            events(),
-            media_type="text/event-stream",
-            headers={**HEADERS, "Cache-Control": "no-store"},
-        )
+        return stream(events())
 
     async def log_around(request: Request) -> Response:
         try:
             chosen = Around.model_validate(query_data(request)).window()
         except ValidationError:
             raise HTTPException(status_code=400) from None
-        return RedirectResponse(f"/logs?{chosen.query()}", status_code=303, headers=HEADERS)
+        return RedirectResponse(f"/logs?{chosen.query()}", status_code=303)
 
     async def log_older(request: Request) -> Response:
         chosen = log_filter(request, "before")
@@ -556,11 +491,13 @@ def build_app(
         return Response(
             log_rows(entries, chosen) + log_more(entries.rows, chosen, oob=True),
             media_type="text/html",
-            headers={**HEADERS, "Cache-Control": "no-store"},
+            headers=NO_STORE,
         )
 
-    return Starlette(
+    served = [] if frontend is None else [Mount("/", Built(directory=frontend.build, html=True))]
+    app = Starlette(
         routes=[
+            *ROUTES,
             Route("/", index),
             Route("/logs", logs),
             Route("/monitor", monitor_view),
@@ -578,5 +515,9 @@ def build_app(
             Route("/logs/older", log_older),
             Route("/logs/around", log_around),
             Mount("/static", Assets(directory=STATIC), name="static"),
-        ]
+            *served,
+        ],
+        middleware=[Middleware(Secured, headers=security(frontend))],
     )
+    app.state.parts = parts
+    return app

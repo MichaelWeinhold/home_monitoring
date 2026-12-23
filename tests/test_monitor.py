@@ -27,6 +27,9 @@ from home_platform.ui.monitor import (
     Level,
     Monitor,
     Sources,
+    Space,
+    Temperature,
+    Uptime,
     above,
     size,
     usage,
@@ -202,7 +205,7 @@ def test_the_pi_shows_every_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     gauges = by_label(pi(sources(tmp_path)).gauges())
 
     assert list(gauges) == [label for label, _ in READERS]
-    assert replace(gauges["CPU temperature"], spark=None) == Gauge(
+    assert replace(gauges["CPU temperature"], spark=None, reading=None) == Gauge(
         "CPU temperature", "48.0 °C", "the SoC's own sensor", Level.OK
     )
     assert gauges["Memory"].value == "14%"
@@ -279,10 +282,11 @@ def test_a_size_reads_in_binary_units(count: int, text: str) -> None:
 
 async def test_the_change_stream_repeats_until_closed(tmp_path: Path) -> None:
     monitor = pi(sources(tmp_path))
+    monitor.every = 0.01
     seen: list[list[Gauge]] = []
 
     async def follow() -> None:
-        async for gauges in monitor.changes(0.01):
+        async for gauges in monitor.changes():
             seen.append(gauges)
 
     following = asyncio.create_task(follow())
@@ -291,4 +295,41 @@ async def test_the_change_stream_repeats_until_closed(tmp_path: Path) -> None:
     monitor.close()
     await asyncio.wait_for(following, 1)
 
-    assert seen[0] == seen[1]
+    assert [gauge.label for gauge in seen[0]] == [gauge.label for gauge in seen[1]]
+
+
+async def test_every_follower_shares_one_reading_per_tick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monitor = pi(sources(tmp_path))
+    monitor.every = 0.05
+    read = monitor.gauges
+    ticks: list[int] = []
+
+    def counted() -> list[Gauge]:
+        ticks.append(1)
+        return read()
+
+    monkeypatch.setattr(monitor, "gauges", counted)
+    seen: dict[int, list[list[Gauge]]] = {0: [], 1: [], 2: []}
+
+    async def follow(follower: int) -> None:
+        async for gauges in monitor.changes():
+            seen[follower].append(gauges)
+
+    following = [asyncio.create_task(follow(follower)) for follower in seen]
+    while len(ticks) < 3:
+        await asyncio.sleep(0.01)
+    monitor.close()
+    await asyncio.wait_for(asyncio.gather(*following), 1)
+
+    assert all(len(each) <= len(ticks) for each in seen.values())
+    assert all(each[0] is seen[0][0] for each in seen.values())
+
+
+def test_a_reading_carries_its_quantity_in_base_units(tmp_path: Path) -> None:
+    gauges = by_label(pi(sources(tmp_path)).gauges())
+
+    assert gauges["Memory"].reading == Space(free_bytes=3548144 * 1024, total_bytes=4146880 * 1024)
+    assert gauges["Uptime"].reading == Uptime(seconds=93784.5)
+    assert gauges["CPU temperature"].reading == Temperature(celsius=47.95)

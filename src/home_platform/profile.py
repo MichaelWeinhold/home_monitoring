@@ -12,6 +12,8 @@ APPLICATION: Final = "home_monitoring"
 PRODUCTION_SYSTEM: Final = "Linux"
 PRODUCTION_STATE: Final = Path("/var/lib")
 PRODUCTION_JOURNAL: Final = Path("/var/lib/home-platform-journal")
+CHECKOUT: Final = Path(__file__).resolve().parents[2]
+FRONTEND: Final = CHECKOUT / "frontend" / "build"
 
 
 class ProfileError(RuntimeError):
@@ -32,6 +34,7 @@ class Layout:
     states: Path
     journal: Path
     shared: bool = True
+    frontend: Path = FRONTEND
 
     def state(self, unit: Unit) -> Path:
         return self.states if self.shared else self.states / unit.directory

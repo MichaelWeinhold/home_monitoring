@@ -249,6 +249,13 @@ So the exception to "no network listener" is one process, on loopback, reachable
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
 `docs/manual-steps/platform-ui.md`.
 
+**Every response carries one Content-Security-Policy**: `default-src 'self'`,
+`frame-ancestors 'none'`, and — once a frontend build is present — `script-src 'self'` plus
+the SHA-256 of each inline script in the build's `index.html`, which is SvelteKit's boot
+script. The hash is computed when `platform-ui` starts, from the file it is about to serve, so
+a rebuild needs a restart and never a hand-edited policy; `'unsafe-inline'` is never in it.
+→ ADR 41, D4; `home_platform.ui.frontend`.
+
 **A request socket is not a network listener.** A service that takes requests does so on a
 Unix socket under `/run/home-platform/`, held by its `.socket` unit, mode `0660`, group
 `<unit>-callers`. Another local account is refused at `connect()`. What a compromised caller

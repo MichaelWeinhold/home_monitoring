@@ -5,9 +5,10 @@ from enum import StrEnum
 from typing import Final, Protocol
 
 from home_platform.bus.contracts import ServiceState, SystemStatus
+from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
 from home_platform.registry import UNITS, Unit
-from home_platform.systemd import RUNNING, Observed, run, show
+from home_platform.systemd import RUNNING, Observed, UnitError, run, show
 from home_platform.ui.server import SERVICE
 
 CONNECTED: Final = frozenset({ServiceState.ONLINE, ServiceState.DEGRADED})
@@ -78,6 +79,13 @@ def rows(
         status = None if unit.bus is None else services.get(unit.bus)
         table.append(Row(unit, seen, status, reading(unit, seen, status)))
     return table
+
+
+async def table(units: Units, services: Mapping[str, SystemStatus]) -> tuple[list[Row], str | None]:
+    try:
+        return rows(await units.observe(), services), None
+    except (CapabilityError, UnitError) as error:
+        return rows(None, services), str(error)
 
 
 class Systemctl:

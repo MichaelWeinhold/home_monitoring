@@ -165,13 +165,15 @@ def test_a_short_window_shows_each_readings_lowest_and_highest_sample(tmp_path: 
 
     extents = past(tmp_path).extents(NOW, NOW + 30 * INTERVAL)
 
-    assert extents == [
-        Extent(Series.TEMPERATURE, low="40.0 °C", high="49.0 °C"),
-        Extent(Series.STORAGE, low="22%", high="22%"),
-        Extent(Series.MEMORY, low="25%", high="25%"),
-        Extent(Series.LOAD, low="0.50", high="0.50"),
-        Extent(Series.FAN, low="3200 rpm", high="3200 rpm"),
+    assert [(extent.series, extent.low, extent.high) for extent in extents] == [
+        (Series.TEMPERATURE, "40.0 °C", "49.0 °C"),
+        (Series.STORAGE, "22%", "22%"),
+        (Series.MEMORY, "25%", "25%"),
+        (Series.LOAD, "0.50", "0.50"),
+        (Series.FAN, "3200 rpm", "3200 rpm"),
     ]
+    assert extents[0].bounds == (40.0, 49.0)
+    assert extents[-1].bounds == (3200, 3200)
 
 
 def test_a_reading_missing_from_every_sample_says_nothing_was_recorded(tmp_path: Path) -> None:

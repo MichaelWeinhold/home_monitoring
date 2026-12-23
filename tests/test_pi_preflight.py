@@ -2,20 +2,25 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from pi_preflight import (
     CHECKS,
     DEPLOYED_FILES,
+    FIREWALL_SECTION,
+    HARDENING_SECTION,
     HOST_ENV,
+    HOST_FILES,
     LAPTOP_SECTION,
     PI_SECTION,
     ROOT_ENV,
     SERVICE,
     SPLIT_SECTION,
     SUDO_SECTION,
+    SYSTEM,
+    HostFile,
     PreflightError,
     Result,
     barred,
@@ -36,9 +41,10 @@ METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 WIFI_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-wifi"
 SLEEP_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-sleep"
+ARCHIVE_ENTRY_POINT = f"{ROOT}/.venv/bin/journal-archive"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
-CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS = range(6)
+CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS, DRIFT = range(7)
 SERVICE_USER = "briefing"
 AS_SERVICE = 'sudo -n -u "$user" test'
 ASKABLE = 'sudo -n -u "$user" true'
@@ -54,6 +60,21 @@ UNITS_REPLY = (
     "system running\n"
     "unit briefing-agent.service enabled active/running restarts=0 since=Tue 2026-09-30 07:00:01\n"
 )
+
+
+DIGEST = "873efecd" + "0" * 56
+HOST_FILES_REPLY = "".join(f"match {file.installed} {DIGEST}  -\n" for file in HOST_FILES)
+FIREWALL = HOST_FILES[0]
+HARDENING = HOST_FILES[2]
+
+
+def host_files_reply(status: str, file: HostFile) -> str:
+    return "".join(
+        f"match {other.installed} {DIGEST}  -\n"
+        if other != file
+        else f"{status} {file.installed}\n"
+        for other in HOST_FILES
+    )
 
 
 class Ssh:
@@ -92,6 +113,7 @@ def healthy(*replaced: Result | str) -> Ssh:
         ACCOUNT_REPLY,
         DEPLOYMENT_REPLY,
         UNITS_REPLY,
+        HOST_FILES_REPLY,
     ]
     return Ssh(*replies[: len(replies) - len(replaced)], *replaced)
 
@@ -126,12 +148,13 @@ def test_every_line_names_the_principal_whose_access_it_establishes(
         "[operator]",
         f"[{SERVICE}]",
         f"[{SERVICE}]",
-        "[system]",
+        f"[{SYSTEM}]",
+        f"[{SYSTEM}]",
     ]
 
 
 def test_a_failure_names_the_principal_as_well(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY)
+    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
     assert f"FAIL [{SERVICE}]" in capsys.readouterr().err
@@ -261,7 +284,7 @@ def test_a_dirty_checkout_fails_before_anything_else_is_read(
 
 
 def test_a_missing_service_account_names_it(capsys: pytest.CaptureFixture[str]) -> None:
-    ssh = healthy(f"absent user {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy(f"absent user {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
 
@@ -276,6 +299,7 @@ def test_a_state_directory_the_service_user_cannot_write_fails(
         "unwritable briefing /var/lib/briefing-agent\n",
         DEPLOYMENT_REPLY,
         UNITS_REPLY,
+        HOST_FILES_REPLY,
     )
 
     assert run(ssh) == 1
@@ -289,7 +313,7 @@ def test_a_state_directory_the_service_user_cannot_write_fails(
 def test_a_state_directory_not_yet_split_out_names_the_migration(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy("absent /var/lib/platform-ui\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy("absent /var/lib/platform-ui\n", DEPLOYMENT_REPLY, UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
 
@@ -301,7 +325,12 @@ def test_a_state_directory_not_yet_split_out_names_the_migration(
 def test_a_unit_user_inside_another_units_state_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy("exposed platform-ui /var/lib/briefing-agent\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy(
+        "exposed platform-ui /var/lib/briefing-agent\n",
+        DEPLOYMENT_REPLY,
+        UNITS_REPLY,
+        HOST_FILES_REPLY,
+    )
 
     assert run(ssh) == 1
 
@@ -324,7 +353,9 @@ def test_every_state_directory_is_written_by_its_own_user() -> None:
 def test_a_timer_units_state_directory_may_wait_for_its_first_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy("absent /var/lib/platform-updates\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy(
+        "absent /var/lib/platform-updates\n", DEPLOYMENT_REPLY, UNITS_REPLY, HOST_FILES_REPLY
+    )
 
     assert run(ssh) == 0
 
@@ -361,7 +392,7 @@ def test_the_isolation_probe_is_in_the_account_script() -> None:
 def test_a_root_the_service_user_cannot_traverse_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY)
+    ssh = healthy(f"unreachable {SERVICE_USER}\n", UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
 
@@ -374,12 +405,14 @@ def test_a_root_the_service_user_cannot_traverse_fails(
 def test_an_unreadable_config_is_told_apart_from_a_missing_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    absent = healthy(f"absent {ROOT}/config.toml\n", UNITS_REPLY)
+    absent = healthy(f"absent {ROOT}/config.toml\n", UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(absent) == 1
     assert "holds no" in capsys.readouterr().err
 
-    unreadable = healthy(f"unreadable platform-ui {ROOT}/config.toml\n", UNITS_REPLY)
+    unreadable = healthy(
+        f"unreadable platform-ui {ROOT}/config.toml\n", UNITS_REPLY, HOST_FILES_REPLY
+    )
 
     assert run(unreadable) == 1
 
@@ -395,7 +428,7 @@ def test_the_env_file_is_no_longer_a_deployed_file() -> None:
 def test_an_entry_point_the_service_user_cannot_execute_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy(f"inexecutable {SERVICE_USER} {ENTRY_POINT}\n", UNITS_REPLY)
+    ssh = healthy(f"inexecutable {SERVICE_USER} {ENTRY_POINT}\n", UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
     assert f"{SERVICE_USER} {ENTRY_POINT}: that user cannot use it" in capsys.readouterr().err
@@ -404,7 +437,7 @@ def test_an_entry_point_the_service_user_cannot_execute_fails(
 def test_sudo_refused_without_a_password_is_unknown_rather_than_good(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    ssh = healthy(f"unaskable {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY)
+    ssh = healthy(f"unaskable {SERVICE_USER}\n", DEPLOYMENT_REPLY, UNITS_REPLY, HOST_FILES_REPLY)
 
     assert run(ssh) == 1
 
@@ -422,6 +455,7 @@ def test_an_interpreter_the_service_user_cannot_execute_fails(
         f"interpreter {unreachable_python}\n"
         f"unreachable-interpreter {SERVICE_USER} {unreachable_python}\n",
         UNITS_REPLY,
+        HOST_FILES_REPLY,
     )
 
     assert run(ssh) == 1
@@ -476,6 +510,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     started = [
         (SERVICE_USER, ENTRY_POINT),
+        ("journal-archive", ARCHIVE_ENTRY_POINT),
         ("pi-sleep", SLEEP_ENTRY_POINT),
         ("pi-wifi", WIFI_ENTRY_POINT),
         ("platform-metrics", METRICS_ENTRY_POINT),
@@ -493,7 +528,8 @@ def test_a_crash_looping_unit_is_reported_rather_than_judged(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ssh = healthy(
-        "system degraded\nunit briefing-agent.service enabled active/running restarts=17 since=x\n"
+        "system degraded\nunit briefing-agent.service enabled active/running restarts=17 since=x\n",
+        HOST_FILES_REPLY,
     )
 
     assert run(ssh) == 0
@@ -570,3 +606,79 @@ def test_ssh_absent_from_path_fails_the_first_check(
     assert run(ssh) == 1
     assert "ssh is not on PATH" in capsys.readouterr().err
     assert ssh.calls == []
+
+
+def test_hand_installed_files_equal_to_the_checkout_pass(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy()
+
+    assert run(ssh) == 0
+
+    line = capsys.readouterr().out.splitlines()[DRIFT + 1]
+    assert line.startswith(f"{DRIFT + 2} ok   [{SYSTEM}]")
+    assert all(f"{file.installed} 873efecd" in line for file in HOST_FILES)
+
+
+def test_a_drifted_host_file_fails_and_names_its_section(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy(host_files_reply("drift", HARDENING))
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert f"FAIL [{SYSTEM}]" in error
+    assert f"{HARDENING.installed} differs from {ROOT}/{HARDENING.tracked}" in error
+    assert "re-install it by hand" in error
+    assert "a revision where the change to it has been installed" in error
+    assert f'"{HARDENING_SECTION}"' in error
+
+
+@pytest.mark.parametrize(
+    ("status", "complaint"),
+    [
+        pytest.param("absent", "is missing, so it cannot be compared", id="missing"),
+        pytest.param("unreadable", "unreadable as the operator", id="unreadable"),
+        pytest.param("untracked", "missing from the checkout", id="untracked"),
+        pytest.param("garbled", "unknown rather than good", id="unexpected"),
+    ],
+)
+def test_a_host_file_that_cannot_be_compared_fails(
+    capsys: pytest.CaptureFixture[str], status: str, complaint: str
+) -> None:
+    ssh = healthy(host_files_reply(status, FIREWALL))
+
+    assert run(ssh) == 1
+
+    error = capsys.readouterr().err
+    assert complaint in error
+    assert FIREWALL.installed in error
+    assert f'"{FIREWALL_SECTION}"' in error
+
+
+def test_a_host_file_with_no_answer_fails_rather_than_passing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ssh = healthy("")
+
+    assert run(ssh) == 1
+    assert "unknown rather than good" in capsys.readouterr().err
+
+
+def test_the_host_files_are_hashed_against_the_checkout_without_sudo() -> None:
+    ssh = healthy()
+
+    run(ssh)
+
+    script = ssh.scripts[DRIFT]
+    assert "sudo" not in script
+    assert "sha256sum" in script
+    for file in HOST_FILES:
+        assert f"{file.installed}:{ROOT}/{file.tracked}" in script
+
+
+def test_every_host_file_is_tracked_in_this_repository() -> None:
+    root = Path(__file__).resolve().parents[1]
+
+    assert all((root / file.tracked).is_file() for file in HOST_FILES)

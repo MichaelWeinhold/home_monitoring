@@ -16,6 +16,7 @@ DHCP replies, and drops the rest. It is in place at about 4 s of boot, before
 `sha256 873efecd`, and
 `/etc/systemd/system/nftables.service.d/10-home-monitoring.conf` is
 `deploy/nftables/10-home-monitoring.conf`, `root:root 644`, `sha256 743dc6ae`.
+The preflight's check 8 fails when either differs from its tracked file in the checkout.
 → `deploy/nftables/README.md` for why each line is there.
 
 ⚠️ **Debian's stock file and stock unit would each delete tailscaled's chains**: the stock
@@ -77,7 +78,8 @@ stopped, which covers a lockout that also loses the first terminal.
 
 **Verify**, from the laptop:
 
-- `ssh rp5 true`, and the preflight **7/7** (its check 1 goes through mDNS);
+- `ssh rp5 true`, and the preflight **8/8**: its check 1 goes through mDNS, and its
+  check 8 compares both installed files with the checkout;
 - `nc -G3 -vz <LAN address> 22` succeeds and `nc -G3 -vz <LAN address> 111` **times out** —
   a drop answers nothing, where a closed port refuses. On macOS `nc -w` does not bound the
   connect, so use `-G3`;

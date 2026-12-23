@@ -43,6 +43,7 @@ INSTALLED = (
 UNRESOLVED = "$"
 ACCOUNTS = sorted({unit.user for unit in UNITS if unit.user})
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
+RETIRED_ENV = "/srv/home_monitoring/.env"
 POWER = frozenset(
     {
         "halt",
@@ -193,21 +194,20 @@ def test_every_staged_file_is_the_path_the_allowlist_pins() -> None:
         assert not staged.startswith("/tmp/")
 
 
-def test_the_colon_sudoers_reserves_is_escaped_in_the_tracked_file() -> None:
-    raw = block()
+def test_no_grant_names_the_retired_env_file() -> None:
+    text = allowlist()
 
-    assert "/usr/bin/chown michi\\:briefing" in raw
-    assert "/usr/bin/chown michi:briefing" not in raw
-    assert ["chown", "michi:briefing", "/srv/home_monitoring/.env"] in granted(allowlist(), "root")
+    for runas in ("root", *ACCOUNTS):
+        for command in granted(text, runas):
+            assert RETIRED_ENV not in command, command
 
 
-def test_the_wake_alarm_write_is_pinned_to_the_one_sysfs_path() -> None:
-    allowed = granted(allowlist(), "root")
+def test_no_tee_is_granted_to_any_principal() -> None:
+    text = allowlist()
 
-    assert ["tee", WAKEALARM] in allowed
-    for command in allowed:
-        assert command[0] != "tee" or command == ["tee", WAKEALARM], command
-    assert "tee" not in {command[0] for command in granted(allowlist(), "briefing")}
+    for runas in ("root", *ACCOUNTS):
+        assert "tee" not in {command[0] for command in granted(text, runas)}, runas
+    assert WAKEALARM not in text
 
 
 def test_the_enactor_takes_only_the_two_verbs_a_deploy_uses() -> None:

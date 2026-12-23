@@ -2,14 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import CHECKOUT, JOURNAL, UNITS, Unit
+from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, UNITS, Unit
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
-ROOT_UNITS = {
-    "journal-archive.service",
-    "journal-snapshot.service",
-}
+SHARED_USER = {"journal-archive.service", "journal-snapshot.service"}
 
 
 def directives(unit: Unit, key: str) -> list[str]:
@@ -42,16 +39,57 @@ def test_a_unit_file_joins_exactly_the_groups_the_registry_declares(unit: Unit) 
     assert joined == list(unit.groups)
 
 
-def test_every_unit_user_is_its_own() -> None:
-    users = [unit.user for unit in UNITS if unit.user]
+def test_every_unit_user_is_its_own_but_the_two_journal_units_share_one() -> None:
+    users = [unit.user for unit in UNITS if unit.user and unit.name not in SHARED_USER]
 
     assert len(users) == len(set(users))
-    assert {unit.name for unit in SHIPPED_SERVICES if unit.user is None} == ROOT_UNITS
+    assert {unit.user for unit in UNITS if unit.name in SHARED_USER} == {ARCHIVIST}
+    assert ARCHIVIST not in users
 
 
-def test_only_a_root_unit_runs_in_the_checkout_group() -> None:
-    for unit in UNITS:
-        assert (unit.group == CHECKOUT) == (unit.user is None), unit.name
+def test_no_shipped_service_runs_as_root() -> None:
+    assert [unit.name for unit in SHIPPED_SERVICES if unit.user is None] == []
+
+
+def test_no_service_runs_in_the_checkout_group() -> None:
+    for unit in SHIPPED_SERVICES:
+        assert unit.group != CHECKOUT, unit.name
+
+
+@pytest.mark.parametrize("name", sorted(SHARED_USER))
+def test_a_journal_unit_holds_root_only_in_fixed_journalctl_lines(name: str) -> None:
+    lines = (DEPLOY / name).read_text(encoding="utf-8").splitlines()
+    privileged = [line for line in lines if "=+" in line or "=!" in line]
+
+    assert privileged
+    for line in privileged:
+        key, _, command = line.partition("=")
+        assert key in {"ExecStartPre", "ExecStop"}, line
+        assert command in {"+/usr/bin/journalctl --sync", "+/usr/bin/journalctl --rotate"}, line
+    assert not any(line.startswith("ReadWritePaths=") and "/run/" in line for line in lines)
+
+
+def test_the_archive_stops_by_recording_syncing_rotating_and_copying_in_that_order() -> None:
+    stops = [
+        line.removeprefix("ExecStop=")
+        for line in (DEPLOY / "journal-archive.service").read_text(encoding="utf-8").splitlines()
+        if line.startswith("ExecStop=")
+    ]
+
+    assert stops == [
+        "__ROOT__/.venv/bin/journal-archive shutdown",
+        "+/usr/bin/journalctl --sync",
+        "+/usr/bin/journalctl --rotate",
+        "__ROOT__/.venv/bin/journal-archive run",
+    ]
+
+
+def test_the_snapshot_syncs_as_root_before_it_copies() -> None:
+    lines = (DEPLOY / "journal-snapshot.service").read_text(encoding="utf-8").splitlines()
+
+    assert lines.index("ExecStartPre=+/usr/bin/journalctl --sync") < lines.index(
+        "ExecStart=__ROOT__/.venv/bin/journal-archive snapshot"
+    )
 
 
 def test_a_group_joined_is_another_units_or_the_journal() -> None:

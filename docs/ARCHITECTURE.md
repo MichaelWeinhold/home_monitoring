@@ -255,11 +255,11 @@ platform writes no file under `/var/log` at all. What is volatile on the Pi is t
 
 **The boot ledger is a fourth file, and deliberately not in that directory.**
 `boot-ledger.json` sits in `layout(profile).journal`, beside the per-boot directories it
-describes rather than beside `state.db` (ADR 0022, D8). Both its writers are root oneshots
-with an empty `CapabilityBoundingSet=`, and each `layout(profile).state(unit)` belongs to its
-own unit's user at `0750`, so they may enter none of them. Writing it there would mean
-widening a unit's state directory or granting a root oneshot `CAP_DAC_OVERRIDE`; the journal
-directory is `root:systemd-journal 2750`, which both writers already own. It is JSON and not SQLite — a pydantic model with
+describes rather than beside `state.db` (ADR 0022, D8). Both its writers are the two
+journal units, which run as `journal-archive`, and each `layout(profile).state(unit)`
+belongs to its own unit's user at `0750`, so they may enter none of them. Writing it there
+would mean widening a unit's state directory; the journal directory is
+`journal-archive:systemd-journal 2750`, which both writers already own (ADR 0011, D6). It is JSON and not SQLite — a pydantic model with
 `extra="forbid"`, staged, fsynced and renamed at `0640`, the shape `sleep-schedule.json` and
 `sentinel-cursor.json` already have. A writer that finds it not UTF-8, not JSON or refused
 by the model moves it aside as `boot-ledger.json.unreadable-<UTC time>`, never deleting
@@ -317,11 +317,10 @@ update check ADR 0013 D1 decided, which reads what the host still has to install
 publishes a retained status plus a Telegram alert when what is due changes, and once a
 week while it stays due. Its timer is `Persistent=true`, because a day the Pi spends
 powered off is a day the check would otherwise skip in silence, which is the failure ADR
-0013 was written about. Another unit, `journal-archive.service`, is a root oneshot that
-does most of its work in `ExecStop=`. It copies the volatile journal into
+0013 was written about. Another unit, `journal-archive.service`, is a oneshot that does
+most of its work in `ExecStop=`. It copies the volatile journal into
 `/var/lib/home-platform-journal/<boot-id>/` at every orderly shutdown (ADR 0011).
-`journal-snapshot.service`, every four hours by `journal-snapshot.timer` and as root for
-the same reason, copies the running boot's journal into that same directory, so a boot cut
+`journal-snapshot.service`, every four hours by `journal-snapshot.timer`, copies the running boot's journal into that same directory, so a boot cut
 at the wall or by a crash keeps everything up to its last snapshot. It shares one lock
 with the archive and is ordered `After=journal-archive.service`, so at shutdown it stops
 first and the archive replaces its copy (ADR 0011, D8). All of them are grouped by
@@ -333,12 +332,12 @@ that moment, and the real shutdown after it would then archive nothing.
 order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
 will too.
 
-**The boot ledger is written by the two root units that already run at the two moments**,
+**The boot ledger is written by the journal unit that already runs at the two moments**,
 so ADR 0022 shipped no new unit, no sudoers line and no manual step.
 `journal-archive.service` writes at both ends: its `ExecStart=` resolves the previous
 boot's reason while that boot's own clock evidence is still readable and opens a row for
-this one, and its `ExecStop=` appends the shutdown record before it flushes, then marks
-the row archived once the copy is done — so an archive that fails reads as "orderly, logs
+this one. Its `ExecStop=` appends the shutdown record as its own first line, has root sync
+and rotate the journal, then copies and marks the row archived once the copy is done — so an archive that fails reads as "orderly, logs
 lost" rather than as a power cut. `pi-sleep.service` writes the third record, the halt
 intent with its wake time, immediately before it calls `halt`, which is what tells a
 scheduled halt from an orderly one. It writes it to `halt-intent.json` in its own state
@@ -410,13 +409,14 @@ unit's `user`, whether it has `state`, and the `groups` it joins.
 **The checkout belongs to group `home-platform`, and every unit user is a member of it.**
 `/srv/home_monitoring`, `config.toml` and `/opt/uv/python` are `750` or `g+r`, with group
 `home-platform`, so every unit can enter its `WorkingDirectory=` and exec its interpreter. The
-group gives access to the code and to nothing else. The two root oneshots run with
-`Group=home-platform`. An empty `CapabilityBoundingSet=` takes away root's permission
-override, so a root unit is just uid 0, and without that group it could not enter the checkout.
+group gives access to the code and to nothing else. No unit runs as root or with
+`Group=home-platform`; each reaches the checkout through its user's membership.
 `pi-sleep.service` also joins `platform-ui` to read the sleep schedule, and
-`journal-archive.service` joins `pi-sleep` to read the halt intent. → #258, ADR 0038 D3.
+`journal-archive.service` joins `pi-sleep` to read the halt intent. → #258, ADR 0038 D3,
+ADR 0011 D6.
 
-**Two units read the journal: the UI and the sentinel, and no others.** The UI's log view runs
+**Four units read the journal: the UI, the sentinel and the two journal units, and no
+others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
 registry is held equal to the files in `deploy/systemd/` by a test. The units go to
@@ -431,9 +431,9 @@ page, the paging and the tail all narrow to it; it is in `Filter.query()` like e
 filter, because a reconnect has only the URL (below). → #448. The
 spawning, batching and teardown of a live follow are `home_platform.journal.follow`, which both
 units use; what each one asks for differs and is its own `flags()`. No unit user is in
-`systemd-journal`, so `platform-ui.service` and `platform-sentinel.service` each list it in
-`SupplementaryGroups=` and no other unit does — a test asserts that those two are the only
-units that join it. → ADR 0015 D1 and D6. Records are projected
+`systemd-journal`, so `platform-ui.service`, `platform-sentinel.service` and the two journal
+units each list it in `SupplementaryGroups=` and no other unit does — a test asserts that
+those four are the only units that join it. → ADR 0015 D1 and D6. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
 SSE with the last cursor of each batch as the event id (D4), paged backwards with
 `--reverse --after-cursor`, and capped at 2000 rendered rows by the SvelteKit page

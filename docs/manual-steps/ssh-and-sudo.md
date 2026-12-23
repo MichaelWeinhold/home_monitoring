@@ -23,8 +23,8 @@ to be the real one.
 
 `tests/test_install_allowlist.py` reads both and compares them argument for argument: every
 literal token in a `sudo -n` call has to match an entry in the same position, and only a token
-the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips the
-escaped colon before comparing, because sudoers syntax is not content, and it checks the
+the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips
+sudoers escapes before comparing, because sudoers syntax is not content, and it checks the
 `sha256` below against the tracked file. It cannot see the Pi, so that hash is the whole of
 what ties this repository to the host, and it cannot check a target *under* `$ROOT`.
 
@@ -38,9 +38,6 @@ deliberate. Read it before changing the file.
 ⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
 ADR's open measurement, and **an attended command is not a reason**: a password prompt at
 the board is correct. → ADR 0018 D1.
-
-⚠️ `BRIEFING_WAKE` expires: it comes off once whether this RTC holds an alarm across a
-power-off is measured and recorded. → ADR 0008 D9.
 
 `pi-sleep.service` takes `reenable` and `restart` alone, the two `install.sh` uses, and a
 restart inside an open window halts the board (ADR 0008 D9). To see what the enactor would
@@ -69,12 +66,12 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 42d78736`: re-installed on 2026-12-22 under
-#790, #791 and #797, adding the `pi-wifi` and `pi-sleep` users, the `pi-wifi.timer` verbs,
-`reenable` and `restart` on `pi-sleep.service`, and `true` and `test` as each new user, and
-dropping every `pi-sleep.timer` entry. `sudo -n -l` lists `groupadd`, eight `useradd`, eight
-`usermod`, the broker's three `install -C -v` lines, its drop-in directory, `reload` and
-`restart`, and no `pi-sleep.timer`.
+byte for byte, `-r--r----- root root`, `sha256 2ac29b9f`: re-installed under #888, before
+the promotion that runs both journal units as `journal-archive`. `sudo -n -l` lists
+`groupadd`, nine `useradd`, nine `usermod`, `install -d -o journal-archive` and `chown -R
+journal-archive` on the journal archive, the broker's three `install -C -v` lines, its
+drop-in directory, `reload` and `restart`, and no `install -d -o root`, `pi-sleep.timer`,
+`tee` or `.env`. A deploy from before #888 stops at the archive's `install -d` against it.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
@@ -170,7 +167,7 @@ staging-path failure from an allowlist failure.
 
 **Verify.** `sudo -l` lists `(ALL : ALL) ALL`, the `(root) NOPASSWD:` allowlist and
 `(<user>) NOPASSWD: /usr/bin/true, /usr/bin/test` per unit user, no `(ALL) NOPASSWD: ALL`.
-The preflight is **7/7**: its gate, `sudo -n -u <user> true`, is in the allowlist.
+The preflight is **8/8**: its gate, `sudo -n -u <user> true`, is in the allowlist.
 
 **Undo.** `sudo visudo -f /etc/sudoers.d/010_pi-nopasswd`, with the password.
 
@@ -181,7 +178,8 @@ and there is one human account.
 
 **State.** `/etc/ssh/sshd_config.d/10-hardening.conf` is `deploy/ssh/10-hardening.conf` byte
 for byte, `root:root 644`, `sha256 707ade3a`: `PasswordAuthentication`,
-`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`.
+`KbdInteractiveAuthentication` and `PermitRootLogin`, each `no`. The preflight's check 8
+fails when it differs from its tracked file in the checkout.
 `KbdInteractiveAuthentication no` is already effective and is written anyway: with `UsePAM yes`
 it is the second route a password takes into `sshd`.
 
@@ -211,7 +209,8 @@ reads `no` three times. Then ask the server, which is worth more than the parsed
 ssh -o BatchMode=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no rp5 true
 ```
 
-`Permission denied (publickey).`, exit 255.
+`Permission denied (publickey).`, exit 255. Then the preflight, whose check 8 compares the
+installed file with the checkout.
 
 **Undo.** `sudo rm /etc/ssh/sshd_config.d/10-hardening.conf && sudo systemctl reload ssh`.
 

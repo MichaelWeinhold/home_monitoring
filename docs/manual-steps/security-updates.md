@@ -14,6 +14,8 @@ conditions: the first catch-up is attended, `mosquitto` is blacklisted, and noth
   `mosquitto` blacklist and `Automatic-Reboot "false"`. `#clear` empties the list Debian's `50unattended-upgrades` would add the point release to,
   and `52` sorts after `50`. The blacklist is a regular expression, so `libmosquitto1` and
   `mosquitto-clients` are held as well.
+- The preflight's check 8 fails when the policy differs from its tracked file in the
+  checkout.
 - Most of what looks like security is not on this host: `wpasupplicant`, `openssh-server`,
   `libc6`, `sudo` and `systemd` come from the point release or the Raspberry Pi archive, so
   they move **only** through an attended upgrade.
@@ -64,7 +66,8 @@ sudo unattended-upgrade --dry-run --debug 2>&1 | grep -E "Allowed origins|blackl
 ```
 
 One `Origins-Pattern` entry, `-security`; `Initial blacklist: mosquitto`;
-`Automatic-Reboot "false"`; both `Periodic` values `"1"`. Then `check-broker` and the preflight.
+`Automatic-Reboot "false"`; both `Periodic` values `"1"`. Then `check-broker`, and the
+preflight, whose check 8 compares the installed policy with the checkout.
 
 **Undo.** `sudo apt purge unattended-upgrades` (which takes `20auto-upgrades` with it), then
 `sudo rm /etc/apt/apt.conf.d/52home-monitoring`.

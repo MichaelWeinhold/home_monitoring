@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final
 
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.host import BOOT
@@ -32,8 +32,6 @@ FILE_MODE: Final = 0o640
 DIRECTORY_MODE: Final = 0o750
 MEGABYTE: Final = 1 << 20
 BLOCK: Final = 4096
-SYNC: Final = (("journalctl", "--sync"),)
-FLUSH: Final = (*SYNC, ("journalctl", "--rotate"))
 TIMEOUT: Final = 30.0
 
 log: Final = get_logger("home_platform.journal")
@@ -165,49 +163,22 @@ def prune(directory: Path, keep: Retention) -> list[Boot]:
     return dropped
 
 
-class Flush(Protocol):
-    def flush(self) -> None: ...
-
-    def sync(self) -> None: ...
-
-
-class Journald:
-    def __init__(self, profile: Profile) -> None:
-        self._profile = profile
-
-    def flush(self) -> None:
-        self._run(FLUSH)
-
-    def sync(self) -> None:
-        self._run(SYNC)
-
-    def _run(self, commands: tuple[tuple[str, ...], ...]) -> None:
-        require(Capability.SYSTEMD, self._profile)
-        for command in commands:
-            try:
-                subprocess.run(command, capture_output=True, check=True, timeout=TIMEOUT)
-            except (OSError, subprocess.SubprocessError) as error:
-                raise CapabilityError(f"{' '.join(command)} failed: {error}") from error
-
-
 @dataclass(frozen=True, slots=True)
 class Archiver:
     directory: Path
     keep: Retention
-    journald: Flush
     booted: Callable[[], str]
     runtime: Path = RUNTIME
 
     def run(self) -> Boot | None:
-        return self._take(self.journald.flush, ROTATED, "archived")
+        return self._take(ROTATED, "archived")
 
     def snapshot(self) -> Boot | None:
-        return self._take(self.journald.sync, JOURNALS, "snapshotted")
+        return self._take(JOURNALS, "snapshotted")
 
-    def _take(self, flush: Callable[[], None], pattern: str, done: str) -> Boot | None:
+    def _take(self, pattern: str, done: str) -> Boot | None:
         try:
             with locked(self.directory):
-                flush()
                 boot = self._copy(pattern)
                 dropped = prune(self.directory, self.keep)
         except (ArchiveError, CapabilityError, OSError) as error:

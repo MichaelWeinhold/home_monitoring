@@ -9,8 +9,9 @@ asserts over every unit file. The third, `journald.conf`, is **left alone** (#19
 stays `Storage=volatile`, set by the vendor drop-in
 `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, and there is no Log2Ram.
 `/var/log/journal` is empty. `journal-archive.service` arrives with a deploy and copies the
-journal into `/var/lib/home-platform-journal/<boot-id>/`, `root:systemd-journal 2750`, at every
-**orderly** shutdown — reboots and scheduled halts alike. `journal-snapshot.timer` arrives
+journal into `/var/lib/home-platform-journal/<boot-id>/`, `journal-archive:systemd-journal 2750`,
+at every **orderly** shutdown — reboots and scheduled halts alike. Both journal units run as
+`journal-archive`; `install.sh` hands it the archive once, while root still owns it. `journal-snapshot.timer` arrives
 with the same deploy and copies the running boot there every four hours. → ADR 0011.
 
 ⚠️ A wedge followed by a power cut has no orderly shutdown, so that boot keeps only its last

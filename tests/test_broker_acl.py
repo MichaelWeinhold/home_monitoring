@@ -9,7 +9,7 @@ from home_platform.bus.contracts import (
     SERVICE_STATUS,
     service_status,
 )
-from home_platform.registry import UNITS, Control, Feed, Unit
+from home_platform.registry import UNITS, Control, Feed, Outbound, Unit
 
 ACL = Path(__file__).resolve().parents[1] / "deploy" / "mosquitto" / "acl"
 BROKER_UNITS = tuple(unit for unit in UNITS if unit.bus is not None)
@@ -64,7 +64,7 @@ def test_the_probe_feed_is_retained_so_a_refused_read_is_observable() -> None:
 
 
 def test_a_unit_added_to_the_registry_changes_the_acl() -> None:
-    added = Unit("sensor.service", Control.WATCH, bus="sensor-kitchen")
+    added = Unit("sensor.service", Control.WATCH, Outbound.LOOPBACK, bus="sensor-kitchen")
 
     assert render((*UNITS, added)) != render()
     assert render((*UNITS, added)).endswith(
@@ -73,5 +73,5 @@ def test_a_unit_added_to_the_registry_changes_the_acl() -> None:
 
 
 def test_a_unit_without_a_bus_name_has_no_account() -> None:
-    assert grants(Unit("pi-wifi.timer", Control.WATCH)) == ()
+    assert grants(Unit("pi-wifi.timer", Control.WATCH, Outbound.NONE)) == ()
     assert "pi-sleep" not in render()

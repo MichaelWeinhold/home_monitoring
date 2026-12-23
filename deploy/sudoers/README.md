@@ -15,7 +15,6 @@ ADR's open measurement. An entry citing none of the three comes off, and **an at
 | `BRIEFING_CTL` — `daemon-reload`, `reenable`, `start`, `restart` | `install.sh` |
 | `BRIEFING_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
 | `BRIEFING_CTL` — `journal-archive.service` | `install.sh` reenables and starts it; the **Change** set starts, enables and disables it, and never stops or restarts it |
-| `BRIEFING_WAKE` | ADR 0008 D9's open question, and the one entry with an **expiry**: it comes off once whether this RTC holds an alarm across a power-off is measured and recorded |
 | `BRIEFING_PROBE` | the preflight's checks 5 and 6 |
 | `BRIEFING_BROKER` | `install.sh`: the broker ACL with a reload, and its systemd drop-in and its log destination with a restart, each only when `install -C -v` reports a copy. ADR 0032 D5; #629, #630 |
 
@@ -26,8 +25,6 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
 
 ## Deliberate, and kept that way
 
-- **The colon in `chown michi\:briefing` is escaped**, because sudoers reserves `:`. Without it
-  `visudo -c -f` refuses the file. `install.sh` uses a plain colon.
 - **The paths are the ones `secure_path` resolves**: `/usr/bin/install`, `/usr/bin/systemctl`.
 - **`BRIEFING_PROBE` takes no argument restriction**, runs as each unit user, changes nothing.
   It is how `install.sh` and the preflight ask what a unit user may reach, so it survives
@@ -37,9 +34,9 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   → #60, ADR 0018 D1.
 - **`BRIEFING_UNIT` installs from `~/.cache/briefing-agent-deploy`**, mode 700, never from
   `/tmp`, so no other account can swap a staged unit before root installs it.
-- **No deploy uses `BRIEFING_WAKE`, and no power-off verb is granted.** Unused is not
-  unjustified: ADR 0008 D9 granted it so the RTC question above can be measured without a
-  person at a keyboard. `tests/test_install_allowlist.py` asserts the second.
+- **No `tee` and no power-off verb is granted**, to root or to any unit user. `pi-sleep`
+  writes `wakealarm` through its own unit, and `tests/test_install_allowlist.py` asserts
+  both. → ADR 0008 D9.
 - **A timer carries the verbs and the service it triggers carries none**: `pi-wifi.timer`,
   `platform-updates.timer` and `journal-snapshot.timer`. Nothing non-interactive starts
   `platform-updates.service`, ADR 0018 D2. The by-hand runs are in
@@ -55,5 +52,8 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   only on a restart, which drops every client until `install.sh` restarts the units right after it.
   `-C` makes an unchanged file a no-op, so a deploy reloads or restarts the broker only when
   that file moved.
+- **`BRIEFING_DIRS` grants `chown -R` of the journal archive to `journal-archive`.**
+  `install.sh` runs it only while root still owns the directory, so the walk crosses
+  nothing a unit placed there. → ADR 0011 D6.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
   checkout means editing that file too.

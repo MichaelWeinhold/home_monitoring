@@ -39,18 +39,24 @@ DEPLOYED_FILES: Final = ("config.toml",)
 VENV_PYTHON: Final = ".venv/bin/python"
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 ROOT_PLACEHOLDER: Final = "__ROOT__"
-EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
+EXEC_START: Final = re.compile(r"^ExecStart=[-+!@:]*(\S+)", re.MULTILINE)
 USER: Final = re.compile(r"^User=(\S+)", re.MULTILINE)
 STEPS: Final = "docs/manual-steps"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
 PI_SECTION: Final = "Raspberry Pi host"
 SUDO_SECTION: Final = "SSH and sudo on the Pi"
 SPLIT_SECTION: Final = "One user and one state directory per unit"
+FIREWALL_SECTION: Final = "The host firewall"
+HARDENING_SECTION: Final = "3. `PasswordAuthentication no`, and `PermitRootLogin no`"
+UPDATES_SECTION: Final = "Security updates"
 FILES: Final = {
     LAPTOP_SECTION: "reaching-the-pi-from-a-laptop.md",
     PI_SECTION: "raspberry-pi-host.md",
     SUDO_SECTION: "ssh-and-sudo.md",
     SPLIT_SECTION: "unit-users.md",
+    FIREWALL_SECTION: "host-firewall.md",
+    HARDENING_SECTION: "ssh-and-sudo.md",
+    UPDATES_SECTION: "security-updates.md",
 }
 
 
@@ -59,6 +65,32 @@ class Result:
     code: int
     out: str
     err: str
+
+
+@dataclass(frozen=True, slots=True)
+class HostFile:
+    installed: str
+    tracked: str
+    section: str
+
+
+HOST_FILES: Final = (
+    HostFile("/etc/nftables.conf", "deploy/nftables/nftables.conf", FIREWALL_SECTION),
+    HostFile(
+        "/etc/systemd/system/nftables.service.d/10-home-monitoring.conf",
+        "deploy/nftables/10-home-monitoring.conf",
+        FIREWALL_SECTION,
+    ),
+    HostFile(
+        "/etc/ssh/sshd_config.d/10-hardening.conf",
+        "deploy/ssh/10-hardening.conf",
+        HARDENING_SECTION,
+    ),
+    HostFile(
+        "/etc/apt/apt.conf.d/52home-monitoring", "deploy/apt/52home-monitoring", UPDATES_SECTION
+    ),
+)
+SHORT_HASH: Final = 8
 
 
 Runner = Callable[[Sequence[str]], Result]
@@ -169,7 +201,9 @@ def entry_points(root: PurePosixPath) -> list[tuple[str, str]]:
         started = EXEC_START.search(body)
         if started is None:
             raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
-        found.append((user.group(1), started.group(1).replace(ROOT_PLACEHOLDER, str(root))))
+        pair = (user.group(1), started.group(1).replace(ROOT_PLACEHOLDER, str(root)))
+        if pair not in found:
+            found.append(pair)
     return found
 
 
@@ -500,6 +534,69 @@ def check_units(remote: Remote) -> str:
     return f"systemd is {system}; {states} — reported, not judged"
 
 
+HOST_FILES_SCRIPT: Final = """
+for pair in {pairs}; do
+    installed=${{pair%%:*}}
+    tracked=${{pair#*:}}
+    if [ ! -e "$installed" ]; then echo "absent $installed"; continue; fi
+    if [ ! -r "$installed" ]; then echo "unreadable $installed"; continue; fi
+    if [ ! -r "$tracked" ]; then echo "untracked $installed"; continue; fi
+    have=$(sha256sum < "$installed") || {{ echo "unreadable $installed"; continue; }}
+    want=$(sha256sum < "$tracked") || {{ echo "untracked $installed"; continue; }}
+    if [ -n "$have" ] && [ "$have" = "$want" ]; then
+        echo "match $installed $have"
+    else
+        echo "drift $installed"
+    fi
+done
+"""
+REINSTALL: Final = "re-install it by hand"
+REVISION: Final = "or run the preflight at a revision where the change to it has been installed"
+
+
+def drifted(remote: Remote, file: HostFile, status: str) -> str:
+    tracked = remote.root / file.tracked
+    if status == "drift":
+        return f"{file.installed} differs from {tracked} — {REINSTALL}, {REVISION}"
+    if status == "absent":
+        return f"{file.installed} is missing, so it cannot be compared with {tracked} — {REINSTALL}"
+    if status == "unreadable":
+        return (
+            f"{file.installed} is unreadable as the operator, so it cannot be compared with "
+            f"{tracked} — {REINSTALL} with the mode its section names"
+        )
+    if status == "untracked":
+        return (
+            f"{tracked} is missing from the checkout, so {file.installed} cannot be compared "
+            "with it — run the preflight at a revision that tracks it"
+        )
+    return f"{file.installed} was not compared, so it is unknown rather than good — {REINSTALL}"
+
+
+def check_host_files(remote: Remote) -> str:
+    result = remote.remotely(
+        HOST_FILES_SCRIPT.format(
+            pairs=pairs([(file.installed, str(remote.root / file.tracked)) for file in HOST_FILES])
+        )
+    )
+    if result.code != 0:
+        raise PreflightError(f"{remote.host} could not be read: {detail(result)}", PI_SECTION)
+    found: dict[str, tuple[str, str]] = {}
+    for status, value in reported(result.out):
+        installed, _, digest = value.partition(" ")
+        found.setdefault(installed, (status, digest.strip()))
+    matched: list[str] = []
+    for file in HOST_FILES:
+        status, digest = found.get(file.installed, ("", ""))
+        if status != "match" or not digest:
+            raise PreflightError(drifted(remote, file, status), file.section)
+        matched.append(f"{file.installed} {digest[:SHORT_HASH]}")
+    return (
+        f"{len(HOST_FILES)} hand-installed files equal their tracked copies in {remote.root}: "
+        f"{', '.join(matched)}"
+    )
+
+
 CHECKS: Final = (
     Check("ok", OPERATOR, check_ssh),
     Check("ok", OPERATOR, check_connection),
@@ -508,6 +605,7 @@ CHECKS: Final = (
     Check("ok", SERVICE, check_account),
     Check("ok", SERVICE, check_deployment),
     Check("note", SYSTEM, check_units),
+    Check("ok", SYSTEM, check_host_files),
 )
 PRINCIPAL_WIDTH: Final = max(len(check.principal) for check in CHECKS) + 3
 

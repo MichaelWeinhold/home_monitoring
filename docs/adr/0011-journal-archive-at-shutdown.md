@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-23
-- **Issue:** #196; D8 under #708; rewritten under #808; D7 under #841
+- **Issue:** #196; D8 under #708; rewritten under #808; D7 under #841; D6 under #867
 - **Supersedes:** nothing. Settles the open item ADR 0008 *Consequences* handed to #196.
 
 ## Context
@@ -56,6 +56,28 @@ fifteen minutes, and none.
   snapshot. → #582, running list 19.
 - **The boot history moves to its own page, `/boots`** (ADR 0022 D6), where each boot has
   a row of its own.
+
+### What part 9's walk asked, 2026-12-23
+
+The operator, answering #583 Stage 1's first question: "check if they need root if not
+than dont give them root only what they need".
+
+- **An empty bounding set does not contain uid 0.** A root unit with
+  `CapabilityBoundingSet=` empty still starts a transient unit whose `CapEff` is
+  `000001ffffffffff`, through systemd. So both journal units are root in effect. → ADR
+  0038, *Context*; #583, running list 7.
+- **`systemd-analyze security` rates both journal units 6.2 MEDIUM**, the worst of the
+  platform units. → #583.
+- **Two of the units' steps need root.** `journalctl --sync` and `journalctl --rotate` ask
+  journald over `/run/systemd/journal/io.systemd.journal`, which is `root:root 0600` on
+  the Pi. They are `SYNC` and `FLUSH` in `home_platform.journal.archive`, its only
+  subprocess calls that need root.
+- **Every other step reads or writes what a user can be granted.** The runtime journal
+  files are `root:systemd-journal 0640`, with ACLs. The boot recorder reads `journalctl
+  --boot`, `/proc` and `/run/systemd/timesync`, and `pi-sleep`'s intent through group
+  `pi-sleep`. The archive and the ledger are written in a directory the unit owns.
+- **The archive already on the Pi is root's**: 14 boot directories, the lock file and
+  `boot-ledger.json`, under `/var/lib/home-platform-journal`, `root:systemd-journal 2750`.
 
 ## Decision
 
@@ -126,20 +148,64 @@ briefing agent parses `config.toml` with `extra="forbid"` at the root. A platfor
 there would either fail the agent's `check-config` or make the agent know about platform
 settings, and architecture rule 7 rules out the second.
 
-### D6 — The archive is root-owned, setgid `systemd-journal`, and read the same way the live journal is
+### D6 — The journal units run as the user `journal-archive`, and root only syncs and rotates
 
-`install.sh` creates `/var/lib/home-platform-journal` as `root:systemd-journal 2750`. The
-unit runs as root with `CapabilityBoundingSet=` empty, so it is the directory's owner but
-has no permission override. That is why the archive is under no unit's own state
-directory, each of which is `750` to its unit's user, so an uncapable root cannot enter
-one. It is also why the unit sets `Group=home-platform`, the group that owns the checkout
-and `/opt/uv/python`, which it needs to start its own entry point.
-→ `docs/ARCHITECTURE.md`, #498.
+`journal-archive.service` and `journal-snapshot.service` take `User=journal-archive` and
+`Group=journal-archive`. That is a `nologin` system user in `home-platform`, which lets it
+enter the checkout and start its entry point. `install.sh` creates it the way it creates
+every other unit user. Both units join `systemd-journal` by `SupplementaryGroups=` to read
+`/run/log/journal`. `journal-archive.service` also joins `pi-sleep` to read the halt
+intent (ADR 0038 D3). The snapshot writes no ledger record, so it joins nothing else.
+After this, no platform unit runs as root.
 
-The setgid bit gives every copied file the group `systemd-journal`, at mode `0640`. That
-needs no `chown`, and so no `CAP_CHOWN`. `platform-ui.service` already carries
-`SupplementaryGroups=systemd-journal` to read `/run/log/journal`, and it reads the archive
-through the same membership.
+**The two journald requests run as root, as fixed `+` lines in the units.** Only root may
+open journald's control socket. These are the same kind of line ADR 0038 D2 uses to hand
+`pi-sleep` its alarm: fixed commands that read no input, so they add root code but no root
+decision. The archive's `ExecStop=` is four lines, in this order:
+
+```ini
+ExecStop=__ROOT__/.venv/bin/journal-archive shutdown
+ExecStop=+/usr/bin/journalctl --sync
+ExecStop=+/usr/bin/journalctl --rotate
+ExecStop=__ROOT__/.venv/bin/journal-archive run
+```
+
+The snapshot's sync is one line ahead of its `ExecStart=`:
+
+```ini
+ExecStartPre=+/usr/bin/journalctl --sync
+```
+
+**A failed sync or rotate means no copy.** Neither root line carries `-`, and systemd
+skips every line after one that fails. So the boot keeps its last snapshot, which is how
+D4 already reads a failed archive. The ledger's shutdown record is its own first line, so
+the ledger still says the boot ended in order when the copy is skipped (ADR 0022 D3).
+
+**`home_platform.journal.archive` keeps the copy, the prune and the lock, and asks
+journald for nothing.** The `Journald` port, the `Flush` protocol and the `SYNC` and
+`FLUSH` commands go. `run` copies the rotated files of D3, and `snapshot` copies every
+runtime file of D8. `journal-archive` gains a `shutdown` command for the ledger's record,
+which `run` no longer writes. `/run/systemd/journal` leaves both units' `ReadWritePaths=`,
+because a `+` line runs outside the unit's namespace.
+
+**The rotate runs before the lock is taken, and needs no lock.** The lock keeps two copies
+into the archive directory apart; it never guarded journald's files. journald rotates a
+runtime file by itself once it holds about 4 MiB, with no lock of ours, so a copy already
+takes the files as it finds them. At shutdown only one copy is left to run: the snapshot
+is ordered `After=journal-archive.service`, so it stops first (D8).
+
+**`install.sh` makes `/var/lib/home-platform-journal` `journal-archive:systemd-journal
+2750`.** The unit's user owns the directory and writes in it with no capability. The
+setgid bit gives every copied file group `systemd-journal`, at mode `0640`.
+`platform-ui.service` and `platform-sentinel.service` read the archive through the
+`systemd-journal` membership they read `/run/log/journal` with, so no reader changes.
+
+**`install.sh` hands the existing archive to `journal-archive` once**: a `chown -R
+journal-archive` of the directory while root still owns it, then the `install -d` above.
+The 14 boots, the lock file and the ledger on the Pi are root's today. A `2750` directory
+owned by root has been written by root alone, so the recursive `chown` walks nothing a
+compromised unit placed there. Once `journal-archive` owns the directory, `install.sh`
+only sets the directory's own owner and mode, and never walks the tree again.
 
 ### D7 — The log view reads the archive, and `/boots` says how far back it goes
 
@@ -205,11 +271,28 @@ for the ledger.
 `docs/MANUAL_STEPS.md` change together**, as they did for ADR 0008 and for this unit. The
 Pi's sudoers file has to be reinstalled before the promotion that carries D8.
 
-**D2 and D3 are observed on the Pi.** The 14 archives show that `journalctl --sync` and
-`--rotate` work under the unit's confinement, and that `ExecStop=` runs before journald
-stops, on reboots and on power-key poweroffs. Each landed within 0.6 s of the stop
-beginning. #209's scheduled halt showed the same on 2026-10-09, and so did #797's on
-2026-12-23, the first halt issued as `pi-sleep` under its polkit grant.
+**D2 and D3 are observed on the Pi.** The 14 archives show that `ExecStop=` runs before
+journald stops, on reboots and on power-key poweroffs. Each landed within 0.6 s of the
+stop beginning. #209's scheduled halt showed the same on 2026-10-09, and so did #797's on
+2026-12-23, the first halt issued as `pi-sleep` under its polkit grant. All of them ran
+the sync and the rotate as root from inside the archiver.
+
+**D6 makes a compromised journal unit cost the archive, not the host.** It can read the
+system journal and the halt intent, and replace or delete every archived boot and the
+ledger. It can no longer reach the credstore or start a unit.
+
+**D6 runs root code on every shutdown and every snapshot**: three `+` lines that take no
+input. A wrong line fails only at a shutdown or a snapshot, which D4 and D8 log and
+survive.
+
+**D6 adds a user, so `install.sh` and the sudoers allowlist change together**, and the
+Pi's sudoers file has to be reinstalled by hand before the promotion that carries it.
+
+**D6 is not yet observed.** Three points are reasoned from the modes on the Pi and from
+`systemd.service(5)`: that `systemd-journal` reads every runtime file, that a failed `+`
+line skips the copy after it, and that the recursive `chown` leaves the archive readable
+to `platform-ui`. The follow-up that builds it, #888, reads the first and the third on the
+Pi, and the second on a VM, before it merges.
 
 **D8 is not yet observed.** Two points are reasoned: that `journalctl --file=` reads a
 copy of the online file up to its last whole entry, and that a block-sparse copy is
@@ -255,3 +338,35 @@ pages by, it is larger than the native files, and every reader would need a seco
 
 **`[journal_archive]` keys in `config.toml`.** Rejected under D5. **Revisit if** the
 platform gets a settings file of its own, separate from the agent's.
+
+**Keep both journal units root, with `CapabilityBoundingSet=` empty.** Rejected under D6:
+ADR 0038 measured that such a root still starts a fully privileged unit through systemd,
+so the empty set contains nothing. **Revisit:** never.
+
+**A `-` on the two root lines, so `run` copies whatever is there.** It would run the copy
+after a failed rotate, when only the files journald rotated by itself are closed. Those
+would replace a last snapshot that also held the online file, so the archive would lose
+more than it kept. **Revisit if** `run` can tell whether the rotate before it happened.
+
+**A snapshot with no sync, and so no root at all.** The sync is what makes journald write
+out every message it took before the snapshot started, and D8's reasoned read of the
+online file assumes it. **Revisit if** the Pi shows a copy taken without the sync holds
+everything up to its start.
+
+**`StateDirectory=home-platform-journal`**, which would `chown` the existing archive by
+itself. systemd gives a state directory the unit's own group, so either the archive leaves
+`systemd-journal` and the UI and the sentinel lose it, or `systemd-journal` becomes the
+unit's primary group against ADR 0024 D5. **Revisit if** the archive's readers join group
+`journal-archive` instead.
+
+**A `chown -R` of the archive on every install.** Root would then walk a tree the unit's
+user writes, on every deploy, so a compromised unit could arrange what root changes.
+**Revisit:** never.
+
+**A separate root oneshot that syncs and rotates before the archive stops.** It is a
+third unit, with its own ordering at shutdown, for two commands the `+` lines run in
+place. **Revisit if** a `+` line stops being allowed in `ExecStop=`.
+
+**`DynamicUser=`.** The archive outlives every boot, and `install.sh`, the sudoers
+allowlist and the preflight name the user, as ADR 0038 found for `pi-sleep`. **Revisit
+if** the archive moves off the Pi.

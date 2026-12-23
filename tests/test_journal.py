@@ -22,7 +22,7 @@ from home_platform.journal.records import (
     entry,
 )
 from home_platform.profile import Profile
-from home_platform.ui.journal import Around, Filter, Include, Journalctl, Order
+from home_platform.ui.journal import Around, Filter, Include, Journalctl, Order, matches
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
@@ -211,7 +211,10 @@ def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None
     assert "--boot" in argv
     assert "--output=json" in argv
     assert "--output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT" in argv
-    assert [argv[i + 1] for i, flag in enumerate(argv) if flag == "-u"] == list(UNITS)
+    assert [flag for flag in argv if flag.startswith("_SYSTEMD_UNIT=")] == [
+        f"_SYSTEMD_UNIT={unit}" for unit in UNITS
+    ]
+    assert "-u" not in argv
     assert argv[-1] == "--follow"
 
 
@@ -394,7 +397,7 @@ def test_no_filter_asks_for_every_platform_unit_for_today_and_nothing_else() -> 
     today = date.today()
 
     assert Filter().flags() == [
-        *[flag for unit in UNITS for flag in ("-u", unit)],
+        *matches(UNITS),
         *window(local(today), local(today + timedelta(days=1))),
     ]
 
@@ -402,8 +405,26 @@ def test_no_filter_asks_for_every_platform_unit_for_today_and_nothing_else() -> 
 def test_a_unit_filter_narrows_journalctl_to_that_unit() -> None:
     flags = Filter(unit=("platform-ui.service",)).flags()
 
-    assert flags[:2] == ["-u", "platform-ui.service"]
-    assert flags.count("-u") == 1
+    assert flags[:-2] == matches(("platform-ui.service",))
+
+
+def test_the_units_are_matched_as_journalctl_u_matches_them_in_four_groups() -> None:
+    assert matches(("a.service", "b.service")) == [
+        "_SYSTEMD_UNIT=a.service",
+        "_SYSTEMD_UNIT=b.service",
+        "+",
+        "_SYSTEMD_CGROUP=/init.scope",
+        "UNIT=a.service",
+        "UNIT=b.service",
+        "+",
+        "_UID=0",
+        "OBJECT_SYSTEMD_UNIT=a.service",
+        "OBJECT_SYSTEMD_UNIT=b.service",
+        "+",
+        "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",
+        "COREDUMP_UNIT=a.service",
+        "COREDUMP_UNIT=b.service",
+    ]
 
 
 @pytest.mark.parametrize(

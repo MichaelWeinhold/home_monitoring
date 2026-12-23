@@ -419,7 +419,10 @@ override, so a root unit is just uid 0, and without that group it could not ente
 **Two units read the journal: the UI and the sentinel, and no others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
 `home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
-registry is held equal to the files in `deploy/systemd/` by a test. A page
+registry is held equal to the files in `deploy/systemd/` by a test. The units go to
+`journalctl` as the field matches systemd 257's `-u` expands to, written as four groups
+by field, never as `-u`: the same records, and a search over the archive scans them in
+0.65 s instead of 0.83 s (#843). A page
 read covers this boot and every earlier boot in the archive, passed as `--file=`; the running
 boot's own snapshot is left out, because the runtime journal already holds it (ADR 0011, D7).
 The live tail follows this boot alone, because nothing else is still being written. A

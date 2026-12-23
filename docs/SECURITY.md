@@ -255,7 +255,7 @@ the SHA-256 of each inline script in every HTML page of the build — `index.htm
 `logs.html` and each page after them — which is SvelteKit's boot script. The hashes are
 computed when `platform-ui` starts, from the files it is about to serve, so a rebuild needs a
 restart and never a hand-edited policy; `'unsafe-inline'` is never in it.
-→ ADR 41, D4; `home_platform.ui.frontend`.
+→ ADR 41, D7; `home_platform.ui.frontend`.
 
 **A request socket is not a network listener.** A service that takes requests does so on a
 Unix socket under `/run/home-platform/`, held by its `.socket` unit, mode `0660`, group

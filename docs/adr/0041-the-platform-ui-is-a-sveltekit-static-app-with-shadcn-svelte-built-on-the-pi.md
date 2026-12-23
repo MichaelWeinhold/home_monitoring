@@ -128,12 +128,14 @@ browser is bundled from `svelte`, `@sveltejs/kit`, `bits-ui`, `svelte-sonner`,
 
 ### The CSP
 
-**C keeps `default-src 'self'` with one hash.** SvelteKit writes its boot script inline
-into `index.html`; the prototype's server reads that file at startup and allows the script
-by its SHA-256 in `script-src`. Three generated components set inline `style`, which the
-prototype moved into the stylesheet. SvelteKit's own route announcer still sets one, which
-the browser blocks and reports in the console; a stylesheet rule gives it the same hiding.
-A needed Basecoat's `data:` icons copied to files, since `img-src` falls back to `'self'`.
+**C keeps `default-src 'self'` with one hash per page.** SvelteKit prerenders each route
+as its own HTML file, `index.html`, `logs.html` and so on, each with its own inline boot
+script. `home_platform.ui.frontend` reads every built page when the app starts and allows
+each boot script by its SHA-256 in `script-src`, as #838 made it. Three generated
+components set inline `style`, which the prototype moved into the stylesheet. SvelteKit's
+own route announcer still sets one, which the browser blocks and reports in the console; a
+stylesheet rule gives it the same hiding. A needed Basecoat's `data:` icons copied to
+files, since `img-src` falls back to `'self'`.
 
 ## Decision
 
@@ -160,12 +162,6 @@ and unpacks it into a directory outside git, as `uv` manages the Pi's Python. No
 NodeSource and no `sudo` take part. A new Node version is a commit, so the Pi stays
 derivable from the tip of `production`.
 
-### D4 — The CSP stays `default-src 'self'` and allows SvelteKit's boot script by its hash
-
-The app computes the hash from the built `index.html` when it starts, so it follows every
-build. No `'unsafe-inline'` is added for scripts or styles, and the generated components
-are edited to carry no inline `style`.
-
 ### D5 — Every npm package is a dependency under kit ADR 0009
 
 `package.json` joins `[tool.agent-kit] manifests`, and each direct package answers the six
@@ -177,6 +173,12 @@ questions in the pull request that adds it. Packages no page needs are left out:
 `npm ci`, `svelte-check` under TypeScript strict and `vite build` run as a `checks` job,
 and CI commits nothing. A build the Pi would fail on is caught before a promotion, so D2's
 install never discovers a type error.
+
+### D7 — The CSP is `default-src 'self'` plus each built page's boot script by its hash
+
+The app computes one SHA-256 per built page's boot script when it starts, so the policy
+follows every build and every page added to it. No `'unsafe-inline'` is added for scripts
+or styles, and the generated components are edited to carry no inline `style`.
 
 ## Rejected alternatives
 
@@ -228,10 +230,10 @@ install never discovers a type error.
   lands and how a failed one is left.
 - D3: the pinned version and hash are committed, and `install.sh` refuses a tarball whose
   hash differs.
-- D4: a test asserts the CSP header carries `default-src 'self'`, one `sha256-` source
-  matching the built boot script, and no `'unsafe-inline'`.
 - D5: `kit / dependencies` reads `package.json` and requires each section.
 - D6: a `checks` job runs `npm ci`, `svelte-check` and `vite build`.
+- D7: a test asserts the CSP header carries `default-src 'self'`, one `sha256-` source per
+  built page matching its boot script, and no `'unsafe-inline'`.
 
 ## Follow-ups
 
@@ -241,7 +243,7 @@ install never discovers a type error.
    dependency section per package, the CI job and the rules file (D1, D5, D6).
 3. Pin Node and build the frontend in `install.sh`, with its manual steps (D2, D3).
 4. Serve the JSON and SSE API beside today's pages, with the CSP hash and ADR 0005 D7's
-   identity on every POST (D1, D4).
+   identity on every POST (D1, D7).
 5. Rebuild the status page and `/logs` in the frontend, keeping ADR 0005 D2–D4 (D1).
 6. Rebuild `/monitor`, the boot history and the config pages, then remove Jinja, HTMX and
    Pico (D1).

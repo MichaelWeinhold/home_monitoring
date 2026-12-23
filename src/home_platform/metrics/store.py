@@ -53,18 +53,6 @@ SELECT previous, at, previous_boot != boot, boot FROM (
     FROM samples WHERE at >= :since AND at < :until
 ) WHERE at - previous > :apart ORDER BY at
 """
-EXTREMES: Final = """
-SELECT COUNT(*),
-    MIN(temperature), MAX(temperature),
-    MIN(1.0 - CAST(storage_free AS REAL) / NULLIF(storage_total, 0)),
-    MAX(1.0 - CAST(storage_free AS REAL) / NULLIF(storage_total, 0)),
-    MIN(1.0 - CAST(memory_available AS REAL) / NULLIF(memory_total, 0)),
-    MAX(1.0 - CAST(memory_available AS REAL) / NULLIF(memory_total, 0)),
-    MIN(load), MAX(load), MIN(fan), MAX(fan)
-FROM samples WHERE at >= :since AND at < :until
-"""
-BEFORE: Final = "SELECT at, boot FROM samples WHERE at < :since ORDER BY at DESC LIMIT 1"
-AFTER: Final = "SELECT at, boot FROM samples WHERE at >= :until ORDER BY at LIMIT 1"
 LATEST: Final = "SELECT boot, MAX(at) FROM samples GROUP BY boot"
 NEWEST: Final = """
 SELECT at, storage_total FROM samples
@@ -132,25 +120,6 @@ class History:
     buckets: list[Bucket] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
     last: datetime | None = None
-
-
-Bounds = tuple[float, float] | None
-
-
-def bounds(low: float | None, high: float | None) -> Bounds:
-    return None if low is None or high is None else (low, high)
-
-
-@dataclass(frozen=True, slots=True)
-class Extremes:
-    samples: int = 0
-    temperature: Bounds = None
-    storage: Bounds = None
-    memory: Bounds = None
-    load: Bounds = None
-    fan: Bounds = None
-    recorded: bool = False
-    gap: Gap | None = None
 
 
 def path(profile: Profile) -> Path:
@@ -244,25 +213,6 @@ class Store:
                 for start, end, rebooted, boot in gaps
             ],
             last=None if last is None else moment(last),
-        )
-
-    def extremes(self, since: datetime, until: datetime) -> Extremes:
-        if not self._location.exists():
-            return Extremes()
-        window = {"since": epoch(since), "until": epoch(until)}
-        with self._reading() as connection:
-            samples, *values = connection.execute(EXTREMES, window).fetchone()
-            before = connection.execute(BEFORE, window).fetchone()
-            after = connection.execute(AFTER, window).fetchone()
-        apart = 2 * INTERVAL.total_seconds()
-        gap = None
-        if not samples and before and after and after[0] - before[0] > apart:
-            gap = Gap(moment(before[0]), moment(after[0]), before[1] != after[1], after[1])
-        temperature, storage, memory, load, fan = (
-            bounds(low, high) for low, high in zip(values[::2], values[1::2], strict=True)
-        )
-        return Extremes(
-            samples, temperature, storage, memory, load, fan, bool(samples or before), gap
         )
 
     def latest(self) -> dict[str, datetime]:

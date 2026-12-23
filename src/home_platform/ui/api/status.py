@@ -38,9 +38,18 @@ class Service(Strict):
     at: datetime | None
 
 
+class Secret(Strict):
+    name: str
+    store: str
+    shared: bool
+    required: bool
+
+
 class UnitRow(Strict):
     name: str
     service: str | None
+    bus: ServiceState | None
+    credentials: list[Secret]
     verbs: list[str]
     reading: Reading
     attention: bool
@@ -77,6 +86,16 @@ def unit_row(row: Row) -> UnitRow:
     return UnitRow(
         name=row.unit.name,
         service=row.unit.bus,
+        bus=None if row.status is None else row.status.state,
+        credentials=[
+            Secret(
+                name=credential.name,
+                store=credential.store,
+                shared=credential.shared,
+                required=credential.required,
+            )
+            for credential in row.unit.credentials
+        ],
         verbs=list(row.unit.verbs),
         reading=row.reading,
         attention=row.attention,

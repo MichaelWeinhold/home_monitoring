@@ -436,20 +436,23 @@ units use; what each one asks for differs and is its own `flags()`. No unit user
 units that join it. → ADR 0015 D1 and D6. Records are projected
 on the Pi to cursor, timestamp, unit, priority and message (ADR 0005 D3), streamed over
 SSE with the last cursor of each batch as the event id (D4), paged backwards with
-`--reverse --after-cursor`, and capped at 2000 rendered rows by `static/logview.js` (D2).
+`--reverse --after-cursor`, and capped at 2000 rendered rows by the SvelteKit page
+`frontend/src/routes/logs/+page.svelte`, which drops the oldest rows past the cap (D2).
 A batch closes at 500 records or 250 ms, whichever comes first: sending each record as it
 arrived made ~70 swaps a second at 2000 records/s, and a throttled phone fell seconds
-behind on the swaps' fixed cost rather than on the rows. `logview.js` also writes the last
-cursor back into `sse-connect`, because `tailscale serve` answers a stopped backend with
-`HTTP/2 502` (measured 2026-10-06). That closes the `EventSource`, the extension's reconnect
-opens a new one without `Last-Event-ID`, and the URL is all it has, so the URL has to be
-current. ADR 0005 D4 measured resume over `ssh -L`, where the refused connection keeps the
-browser's own reconnect, and so did not meet this. Reading the journal is
-`Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
-an empty log. → #61.
+behind on the swaps' fixed cost rather than on the rows. The page keeps the last cursor it
+received and rebuilds the stream's URL with it as `after` on every reconnect, because
+`tailscale serve` answers a stopped backend with `HTTP/2 502` (measured 2026-10-06). That
+closes the `EventSource`, a new one starts without `Last-Event-ID`, and the URL is all it
+has, so the URL has to be current. ADR 0005 D4 measured resume over `ssh -L`, where the
+refused connection keeps the browser's own reconnect, and so did not meet this. The filters
+sit above the table and live in the page's query string, so a filtered view is a link;
+clicking a row's time asks `/api/logs/around` for the window around it. Reading the journal
+is `Capability.SYSTEMD`; in development the page says it is unavailable rather than showing
+an empty log. → #61, #838.
 
 **Those same two units are the boot ledger's only readers, and both only read it.** The UI
-renders the Boots section on `/logs`, the sentinel decides its one alert per boot, and
+answers the boot rows at `/api/boots`, for the `/boots` page (#839), the sentinel decides its one alert per boot, and
 neither derives a reason: a row was resolved once, by the boot after the one it describes,
 and is never recomputed. So pruning a boot's logs cannot change its reason — the row then
 keeps the reason and loses its log link, and the page says the logs are gone. The one value
@@ -464,27 +467,25 @@ model says it could not be read, through `validation.complaints` and never the r
 `ValidationError`. On a development profile the section says the archive is unavailable,
 because the boot id and `journalctl` are `Capability.SYSTEMD` (ADR 0022, D9).
 
-**The UI is four pages behind one menu.** `/` is the dashboard — the service status, tallied
-and carded, and below it one row per registered unit with systemd's state and the bus's side
-by side, all live over `/status/stream` — `/logs` is the log view above, in a box that
-fills the window and scrolls inside itself while the page does not, under a `Boots` section
-that is one row per recorded boot with its reason, its uptime and the gap before it, and a
-`Host readings` section that, for a window of an hour or less, is each reading's lowest and
-highest sample in it, and for a longer one links to `/monitor`'s range views,
-`/monitor` is the Pi's own health, and `/config` is everything the platform is told. `PAGES` in
-`home_platform.ui.app` lists them, and a new page is added there with its content, never
-ahead of it. Both sections above the log view are the code's and no longer a decision's:
-ADR 0022 D6 gives the boots their own page, `/boots`, ADR 0026 D4 drops the readings from
-`/logs`, and #838 and #839 carry that out.
+**The UI is one sidebar over Dashboard `/`, Logs `/logs`, Boots `/boots`, Monitor
+`/monitor` and Settings, which is `/settings/power` and `/settings/notifications`.** The
+sidebar is `frontend/src/routes/+layout.svelte`, and the Jinja pages still standing draw the
+same list from `PAGES` in `home_platform.ui.app`; the two are changed together until #839
+moves the rest. `/` is the dashboard: the service status, tallied, and one card per service
+that shows its name, its systemd state and its bus status as separate facts with its detail
+line set apart; below it one row per registered unit with systemd's state and the bus's side
+by side, its declared credential names in the unit's detail, and its controls, all live over
+`/api/status/stream`. `/logs` is the log view above, in a box that fills the rest of the
+window and scrolls inside itself while the page does not. ADR 0022 D6 gives the boots their
+own page, `/boots`, and ADR 0026 D4 drops the readings from `/logs`. → #838.
 
-**`/config` is a rail of sections, and each section is its own address.** `SECTIONS` in
+**Settings are sections, and each section is its own address.** `SECTIONS` in
 `home_platform.ui.app` pairs each section's path with its label, `config.html` renders the
 rail from it and marks the current entry `aria-current="page"`, and each section is a template
-extending that shell and filling its `pane` block. Today they are `/config/power` — the sleep
-window that used to be `/power`, which still answers as a `303` — and
-`/config/notifications`, which holds *Level*, the journal priority at or above which a
-Telegram message is sent, and *What may notify*, one switch per rule allowed to send. `GET
-/config` is a `303` to the first entry, so the bare address stays a link worth keeping. One
+extending that shell and filling its `pane` block. Today they are `/settings/power`, the
+sleep window, and `/settings/notifications`, which holds *Level*, the journal priority at or
+above which a Telegram message is sent, and *What may notify*, one switch per rule allowed to
+send. The old `/power`, `/config` and `/config/…` addresses are gone. One
 section renders at a time, which is what makes a refusal re-render its own form and nothing
 else; the two notification groups are one form inside one section, because they are one
 stored decision. What the page stores is what `platform-sentinel` reads while it runs, within
@@ -503,19 +504,20 @@ standing. It refreshes over `/monitor/stream` every five seconds. Throttling sin
 not shown: `vcgencmd get_throttled` needs `/dev/vcio`, which is group `video`, and giving
 the UI that group grants it the firmware mailbox for one status flag. → #276.
 
-**Three routes act, and two of them write a file.** `POST /units` starts, stops or
-restarts a unit — `home_platform.ui.control` parses the form against the registry, writes the
-request into `home_platform.audit` **before** `systemctl --no-ask-password` runs, refuses
+**Three routes act, and two of them write a file.** `POST /api/units` starts, stops or
+restarts a unit — `api.status.UnitRequest` checks the JSON against the registry, and
+`home_platform.ui.control` writes the request into `home_platform.audit` **before** `systemctl --no-ask-password` runs, refuses
 anything the unit's `Control` does not offer before `systemctl` sees it, and completes the row
 with the exit status and the `ActiveState` read back; polkit is the second refusal behind it.
 Each action is also one structlog line and one `Notification`. The dashboard offers the buttons
-only to a viewer with a login and shows no audit rows, and a restart of `platform-ui` is
+only to a viewer with a login, asks before a stop or a restart, answers with a toast and shows
+no audit rows, and a restart of `platform-ui` is
 `--no-block`, because a blocking one would kill the request that asked for it. → ADR 0010 D6,
 D7. **Every acting route refuses a request another page sent**:
 `identity.same_origin` reads the browser's `Sec-Fetch-Site`, because `tailscale serve` adds the
-login header to a cross-site form post exactly as to one from this page.
+login header to a cross-site post exactly as to one from this page.
 
-`POST /config/power` and `POST /config/notifications` are the two writers, and the `GET` at
+`POST /settings/power` and `POST /settings/notifications` are the two writers, and the `GET` at
 each of those same two addresses renders what it stored. Only the `POST` goes through
 `identity.privileged`, so without a valid `Tailscale-User-Login` neither write exists at all
 while both pages still render read-only. Both bodies are parsed as
@@ -554,8 +556,10 @@ sizes bytes. Every `POST` passes `api.common.guarded` — 413, 415, 422 worded b
 the action ran but its outcome row could not be written, which is still logged and announced.
 The monitor computes the gauges once per tick, off the event loop, for every follower at once.
 `build_app` mounts `layout(profile).frontend` — `frontend/build` in the checkout — at `/` after
-the Jinja routes, with `_app/immutable/` cached for a year and everything else `no-cache`.
-→ ADR 41, D1; #837.
+the Jinja routes, with `_app/immutable/` cached for a year and everything else `no-cache`. The
+build prerenders one HTML file per page, `index.html` and `logs.html`, and a path with no file
+of its own is served from `<path>.html`, so `/logs` is `logs.html`. The prerender does not
+crawl, because the sidebar links to pages Jinja still serves. → ADR 41, D1; #837, #838.
 
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
@@ -588,7 +592,7 @@ faults that mean the Pi is in trouble are written by the kernel and by daemons, 
 platform's own units, which log at `error` at worst. It reads the level and the allowed rules
 out of `notification-rules.json` after every batch and at least every 30 seconds, follows
 `-p 0..<level>`, and restarts the `journalctl` child when the file changes, so a save on
-`/config/notifications` takes effect without a `systemctl restart`. A record becomes a
+`/settings/notifications` takes effect without a `systemctl restart`. A record becomes a
 `Notification` on `home/notify/sentinel`, which `platform-notifier` already delivers; no
 topic was added. → ADR 0015 D1 and D3.
 
@@ -629,7 +633,7 @@ A manual start resets the count, so any rise is a restart nobody asked for. It o
 for that unit and sends one `Notification`, and further restarts inside the episode are
 absorbed. The episode closes once 15 minutes pass with no new restart. The count is taken from
 zero rather than from the sentinel's first reading, so its own restart is reported by the
-instance that comes back. Its switch is `restarts` on `/config/notifications`, and the
+instance that comes back. Its switch is `restarts` on `/settings/notifications`, and the
 10-per-10-minutes cap covers it with the journal alerts. → #449.
 
 **A timer that stops firing is an alert of its own rule too.** `active (waiting)` is not
@@ -645,7 +649,7 @@ disabled otherwise, never as overdue, and a trigger the reader cannot parse is r
 unread rather than taken for healthy. A fault has to be seen on two consecutive ticks, so a
 timer stopped for a moment by a shutdown or an install is not one, and it then sends one
 `Notification` until the timer is healthy again or the fault changes kind. Its switch is
-`timers` on `/config/notifications`, under the same cap. → #451.
+`timers` on `/settings/notifications`, under the same cap. → #451.
 
 **A power loss and a crash or reset are one alert each, under a rule each, and the power
 loss starts off.** The sentinel reads the boot ledger (ADR 0022) on its tick until the ledger
@@ -686,7 +690,7 @@ the newest sample is the clock, so an unsynchronised boot cannot misjudge it. Th
 send's time is kept in `metrics.db`, so neither a restart nor the nightly boot resends
 inside 24 hours. The three numbers are placeholders until a month of samples has been
 read. The storage gauge on `/monitor` carries the forecast whether it alerts or not. Its
-switch is `storage_forecast` on `/config/notifications`. → ADR 0021, D6; #462.
+switch is `storage_forecast` on `/settings/notifications`. → ADR 0021, D6; #462.
 
 Hardening directives are in [SECURITY.md](SECURITY.md).
 

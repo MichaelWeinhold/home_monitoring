@@ -2,7 +2,6 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, Protocol
-from urllib.parse import parse_qs
 
 from home_platform.audit import NOBODY, Audit, Result
 from home_platform.bus.contracts import Notification, Severity
@@ -10,21 +9,14 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
-from home_platform.registry import BY_NAME, Unit
+from home_platform.registry import Unit
 from home_platform.systemd import UnitError
-from home_platform.ui.forms import LIMIT, URLENCODED
 from home_platform.ui.identity import Caller
 from home_platform.ui.units import Units
 
-VERBS: Final = frozenset({"start", "stop", "restart"})
-FIELDS: Final = frozenset({"unit", "verb"})
 UNKNOWN: Final = "unknown"
 OFFERED: Final = "that unit does not offer that verb"
 UNRECORDED: Final = "the audit could not record the request, so nothing was done"
-
-
-class ControlError(RuntimeError):
-    pass
 
 
 class AuditError(RuntimeError):
@@ -33,22 +25,6 @@ class AuditError(RuntimeError):
 
 class Announcer(Protocol):
     async def notify(self, notification: Notification) -> None: ...
-
-
-def requested(content_type: str, body: bytes) -> tuple[Unit, str]:
-    if content_type.partition(";")[0].strip() != URLENCODED or len(body) > LIMIT:
-        raise ControlError("not a unit control form")
-    try:
-        fields = parse_qs(body.decode("utf-8"), strict_parsing=True)
-    except (UnicodeDecodeError, ValueError):
-        raise ControlError("not a unit control form") from None
-    if set(fields) != FIELDS or any(len(values) != 1 for values in fields.values()):
-        raise ControlError("not a unit control form")
-    unit = BY_NAME.get(fields["unit"][0])
-    verb = fields["verb"][0]
-    if unit is None or verb not in VERBS:
-        raise ControlError("not a registered unit and verb")
-    return unit, verb
 
 
 def severity(verb: str, result: Result) -> Severity:

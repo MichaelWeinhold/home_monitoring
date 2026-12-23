@@ -86,7 +86,7 @@ ADR 0008 was accepted on what this host does across a halt.
   the alarm epoch, and the alarm cleared itself.
 - **`pi-sleep.service` ticks every minute**, as a resident loop. With no
   `/var/lib/platform-ui/sleep-schedule.json` the host never sleeps (ADR 0008 D6). The
-  panel at `/config/power` writes that file; no deploy writes or clears it.
+  panel at `/settings/power` writes that file; no deploy writes or clears it.
 - **`pi-sleep.timer` is gone.** The operator disabled it, removed its unit file and
   reloaded systemd at the keyboard on 2026-12-22, after the promotion of `c6e2c60`; no
   deploy installs it and no sudoers verb names it. `systemctl list-timers --all | grep

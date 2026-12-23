@@ -24,7 +24,7 @@ per-login `session-8.scope` and `session-24.scope` are one fault. → #360, #422
 same line inside fifteen minutes is collapsed and **logs nothing**, so confirm it from
 `journalctl -p crit`, never from the chat it did not reach.
 
-**A rules change is picked up without a restart**: a save on `/config/notifications` is
+**A rules change is picked up without a restart**: a save on `/settings/notifications` is
 logged as `the notification rules changed, so the watch restarts`, and the unit runs on.
 
 ⚠️ **`restarts` is switched off on this host, deliberately. Do not switch it back on.**

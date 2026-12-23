@@ -1,5 +1,5 @@
 {% set window = schedule.sleep %}
-<form class="power-form" method="post" action="/config/power" aria-label="Sleep schedule">
+<form class="power-form" method="post" action="/settings/power" aria-label="Sleep schedule">
   <label class="power-switch">
     <input type="checkbox" name="enabled" role="switch"{% if window %} checked{% endif %}{% if not viewer %} disabled{% endif %}>
     Switch off on a schedule

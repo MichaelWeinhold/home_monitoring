@@ -11,7 +11,7 @@ from home_platform.boots.ledger import WORDS, Ledger, LedgerError, Reason
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.metrics import store
 from home_platform.metrics.forecast import WINDOW, forecast, outlook
-from home_platform.metrics.store import Bounds, Bucket, Extremes, Gap, History, Store
+from home_platform.metrics.store import Bucket, Gap, History, Store
 from home_platform.profile import Profile
 
 WIDTH: Final = 288
@@ -22,7 +22,6 @@ QUIET: Final = "nothing recorded in this range"
 OFF: Final = "the Pi was off"
 STOPPED: Final = "the sampler was not running"
 UNREAD: Final = "the history could not be read: {}"
-HOUR: Final = timedelta(hours=1)
 UNSAID: Final = frozenset({Reason.FIRST_BOOT, Reason.RUNNING})
 
 
@@ -69,13 +68,6 @@ FORMATS: Final[dict[Series, str]] = {
     Series.LOAD: "{:.2f}",
     Series.FAN: "{:.0f} rpm",
 }
-EXTENTS: Final[dict[Series, Callable[[Extremes], Bounds]]] = {
-    Series.TEMPERATURE: lambda extremes: extremes.temperature,
-    Series.STORAGE: lambda extremes: extremes.storage,
-    Series.MEMORY: lambda extremes: extremes.memory,
-    Series.LOAD: lambda extremes: extremes.load,
-    Series.FAN: lambda extremes: extremes.fan,
-}
 CAPTIONS: Final[dict[Series, str]] = {
     Series.TEMPERATURE: "the temperature, not the firmware's throttle flag",
 }
@@ -112,24 +104,6 @@ class Spark:
     @property
     def caption(self) -> str:
         return CAPTIONS.get(self.series, "")
-
-
-@dataclass(frozen=True, slots=True)
-class Extent:
-    series: Series
-    note: str | None = None
-    low: str = ""
-    high: str = ""
-    bounds: tuple[float, float] | None = None
-
-
-def extent(series: Series, extremes: Extremes) -> Extent:
-    found = EXTENTS[series](extremes)
-    if found is None:
-        return Extent(series, QUIET)
-    form = FORMATS[series]
-    low, high = found
-    return Extent(series, low=form.format(low), high=form.format(high), bounds=(low, high))
 
 
 def label(gap: Gap, boots: Ledger) -> str:
@@ -232,26 +206,6 @@ class Past:
             return {series: Spark(series, span, UNREAD.format(error)) for series in Series}
         boots = self._ledger()
         return {series: spark(series, span, since, history, boots) for series in Series}
-
-    def extents(self, since: datetime, until: datetime) -> list[Extent]:
-        try:
-            require(Capability.PI_HARDWARE, self.profile)
-            extremes = self._store.extremes(since, until)
-        except CapabilityError:
-            return [Extent(series, DEVELOPMENT) for series in Series]
-        except sqlite3.Error as error:
-            return [Extent(series, UNREAD.format(error)) for series in Series]
-        if extremes.samples:
-            return [extent(series, extremes) for series in Series]
-        note = self._absence(extremes)
-        return [Extent(series, note) for series in Series]
-
-    def _absence(self, extremes: Extremes) -> str:
-        if not extremes.recorded:
-            return EMPTY
-        if extremes.gap is None:
-            return QUIET
-        return label(extremes.gap, self._ledger())
 
     def outlook(self) -> str | None:
         try:

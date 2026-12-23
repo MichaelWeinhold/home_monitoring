@@ -72,8 +72,8 @@ tunnel adds the same to both, so these are measured on loopback.
 | `/`, first and warm median | 1.5 ms, 1.3 ms | 2.4 ms, 1.6 ms |
 | `/logs` or `/api/logs`, first and warm median | 13.0 ms, 3.0 ms | 2.3 ms, 2.2 ms |
 
-**The Pi does not tell them apart**, as it did not under ADR 0005 D1. Both prototypes sit
-below today's 58 MB since they carry no bus client, which today's UI does.
+**The Pi does not tell them apart**, as it did not when #8 measured today's stack. Both
+prototypes sit below today's 58 MB since they carry no bus client, which today's UI does.
 
 ### The wire: shipped bytes, brotli, first load
 
@@ -150,8 +150,8 @@ and memory that buys.
 is committed. The build runs as the operator's login with `npm ci --ignore-scripts` and
 `vite build`, into a fresh directory that replaces the served one only once it succeeds,
 so a failed build fails the install and leaves the running UI as it was. The operator
-chose it on 2026-12-23. It replaces ADR 0005 D9; the Pi builds in about 31 s at 600 MB
-peak.
+chose it on 2026-12-23. It replaces #8's decision that the Pi does not build; the Pi
+builds in about 31 s at 600 MB peak.
 
 ### D3 — The Pi's Node runtime is pinned by version and SHA-256 in the repository
 

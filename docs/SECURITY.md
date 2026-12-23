@@ -149,9 +149,12 @@ more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry
 preflight asks the kernel on the Pi whether each user can enter each directory.
 
 P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=`,
-`ProtectControlGroups=`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` and a
-`MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
-against it.
+`ProtectControlGroups=` and `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` — once the
+agent has mail and LLM adapters whose needs can be measured against it.
+
+**No unit sets `MemoryMax=`, and none is planned.** The Pi's firmware puts
+`cgroup_disable=memory` on the kernel command line ahead of `cmdline.txt`, so a memory limit
+would be inert. #575 judged it not worth changing at about 250 MiB RSS on 4 GiB.
 
 **No platform unit runs as root.** Three hold root only in fixed `+` lines that read no
 input: `pi-sleep`'s alarm, and the two journal units' `journalctl` calls. `pi-sleep.service` is a resident loop that ticks every

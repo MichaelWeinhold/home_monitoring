@@ -2,13 +2,15 @@
 
 **State.**
 
-- The deployment checkout is **`/srv/home_monitoring`**, `michi:briefing 750`, on
+- The deployment checkout is **`/srv/home_monitoring`**, `michi:home-platform 750`, on
   `production`, cloned from this repository. It holds the real `config.toml`, gitignored. `HOME_MONITORING_PI_ROOT` names it. It is deliberately **not** under a home
   directory: `/home/michi` is `drwx------`, and a checkout below it is a unit that enables
   cleanly and never starts. → #86, ADR 0004 D3.
-- **`install.sh` provisions the rest** (#95): the service account, the checkout's group,
-  `config.toml` group-readable, the state and journal
-  archive directories, and the interpreter under `/opt/uv/python`. It never widens a home
+- **`install.sh` provisions the rest** (#95): the unit users, the checkout's group
+  `home-platform`, `config.toml` group-readable, the journal archive directory, and the
+  interpreter under `/opt/uv/python`. A unit that keeps state has its
+  `StateDirectory=` make `/var/lib/<unit>` at start; `pi-wifi` and `platform-notifier` keep
+  none. It never widens a home
   directory: given a checkout it cannot let the service account into, it names the directory
   and stops.
 - `uv` 0.10.8 for `michi`, at `/home/michi/.local/bin/uv`.

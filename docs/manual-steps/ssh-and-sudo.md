@@ -56,9 +56,10 @@ credential from `/etc/credstore`, so it is the unit's: `sudo systemctl start
 platform-updates.service` with password sudo, and it publishes exactly as the timer's run
 does, so the notifier relays anything due to Telegram.
 
-⚠️ Installing a unit file as root is root-equivalent, so the allowlist does not stop `michi`
-escalating. It stops a second account, makes the privileged surface enumerable, and keeps an
-agent holding the SSH key off arbitrary root commands. → ADR 0004 D10.
+⚠️ Installing a unit file as root is root-equivalent, so the allowlist is not a confinement:
+an agent holding the SSH key is `michi`, and reaches root through a sequence of deploy verbs
+rather than one command. What it buys is a passwordless surface that is enumerable, and a
+second account kept off it. → ADR 0004 D10.
 
 ⚠️ `timestamp_type=global` is in effect, so one typed password satisfies `sudo -n` for
 everything until it expires, and the allowlist is not consulted. `install.sh` completing proves

@@ -22,7 +22,7 @@ pipeline can do.
 
 ⚠️ **One line in the install's own validation is expected, and is not a reason to
 stop.** `install.sh` runs `pi-sleep check-config` as the operator, who cannot read
-`briefing`'s `sleep-schedule.json`, so with a window configured it prints
+`platform-ui`'s `sleep-schedule.json`, so with a window configured it prints
 `window      unknown — … [Errno 13] Permission denied` and exits `0`.
 → [*Halt and RTC wake*](raspberry-pi-host.md#halt-and-rtc-wake), and `docs/adr/0008-scheduled-sleep-and-wake.md`, D10, for why it does not
 stop a deploy.

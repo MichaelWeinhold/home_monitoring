@@ -37,6 +37,7 @@ finding, as `rpcbind` and Cockpit both were. → ADR 0012 D10.
 | `127.0.0.1:8080` | `platform-ui` | loopback only |
 | `100.69.36.62:443`, `[fd7a:…]:443` | `tailscale serve` → 8080 | the tailnet only |
 | `0.0.0.0:41641/udp`, `*:41641/udp` | `tailscaled` | the LAN and the WAN |
+| `100.69.36.62:59956`, `[fd7a:…]:52118` | `tailscaled`'s peer API, ports of its own choosing that `tailscale status --json` names as `Self.PeerAPIURL` | the tailnet only |
 | `[fe80::…]:546/udp` | `NetworkManager`, DHCPv6 | link-local |
 
 **Reproduce.** ⚠️ **The operator's**: `sudo nft` is not in the allowlist. Only after

@@ -7,7 +7,7 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Rule | `main` | `production` |
 |---|---|---|
 | Direct push blocked (PR required) | yes | yes |
-| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`, `dependencies` | yes | yes |
+| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`, `closing-references`, `dependencies`, `bug-test` | yes | yes |
 | Branch must be up to date before merge | yes | yes |
 | Force-push blocked | yes | yes |
 | Branch deletion blocked | yes | yes |
@@ -49,14 +49,11 @@ gh api repos/:owner/:repo/rulesets/<id> \
         | .parameters.required_status_checks[].context'
 ```
 
-`checks / check`, `checks / secrets`, `checks / sudoers`, `closing-references`,
-`dependencies`, on both ids.
+`checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`,
+`kit / closing-references`, `kit / dependencies`, `kit / bug-test`, on both ids.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 
-- [ ] Add `checks / frontend` to the required checks of both rulesets, `21996072` and
-      `21996108`, by *Reproduce* above; `[tool.agent-kit] required-checks` names it
-      already. → #835.
 - [ ] Confirm in *Settings → Emails* that neither retired work address is still on the account
       in any role, and in *Settings → SSH and GPG keys* that no GPG key carries one. Taken as
       stated so far: the token in use lacked the `user` and `admin:gpg_key` scopes. → #137.

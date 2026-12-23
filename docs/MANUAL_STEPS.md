@@ -30,18 +30,19 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 7 | [raspberry-pi-host.md](manual-steps/raspberry-pi-host.md) | The checkout, the credstore, halt and wake, the Wi-Fi link |
 | 8 | [ssh-and-sudo.md](manual-steps/ssh-and-sudo.md) | The sudoers allowlist, `sshd` hardening, the vendor sudoers files |
 | 9 | [unit-users.md](manual-steps/unit-users.md) | One system user and state directory per unit |
-| 10 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
-| 11 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
-| 12 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
-| 13 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind and the Tailscale tunnel |
-| 14 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
-| 15 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
-| 16 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
-| 17 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
-| 18 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
-| 19 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
-| 20 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
-| 21 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
-| 22 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
-| 23 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
-| 24 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |
+| 10 | [claude-code.md](manual-steps/claude-code.md) | The pinned `claude` binary, its token, the training setting, the giveaway login |
+| 11 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
+| 12 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
+| 13 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
+| 14 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind and the Tailscale tunnel |
+| 15 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
+| 16 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
+| 17 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
+| 18 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
+| 19 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
+| 20 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
+| 21 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
+| 22 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
+| 23 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
+| 24 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
+| 25 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |

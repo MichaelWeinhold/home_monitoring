@@ -1,6 +1,6 @@
 # 5. The platform UI binds loopback behind a tunnel, streams a capped log over SSE and serves its own assets
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #8
 - **Supersedes:** nothing. Decides what ADR 0001 D9 assumed a UI for, and is the

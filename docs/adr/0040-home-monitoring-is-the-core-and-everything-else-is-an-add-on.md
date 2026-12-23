@@ -1,6 +1,6 @@
 # 40. Home monitoring is the core and runs alone, and everything else is an add-on turned on by name
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #778
 

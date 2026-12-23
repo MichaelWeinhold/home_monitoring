@@ -29,7 +29,7 @@
 	const MINUTE = 60_000;
 	const STATES: BusState[] = ["online", "degraded", "offline"];
 	const TONE: Record<BusState, BadgeVariant> = {
-		online: "secondary",
+		online: "default",
 		degraded: "outline",
 		offline: "destructive",
 	};

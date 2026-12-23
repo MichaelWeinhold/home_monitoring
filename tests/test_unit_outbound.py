@@ -14,10 +14,6 @@ PENDING = frozenset(
     {
         "briefing-agent.service",
         "platform-notifier.service",
-        "platform-ui.service",
-        "platform-sentinel.service",
-        "platform-metrics.service",
-        "platform-updates.service",
     }
 )
 

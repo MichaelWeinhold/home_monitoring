@@ -1,6 +1,6 @@
 # 18. The Pi's sudo allowlist — the principle that decides membership, and where the file lives
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #403; D1 and D4 under #870
 - **Amended:** 2026-10-27 under #498, when ADR 0024 D5 gave each unit its own user. The

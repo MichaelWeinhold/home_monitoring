@@ -61,14 +61,16 @@ an agent holding the SSH key is `michi`, and reaches root through a sequence of 
 rather than one command. What it buys is a passwordless surface that is enumerable, and a
 second account kept off it. → ADR 0004 D10.
 
-⚠️ `timestamp_type=global` is in effect, so one typed password satisfies `sudo -n` for
-everything until it expires, and the allowlist is not consulted. `install.sh` completing proves
-nothing about an entry unless `sudo -k` ran first. → *The other five files in
-`/etc/sudoers.d`* below; #162.
+⚠️ `Defaults:michi timestamp_type=tty` is in effect, so a typed password satisfies `sudo -n`
+in its own terminal alone until it expires. `install.sh` run over a non-interactive `ssh`
+proves every entry it called. Run from a terminal that typed the password, it proves
+nothing about an entry unless `sudo -k` ran first. → ADR 0018 D7.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 2ac29b9f`: re-installed under #888, before
-the promotion that runs both journal units as `journal-archive`. `sudo -n -l` lists
+byte for byte, `-r--r----- root root`, `sha256 f383bce7`: re-installed under #906, which
+added `Defaults:michi timestamp_type=tty`. `sudo -n -l` lists `timestamp_type=tty` after
+`timestamp_type=global` among its Defaults, and a non-interactive `ssh rp5 sudo -n true`
+right after a password typed in another terminal is refused. It also lists
 `groupadd`, nine `useradd`, nine `usermod`, `install -d -o journal-archive` and `chown -R
 journal-archive` on the journal archive, the broker's three `install -C -v` lines, its
 drop-in directory, `reload` and `restart`, and no `install -d -o root`, `pi-sleep.timer`,
@@ -110,8 +112,9 @@ timestamp — the `sudo -k` above guards a later `sudo -n <command>`, not this l
 each `NOPASSWD:` set as **one line**, so `grep -c` returns 1 and reads as a missing entry:
 count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `install` plus six
 verbs. ⚠️ `sudo -n -l <command>` answers yes when **any** rule permits it, the password rule
-`michi` holds through `sudo` included, so it never proves an entry passwordless: `sudo -k`,
-`sudo -n true` refused, then the command itself under `sudo -n` does. → #626.
+`michi` holds through `sudo` included, so it never proves an entry passwordless: over a
+non-interactive `ssh`, `sudo -n true` refused, then the command itself under `sudo -n` does.
+→ #626.
 `pi-sleep.service` takes `reenable` and `restart` and no other verb, no `systemctl` verb
 names `platform-updates.service` or `journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
@@ -233,5 +236,5 @@ arrive as a conffile prompt. → `.claude/skills/upgrading-the-pi/SKILL.md`.
 ⚠️ **`secure_path`** decides the binaries the allowlist spells, `/usr/bin/install` and
 `/usr/bin/systemctl`, so a changed `secure_path` breaks every entry at once.
 
-⚠️ **`timestamp_type=global`**: one typed password satisfies `sudo -n` until it expires.
-→ section 1, #162.
+⚠️ **`timestamp_type=global`** stays in `010_global-tty`, and `020_briefing-deploy`
+overrides it for `michi` with `timestamp_type=tty`. → section 1, ADR 0018 D7.

@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Final
@@ -36,7 +35,6 @@ class Logs(Strict):
     rows: list[Line]
     at_start: bool
     after: str | None
-    archived: int
     unavailable: str | None
     units: list[str]
 
@@ -66,11 +64,9 @@ async def logs(request: Request) -> Response:
     found = parts(request)
     chosen = log_filter(request)
     page = paged([])
-    archived = 0
     unavailable = None
     try:
         page = paged(await found.journal.newest(chosen))
-        archived = await asyncio.to_thread(found.journal.archived)
     except (CapabilityError, JournalError) as error:
         unavailable = str(error)
     return answer(
@@ -78,7 +74,6 @@ async def logs(request: Request) -> Response:
             rows=lines(page, chosen),
             at_start=len(page.rows) < PAGE,
             after=page.rows[-1].cursor if page.rows else None,
-            archived=archived,
             unavailable=unavailable,
             units=list(UNITS),
         )

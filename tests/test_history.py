@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row, write
 from home_platform.host import Usage
 from home_platform.metrics.store import INTERVAL, Bucket, Gap, Readings, Sample, Store
@@ -131,9 +133,9 @@ def test_a_sparkline_ends_at_the_last_commit_and_draws_each_gap(tmp_path: Path) 
 
     assert spark.note is None
     assert spark.last == NOW - 21 * INTERVAL
-    assert len(spark.lines) == 3
+    assert len(spark.samples) == 3
     assert [mark.label for mark in spark.marks] == [STOPPED, f"{OFF} — a power loss"]
-    assert spark.low == spark.high == "22%"
+    assert spark.bounds == pytest.approx((0.224, 0.224), abs=0.001)
 
 
 def test_an_unreadable_ledger_leaves_the_gap_unexplained_and_the_line_drawn(

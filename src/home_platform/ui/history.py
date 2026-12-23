@@ -14,8 +14,6 @@ from home_platform.metrics.forecast import WINDOW, forecast, outlook
 from home_platform.metrics.store import Bucket, Gap, History, Store
 from home_platform.profile import Profile
 
-WIDTH: Final = 288
-HEIGHT: Final = 48
 DEVELOPMENT: Final = "no history — the host's readings are not available on the development profile"
 EMPTY: Final = "no history recorded yet"
 QUIET: Final = "nothing recorded in this range"
@@ -61,13 +59,6 @@ VALUES: Final[dict[Series, Value]] = {
     Series.LOAD: lambda bucket: bucket.load,
     Series.FAN: lambda bucket: bucket.fan,
 }
-FORMATS: Final[dict[Series, str]] = {
-    Series.TEMPERATURE: "{:.1f} °C",
-    Series.STORAGE: "{:.0%}",
-    Series.MEMORY: "{:.0%}",
-    Series.LOAD: "{:.2f}",
-    Series.FAN: "{:.0f} rpm",
-}
 CAPTIONS: Final[dict[Series, str]] = {
     Series.TEMPERATURE: "the temperature, not the firmware's throttle flag",
 }
@@ -75,8 +66,6 @@ CAPTIONS: Final[dict[Series, str]] = {
 
 @dataclass(frozen=True, slots=True)
 class Mark:
-    x: float
-    width: float
     start: datetime
     end: datetime
     label: str
@@ -93,10 +82,7 @@ class Spark:
     series: Series
     span: Span
     note: str | None = None
-    lines: list[str] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
-    low: str = ""
-    high: str = ""
     last: datetime | None = None
     samples: list[list[Sample]] = field(default_factory=list)
     bounds: tuple[float, float] | None = None
@@ -133,28 +119,11 @@ def runs(buckets: list[Bucket], gaps: list[Gap], value: Value) -> Iterator[list[
         yield run
 
 
-def spark(series: Series, span: Span, since: datetime, history: History, boots: Ledger) -> Spark:
+def spark(series: Series, span: Span, history: History, boots: Ledger) -> Spark:
     value = VALUES[series]
     values = [reading for bucket in history.buckets if (reading := value(bucket)) is not None]
     if not values:
         return Spark(series, span, EMPTY if history.last is None else QUIET)
-    low, high = min(values), max(values)
-    scale = span.length.total_seconds()
-
-    def x(moment: datetime) -> float:
-        return round(min(WIDTH, (moment - since).total_seconds() / scale * WIDTH), 1)
-
-    def y(reading: float) -> float:
-        share = 0.5 if high == low else (reading - low) / (high - low)
-        return round(HEIGHT - 2 - share * (HEIGHT - 4), 1)
-
-    def points(run: list[Bucket]) -> str:
-        coordinates = [
-            f"{x(bucket.start + span.width / 2)},{y(reading)}"
-            for bucket in run
-            if (reading := value(bucket)) is not None
-        ]
-        return " ".join(coordinates * 2 if len(coordinates) == 1 else coordinates)
 
     def sampled(run: list[Bucket]) -> list[Sample]:
         return [
@@ -163,27 +132,13 @@ def spark(series: Series, span: Span, since: datetime, history: History, boots: 
             if (reading := value(bucket)) is not None
         ]
 
-    form = FORMATS[series]
-    together = list(runs(history.buckets, history.gaps, value))
     return Spark(
         series,
         span,
-        lines=[points(run) for run in together],
-        marks=[
-            Mark(
-                x(gap.start),
-                round(x(gap.end) - x(gap.start), 1),
-                gap.start,
-                gap.end,
-                label(gap, boots),
-            )
-            for gap in history.gaps
-        ],
-        low=form.format(low),
-        high=form.format(high),
+        marks=[Mark(gap.start, gap.end, label(gap, boots)) for gap in history.gaps],
         last=history.last,
-        samples=[sampled(run) for run in together],
-        bounds=(low, high),
+        samples=[sampled(run) for run in runs(history.buckets, history.gaps, value)],
+        bounds=(min(values), max(values)),
     )
 
 
@@ -205,7 +160,7 @@ class Past:
         except sqlite3.Error as error:
             return {series: Spark(series, span, UNREAD.format(error)) for series in Series}
         boots = self._ledger()
-        return {series: spark(series, span, since, history, boots) for series in Series}
+        return {series: spark(series, span, history, boots) for series in Series}
 
     def outlook(self) -> str | None:
         try:

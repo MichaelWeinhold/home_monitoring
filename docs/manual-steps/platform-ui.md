@@ -30,6 +30,21 @@ ss -ltn | grep 8080
 `active`, `running`, an `NRestarts` that does not move, both units under the target, and
 exactly one listener, `127.0.0.1:8080` — nothing on `0.0.0.0`, `[::]` or the LAN address.
 
+## No frontend toolchain on the Pi
+
+**State.** Node and npm are not installed, and `/tmp/ui-spike` does not exist. ADR 0041's
+measurements ran there as `michi` on `127.0.0.1:8090` and removed it, with Node unpacked
+into it rather than installed; no platform unit was touched. `install.sh` brings in the
+pinned Node and the build under #836, which replaces this section. → ADR 0041, D2 and D3.
+
+**Verify.**
+
+```bash
+command -v node npm; ls -d /tmp/ui-spike; ss -tln | grep 8090
+```
+
+All three print nothing but `ls`'s *No such file or directory*.
+
 ## The tunnel, under #161
 
 The operator's: `apt` and `sudo` outside the allowlist ask for a password. Applied on 2026-10-06.

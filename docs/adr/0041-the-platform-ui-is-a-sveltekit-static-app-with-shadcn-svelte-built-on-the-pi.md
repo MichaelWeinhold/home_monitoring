@@ -1,6 +1,6 @@
 # 41. The platform UI is a SvelteKit static app with shadcn-svelte in TypeScript, built on the Pi at install
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #810
 

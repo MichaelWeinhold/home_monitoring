@@ -1,6 +1,6 @@
 # 20. Model access is one shared module reached by a function call, and a typed request over a Unix socket is what it becomes if a second process ever needs it
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #343
 - **Supersedes:** nothing. It **moves** what `docs/ARCHITECTURE.md`, *LLM routing*, describes

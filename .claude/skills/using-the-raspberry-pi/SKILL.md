@@ -75,9 +75,9 @@ systemctl start|stop|restart|enable|disable <platform unit>
 
 **Leave `pi-sleep.service` and `platform-updates.service` out of the set.** Restart the
 first only through `install.sh`, since a restart inside an open window halts the board.
-Run the second's binary directly, with no `sudo`, since nothing non-interactive starts
-it. → ADR 0008, D9; ADR 0018, D2; `docs/manual-steps/ssh-and-sudo.md` for both by-hand
-checks.
+Run the second's `check-config` directly, with no `sudo`, and a real run as the operator's
+password `sudo systemctl start`, since nothing non-interactive starts it. → ADR 0008, D9;
+ADR 0018, D2; `docs/manual-steps/ssh-and-sudo.md` for both by-hand checks.
 
 **`journal-archive.service` takes no `stop` or `restart`.** Its `ExecStop=` is the
 archive, so either one archives in the middle of a boot. → ADR 0011, D2.

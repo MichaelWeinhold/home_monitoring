@@ -7,7 +7,7 @@ from home_platform import host
 from home_platform.boots import recorder
 from home_platform.boots.ledger import LedgerError, path, read
 from home_platform.capabilities import describe
-from home_platform.journal.archive import Archiver, Boot, Journald, Retention, boots
+from home_platform.journal.archive import Archiver, Boot, Retention, boots
 from home_platform.logging import configure_logging
 from home_platform.profile import Profile, ProfileError, layout, resolve
 
@@ -17,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--log-level", type=str, default=None)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("boot")
+    commands.add_parser("shutdown")
     commands.add_parser("run")
     commands.add_parser("snapshot")
     commands.add_parser("check-config")
@@ -35,8 +36,12 @@ def up(profile: Profile) -> int:
     return 0
 
 
-def down(profile: Profile, archive: Callable[[], Boot | None]) -> int:
+def down(profile: Profile) -> int:
     recorder.recorded(lambda: recorder.shutdown(profile))
+    return 0
+
+
+def archived(profile: Profile, archive: Callable[[], Boot | None]) -> int:
     done = archive()
     recorder.recorded(lambda: recorder.archive(profile, done is not None))
     return 0
@@ -67,13 +72,13 @@ def main() -> int:
         return check_config(profile)
     if arguments.command == "boot":
         return up(profile)
-    archiver = Archiver(
-        layout(profile).journal, Retention(), Journald(profile), partial(host.boot, profile)
-    )
+    if arguments.command == "shutdown":
+        return down(profile)
+    archiver = Archiver(layout(profile).journal, Retention(), partial(host.boot, profile))
     if arguments.command == "snapshot":
         archiver.snapshot()
         return 0
-    return down(profile, archiver.run)
+    return archived(profile, archiver.run)
 
 
 if __name__ == "__main__":

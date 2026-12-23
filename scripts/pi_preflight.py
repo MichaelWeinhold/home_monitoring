@@ -39,7 +39,7 @@ DEPLOYED_FILES: Final = ("config.toml",)
 VENV_PYTHON: Final = ".venv/bin/python"
 UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 ROOT_PLACEHOLDER: Final = "__ROOT__"
-EXEC_START: Final = re.compile(r"^ExecStart=(\S+)", re.MULTILINE)
+EXEC_START: Final = re.compile(r"^ExecStart=[-+!@:]*(\S+)", re.MULTILINE)
 USER: Final = re.compile(r"^User=(\S+)", re.MULTILINE)
 STEPS: Final = "docs/manual-steps"
 LAPTOP_SECTION: Final = "Reaching the Pi from a laptop"
@@ -201,7 +201,9 @@ def entry_points(root: PurePosixPath) -> list[tuple[str, str]]:
         started = EXEC_START.search(body)
         if started is None:
             raise PreflightError(f"{unit.name} in this repository names no ExecStart", PI_SECTION)
-        found.append((user.group(1), started.group(1).replace(ROOT_PLACEHOLDER, str(root))))
+        pair = (user.group(1), started.group(1).replace(ROOT_PLACEHOLDER, str(root)))
+        if pair not in found:
+            found.append(pair)
     return found
 
 

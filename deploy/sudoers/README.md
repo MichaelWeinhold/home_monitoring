@@ -52,5 +52,8 @@ and repairs the checkout itself rather than asking a person to — #95 and #101,
   only on a restart, which drops every client until `install.sh` restarts the units right after it.
   `-C` makes an unchanged file a no-op, so a deploy reloads or restarts the broker only when
   that file moved.
+- **`BRIEFING_DIRS` grants `chown -R` of the journal archive to `journal-archive`.**
+  `install.sh` runs it only while root still owns the directory, so the walk crosses
+  nothing a unit placed there. → ADR 0011 D6.
 - **`BRIEFING_REPAIR` names `/srv/home_monitoring` literally**, so moving the deployment
   checkout means editing that file too.

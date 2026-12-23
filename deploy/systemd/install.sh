@@ -33,7 +33,8 @@ METRICS_USER="platform-metrics"
 UPDATES_USER="platform-updates"
 WIFI_USER="pi-wifi"
 SLEEP_USER="pi-sleep"
-UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER" "$SLEEP_USER")
+ARCHIVE_USER="journal-archive"
+UNIT_USERS=("$SERVICE_USER" "$UI_USER" "$NOTIFIER_USER" "$SENTINEL_USER" "$METRICS_USER" "$UPDATES_USER" "$WIFI_USER" "$SLEEP_USER" "$ARCHIVE_USER")
 CHECKOUT_GROUP="home-platform"
 STATE_DIR="/var/lib/briefing-agent"
 MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
@@ -318,6 +319,12 @@ grep -qx "User=$SLEEP_USER" "$HERE/$SLEEP_UNIT" \
     || fail "$SLEEP_UNIT does not run as $SLEEP_USER. ADR 0038 D2 runs it as its own user,
 whom $POLKIT_RULE lets halt the board and nothing else, out of root and out of the web process."
 
+for journal_unit in "$ARCHIVE_UNIT" "$SNAPSHOT_UNIT"; do
+    grep -qx "User=$ARCHIVE_USER" "$HERE/$journal_unit" \
+        || fail "$journal_unit does not run as $ARCHIVE_USER. ADR 0011 D6 runs both journal units
+as that user and holds root only in fixed journalctl lines."
+done
+
 if grep -q "^PartOf=" "$HERE/$ARCHIVE_UNIT"; then
     fail "$ARCHIVE_UNIT is PartOf= a target. Its work is in ExecStop=, so stopping that target
 would archive the journal then, and the shutdown that follows would find the unit already
@@ -470,7 +477,8 @@ INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
 for pair in "$SERVICE_USER:$ENTRY_POINT" "$UI_USER:$UI_ENTRY_POINT" \
     "$NOTIFIER_USER:$NOTIFIER_ENTRY_POINT" "$SENTINEL_USER:$SENTINEL_ENTRY_POINT" \
     "$METRICS_USER:$METRICS_ENTRY_POINT" "$UPDATES_USER:$UPDATES_ENTRY_POINT" \
-    "$WIFI_USER:$WIFI_ENTRY_POINT" "$SLEEP_USER:$SLEEP_ENTRY_POINT"; do
+    "$WIFI_USER:$WIFI_ENTRY_POINT" "$SLEEP_USER:$SLEEP_ENTRY_POINT" \
+    "$ARCHIVE_USER:$ARCHIVE_ENTRY_POINT"; do
     user="${pair%%:*}"
     entry="${pair#*:}"
     as_user "$user" test -x "$entry" \
@@ -484,7 +492,13 @@ systemd reports it as the unit, not as the interpreter. uv keeps a managed inter
 See $STEPS"
 done
 
-sudo -n install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR" \
+if [ -d "$JOURNAL_DIR" ] && [ "$(stat -c %U "$JOURNAL_DIR")" = root ]; then
+    note "handing $JOURNAL_DIR to $ARCHIVE_USER, once, while root still owns it"
+    sudo -n chown -R "$ARCHIVE_USER" "$JOURNAL_DIR" \
+        || fail "sudo refused chown -R for $JOURNAL_DIR. ADR 0011 D6 hands the archive to
+$ARCHIVE_USER once, while root still owns it. See $ALLOWLIST"
+fi
+sudo -n install -d -o "$ARCHIVE_USER" -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR" \
     || fail "sudo refused install -d for $JOURNAL_DIR, which the allowlist pins argument for
 argument. See $ALLOWLIST"
 

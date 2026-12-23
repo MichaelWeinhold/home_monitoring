@@ -96,8 +96,8 @@ uses it rather than IMAP.
 - **What enforces a grant is systemd and the unit's user**, not Python. `LoadCredential=`
   copies only the named files into the unit's private directory, and every unit granted a
   credential runs as its own system user, so it cannot open another unit's credentials or
-  the credstore. `journal-archive` and `journal-snapshot` are granted none and still run
-  as root, which can read the credstore, until #888 moves them to their own user.
+  the credstore. `journal-archive` and `journal-snapshot` are granted none, and run as
+  their shared user `journal-archive`, which cannot read the credstore either.
   → ADR 0024, D1 and D5; ADR 0011, D6.
 - **The registry keeps the grants honest; it does not enforce them.** It declares each
   unit's credentials, and `tests/test_unit_credentials.py` holds the `LoadCredential=` lines
@@ -135,12 +135,14 @@ Restart=on-failure
 
 **Each unit is its own user, and no state directory is group-writable.** The users are
 `briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics` and
-`platform-updates`, all `nologin` system accounts. The kernel lets a process read another's
+`platform-updates`, and `journal-archive` for both journal units, all `nologin` system
+accounts. The kernel lets a process read another's
 `/proc/<pid>/environ` only when both run as the same uid, so one unit no longer reads another
 unit's credentials from its environment. A read across units is a `SupplementaryGroups=` line
 naming the writer's group, and it grants read access only. The UI reads `platform-metrics`;
 the sentinel and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
-halt intent. Nothing joins `briefing`, so no other unit can
+halt intent. The UI, the sentinel and both journal units join `systemd-journal` to read the
+journal. Nothing joins `briefing`, so no other unit can
 reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
 `config.toml` and the interpreter, and gives every unit read access to the code and nothing
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
@@ -151,8 +153,8 @@ P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunable
 `MemoryMax=` — once the agent has mail and LLM adapters whose needs can be measured
 against it.
 
-**Two units on the box run as root, and both are oneshots**: `journal-archive` and
-`journal-snapshot`, until #888. `pi-sleep.service` is a resident loop that ticks every
+**No platform unit runs as root.** Three hold root only in fixed `+` lines that read no
+input: `pi-sleep`'s alarm, and the two journal units' `journalctl` calls. `pi-sleep.service` is a resident loop that ticks every
 minute, and runs as its own user, `pi-sleep`; it reads a schedule file and is the only
 code here that writes `/sys/class/rtc/rtc0/wakealarm` or calls `halt`. Two
 `ExecStartPre=+` lines, fixed commands that read no input, hand it the alarm, and the
@@ -176,14 +178,15 @@ on a connection NetworkManager already holds with autoconnect on; it reads no fi
 input but `nmcli`'s own output, parsed field by field and refused on a wrong shape. → ADR 0038
 D1, #545.
 
-**The two journal units are root in effect, and their empty `CapabilityBoundingSet=`
-contains nothing.** As `pi-wifi`'s paragraph says, a root unit can still ask systemd for a
-fully privileged transient one. `journal-archive.service` runs at boot, to append the
-boot's ledger row, and at shutdown, to archive. `journal-snapshot.service` runs every four
-hours. Of everything they do, only `journalctl --sync` and `--rotate` need root, because
-journald's control socket is `root:root 0600`. So both move to their own user,
-`journal-archive`, and those two commands become fixed `+` lines in the units, as
-`pi-sleep`'s alarm is. #888 builds it. → ADR 0011 D2, D6, D8; ADR 0038, *Context*.
+**The two journal units run as their own user, `journal-archive`, and hold root only for
+`journalctl --sync` and `--rotate`.** Only those two commands need root, because
+journald's control socket is `root:root 0600`, so they are fixed `+` lines in the units, as
+`pi-sleep`'s alarm is. `journal-archive.service` runs at boot, to append the boot's ledger
+row, and at shutdown, to record it, sync, rotate and archive; a failed `+` line skips the
+copy after it. `journal-snapshot.service` syncs and copies every four hours. The user owns
+`/var/lib/home-platform-journal`, `2750` with group `systemd-journal`, and can reach
+nothing else it writes: a compromised journal unit costs the archive and the ledger, not
+the credstore or a unit. → ADR 0011 D2, D6, D8; ADR 0038, *Context*.
 
 `platform-updates.service` is the unit that could plausibly have been a third and is not. Every
 reading the daily update check takes — the apt lists, `/var/log/apt/history.log`,

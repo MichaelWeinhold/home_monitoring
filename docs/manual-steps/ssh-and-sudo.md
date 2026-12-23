@@ -66,10 +66,12 @@ nothing about an entry unless `sudo -k` ran first. → *The other five files in
 `/etc/sudoers.d`* below; #162.
 
 **State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 930acb25`: re-installed on 2026-12-23 under
-#870, dropping `BRIEFING_WAKE` and `BRIEFING_REPAIR`'s two `.env` lines. `sudo -n -l` lists
-`groupadd`, eight `useradd`, eight `usermod`, the broker's three `install -C -v` lines, its
-drop-in directory, `reload` and `restart`, and no `pi-sleep.timer`, `tee` or `.env`.
+byte for byte, `-r--r----- root root`, `sha256 2ac29b9f`: re-installed under #888, before
+the promotion that runs both journal units as `journal-archive`. `sudo -n -l` lists
+`groupadd`, nine `useradd`, nine `usermod`, `install -d -o journal-archive` and `chown -R
+journal-archive` on the journal archive, the broker's three `install -C -v` lines, its
+drop-in directory, `reload` and `restart`, and no `install -d -o root`, `pi-sleep.timer`,
+`tee` or `.env`. A deploy from before #888 stops at the archive's `install -d` against it.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

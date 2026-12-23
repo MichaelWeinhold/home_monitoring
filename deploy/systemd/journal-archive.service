@@ -7,10 +7,14 @@ RequiresMountsFor=__JOURNAL_DIR__
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Group=home-platform
+User=journal-archive
+Group=journal-archive
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 ExecStart=-__ROOT__/.venv/bin/journal-archive boot
+ExecStop=__ROOT__/.venv/bin/journal-archive shutdown
+ExecStop=+/usr/bin/journalctl --sync
+ExecStop=+/usr/bin/journalctl --rotate
 ExecStop=__ROOT__/.venv/bin/journal-archive run
 TimeoutStopSec=60
 LogRateLimitIntervalSec=0
@@ -18,9 +22,9 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-SupplementaryGroups=pi-sleep
+SupplementaryGroups=systemd-journal pi-sleep
 CapabilityBoundingSet=
-ReadWritePaths=__JOURNAL_DIR__ /run/systemd/journal
+ReadWritePaths=__JOURNAL_DIR__
 
 [Install]
 WantedBy=home-monitoring.target

@@ -41,6 +41,7 @@ METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 WIFI_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-wifi"
 SLEEP_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-sleep"
+ARCHIVE_ENTRY_POINT = f"{ROOT}/.venv/bin/journal-archive"
 ADDRESS = "192.168.178.42"
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS, DRIFT = range(7)
@@ -509,6 +510,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
 
     started = [
         (SERVICE_USER, ENTRY_POINT),
+        ("journal-archive", ARCHIVE_ENTRY_POINT),
         ("pi-sleep", SLEEP_ENTRY_POINT),
         ("pi-wifi", WIFI_ENTRY_POINT),
         ("platform-metrics", METRICS_ENTRY_POINT),

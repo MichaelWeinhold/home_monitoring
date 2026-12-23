@@ -26,22 +26,42 @@ def test_a_ledger_that_cannot_be_written_leaves_the_archive_and_its_exit_code_al
         archived.append(True)
         return ARCHIVED
 
-    assert cli.down(Profile.PRODUCTION, archive) == 0
+    assert cli.down(Profile.PRODUCTION) == 0
+    assert cli.archived(Profile.PRODUCTION, archive) == 0
     assert archived == [True]
 
 
-def test_the_shutdown_is_recorded_before_the_archive_and_marked_after_it(
+def test_the_shutdown_command_records_the_shutdown_and_archives_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     steps: list[str] = []
     monkeypatch.setattr(recorder, "shutdown", lambda _: steps.append("shutdown"))
     monkeypatch.setattr(recorder, "archive", lambda _, done: steps.append(f"archived={done}"))
 
-    def archive() -> None:
-        steps.append("archive")
+    assert cli.down(Profile.PRODUCTION) == 0
+    assert steps == ["shutdown"]
 
-    assert cli.down(Profile.PRODUCTION, archive) == 0
-    assert steps == ["shutdown", "archive", "archived=False"]
+
+@pytest.mark.parametrize(
+    ("copied", "marked"), [(ARCHIVED, "archived=True"), (None, "archived=False")]
+)
+def test_the_run_command_marks_the_shutdown_after_the_copy(
+    monkeypatch: pytest.MonkeyPatch, copied: Boot | None, marked: str
+) -> None:
+    steps: list[str] = []
+    monkeypatch.setattr(recorder, "shutdown", lambda _: steps.append("shutdown"))
+    monkeypatch.setattr(recorder, "archive", lambda _, done: steps.append(f"archived={done}"))
+
+    def archive() -> Boot | None:
+        steps.append("archive")
+        return copied
+
+    assert cli.archived(Profile.PRODUCTION, archive) == 0
+    assert steps == ["archive", marked]
+
+
+def test_the_cli_takes_a_shutdown_command() -> None:
+    assert cli.build_parser().parse_args(["shutdown"]).command == "shutdown"
 
 
 def test_a_boot_write_that_fails_still_exits_zero(monkeypatch: pytest.MonkeyPatch) -> None:

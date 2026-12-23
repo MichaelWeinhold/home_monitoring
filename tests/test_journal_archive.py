@@ -1,7 +1,7 @@
 import dataclasses
 import fcntl
 import os
-from dataclasses import dataclass
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,6 @@ from home_platform.journal.archive import (
     MEGABYTE,
     Archiver,
     Boot,
-    Journald,
     Retention,
     boots,
     earlier,
@@ -32,29 +31,6 @@ BOOT = "4bfd46c972254952940e0caecfefcba2"
 OTHER = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 MACHINE = "abd638bb7a9c4f0e8d1c2b3a49586776"
 RUNNING = "99999999999999999999999999999999"
-
-
-@dataclass
-class FakeJournald:
-    calls: int = 0
-    syncs: int = 0
-    error: Exception | None = None
-    lock: Path | None = None
-    contended: list[bool] = dataclasses.field(default_factory=list)
-
-    def flush(self) -> None:
-        self.calls += 1
-        self._observe()
-
-    def sync(self) -> None:
-        self.syncs += 1
-        self._observe()
-
-    def _observe(self) -> None:
-        if self.lock is not None:
-            self.contended.append(held(self.lock))
-        if self.error is not None:
-            raise self.error
 
 
 def held(lock: Path) -> bool:
@@ -80,15 +56,12 @@ def runtime(tmp_path: Path, *names: str) -> Path:
     return directory.parent
 
 
-def archiver(
-    tmp_path: Path, journald: FakeJournald, *names: str, keep: Retention | None = None
-) -> Archiver:
+def archiver(tmp_path: Path, *names: str, keep: Retention | None = None) -> Archiver:
     target = tmp_path / "archive"
     target.mkdir(exist_ok=True)
     return Archiver(
         target,
         keep or Retention(),
-        journald,
         lambda: BOOT,
         runtime=runtime(tmp_path, *names) if names else tmp_path / "run",
     )
@@ -103,14 +76,10 @@ def archived(directory: Path, identity: str, size: int, stamp: float) -> Boot:
 
 
 def test_the_rotated_files_are_copied_under_the_boot_that_wrote_them(tmp_path: Path) -> None:
-    journald = FakeJournald()
-    subject = archiver(
-        tmp_path, journald, "system@a-1.journal", "user-1000@b-2.journal", "system.journal"
-    )
+    subject = archiver(tmp_path, "system@a-1.journal", "user-1000@b-2.journal", "system.journal")
 
     boot = subject.run()
 
-    assert journald.calls == 1
     assert boot is not None
     assert boot.id == BOOT
     assert [file.name for file in boot.files] == ["system@a-1.journal", "user-1000@b-2.journal"]
@@ -120,7 +89,7 @@ def test_the_rotated_files_are_copied_under_the_boot_that_wrote_them(tmp_path: P
 
 
 def test_a_second_archive_of_the_same_boot_replaces_the_first(tmp_path: Path) -> None:
-    subject = archiver(tmp_path, FakeJournald(), "system@a-1.journal")
+    subject = archiver(tmp_path, "system@a-1.journal")
     assert subject.run() is not None
     (subject.runtime / MACHINE / "system@a-2.journal").write_bytes(b"later")
 
@@ -176,15 +145,11 @@ def test_an_empty_file_copies_as_empty(tmp_path: Path) -> None:
     assert target.read_bytes() == b""
 
 
-def test_a_snapshot_syncs_without_rotating_and_copies_the_online_file_too(
-    tmp_path: Path,
-) -> None:
-    journald = FakeJournald()
-    subject = archiver(tmp_path, journald, "system@a-1.journal", "system.journal")
+def test_a_snapshot_copies_the_online_file_too(tmp_path: Path) -> None:
+    subject = archiver(tmp_path, "system@a-1.journal", "system.journal")
 
     boot = subject.snapshot()
 
-    assert (journald.syncs, journald.calls) == (1, 0)
     assert boot is not None
     assert [file.name for file in boot.files] == ["system.journal", "system@a-1.journal"]
     assert (boot.path / "system.journal").read_bytes() == b"system.journal"
@@ -192,7 +157,7 @@ def test_a_snapshot_syncs_without_rotating_and_copies_the_online_file_too(
 
 
 def test_the_shutdown_archive_replaces_the_boots_last_snapshot(tmp_path: Path) -> None:
-    subject = archiver(tmp_path, FakeJournald(), "system.journal")
+    subject = archiver(tmp_path, "system.journal")
     assert subject.snapshot() is not None
     live = subject.runtime / MACHINE
     (live / "system.journal").rename(live / "system@a-1.journal")
@@ -205,12 +170,18 @@ def test_the_shutdown_archive_replaces_the_boots_last_snapshot(tmp_path: Path) -
 
 
 def test_a_snapshot_and_an_archive_each_hold_the_lock_while_they_copy(tmp_path: Path) -> None:
-    journald = FakeJournald(lock=tmp_path / "archive" / LOCK)
-    subject = archiver(tmp_path, journald, "system@a-1.journal")
+    contended: list[bool] = []
+    subject = archiver(tmp_path, "system@a-1.journal")
+
+    def booted() -> str:
+        contended.append(held(subject.directory / LOCK))
+        return BOOT
+
+    subject = dataclasses.replace(subject, booted=booted)
 
     assert subject.snapshot() is not None
     assert subject.run() is not None
-    assert journald.contended == [True, True]
+    assert contended == [True, True]
     assert not held(subject.directory / LOCK)
 
 
@@ -220,33 +191,35 @@ def test_the_lock_is_one_holder_at_a_time(tmp_path: Path) -> None:
     assert not held(tmp_path / LOCK)
 
 
-def test_a_failed_snapshot_keeps_nothing_and_never_raises(tmp_path: Path) -> None:
-    subject = archiver(
-        tmp_path, FakeJournald(error=CapabilityError("journald is gone")), "system.journal"
-    )
+def test_neither_copy_asks_journald_for_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(*_: object, **__: object) -> None:
+        raise AssertionError("journalctl was run")
+
+    monkeypatch.setattr(subprocess, "run", refused)
+    subject = archiver(tmp_path, "system@a-1.journal", "system.journal")
+
+    assert subject.snapshot() is not None
+    assert subject.run() is not None
+
+
+def test_an_empty_runtime_snapshots_nothing_and_never_raises(tmp_path: Path) -> None:
+    subject = archiver(tmp_path)
 
     assert subject.snapshot() is None
     assert left(subject.directory) == []
 
 
-def test_a_failed_flush_archives_nothing_and_never_raises(tmp_path: Path) -> None:
-    subject = archiver(
-        tmp_path, FakeJournald(error=CapabilityError("journald is gone")), "system@a-1.journal"
-    )
-
-    assert subject.run() is None
-    assert left(subject.directory) == []
-
-
 def test_nothing_rotated_is_a_failure_and_leaves_no_partial_archive(tmp_path: Path) -> None:
-    subject = archiver(tmp_path, FakeJournald(), "system.journal")
+    subject = archiver(tmp_path, "system.journal")
 
     assert subject.run() is None
     assert left(subject.directory) == []
 
 
 def test_an_unreadable_runtime_is_a_failure_rather_than_an_exception(tmp_path: Path) -> None:
-    subject = archiver(tmp_path, FakeJournald())
+    subject = archiver(tmp_path)
 
     assert subject.run() is None
 
@@ -255,9 +228,7 @@ def test_a_boot_id_the_host_refuses_archives_nothing(tmp_path: Path) -> None:
     def refused() -> str:
         raise CapabilityError("/proc/sys/kernel/random/boot_id held '../../etc'")
 
-    subject = dataclasses.replace(
-        archiver(tmp_path, FakeJournald(), "system@a-1.journal"), booted=refused
-    )
+    subject = dataclasses.replace(archiver(tmp_path, "system@a-1.journal"), booted=refused)
 
     assert subject.run() is None
     assert left(subject.directory) == []
@@ -346,10 +317,6 @@ def test_an_archive_that_cannot_be_listed_is_a_journal_error(
         sources(tmp_path, BOOT)
 
 
-def test_without_systemd_nothing_is_flushed_or_read(tmp_path: Path) -> None:
-    with pytest.raises(CapabilityError):
-        Journald(Profile.DEVELOPMENT).flush()
-    with pytest.raises(CapabilityError):
-        Journald(Profile.DEVELOPMENT).sync()
+def test_without_systemd_nothing_is_read(tmp_path: Path) -> None:
     with pytest.raises(CapabilityError):
         read(Profile.DEVELOPMENT, Boot(BOOT, tmp_path))

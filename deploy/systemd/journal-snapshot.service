@@ -7,9 +7,11 @@ PartOf=home-monitoring.target
 
 [Service]
 Type=oneshot
-Group=home-platform
+User=journal-archive
+Group=journal-archive
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
+ExecStartPre=+/usr/bin/journalctl --sync
 ExecStart=__ROOT__/.venv/bin/journal-archive snapshot
 TimeoutStartSec=120
 LogRateLimitIntervalSec=0
@@ -17,5 +19,6 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+SupplementaryGroups=systemd-journal
 CapabilityBoundingSet=
-ReadWritePaths=__JOURNAL_DIR__ /run/systemd/journal
+ReadWritePaths=__JOURNAL_DIR__

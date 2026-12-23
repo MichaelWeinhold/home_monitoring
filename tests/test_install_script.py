@@ -127,9 +127,22 @@ def test_the_profile_line_it_demands_is_the_one_every_unit_sets(
         assert demanded.group(1) in body.splitlines(), name
 
 
-def test_nothing_outside_the_checkout_is_chmodded_or_chowned(script: str) -> None:
-    for command in re.findall(r"sudo -n (?:chmod|chown|chgrp) \S+ (\S+)", script):
-        assert command.startswith(('"$ROOT', '"$STATE_DIR')), command
+def test_nothing_outside_the_checkout_is_chmodded_or_chowned_but_the_archive_once(
+    script: str,
+) -> None:
+    for command in re.findall(r"sudo -n (?:chmod|chown|chgrp) [^\n]*?(\S+)(?: \\)?$", script, re.M):
+        assert command.startswith(('"$ROOT', '"$STATE_DIR', '"$JOURNAL_DIR"')), command
+    walks = re.findall(r"sudo -n chown -R [^\n]*", script)
+    assert walks == ['sudo -n chown -R "$ARCHIVE_USER" "$JOURNAL_DIR" \\']
+
+
+def test_the_archive_is_handed_over_only_while_root_owns_it(script: str) -> None:
+    guard = script.index('if [ -d "$JOURNAL_DIR" ] && [ "$(stat -c %U "$JOURNAL_DIR")" = root ]')
+    walk = script.index('sudo -n chown -R "$ARCHIVE_USER" "$JOURNAL_DIR"')
+    made = script.index('sudo -n install -d -o "$ARCHIVE_USER" -g "$JOURNAL_GROUP"')
+
+    assert guard < walk < made
+    assert named(script, "ARCHIVE_USER") == "journal-archive"
 
 
 def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None:
@@ -340,7 +353,7 @@ def test_every_unit_logs_to_the_journal_and_not_to_a_file(unit: Path) -> None:
     assert "LogRateLimitIntervalSec=0" in body.splitlines(), unit.name
 
 
-def test_the_ui_and_the_sentinel_are_the_only_units_that_read_the_journal(
+def test_the_ui_the_sentinel_and_the_journal_units_are_the_only_units_that_read_the_journal(
     services: dict[str, str],
 ) -> None:
     readers = {
@@ -350,7 +363,7 @@ def test_the_ui_and_the_sentinel_are_the_only_units_that_read_the_journal(
         if line.startswith("SupplementaryGroups=") and "systemd-journal" in line.split("=")[1]
     }
 
-    assert readers == {UI_UNIT.name, SENTINEL_UNIT.name}
+    assert readers == {UI_UNIT.name, SENTINEL_UNIT.name, ARCHIVE_UNIT.name, SNAPSHOT_UNIT.name}
 
 
 def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -> None:
@@ -363,8 +376,8 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
     ]
     assert "ExecStop=__ROOT__/.venv/bin/journal-archive run" in lines
     assert "After=systemd-journald.service local-fs.target" in lines
-    assert not any(line.startswith(("PartOf=", "User=")) for line in lines)
-    assert "Group=home-platform" in lines
+    assert not any(line.startswith("PartOf=") for line in lines)
+    assert "User=journal-archive" in lines
     assert 'sudo -n systemctl start "$ARCHIVE_UNIT"' in script
     assert 'systemctl restart "$ARCHIVE_UNIT"' not in script
 
@@ -375,8 +388,7 @@ def test_the_snapshot_runs_every_four_hours_and_stops_before_the_archive(script:
 
     assert "ExecStart=__ROOT__/.venv/bin/journal-archive snapshot" in unit
     assert "After=journal-archive.service systemd-journald.service local-fs.target" in unit
-    assert not any(line.startswith("User=") for line in unit)
-    assert "Group=home-platform" in unit
+    assert "User=journal-archive" in unit
     assert {"OnBootSec=4h", "OnUnitActiveSec=4h"} <= set(timer)
     assert 'sudo -n systemctl start "$SNAPSHOT_TIMER"' in script
 
@@ -389,8 +401,8 @@ def test_the_archive_writes_only_the_directory_the_install_creates(unit: Path, s
         if line.startswith("ReadWritePaths=")
     ]
 
-    assert writable == [["__JOURNAL_DIR__", "/run/systemd/journal"]]
-    assert 'install -d -o root -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
+    assert writable == [["__JOURNAL_DIR__"]]
+    assert 'install -d -o "$ARCHIVE_USER" -g "$JOURNAL_GROUP" -m 2750 "$JOURNAL_DIR"' in script
     assert named(script, "JOURNAL_DIR") == "/var/lib/home-platform-journal"
     assert "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" in script
 
@@ -412,7 +424,7 @@ def test_the_sleep_tick_writes_only_its_own_state_and_the_alarm_handed_to_it() -
 def test_the_recorder_joins_the_sleep_tick_group_to_read_its_halt_intent() -> None:
     lines = ARCHIVE_UNIT.read_text(encoding="utf-8").splitlines()
 
-    assert "SupplementaryGroups=pi-sleep" in lines
+    assert "SupplementaryGroups=systemd-journal pi-sleep" in lines
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)

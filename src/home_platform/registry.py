@@ -70,6 +70,7 @@ TELEGRAM: Final = Destination(
 SHARED: Final = "platform"
 CHECKOUT: Final = "home-platform"
 JOURNAL: Final = "systemd-journal"
+ARCHIVIST: Final = "journal-archive"
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,9 +224,17 @@ UNITS: Final = (
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
-    Unit("journal-archive.service", Control.WATCH, Outbound.NONE, groups=("pi-sleep",)),
+    Unit(
+        "journal-archive.service",
+        Control.WATCH,
+        Outbound.NONE,
+        user=ARCHIVIST,
+        groups=(JOURNAL, "pi-sleep"),
+    ),
     Unit("journal-snapshot.timer", Control.WATCH, Outbound.NONE),
-    Unit("journal-snapshot.service", Control.WATCH, Outbound.NONE),
+    Unit(
+        "journal-snapshot.service", Control.WATCH, Outbound.NONE, user=ARCHIVIST, groups=(JOURNAL,)
+    ),
     SLEEP_UNIT,
     Unit("pi-wifi.timer", Control.WATCH, Outbound.NONE),
     Unit("pi-wifi.service", Control.WATCH, Outbound.NONE, user="pi-wifi"),

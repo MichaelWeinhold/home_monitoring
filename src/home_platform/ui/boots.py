@@ -32,22 +32,48 @@ BOUNDED: Final[dict[Source, str]] = {Source.ANCHOR: ANCHOR, Source.SNAPSHOT: SNA
 
 
 @dataclass(frozen=True, slots=True)
+class Alive:
+    at: datetime
+    bound: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Stretch:
+    length: timedelta
+    alive: Alive | None = None
+
+    @property
+    def bounded(self) -> bool:
+        return self.alive is not None and self.alive.bound is not None
+
+
+@dataclass(frozen=True, slots=True)
 class Boot:
     identity: str
     reason: str
     started: datetime | None
     running: bool
-    uptime: str | None
-    gap: str | None
+    up: Stretch | None
+    off: Stretch | None
     query: str | None
     pruned: bool
     snapshot: bool
 
+    @property
+    def uptime(self) -> str | None:
+        if self.up is None:
+            return None
+        if self.up.alive is not None and self.up.bounded:
+            return f"up for at least {duration(self.up.length)} — {last(self.up.alive)}"
+        return duration(self.up.length)
 
-@dataclass(frozen=True, slots=True)
-class Alive:
-    at: datetime
-    bound: str | None
+    @property
+    def gap(self) -> str | None:
+        if self.off is None:
+            return None
+        if self.off.alive is not None and self.off.bounded:
+            return f"off for at most {duration(self.off.length)} — {last(self.off.alive)}"
+        return f"off for {duration(self.off.length)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,19 +137,16 @@ def last(end: Alive) -> str:
     return f"last alive {end.at.astimezone().strftime('%H:%M:%S')} {end.bound}"
 
 
-def spent(before: Alive | None, started: datetime | None) -> str | None:
+def spent(before: Alive | None, started: datetime | None) -> Stretch | None:
     if before is None or started is None:
         return None
-    elapsed = duration(started - before.at)
-    if before.bound is None:
-        return f"off for {elapsed}"
-    return f"off for at most {elapsed} — {last(before)}"
+    return Stretch(started - before.at, before)
 
 
-def lasted(row: Row, started: datetime | None, end: Alive | None) -> str | None:
+def lasted(row: Row, started: datetime | None, end: Alive | None) -> Stretch | None:
     if end is not None and end.bound is not None and started is not None:
-        return f"up for at least {duration(end.at - started)} — {last(end)}"
-    return None if row.uptime is None else duration(row.uptime)
+        return Stretch(end.at - started, end)
+    return None if row.uptime is None else Stretch(row.uptime)
 
 
 def window(row: Row, started: datetime | None) -> Filter | None:
@@ -159,8 +182,8 @@ def shown(
         reason=sentence(row),
         started=started,
         running=not resolved,
-        uptime=duration(current.uptime) if current else lasted(row, started, alive(row, sampled)),
-        gap=spent(alive(before, sampled), started),
+        up=Stretch(current.uptime) if current else lasted(row, started, alive(row, sampled)),
+        off=spent(alive(before, sampled), started),
         query=None if chosen is None else chosen.query(),
         pruned=pruned,
         snapshot=resolved and not pruned and row.evidence is not None and not row.evidence.archive,

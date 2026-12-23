@@ -4,16 +4,15 @@ The daily agent runs the giveaway triage through `claude -p`, signed in with the
 own subscription. Four hand steps carry it: the pinned binary, its token, the training
 setting, and the giveaway mailbox's login as `briefing`. → ADR 0039.
 
-**State.** None of the four is done on the Pi yet; they run at the promotion that ships
-`giveaways triage`.
+**State.** Three of the four are done on the Pi, at the promotion of #829; the training
+setting is open.
 
 ## The pinned binary
 
 **State.** The pin is `VERSION`, `PLATFORM` and `SHA256` in `src/giveaway_agent/claude.py`.
 The binary sits at `/opt/claude/<VERSION>/claude`, `root:root 0755`, so `briefing` can run it
-and not change it. → ADR 0039, D7.
-
-- [ ] Install the pinned version on the Pi.
+and not change it. `/opt/claude/2.1.326/claude` is installed, and its sha256 equals the pin.
+→ ADR 0039, D7.
 
 **Reproduce**, on the Pi. Print the pin first:
 
@@ -27,7 +26,7 @@ Set `V` to the version it printed, then download and check:
 ```bash
 V=2.1.326
 U=https://downloads.claude.ai/claude-code-releases/$V
-curl -fsSL $U/manifest.json | grep -o '"linux-arm64"[^}]*'
+curl -fsSL $U/manifest.json | grep -A3 '"linux-arm64"'
 curl -fsSLo /tmp/claude $U/linux-arm64/claude
 sha256sum /tmp/claude
 ```
@@ -55,9 +54,7 @@ sets `DISABLE_UPDATES=1`.
 setup-token` from the operator's own subscription and loaded into `briefing-agent.service`
 with `LoadCredential=`. It lives one year. → ADR 0039, D2.
 
-**Expires:** not minted yet.
-
-- [ ] Mint the token, store it, and write its expiry date on the line above.
+**Expires:** 2027-12-23.
 
 **Reproduce.** On the laptop, sign in through the browser and copy the printed token:
 
@@ -67,9 +64,11 @@ claude setup-token
 
 On the Pi, store it by
 [*Setting a credential*](raspberry-pi-host.md#setting-a-credential) with
-`S=agent.claude-oauth-token`. Then write the date one year from today on the *Expires* line.
+`S=agent.claude-oauth-token`. Restart `briefing-agent.service`, which loads a credential only
+when it starts. Then write the date one year from today on the *Expires* line.
 
-**Verify.** `sudo wc -c /etc/credstore/agent.claude-oauth-token` is more than zero.
+**Verify.** `sudo wc -c /etc/credstore/agent.claude-oauth-token` is more than zero, and the
+journal of the restart has no `Couldn't read inherited credential 'agent.claude-oauth-token'`.
 
 **Undo.** `sudo rm /etc/credstore/agent.claude-oauth-token`; the credential is optional, so the
 agent starts without it and the triage reports the lapsed sign-in.
@@ -82,8 +81,8 @@ never reads the laptop's own login, since every run has an empty `CLAUDE_CONFIG_
 
 ## The training setting
 
-**State.** Training on the account's chats and coding sessions is off at claude.ai, so a
-giveaway mail is kept 30 days and never trained on. → ADR 0039, D2.
+**State.** Not yet confirmed off. With training on the account's chats and coding sessions
+off at claude.ai, a giveaway mail is kept 30 days and never trained on. → ADR 0039, D2.
 
 - [ ] Turn the setting off and check it.
 
@@ -96,11 +95,10 @@ giveaway mail is kept 30 days and never trained on. → ADR 0039, D2.
 
 ## The giveaway mailbox's login
 
-**State.** The Graph token is `/var/lib/briefing-agent/giveaways/token.json`, mode 0600,
-read and written by `briefing` alone. Each daily run refreshes it, and Graph replaces it on
-every use. → ADR 0039, D5.
-
-- [ ] Copy `[giveaways]` into the Pi's `config.toml` and seed the login.
+**State.** The Pi's `config.toml` has the laptop's `[giveaways]` table, and `briefing` is
+signed in as its `mailbox`. The Graph token is `/var/lib/briefing-agent/giveaways/token.json`,
+mode 0600, read and written by `briefing` alone. Each daily run refreshes it, and Graph
+replaces it on every use. → ADR 0039, D5.
 
 **Reproduce.** Add the laptop's `[giveaways]` table to `/srv/home_monitoring/config.toml`.
 Then, on the Pi over SSH, run the device-code login as `briefing`:
@@ -111,12 +109,15 @@ sudo -u briefing env HOME_PLATFORM_PROFILE=production \
   .venv/bin/giveaways --config config.toml login
 ```
 
-Open the printed address on the laptop and sign in as the `[giveaways] mailbox`. `sudo`
-asks for the password, which is correct for an attended step.
+Open the printed address in a private browser window on the laptop and sign in as the
+`[giveaways] mailbox`. `sudo` asks for the password, which is correct for an attended step.
 
 **Verify.** The same command with `whoami` in place of `login` prints that mailbox.
 
 **Undo.** The same command with `logout`.
+
+⚠️ `login` keeps whichever account signs in, and only the other commands refuse a wrong one.
+Run `whoami` after it, and `logout` at once on `signed in as …, not …`.
 
 ⚠️ A refresh token lapses after 90 days unused. A Pi that misses that many daily runs needs
 this login again.

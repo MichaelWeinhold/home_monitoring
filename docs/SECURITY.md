@@ -249,6 +249,14 @@ So the exception to "no network listener" is one process, on loopback, reachable
 something that is already on the device or already on the tailnet. → ADR 0005 D6 and D7;
 `docs/manual-steps/platform-ui.md`.
 
+**Every response carries one Content-Security-Policy**: `default-src 'self'`,
+`frame-ancestors 'none'`, and — once a frontend build is present — `script-src 'self'` plus
+the SHA-256 of each inline script in every HTML page of the build — `index.html`,
+`logs.html` and each page after them — which is SvelteKit's boot script. The hashes are
+computed when `platform-ui` starts, from the files it is about to serve, so a rebuild needs a
+restart and never a hand-edited policy; `'unsafe-inline'` is never in it.
+→ ADR 41, D7; `home_platform.ui.frontend`.
+
 **A request socket is not a network listener.** A service that takes requests does so on a
 Unix socket under `/run/home-platform/`, held by its `.socket` unit, mode `0660`, group
 `<unit>-callers`. Another local account is refused at `connect()`. What a compromised caller
@@ -321,7 +329,7 @@ because the same alert shows someone else trying root on the Pi (#579). The expo
 accepted in ADR 0015 rather than inherited. **Reopen this if the configurable level is
 ever lowered by default below `CRITICAL`**, because `ERROR` and below is where this
 platform's own logs live, and those are the ones that have already printed a token once — #116. The level is the
-operator's to lower deliberately on `/config/notifications`, which is a different thing from
+operator's to lower deliberately on `/settings/notifications`, which is a different thing from
 shipping it lowered.
 
 **What else was listening, measured under #195 on 2026-10-09.** The paragraphs above

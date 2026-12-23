@@ -174,8 +174,20 @@ def test_a_managed_interpreter_is_installed_outside_any_home(script: str) -> Non
     assert script.index("export UV_PYTHON_INSTALL_DIR") < script.index('"$UV" sync')
 
 
-def test_only_the_environment_inside_the_checkout_is_removed(script: str) -> None:
-    assert re.findall(r"rm -rf (\S+)", script) == ['"$ROOT/.venv"']
+def test_only_the_environment_and_the_frontend_builds_own_directories_are_removed(
+    script: str,
+) -> None:
+    removed = {target for line in re.findall(r"rm -rf ([^\n]+)", script) for target in line.split()}
+
+    assert removed == {
+        '"$ROOT/.venv"',
+        '"$fetch"',
+        '"$NODE_HOME"',
+        '"$UI_WORK"',
+        '"$SERVED_UI.new"',
+        '"$SERVED_UI.old"',
+        '"$old"',
+    }
 
 
 def test_the_env_file_is_neither_required_nor_read(script: str) -> None:
@@ -505,3 +517,80 @@ def test_the_broker_logs_to_the_journal_with_its_own_priorities_and_no_timestamp
     lines = BROKER_LOG.read_text(encoding="utf-8")
 
     assert lines.splitlines() == ["log_dest none", "log_dest syslog", "log_timestamp false"]
+
+
+FRONTEND = DEPLOY.parents[1] / "frontend"
+NODE_PIN = re.compile(r"^([0-9a-f]{64})  (node-v(\d+\.\d+\.\d+)-linux-arm64\.tar\.xz)\n\Z")
+ASSIGNED = re.compile(r'^([A-Z_]+)="([^"]*)"$', re.MULTILINE)
+
+
+def assigned(script: str, variable: str) -> str:
+    values: dict[str, str] = dict(ASSIGNED.findall(script))
+    return values[variable]
+
+
+def test_the_node_pin_names_the_version_ci_builds_with() -> None:
+    pinned = NODE_PIN.match((FRONTEND / ".node-sha256").read_text(encoding="utf-8"))
+
+    assert pinned is not None
+    assert pinned.group(3) == (FRONTEND / ".node-version").read_text(encoding="utf-8").strip()
+
+
+def test_the_node_pin_and_the_served_build_are_paths_the_script_reads(script: str) -> None:
+    assert assigned(script, "NODE_PIN") == "$ROOT/frontend/.node-sha256"
+    assert assigned(script, "NODE_VERSION_FILE") == "$ROOT/frontend/.node-version"
+    assert assigned(script, "SERVED_UI") == "$ROOT/frontend/build"
+    assert "/build" in (FRONTEND / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+def test_node_comes_over_https_by_version_and_is_checked_before_it_is_unpacked(
+    script: str,
+) -> None:
+    fetched = script.index('"$NODE_DIST/v$NODE_VERSION/$NODE_TARBALL"')
+    checked = script.index('sha256sum --check --strict --quiet "$NODE_PIN"')
+    unpacked = script.index('tar -xJf "$fetch/$NODE_TARBALL"')
+
+    assert named(script, "NODE_DIST") == "https://nodejs.org/dist"
+    assert "--proto '=https' --proto-redir '=https'" in script
+    assert fetched < checked < unpacked
+    assert "latest" not in script
+
+
+def test_a_pin_that_disagrees_with_the_version_file_stops_the_install(script: str) -> None:
+    assert '[ "$NODE_TARBALL" = "node-v$NODE_VERSION-$NODE_ARCH.tar.xz" ]' in script
+    assert named(script, "NODE_ARCH") == "linux-arm64"
+
+
+def test_the_toolchain_lives_in_the_operators_home_where_no_unit_reaches(script: str) -> None:
+    toolchain = assigned(script, "TOOLCHAIN")
+
+    assert toolchain.startswith("$HOME/")
+    for variable in ("UI_WORK", "UI_BUILT_FROM", "NPM_CACHE"):
+        assert assigned(script, variable).startswith("$TOOLCHAIN/"), variable
+    assert "ProtectHome=yes" in UI_UNIT.read_text(encoding="utf-8").splitlines()
+    assert 'as_user "$UI_USER" test -r "$SERVED_UI/index.html"' in script
+    assert 'if as_user "$UI_USER" test -e "$TOOLCHAIN"; then' in script
+
+
+def test_the_build_runs_no_install_script_and_builds_the_committed_tree(script: str) -> None:
+    assert "npm ci --ignore-scripts" in script
+    assert "npm run build" in script
+    assert 'git -C "$ROOT" rev-parse --verify --quiet HEAD:frontend' in script
+    assert 'git -C "$ROOT" archive --format=tar "$UI_TREE"' in script
+
+
+def test_the_served_build_is_replaced_only_after_a_build_succeeds(script: str) -> None:
+    built = script.index("&& npm run build")
+    failed = script.index("the frontend build failed")
+    swapped = script.index('mv "$SERVED_UI.new" "$SERVED_UI"')
+    stamped = script.index('printf \'%s\\n\' "$UI_TREE" >"$UI_BUILT_FROM"')
+
+    assert built < failed < swapped < stamped
+
+
+def test_the_frontend_is_built_before_anything_is_synced_or_restarted(script: str) -> None:
+    called = script.index("    build_frontend\n")
+
+    assert called < script.index('"$UV" sync')
+    assert called < script.index("systemctl daemon-reload")
+    assert called < script.index('sudo -n systemctl restart "$UI_UNIT"')

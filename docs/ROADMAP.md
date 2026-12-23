@@ -11,7 +11,7 @@ ADR is accepted, and is tracked by the follow-up issues that ADR opens. Built so
 
 - the service bus — ADR 0002
 - the platform notifier — #21
-- the platform UI, HTMX on loopback behind a tunnel — ADR 0005, #8
+- the platform UI, SvelteKit on loopback behind a tunnel — ADR 0005, ADR 41, #8
 - the service registry and audited start, stop and restart — ADR 0010, #7
 - scheduled sleep and wake — ADR 0008
 - the journal archive at shutdown — ADR 0011

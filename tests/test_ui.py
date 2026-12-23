@@ -4,15 +4,10 @@ import tempfile
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
-from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from home_platform.audit import FILENAME, Audit
@@ -41,24 +36,20 @@ from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
 from home_platform.systemd import Observed, parse
-from home_platform.ui.app import (
-    HUES,
-    STATIC,
-    ago,
-    build_app,
-    event,
-    gauge_grid,
-    hue,
-    since,
-    status_strip,
-)
+from home_platform.ui.api import boots as api_boots
+from home_platform.ui.api import logs as api_logs
+from home_platform.ui.api import monitor as api_monitor
+from home_platform.ui.api import status as api_status
+from home_platform.ui.api.common import event
+from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
-from home_platform.ui.identity import HEADER, privileged
-from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Order
-from home_platform.ui.monitor import Monitor, Sources, duration
+from home_platform.ui.identity import HEADER
+from home_platform.ui.journal import PAGE, SEARCH, Filter, Order
+from home_platform.ui.monitor import Level, Monitor, Sources, duration
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -66,9 +57,6 @@ from home_platform.ui.status import StatusBoard
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
 NO_SCHEDULE = Path(__file__).resolve().parent / "no-such-directory" / "sleep-schedule.json"
 AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
-LOCAL_AT = AT.astimezone()
-LATER_TODAY = LOCAL_AT.replace(hour=23, minute=59)
-IN_TWO_DAYS = LATER_TODAY + timedelta(days=2)
 
 
 def status(state: ServiceState = ServiceState.ONLINE, detail: str = "") -> SystemStatus:
@@ -100,8 +88,8 @@ def log_entry(
     )
 
 
-def boot_starts(text: str) -> list[str]:
-    return re.findall(r'data-cursor="([^"]+)"[^>]*data-boot-start', text)
+def boot_starts(rows: Sequence[api_logs.Line]) -> list[str]:
+    return [row.cursor for row in rows if row.boot_start]
 
 
 class FakeJournal:
@@ -193,38 +181,66 @@ def client(
     chosen = units or FakeUnits()
     return TestClient(
         build_app(
-            board or StatusBoard(),
-            journal or FakeJournal(),
-            power or unwritten(),
-            chosen,
-            controller(chosen),
-            monitor or Monitor(Profile.DEVELOPMENT),
-            settings(),
-            boots or Boots(Profile.DEVELOPMENT),
+            Parts(
+                board or StatusBoard(),
+                journal or FakeJournal(),
+                power or unwritten(),
+                chosen,
+                controller(chosen),
+                monitor or Monitor(Profile.DEVELOPMENT),
+                settings(),
+                boots or Boots(Profile.DEVELOPMENT),
+            )
         )
     )
 
 
-async def act(request: Request, login: str) -> Response:
-    return PlainTextResponse(login)
+def status_of(app: TestClient) -> api_status.Status:
+    return api_status.Status.model_validate_json(app.get("/api/status").text)
 
 
-def guarded() -> TestClient:
-    return TestClient(Starlette(routes=[Route("/act", privileged(act), methods=["POST"])]))
+def logs_of(journal: FakeJournal, params: dict[str, str] | None = None) -> api_logs.Logs:
+    response = client(journal=journal).get("/api/logs", params=params or {})
+    return api_logs.Logs.model_validate_json(response.text)
+
+
+def older_of(journal: FakeJournal, params: dict[str, str]) -> api_logs.Lines:
+    response = client(journal=journal).get("/api/logs/older", params=params)
+    return api_logs.Lines.model_validate_json(response.text)
+
+
+def streamed(journal: FakeJournal, params: dict[str, str] | None = None) -> list[api_logs.Lines]:
+    text = client(journal=journal).get("/api/logs/stream", params=params or {}).text
+    return [
+        api_logs.Lines.model_validate_json(data)
+        for data in re.findall(r"^data: (.+)$", text, flags=re.MULTILINE)
+    ]
+
+
+def runs_of(boots: Boots) -> api_boots.Runs:
+    return api_boots.Runs.model_validate_json(client(boots=boots).get("/api/boots").text)
+
+
+def gauges_of(monitor: Monitor) -> list[api_monitor.Dial]:
+    return api_monitor.Dials.model_validate_json(
+        client(monitor=monitor).get("/api/monitor").text
+    ).gauges
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
     units = FakeUnits()
     config = server_config(
         build_app(
-            StatusBoard(),
-            FakeJournal(),
-            unwritten(),
-            units,
-            controller(units),
-            Monitor(Profile.DEVELOPMENT),
-            settings(),
-            Boots(Profile.DEVELOPMENT),
+            Parts(
+                StatusBoard(),
+                FakeJournal(),
+                unwritten(),
+                units,
+                controller(units),
+                Monitor(Profile.DEVELOPMENT),
+                settings(),
+                Boots(Profile.DEVELOPMENT),
+            )
         )
     )
 
@@ -234,21 +250,18 @@ def test_the_server_binds_loopback_and_nothing_else() -> None:
     assert config.fd is None
 
 
-def test_the_page_renders_read_only_without_an_identity() -> None:
-    response = client().get("/")
+def test_a_setting_offers_no_controls_without_an_identity() -> None:
+    response = client().get("/api/settings/power")
 
-    assert response.status_code == 200
-    assert "Read-only" in response.text
-    assert "Signed in" not in response.text
+    assert response.json()["controls"] is False
     assert response.headers["content-security-policy"].startswith("default-src 'self'")
 
 
-def test_the_page_does_not_print_the_viewer_from_the_tunnel_header() -> None:
-    response = client().get("/", headers={HEADER: "michi@example.com"})
+def test_a_setting_does_not_echo_the_viewer_from_the_tunnel_header() -> None:
+    response = client().get("/api/settings/power", headers={HEADER: "michi@example.com"})
 
+    assert response.json()["controls"] is True
     assert "michi@example.com" not in response.text
-    assert "Signed in" not in response.text
-    assert "Read-only" not in response.text
 
 
 @pytest.mark.parametrize(
@@ -256,87 +269,61 @@ def test_the_page_does_not_print_the_viewer_from_the_tunnel_header() -> None:
     ["", "michi", "michi @example.com", "@example.com", "michi@", f"{'m' * 65}@example.com"],
 )
 def test_a_malformed_identity_is_no_identity(login: str) -> None:
-    assert "Read-only" in client().get("/", headers={HEADER: login}).text
-    assert guarded().post("/act", headers={HEADER: login}).status_code == 404
+    app = client()
+
+    assert app.get("/api/settings/power", headers={HEADER: login}).json()["controls"] is False
+    assert app.post("/api/settings/power", json={}, headers={HEADER: login}).status_code == 403
 
 
 def test_a_repeated_identity_header_is_no_identity() -> None:
     headers = [(HEADER, "michi@example.com"), (HEADER, "other@example.com")]
 
-    assert guarded().post("/act", headers=headers).status_code == 404
-
-
-def test_a_privileged_route_does_not_exist_without_an_identity() -> None:
-    assert guarded().post("/act").status_code == 404
-
-
-def test_a_privileged_route_receives_the_viewer() -> None:
-    response = guarded().post("/act", headers={HEADER: "michi@example.com"})
-
-    assert response.status_code == 200
-    assert response.text == "michi@example.com"
+    assert client().post("/api/settings/power", json={}, headers=headers).status_code == 403
 
 
 @pytest.mark.parametrize("site", ["cross-site", "same-site", "none"])
-def test_a_privileged_route_refuses_a_request_another_page_sent(site: str) -> None:
+def test_a_setting_refuses_a_request_another_page_sent(site: str) -> None:
     headers = {HEADER: "michi@example.com", "sec-fetch-site": site}
 
-    assert guarded().post("/act", headers=headers).status_code == 403
+    assert client().post("/api/settings/power", json={}, headers=headers).status_code == 403
 
 
-async def test_the_status_strip_lists_services_in_order() -> None:
+async def test_the_status_route_lists_services_in_order() -> None:
     board = StatusBoard()
     await board.record("notifier", status())
     await board.record("briefing", status(ServiceState.DEGRADED, "slow"))
 
-    text = client(board).get("/").text
+    found = status_of(client(board))
 
-    assert text.index("briefing") < text.index("notifier")
-    assert 'data-state="degraded"' in text
-    assert 'data-state="online"' in text
-    assert 'datetime="2026-10-01T07:30:00+00:00"' in text
-
-
-def test_the_status_strip_escapes_what_a_service_reports() -> None:
-    rendered = status_strip({"notifier": status(detail="<script>alert(1)</script>")}, AT)
-
-    assert "<script>" not in rendered
-    assert "&lt;script&gt;" in rendered
-
-
-def test_the_status_strip_says_when_nothing_has_reported() -> None:
-    assert "No service has reported" in status_strip({}, AT)
+    assert [service.name for service in found.services] == ["briefing", "notifier"]
+    assert [service.state for service in found.services] == [
+        ServiceState.DEGRADED,
+        ServiceState.ONLINE,
+    ]
+    assert found.services[0].detail == "slow"
+    assert found.services[0].at == AT
 
 
 REFUSAL = "broker at localhost:1883 refused this account: MqttCodeError: [code:135] Not authorized"
 
 
-async def test_the_dashboard_says_the_states_are_stale_when_the_bus_is_unreachable() -> None:
+async def test_the_status_route_says_the_bus_is_unreachable() -> None:
     board = StatusBoard()
     await board.record("notifier", status())
     await board.link(REFUSAL)
 
-    text = client(board).get("/").text
+    found = status_of(client(board))
 
-    assert "bus-unavailable" in text
-    assert "these states may be stale" in text
-    assert "[code:135] Not authorized" in text
-    assert "notifier" in text
+    assert found.unreachable == REFUSAL
+    assert [service.name for service in found.services] == ["notifier"]
 
 
-async def test_the_dashboard_drops_the_notice_once_the_bus_is_reached() -> None:
+async def test_the_status_route_drops_the_notice_once_the_bus_is_reached() -> None:
     board = StatusBoard()
     await board.link(REFUSAL)
     await board.link(None)
 
-    assert "bus-unavailable" not in client(board).get("/").text
-
-
-def test_the_status_strip_escapes_what_the_broker_said() -> None:
-    rendered = status_strip({}, AT, "<script>alert(1)</script>")
-
-    assert "<script>" not in rendered
-    assert "&lt;script&gt;" in rendered
+    assert status_of(client(board)).unreachable is None
 
 
 async def test_losing_the_bus_pushes_the_notice_down_every_change_stream() -> None:
@@ -374,7 +361,6 @@ async def test_the_board_names_a_status_by_its_topic() -> None:
     await bus.publish(service_status("metrics"), status())
 
     assert list(board.snapshot()) == ["metrics"]
-    assert "<strong>metrics</strong>" in status_strip(board.snapshot(), AT)
 
 
 async def test_a_change_stream_starts_with_the_current_board_and_follows_it() -> None:
@@ -397,64 +383,6 @@ def test_an_event_carries_every_line_of_its_data() -> None:
     assert event("status", "<p>\none</p>") == "event: status\ndata: <p>\ndata: one</p>\n\n"
 
 
-@pytest.mark.parametrize(
-    ("name", "marker"),
-    [
-        ("htmx.min.js", 'version:"2.0.4"'),
-        ("sse.js", "Server Sent Events Extension"),
-        ("pico.classless.min.css", "Pico CSS ✨ v2.1.1"),
-    ],
-)
-def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> None:
-    assert marker in Path(STATIC / name).read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "htmx.min.js",
-        "sse.js",
-        "pico.classless.min.css",
-        "platform.css",
-        "logview.js",
-        "drawer.js",
-        "filters.js",
-    ],
-)
-def test_the_app_serves_its_own_assets(name: str) -> None:
-    response = client().get(f"/static/{name}")
-
-    assert response.status_code == 200
-    assert response.content == (STATIC / name).read_bytes()
-
-
-@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/config"])
-def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
-    html = client().get(path).text
-    urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
-
-    assert urls
-    for url in urls:
-        name, _, version = url.partition("/static/")[2].partition("?v=")
-        assert version == sha256((STATIC / name).read_bytes()).hexdigest()[:12], url
-
-
-def test_a_versioned_asset_is_cached_as_immutable() -> None:
-    html = client().get("/").text
-    url = re.findall(r'href="(/static/platform\.css[^"]*)"', html)[0]
-
-    response = client().get(url)
-
-    assert response.status_code == 200
-    assert "immutable" in response.headers["cache-control"]
-
-
-def test_an_unversioned_asset_is_revalidated() -> None:
-    response = client().get("/static/platform.css")
-
-    assert response.headers["cache-control"] == "no-cache"
-
-
 async def test_closing_the_board_ends_every_change_stream() -> None:
     board = StatusBoard()
     changes = board.changes(60)
@@ -468,52 +396,11 @@ async def test_closing_the_board_ends_every_change_stream() -> None:
         await asyncio.wait_for(pending, timeout=1)
 
 
-@pytest.mark.parametrize(
-    ("elapsed", "text"),
-    [
-        (timedelta(seconds=-5), "just now"),
-        (timedelta(seconds=59), "just now"),
-        (timedelta(minutes=12), "12 min ago"),
-        (timedelta(minutes=59, seconds=59), "59 min ago"),
-        (timedelta(hours=3, minutes=30), "3 h ago"),
-        (timedelta(days=2, hours=5), "2 d ago"),
-    ],
-)
-def test_a_status_says_how_long_ago_it_was_reported(elapsed: timedelta, text: str) -> None:
-    assert ago(AT, AT + elapsed) == text
+async def test_a_status_the_broker_reported_has_no_time() -> None:
+    board = StatusBoard()
+    await board.record("notifier", offline_will("notifier").payload)
 
-
-def test_a_degraded_service_shows_its_age_and_keeps_the_exact_time_in_a_tooltip() -> None:
-    rendered = status_strip({"notifier": status(ServiceState.DEGRADED)}, AT + timedelta(minutes=12))
-
-    assert ">12 min ago</time>" in rendered
-    assert 'title="2026-10-01 ' in rendered
-
-
-def test_an_online_service_reads_as_when_it_started_rather_than_as_an_age() -> None:
-    rendered = status_strip({"notifier": status()}, LATER_TODAY)
-
-    assert "ago" not in rendered
-    assert f">since {LOCAL_AT:%H:%M}</time>" in rendered
-    assert 'title="2026-10-01 ' in rendered
-
-
-@pytest.mark.parametrize(
-    ("now", "text"),
-    [
-        (LATER_TODAY, f"since {LOCAL_AT:%H:%M}"),
-        (IN_TWO_DAYS, f"since {LOCAL_AT.day} {LOCAL_AT:%b} {LOCAL_AT:%H:%M}"),
-    ],
-)
-def test_a_start_time_gains_its_date_once_it_is_not_today(now: datetime, text: str) -> None:
-    assert since(AT, now) == text
-
-
-def test_a_status_the_broker_reported_says_its_time_is_unknown() -> None:
-    rendered = status_strip({"notifier": offline_will("notifier").payload}, AT)
-
-    assert "time unknown" in rendered
-    assert "<time" not in rendered
+    assert status_of(client(board)).services[0].at is None
 
 
 async def test_a_change_stream_repeats_the_board_when_nothing_changes() -> None:
@@ -533,51 +420,44 @@ def test_an_event_carries_its_id_first() -> None:
     )
 
 
-def test_the_page_renders_the_newest_records_and_streams_from_the_last() -> None:
-    journal = FakeJournal(newest=[log_entry(1), log_entry(2, "<b>bold</b>")])
+def test_the_log_route_sends_the_newest_records_and_streams_from_the_last() -> None:
+    found = logs_of(FakeJournal(newest=[log_entry(1), log_entry(2, "<b>bold</b>")]))
 
-    text = client(journal=journal).get("/logs").text
-
-    assert text.index("message 1") < text.index("&lt;b&gt;bold&lt;/b&gt;")
-    assert "<b>bold</b>" not in text
-    assert f'sse-connect="/logs/stream?after={quote(make_cursor(2), safe="")}"' in text
-    assert f'data-cursor="{make_cursor(1)}"' in text
+    assert [row.message for row in found.rows] == ["message 1", "<b>bold</b>"]
+    assert [row.cursor for row in found.rows] == [make_cursor(1), make_cursor(2)]
+    assert found.after == make_cursor(2)
+    assert found.units == list(JOURNAL_UNITS)
 
 
 def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
-
-    assert 'hx-trigger="click, intersect root:#log-box" hidden>Load older</button>' in text
-    assert '<small class="log-start">Start of the boot</small>' in text
+    assert logs_of(FakeJournal(newest=[log_entry(1)])).at_start
 
 
 def test_a_full_first_page_offers_older_records() -> None:
     journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
 
-    text = client(journal=journal).get("/logs").text
-
-    assert (
-        'hx-swap="afterbegin" hx-trigger="click, intersect root:#log-box">Load older</button>'
-        in text
-    )
-    assert '<small class="log-start" hidden>' in text
+    assert not logs_of(journal).at_start
 
 
 def test_an_empty_journal_streams_from_now() -> None:
-    assert 'sse-connect="/logs/stream"' in client().get("/logs").text
+    found = logs_of(FakeJournal())
+
+    assert found.rows == []
+    assert found.after is None
 
 
-def test_without_the_journal_the_page_says_so_and_opens_no_stream() -> None:
-    text = client(journal=FakeJournal(missing=True)).get("/logs").text
+def test_without_the_journal_the_log_route_says_why() -> None:
+    found = logs_of(FakeJournal(missing=True))
 
-    assert "The journal is not available: systemd needs the Raspberry Pi" in text
-    assert "/logs/stream" not in text
+    assert found.unavailable == "systemd needs the Raspberry Pi"
+    assert found.rows == []
+    assert found.after is None
 
 
 def test_the_stream_sends_the_cursor_of_each_batch_as_its_id() -> None:
     journal = FakeJournal(batches=[[log_entry(1), log_entry(2)], [log_entry(3)]])
 
-    response = client(journal=journal).get("/logs/stream")
+    response = client(journal=journal).get("/api/logs/stream")
 
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["cache-control"] == "no-store"
@@ -594,9 +474,11 @@ def test_the_stream_resumes_from_the_last_event_id_before_the_url() -> None:
     journal = FakeJournal()
 
     client(journal=journal).get(
-        "/logs/stream", params={"after": make_cursor(1)}, headers={"Last-Event-ID": make_cursor(7)}
+        "/api/logs/stream",
+        params={"after": make_cursor(1)},
+        headers={"Last-Event-ID": make_cursor(7)},
     )
-    client(journal=journal).get("/logs/stream", params={"after": make_cursor(1)})
+    client(journal=journal).get("/api/logs/stream", params={"after": make_cursor(1)})
 
     assert journal.afters == [make_cursor(7), make_cursor(1)]
 
@@ -605,42 +487,42 @@ def test_the_stream_resumes_from_the_last_event_id_before_the_url() -> None:
 def test_a_hostile_resume_point_is_refused(hostile: str) -> None:
     journal = FakeJournal()
 
-    by_header = client(journal=journal).get("/logs/stream", headers={"Last-Event-ID": hostile})
-    by_url = client(journal=journal).get("/logs/stream", params={"after": hostile})
+    by_header = client(journal=journal).get("/api/logs/stream", headers={"Last-Event-ID": hostile})
+    by_url = client(journal=journal).get("/api/logs/stream", params={"after": hostile})
 
     assert (by_header.status_code, by_url.status_code) == (400, 400)
     assert journal.afters == []
 
 
 def test_the_stream_does_not_exist_without_the_journal() -> None:
-    assert client(journal=FakeJournal(missing=True)).get("/logs/stream").status_code == 404
+    assert client(journal=FakeJournal(missing=True)).get("/api/logs/stream").status_code == 404
 
 
-def test_an_older_page_prepends_rows_and_replaces_the_control() -> None:
+def test_an_older_page_answers_its_rows_before_the_cursor() -> None:
     journal = FakeJournal(older=[log_entry(index) for index in range(PAGE)])
 
-    response = client(journal=journal).get("/logs/older", params={"before": make_cursor(500)})
+    response = client(journal=journal).get("/api/logs/older", params={"before": make_cursor(500)})
+    found = api_logs.Lines.model_validate_json(response.text)
 
     assert response.status_code == 200
     assert journal.befores == [make_cursor(500)]
-    assert response.text.index("message 0") < response.text.index('id="log-more"')
-    assert 'id="log-more" hx-swap-oob="true"' in response.text
-    assert '<small class="log-start" hidden>' in response.text
+    assert [row.cursor for row in found.rows] == [make_cursor(index) for index in range(PAGE)]
+    assert not found.at_start
 
 
 def test_a_short_older_page_reaches_the_start_of_the_boot() -> None:
     journal = FakeJournal(older=[log_entry(1)])
 
-    text = client(journal=journal).get("/logs/older", params={"before": make_cursor(2)}).text
-
-    assert '<small class="log-start">Start of the boot</small>' in text
+    assert older_of(journal, {"before": make_cursor(2)}).at_start
 
 
 @pytest.mark.parametrize("before", ["", "garbage", f"{make_cursor(1)}\n"])
 def test_an_older_page_needs_a_real_cursor(before: str) -> None:
     journal = FakeJournal()
 
-    assert client(journal=journal).get("/logs/older", params={"before": before}).status_code == 400
+    assert (
+        client(journal=journal).get("/api/logs/older", params={"before": before}).status_code == 400
+    )
     assert journal.befores == []
 
 
@@ -649,24 +531,21 @@ def test_a_journal_failure_on_an_older_page_is_a_bad_request() -> None:
         async def older(self, before: str, chosen: Filter) -> list[Entry]:
             raise JournalError("journalctl exited with 1")
 
-    response = client(journal=Failing()).get("/logs/older", params={"before": make_cursor(1)})
+    response = client(journal=Failing()).get("/api/logs/older", params={"before": make_cursor(1)})
 
     assert response.status_code == 400
 
 
-def test_a_record_carries_its_priority_for_the_stylesheet() -> None:
+def test_a_record_carries_its_priority() -> None:
     journal = FakeJournal(newest=[log_entry(1, priority=Priority.ERROR)])
 
-    assert 'data-priority="3"' in client(journal=journal).get("/logs").text
+    assert logs_of(journal).rows[0].priority == Priority.ERROR
 
 
 def test_a_marker_row_carries_its_kind_and_a_plain_row_none() -> None:
     journal = FakeJournal(newest=[log_entry(1, kind=Kind.ACTION), log_entry(2)])
 
-    text = client(journal=journal).get("/logs").text
-
-    assert text.count("data-kind=") == 1
-    assert f'data-cursor="{make_cursor(1)}" data-priority="6" data-kind="action">' in text
+    assert [row.kind for row in logs_of(journal).rows] == [Kind.ACTION, None]
 
 
 def test_a_fresh_page_marks_the_first_row_of_the_second_boot() -> None:
@@ -679,45 +558,36 @@ def test_a_fresh_page_marks_the_first_row_of_the_second_boot() -> None:
         ]
     )
 
-    text = client(journal=journal).get("/logs").text
-
-    assert boot_starts(text) == [make_cursor(3, NEXT_BOOT)]
+    assert boot_starts(logs_of(journal).rows) == [make_cursor(3, NEXT_BOOT)]
 
 
 def test_a_full_read_compares_its_first_row_with_the_record_read_past_it() -> None:
     read = [log_entry(0), *(log_entry(index, boot=NEXT_BOOT) for index in range(1, PAGE + 1))]
 
-    fresh = client(journal=FakeJournal(newest=read)).get("/logs").text
-    older = (
-        client(journal=FakeJournal(older=read))
-        .get("/logs/older", params={"before": make_cursor(900, NEXT_BOOT)})
-        .text
-    )
+    fresh = logs_of(FakeJournal(newest=read))
+    older = older_of(FakeJournal(older=read), {"before": make_cursor(900, NEXT_BOOT)})
 
-    for text in (fresh, older):
-        assert f'data-cursor="{make_cursor(0)}"' not in text
-        assert boot_starts(text) == [make_cursor(1, NEXT_BOOT)]
-        assert '<small class="log-start" hidden>' in text
+    for found in (fresh, older):
+        assert make_cursor(0) not in [row.cursor for row in found.rows]
+        assert boot_starts(found.rows) == [make_cursor(1, NEXT_BOOT)]
+        assert not found.at_start
 
 
 def test_an_older_page_marks_its_seam_in_newest_first_order_too() -> None:
     read = [log_entry(1), log_entry(2, boot=NEXT_BOOT), log_entry(3, boot=NEXT_BOOT)]
-    journal = FakeJournal(older=read)
 
-    text = (
-        client(journal=journal)
-        .get("/logs/older", params={"before": make_cursor(4, NEXT_BOOT), "order": "newest"})
-        .text
+    found = older_of(
+        FakeJournal(older=read), {"before": make_cursor(4, NEXT_BOOT), "order": "newest"}
     )
 
-    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT)]
-    assert text.index("message 3") < text.index("message 2") < text.index("message 1")
+    assert boot_starts(found.rows) == [make_cursor(2, NEXT_BOOT)]
+    assert [row.message for row in found.rows] == ["message 3", "message 2", "message 1"]
 
 
 def test_a_short_page_leaves_its_first_row_unmarked() -> None:
     journal = FakeJournal(newest=[log_entry(1, boot=NEXT_BOOT)])
 
-    assert boot_starts(client(journal=journal).get("/logs").text) == []
+    assert boot_starts(logs_of(journal).rows) == []
 
 
 def test_the_stream_marks_a_seam_against_its_resume_point_and_each_previous_batch() -> None:
@@ -729,126 +599,12 @@ def test_the_stream_marks_a_seam_against_its_resume_point_and_each_previous_batc
         ]
     )
 
-    text = client(journal=journal).get("/logs/stream", params={"after": make_cursor(1)}).text
+    sent = streamed(journal, {"after": make_cursor(1)})
 
-    assert boot_starts(text) == [make_cursor(2, NEXT_BOOT), make_cursor(5)]
-
-
-def test_the_dashboard_carries_no_log() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/").text
-
-    assert "message 1" not in text
-    assert "/logs/stream" not in text
-    assert "logview.js" not in text
-
-
-async def test_the_dashboard_tallies_the_services_by_state() -> None:
-    board = StatusBoard()
-    await board.record("a", status())
-    await board.record("b", status())
-    await board.record("c", status(ServiceState.OFFLINE))
-
-    text = client(board).get("/").text
-
-    assert '<div data-state="online"><dt>Online</dt><dd>2</dd></div>' in text
-    assert '<div data-state="degraded"><dt>Degraded</dt><dd>0</dd></div>' in text
-    assert '<div data-state="offline"><dt>Offline</dt><dd>1</dd></div>' in text
-
-
-@pytest.mark.parametrize("path", ["/", "/logs", "/monitor", "/config"])
-def test_every_page_links_every_page_from_the_drawer_and_marks_its_own(path: str) -> None:
-    text = client().get(path).text
-    drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
-
-    assert re.findall(r'<a href="([^"]+)"', drawer) == ["/", "/logs", "/monitor", "/config"]
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', drawer) == [path]
-    assert "<span>Dashboard</span>" in drawer
-    assert "<span>Logs</span>" in drawer
-    assert "<span>Monitor</span>" in drawer
-    assert "<span>Config</span>" in drawer
-
-
-def test_the_burger_opens_the_drawer_from_the_left_of_the_bar() -> None:
-    text = client().get("/").text
-    bar = text[text.index('<header class="bar">') : text.index("</header>")]
-
-    assert bar.index('class="burger"') < bar.index('class="brand"')
-    assert 'aria-controls="drawer"' in bar
-    assert "drawer.js" in text
-    assert "<details" not in bar
-
-
-def test_the_log_page_fills_the_window_and_scrolls_inside_its_box() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
-
-    assert '<body class="page fill">' in text
-    assert '<div id="log-box" class="log-box" role="table"' in text
-    assert "logview.js" in text
-
-
-def test_a_log_row_has_a_cell_per_column_and_a_short_unit() -> None:
-    text = (
-        client(journal=FakeJournal(newest=[log_entry(1, priority=Priority.WARNING)]))
-        .get("/logs")
-        .text
-    )
-
-    assert text.count('role="columnheader"') == 4
-    assert '<span role="cell" class="level">warning</span>' in text
-    assert (
-        '<span role="cell" class="unit" data-hue="1" title="platform-ui.service">platform-ui</span>'
-        in text
-    )
-
-
-def test_a_log_row_shows_the_date_as_well_as_the_time() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
-
-    assert f">{LOCAL_AT:%Y-%m-%d %H:%M:%S}." in text
-
-
-def test_a_log_row_carries_its_priority_for_the_level_colour() -> None:
-    entries = [log_entry(1, priority=Priority.ERROR), log_entry(2, priority=Priority.INFO)]
-    text = client(journal=FakeJournal(newest=entries)).get("/logs").text
-
-    assert 'data-priority="3"' in text
-    assert 'data-priority="6"' in text
-
-
-def test_every_shipped_unit_has_its_own_stable_hue() -> None:
-    hues = [hue(name) for name in JOURNAL_UNITS]
-
-    assert hues == list(range(len(JOURNAL_UNITS)))
-    assert hue("sshd.service") is None
-
-
-def test_the_stylesheet_colours_every_level_and_hue() -> None:
-    css = (STATIC / "platform.css").read_text(encoding="utf-8")
-
-    assert all(f'.row[data-priority="{level}"]' in css for level in range(7))
-    assert all(
-        f'[data-hue="{index}"] {{ --hue: var(--hue-{index}); }}' in css for index in range(HUES)
-    )
-
-
-def test_the_stylesheet_is_mobile_first() -> None:
-    css = (STATIC / "platform.css").read_text(encoding="utf-8")
-
-    assert re.findall(r"@media[^{]*max-width", css) == []
-    assert "@media (min-width" in css
-
-
-def test_the_filter_bar_is_sized_as_a_control_not_as_a_touch_target() -> None:
-    css = (STATIC / "platform.css").read_text(encoding="utf-8")
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-    filter_rules = [
-        body for selector, body in rules if ".filters" in selector or ".pick" in selector
+    assert boot_starts([row for batch in sent for row in batch.rows]) == [
+        make_cursor(2, NEXT_BOOT),
+        make_cursor(5),
     ]
-
-    assert "--control: 36px;" in css
-    assert filter_rules
-    assert not [body for body in filter_rules if "--touch" in body]
-    assert any("height: var(--control)" in body for body in filter_rules)
 
 
 HOSTILE_FILTERS = [
@@ -874,9 +630,11 @@ def test_a_filter_outside_the_allowlist_is_a_bad_request_on_every_route(
 ) -> None:
     journal = FakeJournal(newest=[log_entry(1)])
 
-    page = client(journal=journal).get("/logs", params=params)
-    stream = client(journal=journal).get("/logs/stream", params=params)
-    older = client(journal=journal).get("/logs/older", params={**params, "before": make_cursor(1)})
+    page = client(journal=journal).get("/api/logs", params=params)
+    stream = client(journal=journal).get("/api/logs/stream", params=params)
+    older = client(journal=journal).get(
+        "/api/logs/older", params={**params, "before": make_cursor(1)}
+    )
 
     assert (page.status_code, stream.status_code, older.status_code) == (400, 400, 400)
     assert journal.filters == []
@@ -889,9 +647,9 @@ def test_the_filter_reaches_the_journal_on_every_route() -> None:
     journal = FakeJournal(newest=[log_entry(1)], older=[log_entry(0)], batches=[[log_entry(2)]])
     expected = Filter.model_validate({**FILTER, "unit": (FILTER["unit"],)})
 
-    client(journal=journal).get("/logs", params=FILTER)
-    client(journal=journal).get("/logs/stream", params={**FILTER, "after": make_cursor(1)})
-    client(journal=journal).get("/logs/older", params={**FILTER, "before": make_cursor(1)})
+    client(journal=journal).get("/api/logs", params=FILTER)
+    client(journal=journal).get("/api/logs/stream", params={**FILTER, "after": make_cursor(1)})
+    client(journal=journal).get("/api/logs/older", params={**FILTER, "before": make_cursor(1)})
 
     assert journal.filters == [expected, expected, expected]
     assert journal.afters == [make_cursor(1)]
@@ -927,24 +685,7 @@ def test_an_instant_that_is_not_an_aware_past_datetime_is_a_bad_request(
     assert response.status_code == 400
 
 
-def test_the_time_of_a_row_says_it_opens_the_moment_around_it() -> None:
-    text = client(journal=FakeJournal(newest=[log_entry(1)])).get("/logs").text
-
-    assert 'title="everything around this time"' in text
-
-
-def test_a_filtered_page_streams_and_pages_inside_its_filter() -> None:
-    journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
-
-    text = client(journal=journal).get("/logs", params=FILTER).text
-    query = "unit=briefing-agent.service&amp;level=warning&amp;include=severe"
-
-    assert f'sse-connect="/logs/stream?{query}&amp;after=' in text
-    assert f'hx-get="/logs/older?{query}"' in text
-    assert f'data-query="{query}"' in text
-
-
-def test_a_search_reaches_every_route_and_survives_a_reconnect() -> None:
+def test_a_search_reaches_every_route() -> None:
     journal = FakeJournal(
         newest=[log_entry(index) for index in range(PAGE)],
         older=[log_entry(0)],
@@ -953,136 +694,22 @@ def test_a_search_reaches_every_route_and_survives_a_reconnect() -> None:
     params = {"search": "token & co"}
     expected = Filter(search="token & co")
 
-    text = client(journal=journal).get("/logs", params=params).text
-    client(journal=journal).get("/logs/stream", params={**params, "after": make_cursor(1)})
-    client(journal=journal).get("/logs/older", params={**params, "before": make_cursor(1)})
+    client(journal=journal).get("/api/logs", params=params)
+    client(journal=journal).get("/api/logs/stream", params={**params, "after": make_cursor(1)})
+    client(journal=journal).get("/api/logs/older", params={**params, "before": make_cursor(1)})
 
     assert journal.filters == [expected, expected, expected]
-    assert 'sse-connect="/logs/stream?search=token+%26+co&amp;after=' in text
-    assert 'hx-get="/logs/older?search=token+%26+co"' in text
-    assert 'data-query="search=token+%26+co"' in text
-    assert 'name="search" value="token &amp; co"' in text
-    assert f'maxlength="{SEARCH}"' in text
+    assert len(params["search"]) <= SEARCH
 
 
-def test_the_filter_bar_shows_the_active_filter() -> None:
-    text = client().get("/logs", params=FILTER).text
-
-    assert '<option value="warning" selected>warning</option>' in text
-    assert 'value="briefing-agent.service" checked' in text
-    assert "<summary>briefing-agent</summary>" in text
-    assert '<a class="reset" href="/logs">Reset</a>' in text
-    assert "filters.js" in text
-
-
-def test_without_a_level_there_is_no_direction_and_nothing_is_reset() -> None:
-    text = client().get("/logs").text
-
-    assert 'name="include"' not in text
-    assert "<summary>All units</summary>" in text
-    assert "<summary>Today</summary>" in text
-    assert 'class="reset"' not in text
-
-
-def test_the_day_pickers_open_on_today() -> None:
-    text = client().get("/logs").text
-    today = date.today().isoformat()
-
-    assert f'<input type="date" name="first" value="{today}" max="{today}">' in text
-    assert f'<input type="date" name="last" value="{today}" max="{today}">' in text
-    assert '<input type="time" name="start" value="">' in text
-
-
-@pytest.mark.parametrize(
-    ("params", "summary"),
-    [
-        ({"first": "2026-10-07", "last": "2026-10-07"}, "7 Oct"),
-        ({"first": "2026-10-06", "last": "2026-10-07"}, "6 Oct \N{EN DASH} 7 Oct"),
-        (
-            {"first": "2026-10-06", "last": "2026-10-07", "start": "08:00"},
-            "6 Oct \N{EN DASH} 7 Oct, 08:00 \N{EN DASH} 24:00",
-        ),
-        ({"end": "09:30"}, "Today, 00:00 \N{EN DASH} 09:30"),
-    ],
-)
-def test_the_window_summary_names_the_days_then_the_times(
-    params: dict[str, str], summary: str
-) -> None:
-    text = client().get("/logs", params=params).text
-
-    assert f"<summary>{summary}</summary>" in text
-
-
-@pytest.mark.parametrize(
-    ("include", "title", "following", "after"),
-    [
-        ("exact", "Exactly this level", "and more severe", "severe"),
-        ("severe", "And more severe", "and less severe", "mild"),
-        ("mild", "And less severe", "exactly this level", "exact"),
-    ],
-)
-def test_with_a_level_the_direction_is_one_button_that_cycles(
-    include: str, title: str, following: str, after: str
-) -> None:
-    text = client().get("/logs", params={"level": "warning", "include": include}).text
-
-    assert f'<input type="hidden" name="include" value="{include}">' in text
-    assert (
-        f'<a class="toggle" href="/logs?level=warning&amp;include={after}" title="{title}" '
-        f'aria-label="{title}, switch to {following}">'
-    ) in text
-    assert text.count("<select") == 1
-
-
-def test_the_cycle_keeps_every_other_filter() -> None:
-    params = {**FILTER, "include": "exact", "order": "newest"}
-    text = client().get("/logs", params=params).text
-
-    assert (
-        'href="/logs?unit=briefing-agent.service&amp;level=warning&amp;include=severe'
-        '&amp;order=newest"'
-    ) in text
-
-
-@pytest.mark.parametrize(
-    ("params", "title", "checked"),
-    [({}, "Oldest first", ""), ({"order": "newest"}, "Newest first", " checked")],
-)
-def test_the_order_is_an_icon_toggle(params: dict[str, str], title: str, checked: str) -> None:
-    text = client().get("/logs", params=params).text
-
-    assert f'<label class="toggle" title="{title}">' in text
-    assert (
-        f'name="order" value="newest" aria-label="Newest first" data-apply="change"{checked}>'
-        in text
-    )
-    assert text.count("<select") == 1
-
-
-def test_a_level_without_a_direction_falls_back_to_exactly_that_level() -> None:
-    journal = FakeJournal()
-
-    client(journal=journal).get("/logs", params={"level": "warning"})
-
-    assert journal.filters == [Filter(level=Priority.WARNING, include=Include.EXACT)]
-
-
-def test_newest_first_puts_the_newest_row_on_top_and_older_pages_below() -> None:
+def test_newest_first_puts_the_newest_row_on_top_and_streams_from_it() -> None:
     journal = FakeJournal(newest=[log_entry(index) for index in range(PAGE)])
 
-    text = client(journal=journal).get("/logs", params={"order": "newest"}).text
+    found = logs_of(journal, {"order": "newest"})
 
-    assert text.index(f'data-cursor="{make_cursor(PAGE - 1)}"') < text.index(
-        f'data-cursor="{make_cursor(0)}"'
-    )
-    assert 'data-order="newest"' in text
-    assert 'sse-swap="log" hx-swap="afterbegin"' in text
-    assert text.index('id="log"') < text.index('id="log-more"')
-    assert (
-        'hx-swap="beforeend" hx-trigger="click, intersect root:#log-box">Load older</button>'
-        in text
-    )
-    assert f'after={quote(make_cursor(PAGE - 1), safe="")}"' in text
+    assert found.rows[0].cursor == make_cursor(PAGE - 1)
+    assert found.rows[-1].cursor == make_cursor(0)
+    assert found.after == make_cursor(PAGE - 1)
 
 
 def test_newest_first_streams_and_pages_rows_newest_first() -> None:
@@ -1090,25 +717,21 @@ def test_newest_first_streams_and_pages_rows_newest_first() -> None:
         older=[log_entry(1), log_entry(2)], batches=[[log_entry(3), log_entry(4)]]
     )
 
-    stream = client(journal=journal).get("/logs/stream", params={"order": "newest"}).text
-    older = (
-        client(journal=journal)
-        .get("/logs/older", params={"order": "newest", "before": make_cursor(5)})
-        .text
-    )
+    [batch] = streamed(journal, {"order": "newest"})
+    older = older_of(journal, {"order": "newest", "before": make_cursor(5)})
 
-    assert stream.index("message 4") < stream.index("message 3")
-    assert older.index("message 2") < older.index("message 1")
-    assert 'hx-swap="beforeend"' in older
+    assert [row.message for row in batch.rows] == ["message 3", "message 4"]
+    assert [row.message for row in older.rows] == ["message 2", "message 1"]
 
 
-def test_the_log_page_says_how_much_history_it_holds() -> None:
-    current = client(journal=FakeJournal()).get("/logs").text
-    archived = client(journal=FakeJournal(archived=3)).get("/logs").text
+def test_the_boot_route_says_how_many_boots_are_archived() -> None:
+    def archived(journal: FakeJournal) -> int | None:
+        response = client(journal=journal).get("/api/boots")
+        return api_boots.Runs.model_validate_json(response.text).archived
 
-    assert "This boot only" in current
-    assert "With 3 earlier boots archived." in archived
-    assert "keeps only its last four-hourly snapshot" in archived
+    assert archived(FakeJournal()) == 0
+    assert archived(FakeJournal(archived=3)) == 3
+    assert archived(FakeJournal(missing=True)) is None
 
 
 UNIT_STATES = """Id=briefing-agent.service
@@ -1139,43 +762,43 @@ ExecMainStartTimestampMonotonic=990000000
 """
 
 
-def test_the_dashboard_shows_systemd_and_bus_side_by_side_and_marks_the_disagreement() -> None:
+def test_the_status_route_sends_systemd_and_bus_side_by_side_and_marks_the_disagreement() -> None:
     running = Observed("loaded", "active", "running", 0, timedelta(minutes=10))
     observed = parse(UNIT_STATES, 1000.0) | {"platform-ui.service": running}
 
-    text = client(units=FakeUnits(observed)).get("/").text
+    found = status_of(client(units=FakeUnits(observed)))
+    rows = {row.name: row for row in found.units}
 
-    assert all(unit.name in text for unit in UNITS)
-    assert "active (running)" in text
-    assert "10 min" in text
-    assert "declared, not installed" in text
-    assert 'data-reading="off_bus" data-attention' in text
-    assert "absent" in text
-
-
-def test_the_dashboard_reads_a_crash_loop_with_its_restart_count() -> None:
-    text = client(units=FakeUnits(parse(UNIT_STATES, 1000.0))).get("/").text
-
-    assert "activating (auto-restart) · 4 restarts" in text
-    assert "crash-looping" in text
+    assert list(rows) == [unit.name for unit in UNITS]
+    ui = rows["platform-ui.service"]
+    assert (ui.active, ui.sub, ui.uptime_seconds) == ("active", "running", 600)
+    assert ui.attention
+    assert ui.bus is None
+    assert rows["mosquitto.service"].reading == "declared, not installed"
 
 
-def test_off_the_pi_the_dashboard_lists_the_registry_and_says_why_it_shows_no_state() -> None:
-    text = client().get("/").text
+def test_the_status_route_reads_a_crash_loop_with_its_restart_count() -> None:
+    found = status_of(client(units=FakeUnits(parse(UNIT_STATES, 1000.0))))
+    [ui] = [row for row in found.units if row.name == "platform-ui.service"]
 
-    assert "systemd was not read" in text
-    assert "systemd needs the Raspberry Pi" in text
-    assert all(unit.name in text for unit in UNITS)
-    assert "active (" not in text
+    assert (ui.active, ui.sub, ui.restarts) == ("activating", "auto-restart", 4)
+    assert ui.reading == "crash-looping"
 
 
-def test_the_page_renders_the_gauges_and_streams_them() -> None:
-    text = client().get("/monitor").text
+def test_off_the_pi_the_status_route_lists_the_registry_and_says_why_it_shows_no_state() -> None:
+    found = status_of(client())
 
-    assert "<h1>Monitor</h1>" in text
-    assert 'sse-connect="/monitor/stream"' in text
-    assert 'data-level="unknown"' in text
-    assert "CPU temperature" in text
+    assert found.unread == "systemd needs the Raspberry Pi"
+    assert [row.name for row in found.units] == [unit.name for unit in UNITS]
+    assert all(row.active is None for row in found.units)
+
+
+def test_the_monitor_route_sends_every_gauge_unknown_off_the_pi() -> None:
+    found = gauges_of(Monitor(Profile.DEVELOPMENT))
+
+    assert len(found) == 7
+    assert {gauge.level for gauge in found} == {Level.UNKNOWN}
+    assert found[0].label == "CPU temperature"
 
 
 GIB = 1 << 30
@@ -1214,151 +837,66 @@ def test_the_monitor_draws_a_day_with_its_gaps_named(tmp_path: Path) -> None:
     )
     monitor = recorded(tmp_path, Ledger(rows=(halted, Row(boot=BOOT_B, predecessor=BOOT_A))))
 
-    response = client(monitor=monitor).get("/monitor")
-    text = response.text
+    found = gauges_of(monitor)
+    curves = [gauge.curve for gauge in found if gauge.curve is not None]
 
-    assert text.count("<polyline") == 3 * 5
-    assert "the sampler was not running" in text
-    assert "the Pi was off — the scheduled halt" in text
-    assert "recorded until" in text
-    assert "the temperature, not the firmware&#39;s throttle flag" in text
-    assert 'href="/monitor/temperature"' in text
-    assert response.headers["content-security-policy"] == (
-        "default-src 'self'; frame-ancestors 'none'"
-    )
+    assert len(curves) == 5
+    assert all(len(curve.runs) == 3 for curve in curves)
+    assert [gap.label for gap in curves[0].gaps] == [
+        "the sampler was not running",
+        "the Pi was off — the scheduled halt",
+    ]
+    assert curves[0].caption == "the temperature, not the firmware's throttle flag"
+    assert curves[0].last is not None
 
 
 def test_the_streamed_gauges_carry_the_sparklines(tmp_path: Path) -> None:
-    grid = gauge_grid(recorded(tmp_path).gauges())
+    dials = api_monitor.dials(recorded(tmp_path).gauges()).gauges
+    curves = [gauge.curve for gauge in dials if gauge.curve is not None]
 
-    assert "<polyline" in grid
-    assert "the Pi was off," in grid
+    assert len(curves) == 5
+    assert all(curve.runs for curve in curves)
 
 
 def test_the_monitor_on_the_pi_with_no_rows_says_nothing_is_recorded_yet(tmp_path: Path) -> None:
     past = Past(Profile.PRODUCTION, tmp_path / "metrics.db", tmp_path / "boot-ledger.json")
     monitor = Monitor(Profile.PRODUCTION, Sources(storage=tmp_path / "absent"), past)
 
-    text = client(monitor=monitor).get("/monitor").text
+    curves = [gauge.curve for gauge in gauges_of(monitor) if gauge.curve is not None]
 
-    assert text.count("no history recorded yet") == 5
-    assert "<polyline" not in text
+    assert [curve.note for curve in curves] == ["no history recorded yet"] * 5
+    assert not any(curve.runs for curve in curves)
 
 
 def test_the_monitor_off_the_pi_says_why_it_has_no_history() -> None:
-    text = client().get("/monitor").text
+    curves = [
+        gauge.curve for gauge in gauges_of(Monitor(Profile.DEVELOPMENT)) if gauge.curve is not None
+    ]
 
-    assert (
-        text.count(
-            "no history — the host&#39;s readings are not available on the development profile"
-        )
-        == 5
-    )
-
-
-@pytest.mark.parametrize(("days", "name"), [("7", "7 days"), ("90", "90 days")])
-def test_a_range_renders_on_request_with_its_gaps_listed(
-    tmp_path: Path, days: str, name: str
-) -> None:
-    response = client(monitor=recorded(tmp_path)).get(f"/monitor/load?days={days}")
-
-    assert response.status_code == 200
-    assert "<h1>Load</h1>" in response.text
-    assert f"over the last {name}" in response.text
-    assert "<td>the sampler was not running</td>" in response.text
-    assert "sse-connect" not in response.text
-    assert response.headers["content-security-policy"] == (
-        "default-src 'self'; frame-ancestors 'none'"
-    )
+    assert [curve.note for curve in curves] == [
+        "no history — the host's readings are not available on the development profile"
+    ] * 5
 
 
-@pytest.mark.parametrize(
-    ("path", "says"),
-    [
-        pytest.param("/monitor/fan", "The last 7 days", id="a range defaults to a week"),
-        pytest.param(
-            "/logs",
-            "no boot history — the journal archive is not available on the development profile",
-            id="the logs page off the pi says why it has no boots",
-        ),
-    ],
-)
-def test_a_page_with_no_parameters_says_what_it_shows(path: str, says: str) -> None:
-    assert says in client().get(path).text
+@pytest.mark.parametrize("days", [7, 90])
+def test_a_range_answers_on_request_with_its_gaps(tmp_path: Path, days: int) -> None:
+    response = client(monitor=recorded(tmp_path)).get(f"/api/monitor/load?days={days}")
+    found = api_monitor.Curve.model_validate_json(response.text)
+
+    assert found.series == "load"
+    assert found.span_seconds == days * 86400
+    assert "the sampler was not running" in [gap.label for gap in found.gaps]
 
 
-WINDOW_START = datetime(2026, 10, 20, 9, 0).astimezone()
-SHORT = {"first": "2026-10-20", "last": "2026-10-20", "start": "09:00", "end": "09:30"}
+def test_a_range_defaults_to_a_week() -> None:
+    found = api_monitor.Curve.model_validate_json(client().get("/api/monitor/fan").text)
 
-
-def sampled(root: Path, minutes: range) -> Monitor:
-    Store(root / "metrics.db").append(
-        [
-            Sample(
-                WINDOW_START + minute * INTERVAL,
-                BOOT_A,
-                Readings(
-                    temperature=40.0 + minute,
-                    memory=Usage(total=4 * GIB, free=3 * GIB),
-                    storage=Usage(total=58 * GIB, free=45 * GIB),
-                    load=0.5,
-                    fan=3200,
-                ),
-            )
-            for minute in minutes
-        ]
-    )
-    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
-    return Monitor(Profile.PRODUCTION, Sources(storage=root / "absent"), past)
-
-
-def test_a_window_of_an_hour_or_less_shows_each_readings_range(tmp_path: Path) -> None:
-    text = client(monitor=sampled(tmp_path, range(-5, 40))).get("/logs", params=SHORT).text
-
-    assert "40.0 °C to 69.0 °C" in text
-    assert "22%" in text
-    assert "3200 rpm" in text
-    assert 'href="/monitor/temperature?days=7"' not in text
-
-
-def test_an_empty_short_window_names_its_gap(tmp_path: Path) -> None:
-    monitor = sampled(tmp_path, range(-10, -5))
-    Store(tmp_path / "metrics.db").append(
-        [
-            Sample(WINDOW_START + minute * INTERVAL, BOOT_A, Readings(None, None, None, None, None))
-            for minute in range(45, 50)
-        ]
-    )
-
-    text = client(monitor=monitor).get("/logs", params=SHORT).text
-
-    assert text.count("the sampler was not running") == 5
+    assert found.span_seconds == 7 * 86400
 
 
 @pytest.mark.parametrize(
-    "params",
-    [
-        pytest.param({}, id="the unfiltered page is the whole of today"),
-        pytest.param({**SHORT, "end": "10:01"}, id="an hour and a minute"),
-    ],
+    "path", ["/api/monitor/uptime", "/api/monitor/fan?days=3", "/api/monitor/fan?days=x"]
 )
-def test_a_longer_window_links_each_reading_to_its_range_view(
-    tmp_path: Path, params: dict[str, str]
-) -> None:
-    text = client(monitor=sampled(tmp_path, range(0, 40))).get("/logs", params=params).text
-
-    assert 'href="/monitor/temperature?days=7"' in text
-    assert 'href="/monitor/fan?days=7"' in text
-    assert "40.0 °C" not in text
-
-
-def test_a_short_window_off_the_pi_says_why_it_has_no_readings() -> None:
-    text = client().get("/logs", params=SHORT).text
-
-    assert text.count("not available on the development profile") >= 5
-
-
-@pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
 def test_a_range_outside_the_allowlist_is_not_found(path: str) -> None:
     assert client().get(path).status_code == 404
 
@@ -1484,29 +1022,25 @@ def gap_shown(boots: Boots) -> str | None:
     return boots.section().rows[0].gap
 
 
-def test_the_logs_page_lists_every_boot_newest_first_with_its_reason(tmp_path: Path) -> None:
-    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+def test_the_boot_route_lists_every_boot_newest_first_with_its_reason(tmp_path: Path) -> None:
+    reasons = [run.reason for run in runs_of(kept(tmp_path, four_boots(), (BOOT_B,))).rows]
 
-    text = client(boots=boots).get("/logs").text
-
-    assert '<h2 id="boots-heading">Boots</h2>' in text
-    assert text.index("still running") < text.index("unexplained")
-    assert text.index("unexplained") < text.index("a power loss")
-    assert text.index("a power loss") < text.index("an orderly shutdown or reboot")
-    assert f"{SECOND_START:%Y-%m-%d %H:%M}" in text
-    assert "2 h 0 min" in text
+    assert reasons[0].startswith("still running")
+    assert reasons[1].startswith("unexplained")
+    assert reasons[2].startswith("a power loss")
+    assert reasons[3].startswith("an orderly shutdown or reboot")
 
 
 def test_a_boot_row_bounds_the_gap_it_cannot_measure_exactly(tmp_path: Path) -> None:
     boots = kept(tmp_path, four_boots(), (BOOT_B,))
 
-    text = client(boots=boots).get("/logs").text
+    gaps = [row.gap for row in boots.section().rows]
 
-    assert "off for 1 h 30 min" in text
+    assert "off for 1 h 30 min" in gaps
     assert (
         f"off for at most 9 h 12 min — last alive {SECOND_END:%H:%M:%S} "
         "by the clock anchor, give or take a few minutes"
-    ) in text
+    ) in gaps
 
 
 def test_a_reset_with_no_anchor_is_bounded_by_its_last_metrics_sample(tmp_path: Path) -> None:
@@ -1608,11 +1142,11 @@ def test_the_running_boot_says_its_start_is_not_known_yet_before_the_clock_is_sy
 ) -> None:
     boots = kept(tmp_path, running_after(None), host=pi)
 
-    text = client(boots=boots).get("/logs").text
+    [run] = runs_of(boots).rows[:1]
 
     assert boots.section().rows[0].started is None
     assert boots.section().rows[0].uptime == "2 h 0 min"
-    assert '<th scope="row">not known yet</th>' in text
+    assert (run.started, run.running) == (None, True)
 
 
 @pytest.mark.parametrize(
@@ -1677,9 +1211,7 @@ def test_a_later_metrics_sample_dates_a_cut_boot_s_end(tmp_path: Path) -> None:
 def test_a_boot_resolved_from_a_snapshot_says_its_logs_end_there(tmp_path: Path) -> None:
     boots = kept(tmp_path, running_after(End(at=FIRST_END, source=Source.SNAPSHOT)), (BOOT_A,))
 
-    text = client(boots=boots).get("/logs").text
-
-    assert text.count("which end at its last snapshot") == 1
+    assert [run.snapshot for run in runs_of(boots).rows] == [False, True]
     assert boots.section().rows[1].snapshot
 
 
@@ -1687,38 +1219,33 @@ def test_a_boot_with_its_shutdown_archive_does_not_mention_a_snapshot(tmp_path: 
     ledger = running_after(End(at=FIRST_END, source=Source.ARCHIVE), archive=True)
     boots = kept(tmp_path, ledger, (BOOT_A,))
 
-    text = client(boots=boots).get("/logs").text
-
-    assert "snapshot" not in text.split('id="boots-heading"')[1].split("</section>")[0]
+    assert not any(run.snapshot for run in runs_of(boots).rows)
     assert boots.section().rows[1].uptime is None
 
 
-def test_an_unexplained_boot_prints_the_evidence_that_was_missing(tmp_path: Path) -> None:
-    boots = kept(tmp_path, four_boots(), (BOOT_B,))
-
-    text = client(boots=boots).get("/logs").text
+def test_an_unexplained_boot_names_the_evidence_that_was_missing(tmp_path: Path) -> None:
+    reasons = [run.reason for run in runs_of(kept(tmp_path, four_boots(), (BOOT_B,))).rows]
 
     assert (
         "unexplained — no shutdown record, no archive, and the clock evidence for that boot is gone"
-    ) in text
-    assert "a power loss" in text
+    ) in reasons
+    assert "a power loss" in " ".join(reasons)
 
 
 def test_a_boot_row_links_to_its_own_window_and_says_when_the_logs_are_gone(
     tmp_path: Path,
 ) -> None:
-    boots = kept(tmp_path, four_boots(), (BOOT_B,))
+    rows = runs_of(kept(tmp_path, four_boots(), (BOOT_B,))).rows
 
-    text = client(boots=boots).get("/logs").text
-
-    assert (
-        f'href="/logs?first={SECOND_START:%Y-%m-%d}&amp;last={SECOND_END:%Y-%m-%d}'
-        f"&amp;start={quote(f'{SECOND_START:%H:%M}', safe='')}"
-        f'&amp;end={quote(f"{SECOND_END + timedelta(minutes=1):%H:%M}", safe="")}"' in text
+    assert rows[2].query == (
+        f"first={SECOND_START:%Y-%m-%d}&last={SECOND_END:%Y-%m-%d}"
+        f"&start={quote(f'{SECOND_START:%H:%M}', safe='')}"
+        f"&end={quote(f'{SECOND_END + timedelta(minutes=1):%H:%M}', safe='')}"
     )
-    assert f'href="/logs?first={FOURTH_START:%Y-%m-%d}&amp;start=' in text
-    assert text.count("the logs are gone") == 2
-    assert '<th scope="row">not known</th>' in text
+    assert rows[0].query is not None
+    assert rows[0].query.startswith(f"first={FOURTH_START:%Y-%m-%d}&start=")
+    assert [run.pruned for run in rows].count(True) == 2
+    assert rows[3].started is None
 
 
 def test_a_boot_row_with_no_start_or_uptime_omits_them(tmp_path: Path) -> None:
@@ -1727,32 +1254,28 @@ def test_a_boot_row_with_no_start_or_uptime_omits_them(tmp_path: Path) -> None:
             boot=BOOT_C, reason=Reason.UNEXPLAINED, evidence=Evidence(archive=False, clock=Clock())
         ),
     )
-    boots = kept(tmp_path, Ledger(rows=rows))
 
-    text = client(boots=boots).get("/logs").text
+    [run] = runs_of(kept(tmp_path, Ledger(rows=rows))).rows
 
-    assert '<th scope="row">not known</th>' in text
-    assert '<td class="why">—</td>' in text
+    assert (run.started, run.up, run.off) == (None, None, None)
 
 
-def test_the_logs_page_on_the_pi_with_no_ledger_says_nothing_is_recorded_yet(
+def test_the_boot_route_on_the_pi_with_no_ledger_says_nothing_is_recorded_yet(
     tmp_path: Path,
 ) -> None:
-    text = client(boots=kept(tmp_path)).get("/logs").text
+    note = runs_of(kept(tmp_path)).note
 
-    assert "no boot has been recorded yet" in text
+    assert note is not None
+    assert "no boot has been recorded yet" in note
 
 
-def test_the_logs_page_says_an_unreadable_ledger_is_unreadable(tmp_path: Path) -> None:
+def test_the_boot_route_says_an_unreadable_ledger_is_unreadable(tmp_path: Path) -> None:
     archive = tmp_path / "journal"
     archive.mkdir()
     (archive / "boot-ledger.json").write_text("{", encoding="utf-8")
 
-    text = (
-        client(boots=Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json"))
-        .get("/logs")
-        .text
-    )
+    note = runs_of(Boots(Profile.PRODUCTION, archive, archive / "boot-ledger.json")).note
 
-    assert "the boot history could not be read" in text
-    assert "no boot has been recorded yet" not in text
+    assert note is not None
+    assert "the boot history could not be read" in note
+    assert "no boot has been recorded yet" not in note

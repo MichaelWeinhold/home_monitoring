@@ -16,7 +16,7 @@ from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
-from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import Keepalive
 from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
@@ -24,9 +24,11 @@ from home_platform.sleep.schedule import path
 from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
+from home_platform.ui.frontend import Frontend
 from home_platform.ui.journal import Journalctl
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, SERVICE, UNIT, Server, serve, server_config
 from home_platform.ui.status import StatusBoard
@@ -52,6 +54,7 @@ def check_config(
     print(f"identifier  {SERVICE}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"listening   http://{HOST}:{PORT}")
+    print(f"frontend    {layout(profile).frontend}")
     print(f"schedule    {power.state}")
     print(f"rules       {notifications.state}")
     print(f"host        {describe(profile)}")
@@ -74,16 +77,10 @@ async def run(
     units = Systemctl(profile)
     control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus, SERVICE))
     monitor = Monitor(profile)
-    app = build_app(
-        board,
-        Journalctl(profile),
-        power,
-        units,
-        control,
-        monitor,
-        notifications,
-        Boots(profile),
+    parts = Parts(
+        board, Journalctl(profile), power, units, control, monitor, notifications, Boots(profile)
     )
+    app = build_app(parts, Frontend.read(layout(profile).frontend))
 
     async def closing() -> None:
         monitor.close()

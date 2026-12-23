@@ -31,6 +31,12 @@ SEARCH: Final = 64
 AROUND: Final = timedelta(minutes=2)
 MINUTE: Final = timedelta(minutes=1)
 DAY: Final = timedelta(days=1)
+ABOUT: Final = (
+    ("_SYSTEMD_UNIT", ()),
+    ("UNIT", ("_SYSTEMD_CGROUP=/init.scope",)),
+    ("OBJECT_SYSTEMD_UNIT", ("_UID=0",)),
+    ("COREDUMP_UNIT", ("MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",)),
+)
 
 Search = Annotated[str, Field(min_length=1, max_length=SEARCH, pattern=r"^[\w\x20-\x7e]+$")]
 
@@ -40,14 +46,18 @@ class Include(StrEnum):
     SEVERE = "severe"
     MILD = "mild"
 
-    def following(self) -> Self:
-        members = list(type(self))
-        return members[(members.index(self) + 1) % len(members)]
-
 
 class Order(StrEnum):
     OLDEST = "oldest"
     NEWEST = "newest"
+
+
+def matches(units: Sequence[str]) -> list[str]:
+    flags: list[str] = []
+    for field, condition in ABOUT:
+        flags += ["+"] if flags else []
+        flags += [*condition, *(f"{field}={unit}" for unit in units)]
+    return flags
 
 
 def floored(at: datetime) -> datetime:
@@ -138,9 +148,6 @@ class Filter(BaseModel):
     def newest_first(self) -> bool:
         return self.order is Order.NEWEST
 
-    def cycled(self) -> Self:
-        return self.model_copy(update={"include": self.include.following()})
-
     def levels(self) -> tuple[Priority, ...]:
         if self.level is None:
             return tuple(Priority)
@@ -151,7 +158,7 @@ class Filter(BaseModel):
         return tuple(level for level in Priority if level >= self.level)
 
     def flags(self) -> list[str]:
-        units = [flag for unit in self.unit or UNITS for flag in ("-u", unit)]
+        units = matches(self.unit or UNITS)
         chosen = self.levels()
         levels = ["-p", f"{min(chosen)}..{max(chosen)}"] if self.level is not None else []
         window = [

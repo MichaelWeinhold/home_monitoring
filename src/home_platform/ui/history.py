@@ -11,18 +11,15 @@ from home_platform.boots.ledger import WORDS, Ledger, LedgerError, Reason
 from home_platform.capabilities import Capability, CapabilityError, require
 from home_platform.metrics import store
 from home_platform.metrics.forecast import WINDOW, forecast, outlook
-from home_platform.metrics.store import Bounds, Bucket, Extremes, Gap, History, Store
+from home_platform.metrics.store import Bucket, Gap, History, Store
 from home_platform.profile import Profile
 
-WIDTH: Final = 288
-HEIGHT: Final = 48
 DEVELOPMENT: Final = "no history — the host's readings are not available on the development profile"
 EMPTY: Final = "no history recorded yet"
 QUIET: Final = "nothing recorded in this range"
 OFF: Final = "the Pi was off"
 STOPPED: Final = "the sampler was not running"
 UNREAD: Final = "the history could not be read: {}"
-HOUR: Final = timedelta(hours=1)
 UNSAID: Final = frozenset({Reason.FIRST_BOOT, Reason.RUNNING})
 
 
@@ -62,20 +59,6 @@ VALUES: Final[dict[Series, Value]] = {
     Series.LOAD: lambda bucket: bucket.load,
     Series.FAN: lambda bucket: bucket.fan,
 }
-FORMATS: Final[dict[Series, str]] = {
-    Series.TEMPERATURE: "{:.1f} °C",
-    Series.STORAGE: "{:.0%}",
-    Series.MEMORY: "{:.0%}",
-    Series.LOAD: "{:.2f}",
-    Series.FAN: "{:.0f} rpm",
-}
-EXTENTS: Final[dict[Series, Callable[[Extremes], Bounds]]] = {
-    Series.TEMPERATURE: lambda extremes: extremes.temperature,
-    Series.STORAGE: lambda extremes: extremes.storage,
-    Series.MEMORY: lambda extremes: extremes.memory,
-    Series.LOAD: lambda extremes: extremes.load,
-    Series.FAN: lambda extremes: extremes.fan,
-}
 CAPTIONS: Final[dict[Series, str]] = {
     Series.TEMPERATURE: "the temperature, not the firmware's throttle flag",
 }
@@ -83,11 +66,15 @@ CAPTIONS: Final[dict[Series, str]] = {
 
 @dataclass(frozen=True, slots=True)
 class Mark:
-    x: float
-    width: float
     start: datetime
     end: datetime
     label: str
+
+
+@dataclass(frozen=True, slots=True)
+class Sample:
+    at: datetime
+    value: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,31 +82,14 @@ class Spark:
     series: Series
     span: Span
     note: str | None = None
-    lines: list[str] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
-    low: str = ""
-    high: str = ""
     last: datetime | None = None
+    samples: list[list[Sample]] = field(default_factory=list)
+    bounds: tuple[float, float] | None = None
 
     @property
     def caption(self) -> str:
         return CAPTIONS.get(self.series, "")
-
-
-@dataclass(frozen=True, slots=True)
-class Extent:
-    series: Series
-    note: str | None = None
-    low: str = ""
-    high: str = ""
-
-
-def extent(series: Series, extremes: Extremes) -> Extent:
-    found = EXTENTS[series](extremes)
-    if found is None:
-        return Extent(series, QUIET)
-    form = FORMATS[series]
-    return Extent(series, low=form.format(found[0]), high=form.format(found[1]))
 
 
 def label(gap: Gap, boots: Ledger) -> str:
@@ -149,47 +119,26 @@ def runs(buckets: list[Bucket], gaps: list[Gap], value: Value) -> Iterator[list[
         yield run
 
 
-def spark(series: Series, span: Span, since: datetime, history: History, boots: Ledger) -> Spark:
+def spark(series: Series, span: Span, history: History, boots: Ledger) -> Spark:
     value = VALUES[series]
     values = [reading for bucket in history.buckets if (reading := value(bucket)) is not None]
     if not values:
         return Spark(series, span, EMPTY if history.last is None else QUIET)
-    low, high = min(values), max(values)
-    scale = span.length.total_seconds()
 
-    def x(moment: datetime) -> float:
-        return round(min(WIDTH, (moment - since).total_seconds() / scale * WIDTH), 1)
-
-    def y(reading: float) -> float:
-        share = 0.5 if high == low else (reading - low) / (high - low)
-        return round(HEIGHT - 2 - share * (HEIGHT - 4), 1)
-
-    def points(run: list[Bucket]) -> str:
-        coordinates = [
-            f"{x(bucket.start + span.width / 2)},{y(reading)}"
+    def sampled(run: list[Bucket]) -> list[Sample]:
+        return [
+            Sample(bucket.start + span.width / 2, reading)
             for bucket in run
             if (reading := value(bucket)) is not None
         ]
-        return " ".join(coordinates * 2 if len(coordinates) == 1 else coordinates)
 
-    form = FORMATS[series]
     return Spark(
         series,
         span,
-        lines=[points(run) for run in runs(history.buckets, history.gaps, value)],
-        marks=[
-            Mark(
-                x(gap.start),
-                round(x(gap.end) - x(gap.start), 1),
-                gap.start,
-                gap.end,
-                label(gap, boots),
-            )
-            for gap in history.gaps
-        ],
-        low=form.format(low),
-        high=form.format(high),
+        marks=[Mark(gap.start, gap.end, label(gap, boots)) for gap in history.gaps],
         last=history.last,
+        samples=[sampled(run) for run in runs(history.buckets, history.gaps, value)],
+        bounds=(min(values), max(values)),
     )
 
 
@@ -211,27 +160,7 @@ class Past:
         except sqlite3.Error as error:
             return {series: Spark(series, span, UNREAD.format(error)) for series in Series}
         boots = self._ledger()
-        return {series: spark(series, span, since, history, boots) for series in Series}
-
-    def extents(self, since: datetime, until: datetime) -> list[Extent]:
-        try:
-            require(Capability.PI_HARDWARE, self.profile)
-            extremes = self._store.extremes(since, until)
-        except CapabilityError:
-            return [Extent(series, DEVELOPMENT) for series in Series]
-        except sqlite3.Error as error:
-            return [Extent(series, UNREAD.format(error)) for series in Series]
-        if extremes.samples:
-            return [extent(series, extremes) for series in Series]
-        note = self._absence(extremes)
-        return [Extent(series, note) for series in Series]
-
-    def _absence(self, extremes: Extremes) -> str:
-        if not extremes.recorded:
-            return EMPTY
-        if extremes.gap is None:
-            return QUIET
-        return label(extremes.gap, self._ledger())
+        return {series: spark(series, span, history, boots) for series in Series}
 
     def outlook(self) -> str | None:
         try:

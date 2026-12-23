@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-23
-- **Issue:** #196; D8 under #708; rewritten under #808
+- **Issue:** #196; D8 under #708; rewritten under #808; D7 under #841
 - **Supersedes:** nothing. Settles the open item ADR 0008 *Consequences* handed to #196.
 
 ## Context
@@ -48,6 +48,14 @@ checkout at `82c72ca`. Every reading below changed nothing.
 
 The operator chose a snapshot every four hours on 2026-12-16, over one an hour, one every
 fifteen minutes, and none.
+
+### What part 8's walk asked, 2026-12-23
+
+- **The operator asked for the description under `/logs`' heading to go**: the sentence
+  that counted the earlier boots and said a boot ended at the wall keeps only its last
+  snapshot. → #582, running list 19.
+- **The boot history moves to its own page, `/boots`** (ADR 0022 D6), where each boot has
+  a row of its own.
 
 ## Decision
 
@@ -133,13 +141,17 @@ needs no `chown`, and so no `CAP_CHOWN`. `platform-ui.service` already carries
 `SupplementaryGroups=systemd-journal` to read `/run/log/journal`, and it reads the archive
 through the same membership.
 
-### D7 — The log view reads the archive, and says how far back it goes
+### D7 — The log view reads the archive, and `/boots` says how far back it goes
 
 When the archive holds at least one boot, the log view's page reads pass `--file=` for
 every archived file and every runtime file, instead of `--boot`. journalctl interleaves
 them by time. The live tail still follows `--boot`, because only the current boot is still
-being written. The page states how many earlier boots it holds, and that a boot ended at
-the wall keeps only what its last snapshot caught.
+being written.
+
+`/boots` (ADR 0022 D6) states how many earlier boots the archive holds, and marks on its
+row each boot that kept only its last snapshot, or nothing. `/logs` carries no such
+sentence. The boots are counted where they are listed, and a mark on each row says more
+exactly than one sentence for all of them which boots have holes.
 
 The running boot's own snapshot is left out of those reads. The runtime files already hold
 every record it has, and reading both would show each one twice.

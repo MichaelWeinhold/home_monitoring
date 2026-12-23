@@ -17,7 +17,7 @@ Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).
 
   ⚠️ That path carries no `Tailscale-User-Login`, so the unit controls and the power form do
   not appear. A client on it can send the header itself; that is not a hole, because whoever is
-  on that forward is `michi`. → ADR 0005 D7, as amended under #100.
+  on that forward is `michi`. → ADR 0005 D7.
 
 **Verify** after any install that touches the unit:
 
@@ -29,6 +29,56 @@ ss -ltn | grep 8080
 
 `active`, `running`, an `NRestarts` that does not move, both units under the target, and
 exactly one listener, `127.0.0.1:8080` — nothing on `0.0.0.0`, `[::]` or the LAN address.
+
+## The frontend build
+
+**State.** `install.sh` builds the frontend as `michi` whenever `frontend/`'s tree at `HEAD`
+differs from the last one it built; that tree holds the Node pin, the lockfile and the
+source. No `apt`, NodeSource or `sudo` takes part, and nothing is put on `PATH`.
+→ ADR 0041, D2 and D3.
+
+- **Node** is the version in `frontend/.node-version`, fetched from `https://nodejs.org/dist/`
+  as `node-v<version>-linux-arm64.tar.xz`, refused unless it matches `frontend/.node-sha256`,
+  and unpacked into `~/.local/share/home-platform-ui/node-v<version>-linux-arm64/`.
+- **The build** is `git archive` of `HEAD:frontend` into `~/.local/share/home-platform-ui/work`,
+  then `npm ci --ignore-scripts` and `npm run build` there, with npm's cache in `npm-cache`
+  beside it.
+- **The served build** is `/srv/home_monitoring/frontend/build`, ignored by git. A build lands
+  there only once it succeeded, replacing the old one, and `built-from` records its tree.
+- **A failed build** stops the install before `uv sync`, leaving the served build and every
+  unit as they were, and `work` stays for reading until the next install.
+- **`platform-ui` reads the served build and nothing of the toolchain**: `/home/michi` is
+  `0700` and the unit sets `ProtectHome=yes`. `install.sh` asks the kernel both, as
+  `platform-ui`.
+
+- [ ] The first promotion carrying #836 builds it for the first time; then run *Verify* and
+  replace this line with what it showed.
+
+⚠️ An install whose `frontend/` changed needs `registry.npmjs.org`, and `nodejs.org` too when
+the pin changed. Without them it fails before `uv sync`: re-run it once the link is back,
+rather than rolling back.
+
+⚠️ `~/.npm` predates this, from ADR 0041's measurements, and nothing reads it.
+
+**Verify.**
+
+```bash
+T=~/.local/share/home-platform-ui
+"$T"/node-v*/bin/node --version
+cat "$T/built-from"; git -C /srv/home_monitoring rev-parse HEAD:frontend
+sudo -n -u platform-ui test -r /srv/home_monitoring/frontend/build/index.html && echo readable
+sudo -n -u platform-ui test -e "$T" || echo unreachable
+command -v node npm; ls "$T"; du -sh "$T"
+```
+
+The version in `frontend/.node-version` with a `v`; the same tree twice; `readable`;
+`unreachable`; nothing from `command -v`; `built-from`, one `node-v…` and `npm-cache`, with
+no `work` or `fetch.*` left.
+
+**Rebuild** on the next install, from nothing: `rm ~/.local/share/home-platform-ui/built-from`.
+
+**Undo.** `rm -rf ~/.local/share/home-platform-ui /srv/home_monitoring/frontend/build`. The next
+install fetches Node and builds again.
 
 ## The tunnel, under #161
 

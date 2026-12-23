@@ -1,16 +1,12 @@
 import re
-from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Final
 
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
 
 HEADER: Final = "Tailscale-User-Login"
 LOGIN: Final = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}")
-
-type Endpoint = Callable[[Request], Awaitable[Response]]
-type PrivilegedEndpoint = Callable[[Request, str], Awaitable[Response]]
+LIMIT: Final = 4096
 
 
 def viewer(request: Request) -> str | None:
@@ -24,13 +20,24 @@ def same_origin(request: Request) -> bool:
     return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
 
 
-def privileged(endpoint: PrivilegedEndpoint) -> Endpoint:
-    async def guarded(request: Request) -> Response:
-        login = viewer(request)
-        if login is None:
-            raise HTTPException(status_code=404)
-        if not same_origin(request):
-            raise HTTPException(status_code=403)
-        return await endpoint(request, login)
+def oversized(request: Request) -> bool:
+    length = request.headers.get("content-length", "")
+    return length.isdigit() and int(length) > LIMIT
 
-    return guarded
+
+@dataclass(frozen=True, slots=True)
+class Caller:
+    login: str | None
+    same_site: bool
+
+    @property
+    def refusal(self) -> str | None:
+        if self.login is None:
+            return "no identity came with the request"
+        if not self.same_site:
+            return "the request came from another site"
+        return None
+
+
+def caller(request: Request) -> Caller:
+    return Caller(viewer(request), same_origin(request))

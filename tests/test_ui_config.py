@@ -1,7 +1,7 @@
 import json
-import re
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 from starlette.testclient import TestClient
@@ -18,18 +18,23 @@ from home_platform.notify.rules import Rule, Rules, loaded, read
 from home_platform.profile import Profile
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
 from home_platform.systemd import Observed
-from home_platform.ui.app import SECTIONS, build_app
+from home_platform.ui.api.common import Failure
+from home_platform.ui.api.settings import Notifying
+from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 
 ME = {HEADER: "michi@example.com"}
 NOT_A_LEVEL = "whenever it feels like it"
+NOTIFY = "/api/settings/notifications"
+POWER = "/api/settings/power"
 
 
 class NoJournal:
@@ -71,104 +76,78 @@ def client(settings: Notifications) -> TestClient:
     power = Power(state / SCHEDULE, config)
     return TestClient(
         build_app(
-            StatusBoard(),
-            NoJournal(),
-            power,
-            NoUnits(),
-            Controller(NoUnits(), Audit(state / AUDIT), Unheard()),
-            Monitor(Profile.DEVELOPMENT),
-            settings,
-            Boots(Profile.DEVELOPMENT),
+            Parts(
+                StatusBoard(),
+                NoJournal(),
+                power,
+                NoUnits(),
+                Controller(NoUnits(), Audit(state / AUDIT), Unheard()),
+                Monitor(Profile.DEVELOPMENT),
+                settings,
+                Boots(Profile.DEVELOPMENT),
+            )
         ),
         follow_redirects=False,
     )
 
 
-def notify_form(text: str) -> str:
-    start = text.index('class="notify-form"')
-    return text[start : text.index("</form>", start)]
+def shown(opened: TestClient, headers: dict[str, str] | None = None) -> Notifying:
+    return Notifying.model_validate_json(opened.get(NOTIFY, headers=headers).text)
 
 
-def rail(text: str) -> str:
-    start = text.index('class="rail"')
-    return text[start : text.index("</nav>", start)]
+class Answer(Protocol):
+    @property
+    def status_code(self) -> int: ...
+
+    @property
+    def text(self) -> str: ...
 
 
-@pytest.mark.parametrize("path", [path for path, _ in SECTIONS])
-def test_every_section_carries_the_rail_and_marks_its_own_entry(tmp_path: Path, path: str) -> None:
-    rows = rail(client(place(tmp_path)).get(path).text)
-
-    for other, label in SECTIONS:
-        assert f'href="{other}"' in rows
-        assert label in rows
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', rows) == [path]
+def refused(response: Answer) -> str:
+    assert response.status_code in {403, 413, 422}
+    return Failure.model_validate_json(response.text).reason
 
 
-@pytest.mark.parametrize("path", [path for path, _ in SECTIONS])
-def test_every_section_holds_the_page_still_and_scrolls_only_the_pane(
-    tmp_path: Path, path: str
-) -> None:
-    text = client(place(tmp_path)).get(path).text
-
-    assert '<body class="page fill">' in text
+@pytest.mark.parametrize("path", ["/config", "/power", "/config/power", "/settings"])
+def test_no_old_or_bare_settings_address_is_served(tmp_path: Path, path: str) -> None:
+    assert client(place(tmp_path)).get(path).status_code == 404
 
 
-def test_only_one_section_is_rendered_at_a_time(tmp_path: Path) -> None:
+def test_an_unsaved_page_offers_critical_and_every_rule_but_power_loss(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
-    assert 'class="notify-form"' not in client(settings).get("/config/power").text
-    assert 'class="power-form"' not in client(settings).get("/config/notifications").text
+    found = shown(client(settings))
 
-
-@pytest.mark.parametrize("path", ["/config", "/power"])
-def test_the_addresses_that_name_no_section_land_on_the_first_one(
-    tmp_path: Path, path: str
-) -> None:
-    response = client(place(tmp_path)).get(path)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/config/power"
-
-
-def test_an_unsaved_page_offers_critical_and_the_rule_switched_on(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    form = notify_form(client(settings).get("/config/notifications").text)
-
-    assert '<option value="critical" selected>' in form
-    assert 'value="log_level" role="switch" checked' in form
+    assert found.rules.level is Priority.CRITICAL
+    assert Rule.LOG_LEVEL in found.rules.allowed
+    assert Rule.BOOT_POWER_LOSS not in found.rules.allowed
+    assert [choice.rule for choice in found.choices] == list(SWITCHES)
+    assert "The Pi came back from a power loss" in [choice.label for choice in found.choices]
     assert not settings.state.exists()
 
 
-def test_a_saved_level_and_rule_come_back_in_the_form(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-    opened = client(settings)
+def test_a_saved_level_and_rule_come_back(tmp_path: Path) -> None:
+    opened = client(place(tmp_path))
 
-    response = opened.post(
-        "/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME
-    )
+    response = opened.post(NOTIFY, json={"level": "error", "allowed": ["log_level"]}, headers=ME)
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/config/notifications"
-    form = notify_form(opened.get("/config/notifications").text)
-    assert '<option value="error" selected>' in form
-    assert 'value="log_level" role="switch" checked' in form
+    assert response.status_code == 200
+    assert shown(opened).rules == Rules(level=Priority.ERROR, allowed=(Rule.LOG_LEVEL,))
 
 
 def test_what_was_saved_survives_a_restart_of_the_page(tmp_path: Path) -> None:
+    client(place(tmp_path)).post(NOTIFY, json={"level": "warning", "allowed": []}, headers=ME)
+
+    found = shown(client(place(tmp_path)))
+
+    assert found.rules.level is Priority.WARNING
+    assert found.rules.allowed == ()
+
+
+def test_switching_every_rule_off_leaves_nothing_allowed_to_notify(tmp_path: Path) -> None:
     settings = place(tmp_path)
-    client(settings).post("/config/notifications", data={"level": "warning"}, headers=ME)
 
-    form = notify_form(client(place(tmp_path)).get("/config/notifications").text)
-
-    assert '<option value="warning" selected>' in form
-    assert 'value="log_level" role="switch" checked' not in form
-
-
-def test_switching_the_rule_off_leaves_nothing_allowed_to_notify(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    client(settings).post("/config/notifications", data={"level": "alert"}, headers=ME)
+    client(settings).post(NOTIFY, json={"level": "alert", "allowed": []}, headers=ME)
 
     stored = loaded(settings.state)
     assert stored.allowed == ()
@@ -179,9 +158,7 @@ def test_switching_the_rule_off_leaves_nothing_allowed_to_notify(tmp_path: Path)
 def test_the_stored_file_names_the_level_rather_than_numbering_it(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
-    client(settings).post(
-        "/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME
-    )
+    client(settings).post(NOTIFY, json={"level": "error", "allowed": ["log_level"]}, headers=ME)
 
     assert json.loads(settings.state.read_text(encoding="utf-8")) == {
         "level": "error",
@@ -223,87 +200,42 @@ def test_a_file_that_is_not_there_yet_is_not_an_error(tmp_path: Path) -> None:
     assert logs == []
 
 
-def test_a_write_without_an_identity_does_not_exist(tmp_path: Path) -> None:
+def test_a_write_without_an_identity_is_refused(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
-    response = client(settings).post("/config/notifications", data={"level": "error"})
+    reason = refused(client(settings).post(NOTIFY, json={"level": "error"}))
 
-    assert response.status_code == 404
+    assert reason == "no identity came with the request"
     assert not settings.state.exists()
 
 
-def test_the_form_is_read_only_without_an_identity(tmp_path: Path) -> None:
-    form = notify_form(client(place(tmp_path)).get("/config/notifications").text)
+def test_the_controls_are_offered_only_with_an_identity(tmp_path: Path) -> None:
+    opened = client(place(tmp_path))
 
-    assert form.count("disabled") == 1 + len(SWITCHES)
-    assert '<button type="submit">' not in form
-    assert "Open through the tailnet" in form
-
-
-def test_the_form_is_writable_with_an_identity(tmp_path: Path) -> None:
-    form = notify_form(client(place(tmp_path)).get("/config/notifications", headers=ME).text)
-
-    assert "disabled" not in form
-    assert '<button type="submit">Save</button>' in form
+    assert not shown(opened).controls
+    assert shown(opened, ME).controls
 
 
 @pytest.mark.parametrize(
-    ("field", "value", "complaint"),
+    ("sent", "complaint"),
     [
-        pytest.param("silence", "1", "silence", id="a field this page does not take"),
-        pytest.param("rule", "every_poll", "allowed", id="a rule this page does not have"),
+        pytest.param({"level": "error", "silence": 1}, "silence", id="a field it does not take"),
+        pytest.param({"allowed": ["every_poll"]}, "allowed", id="a rule it does not have"),
+        pytest.param({"level": NOT_A_LEVEL}, "not a syslog level", id="a level off the scale"),
+        pytest.param(
+            {"allowed": ["log_level", "log_level"]}, "names a rule twice", id="a rule twice"
+        ),
     ],
 )
-def test_a_form_this_page_does_not_accept_is_refused(
-    tmp_path: Path, field: str, value: str, complaint: str
+def test_rules_this_page_does_not_accept_are_refused_without_echoing_them(
+    tmp_path: Path, sent: dict[str, object], complaint: str
 ) -> None:
     settings = place(tmp_path)
 
-    response = client(settings).post(
-        "/config/notifications", data={"level": "error", field: value}, headers=ME
-    )
+    reason = refused(client(settings).post(NOTIFY, json=sent, headers=ME))
 
-    assert response.status_code == 422
-    assert complaint in response.text
-    assert not settings.state.exists()
-
-
-def test_a_level_outside_the_syslog_scale_is_refused_without_echoing_it(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    response = client(settings).post(
-        "/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME
-    )
-
-    assert response.status_code == 422
-    assert "not a syslog level" in response.text
-    assert NOT_A_LEVEL not in response.text
-    assert not settings.state.exists()
-
-
-def test_the_same_rule_twice_is_refused(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    response = client(settings).post(
-        "/config/notifications",
-        data={"level": "error", "rule": ["log_level", "log_level"]},
-        headers=ME,
-    )
-
-    assert response.status_code == 422
-    assert "names a rule twice" in response.text
-    assert not settings.state.exists()
-
-
-def test_a_level_given_twice_is_refused(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-
-    response = client(settings).post(
-        "/config/notifications", data={"level": ["error", "warning"]}, headers=ME
-    )
-
-    assert response.status_code == 422
-    assert "more than once" in response.text
+    assert complaint in reason
+    assert NOT_A_LEVEL not in reason
     assert not settings.state.exists()
 
 
@@ -311,45 +243,33 @@ def test_a_body_larger_than_the_page_accepts_is_refused(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
     response = client(settings).post(
-        "/config/notifications", data={"level": "error", "rule": "x" * 5000}, headers=ME
+        NOTIFY, json={"level": "error", "allowed": ["x" * 5000]}, headers=ME
     )
 
-    assert response.status_code == 422
-    assert "more than a form" in response.text
+    assert response.status_code == 413
     assert not settings.state.exists()
 
 
-def test_a_refused_notification_form_leaves_the_power_section_saved(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-    opened = client(settings)
-    opened.post(
-        "/config/power",
-        data={"enabled": "on", "day": "friday", "start": "23:00", "end": "06:30"},
-        headers=ME,
-    )
+def test_a_refused_notification_save_leaves_the_power_setting_saved(tmp_path: Path) -> None:
+    opened = client(place(tmp_path))
+    window = {"days": ["friday"], "start": "23:00", "end": "06:30"}
+    opened.post(POWER, json={"sleep": window}, headers=ME)
 
-    response = opened.post("/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME)
+    response = opened.post(NOTIFY, json={"level": NOT_A_LEVEL}, headers=ME)
 
     assert response.status_code == 422
-    assert 'class="rail"' in response.text
-    assert 'value="friday" checked' in opened.get("/config/power").text
+    assert opened.get(POWER).json()["schedule"]["sleep"]["days"] == ["friday"]
 
 
-def test_a_refused_power_form_leaves_the_notification_section_saved(tmp_path: Path) -> None:
-    settings = place(tmp_path)
-    opened = client(settings)
-    opened.post("/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME)
+def test_a_refused_power_save_leaves_the_notification_setting_saved(tmp_path: Path) -> None:
+    opened = client(place(tmp_path))
+    opened.post(NOTIFY, json={"level": "error", "allowed": ["log_level"]}, headers=ME)
+    window = {"days": ["friday"], "start": "23:00", "end": "06:40"}
 
-    response = opened.post(
-        "/config/power",
-        data={"enabled": "on", "day": "friday", "start": "23:00", "end": "06:40"},
-        headers=ME,
-    )
+    response = opened.post(POWER, json={"sleep": window}, headers=ME)
 
     assert response.status_code == 422
-    assert 'class="rail"' in response.text
-    form = notify_form(opened.get("/config/notifications").text)
-    assert '<option value="error" selected>' in form
+    assert shown(opened).rules.level is Priority.ERROR
 
 
 def test_a_saved_notification_rule_is_logged_with_the_login_and_the_value(
@@ -357,7 +277,7 @@ def test_a_saved_notification_rule_is_logged_with_the_login_and_the_value(
 ) -> None:
     with capture_logs() as logs:
         client(place(tmp_path)).post(
-            "/config/notifications", data={"level": "error", "rule": "log_level"}, headers=ME
+            NOTIFY, json={"level": "error", "allowed": ["log_level"]}, headers=ME
         )
 
     assert [log for log in logs if log["event"] == Marker.NOTIFICATION_RULES_SAVED] == [
@@ -371,12 +291,9 @@ def test_a_saved_notification_rule_is_logged_with_the_login_and_the_value(
 
 
 def test_a_saved_sleep_schedule_is_logged_with_the_login_and_the_value(tmp_path: Path) -> None:
+    window = {"days": ["friday"], "start": "23:00", "end": "06:30"}
     with capture_logs() as logs:
-        client(place(tmp_path)).post(
-            "/config/power",
-            data={"enabled": "on", "day": "friday", "start": "23:00", "end": "06:30"},
-            headers=ME,
-        )
+        client(place(tmp_path)).post(POWER, json={"sleep": window}, headers=ME)
 
     assert [log for log in logs if log["event"] == Marker.SLEEP_SCHEDULE_SAVED] == [
         {
@@ -388,29 +305,19 @@ def test_a_saved_sleep_schedule_is_logged_with_the_login_and_the_value(tmp_path:
     ]
 
 
-def test_a_refused_form_logs_no_save(tmp_path: Path) -> None:
+def test_a_refused_save_logs_nothing_saved(tmp_path: Path) -> None:
     with capture_logs() as logs:
-        client(place(tmp_path)).post(
-            "/config/notifications", data={"level": NOT_A_LEVEL}, headers=ME
-        )
+        client(place(tmp_path)).post(NOTIFY, json={"level": NOT_A_LEVEL}, headers=ME)
 
     assert all(log["event"] != Marker.NOTIFICATION_RULES_SAVED for log in logs)
-
-
-def test_a_power_loss_switch_starts_off_and_a_crash_switch_on(tmp_path: Path) -> None:
-    form = notify_form(client(place(tmp_path)).get("/config/notifications", headers=ME).text)
-
-    assert 'value="boot_unexpected" role="switch" checked' in form
-    assert 'value="boot_power_loss" role="switch">' in form
-    assert "The Pi came back from a power loss" in form
 
 
 def test_the_power_loss_switch_can_be_turned_on(tmp_path: Path) -> None:
     settings = place(tmp_path)
 
     client(settings).post(
-        "/config/notifications",
-        data={"level": "critical", "rule": ["boot_unexpected", "boot_power_loss"]},
+        NOTIFY,
+        json={"level": "critical", "allowed": ["boot_unexpected", "boot_power_loss"]},
         headers=ME,
     )
 

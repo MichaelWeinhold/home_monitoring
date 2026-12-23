@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "aiomqtt>=2.5.1",
     "httpx>=0.28.1",
-    "jinja2>=3.1",
     "pydantic>=2.13",
     "python-dotenv>=1.2",
     "starlette>=1.7",
@@ -47,10 +46,12 @@ dev = [
 ]
 
 [tool.agent-kit]
+manifests = ["pyproject.toml", "package.json"]
 required-checks = [
   "checks / check",
   "checks / secrets",
   "checks / sudoers",
+  "checks / frontend",
   "kit / closing-references",
   "kit / dependencies",
   "kit / bug-test",

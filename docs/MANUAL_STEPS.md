@@ -34,7 +34,7 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 11 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
 | 12 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
 | 13 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
-| 14 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind and the Tailscale tunnel |
+| 14 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind, the frontend build and the Tailscale tunnel |
 | 15 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
 | 16 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
 | 17 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |

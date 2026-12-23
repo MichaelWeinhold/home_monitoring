@@ -1,6 +1,6 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by its own user and set by the UI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771; D2, D5 and
   D9 under #791; D2, D9 and D11 as a resident loop under #797; D9 under #870

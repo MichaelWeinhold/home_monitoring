@@ -1,6 +1,6 @@
 # 18. The Pi's sudo allowlist — the principle that decides membership, and where the file lives
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-23
 - **Issue:** #403; D1 and D4 under #870
 - **Amended:** 2026-10-27 under #498, when ADR 0024 D5 gave each unit its own user. The
@@ -107,20 +107,28 @@ attended by decision. Being inconvenient to type is not membership.
 ### D2 — `systemctl start platform-updates.service` is not added
 
 No tracked caller starts it, and the Change set should not name it either. The unit is
-`Type=oneshot` with `User=briefing`, the package under `src/home_platform/updates/` writes no
-state, and the timer is what drives it. An operator who wants the check now runs the console
-script directly, which needs no `sudo` at all:
+`Type=oneshot` with `User=platform-updates`, and the timer is what drives it. An operator who
+wants to see what a run would read runs the console script directly, which needs no `sudo`
+and publishes nothing:
 
 ```bash
-HOME_PLATFORM_PROFILE=production \
-    /srv/home_monitoring/.venv/bin/platform-updates --env-file /srv/home_monitoring/.env run
+cd /srv/home_monitoring
+HOME_PLATFORM_PROFILE=production .venv/bin/platform-updates check-config
 ```
 
-This is the shape `docs/MANUAL_STEPS.md` already uses for the sleep enactor, and it is better
-than the grant in one way that matters: it cannot be confused with the timer having fired.
+A real run needs the broker credential, which is in `/etc/credstore` and reaches only the
+unit, through `LoadCredential=` (ADR 0024 D1). So the real run is the unit's, started with
+password `sudo`:
 
-⚠️ It publishes to the bus like any other run, so the notifier may relay it to Telegram. That
-is a reason to know what the command does, not a reason to grant the unit verb instead.
+```bash
+sudo systemctl start platform-updates.service
+```
+
+That is an attended command, and D1 says an attended command is not a reason for an entry.
+`docs/manual-steps/ssh-and-sudo.md` holds both commands.
+
+⚠️ The real run publishes to the bus like the timer's, so the notifier may relay it to
+Telegram. That is a reason to know what the command does, not a reason to grant the unit verb.
 
 ### D3 — `sudo -u briefing cat` is not added, in any form
 

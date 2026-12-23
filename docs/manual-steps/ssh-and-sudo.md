@@ -182,7 +182,8 @@ fails when it differs from its tracked file in the checkout.
 it is the second route a password takes into `sshd`.
 
 **Reproduce.** The operator's: none of these commands is in the allowlist, nor should be.
-Copy the file to `~/10-hardening.conf` from a named revision, then:
+Copy the file to `~/10-hardening.conf` from a named revision and compare the `sha256` at both
+ends, as *1. The sudoers allowlist* does, then:
 
 ```bash
 sudo install -o root -g root -m 644 ~/10-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf

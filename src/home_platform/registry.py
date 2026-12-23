@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from typing import Final
 
@@ -20,6 +21,51 @@ class Feed(StrEnum):
     STATUS = "status"
     ALERTS = "alerts"
 
+
+class Outbound(StrEnum):
+    NONE = "none"
+    LOOPBACK = "loopback"
+    NAMED = "named"
+    OPEN = "open"
+
+
+@dataclass(frozen=True, slots=True)
+class Destination:
+    name: str
+    prefixes: tuple[str, ...]
+    source: str
+    read: date
+
+
+RESOLVER: Final = ("100.100.100.100", "fd7a:115c:a1e0::53")
+PRIVATE: Final = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "fc00::/7",
+)
+TELEGRAM: Final = Destination(
+    "telegram",
+    (
+        "91.108.56.0/22",
+        "91.108.4.0/22",
+        "91.108.8.0/22",
+        "91.108.16.0/22",
+        "91.108.12.0/22",
+        "149.154.160.0/20",
+        "91.105.192.0/23",
+        "91.108.20.0/22",
+        "185.76.151.0/24",
+        "2001:b28:f23d::/48",
+        "2001:b28:f23f::/48",
+        "2001:67c:4e8::/48",
+        "2001:b28:f23c::/48",
+        "2a0a:f280::/32",
+    ),
+    "https://core.telegram.org/resources/cidr.txt",
+    date(2026, 12, 23),
+)
 
 SHARED: Final = "platform"
 CHECKOUT: Final = "home-platform"
@@ -74,6 +120,8 @@ AGENT: Final = (
 class Unit:
     name: str
     control: Control
+    outbound: Outbound
+    destinations: tuple[Destination, ...] = ()
     shipped: bool = True
     bus: str | None = None
     alerts: bool = False
@@ -97,11 +145,18 @@ class Unit:
 
 
 AGENT_UNIT: Final = Unit(
-    "briefing-agent.service", Control.FULL, credentials=AGENT, user="briefing", state=True
+    "briefing-agent.service",
+    Control.FULL,
+    Outbound.NAMED,
+    destinations=(TELEGRAM,),
+    credentials=AGENT,
+    user="briefing",
+    state=True,
 )
 UI_UNIT: Final = Unit(
     "platform-ui.service",
     Control.RESTART,
+    Outbound.LOOPBACK,
     bus="platform-ui",
     alerts=True,
     reads=(Feed.STATUS,),
@@ -113,6 +168,7 @@ UI_UNIT: Final = Unit(
 SENTINEL_UNIT: Final = Unit(
     "platform-sentinel.service",
     Control.WATCH,
+    Outbound.LOOPBACK,
     bus="sentinel",
     alerts=True,
     credentials=(broker("sentinel"),),
@@ -123,6 +179,7 @@ SENTINEL_UNIT: Final = Unit(
 METRICS_UNIT: Final = Unit(
     "platform-metrics.service",
     Control.WATCH,
+    Outbound.LOOPBACK,
     bus="metrics",
     alerts=True,
     credentials=(broker("metrics"),),
@@ -132,6 +189,7 @@ METRICS_UNIT: Final = Unit(
 UPDATES_UNIT: Final = Unit(
     "platform-updates.service",
     Control.WATCH,
+    Outbound.LOOPBACK,
     bus="updates",
     alerts=True,
     credentials=(broker("updates"),),
@@ -139,7 +197,12 @@ UPDATES_UNIT: Final = Unit(
     state=True,
 )
 SLEEP_UNIT: Final = Unit(
-    "pi-sleep.service", Control.WATCH, user="pi-sleep", state=True, groups=("platform-ui",)
+    "pi-sleep.service",
+    Control.WATCH,
+    Outbound.NONE,
+    user="pi-sleep",
+    state=True,
+    groups=("platform-ui",),
 )
 
 UNITS: Final = (
@@ -148,6 +211,8 @@ UNITS: Final = (
     Unit(
         "platform-notifier.service",
         Control.WATCH,
+        Outbound.NAMED,
+        destinations=(TELEGRAM,),
         bus="notifier",
         reads=(Feed.ALERTS,),
         credentials=(
@@ -158,15 +223,15 @@ UNITS: Final = (
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
-    Unit("journal-archive.service", Control.WATCH, groups=("pi-sleep",)),
-    Unit("journal-snapshot.timer", Control.WATCH),
-    Unit("journal-snapshot.service", Control.WATCH),
+    Unit("journal-archive.service", Control.WATCH, Outbound.NONE, groups=("pi-sleep",)),
+    Unit("journal-snapshot.timer", Control.WATCH, Outbound.NONE),
+    Unit("journal-snapshot.service", Control.WATCH, Outbound.NONE),
     SLEEP_UNIT,
-    Unit("pi-wifi.timer", Control.WATCH),
-    Unit("pi-wifi.service", Control.WATCH, user="pi-wifi"),
-    Unit("platform-updates.timer", Control.WATCH),
+    Unit("pi-wifi.timer", Control.WATCH, Outbound.NONE),
+    Unit("pi-wifi.service", Control.WATCH, Outbound.NONE, user="pi-wifi"),
+    Unit("platform-updates.timer", Control.WATCH, Outbound.NONE),
     UPDATES_UNIT,
-    Unit("mosquitto.service", Control.WATCH, shipped=False),
+    Unit("mosquitto.service", Control.WATCH, Outbound.LOOPBACK, shipped=False),
 )
 
 BY_NAME: Final = {unit.name: unit for unit in UNITS}

@@ -1,8 +1,8 @@
 # 11. The journal stays volatile, is snapshotted every four hours, and is archived at every orderly shutdown
 
 - **Status:** Accepted
-- **Date:** 2026-12-16
-- **Issue:** #196; D8 under #708
+- **Date:** 2026-12-23
+- **Issue:** #196; D8 under #708; rewritten under #808
 - **Supersedes:** nothing. Settles the open item ADR 0008 *Consequences* handed to #196.
 
 ## Context
@@ -62,8 +62,8 @@ vendor default is protecting. What a boot that ends at the wall keeps is D8.
 `journal-archive.service` is `Type=oneshot` with `RemainAfterExit=yes`. Its `ExecStart=`
 is the boot write of ADR 0022 D3, which appends the boot's ledger row and archives
 nothing. Its `ExecStop=` is the archive, and systemd runs that on the way down for every
-orderly shutdown: the `systemctl halt` that `pi-sleep.service` issues (ADR 0008 D1), a
-reboot, or a poweroff. Ordering it `After=systemd-journald.service local-fs.target` means
+orderly shutdown: the `systemctl halt` that `pi-sleep.service` issues as `pi-sleep`
+under its polkit grant (ADR 0008 D1, ADR 0038 D2), a reboot, or a poweroff. Ordering it `After=systemd-journald.service local-fs.target` means
 it stops **before** journald and the filesystems do.
 
 So ADR 0008's enactor needs no change. The tick order in its D8 stays as written, and the
@@ -196,7 +196,8 @@ Pi's sudoers file has to be reinstalled before the promotion that carries D8.
 **D2 and D3 are observed on the Pi.** The 14 archives show that `journalctl --sync` and
 `--rotate` work under the unit's confinement, and that `ExecStop=` runs before journald
 stops, on reboots and on power-key poweroffs. Each landed within 0.6 s of the stop
-beginning. #209's scheduled halt showed the same on 2026-10-09.
+beginning. #209's scheduled halt showed the same on 2026-10-09, and so did #797's on
+2026-12-23, the first halt issued as `pi-sleep` under its polkit grant.
 
 **D8 is not yet observed.** Two points are reasoned: that `journalctl --file=` reads a
 copy of the online file up to its last whole entry, and that a block-sparse copy is
@@ -229,7 +230,8 @@ copy of the online file proves unreadable on the Pi.
 **An archive step inside the `pi-sleep.service` enactor**, between the alarm read-back and
 the halt. It was the first design in #196's grooming. Rejected because it covers only the
 scheduled halt, and a reboot is just as able to lose a day. It would also have put file
-copying in the one root unit whose ordering ADR 0008 D3 and D8 argue for step by step.
+copying in the enactor whose ordering ADR 0008 D3 and D8 argue for step by step, and
+given `pi-sleep` write access to the archive, which ADR 0038 D3 keeps from it.
 
 **`journalctl -o export | systemd-journal-remote`.** That is the upstream tool for moving
 journals between machines. Rejected because `systemd-journal-remote` is a package the Pi

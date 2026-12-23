@@ -17,7 +17,15 @@ FENCE = "```"
 CITATION = re.compile(
     r"""^([A-Z_]+)='docs/manual-steps/([a-z0-9-]+\.md), "([^"]+)"'$""", re.MULTILINE
 )
-INSTALL_CONSTANTS = ("STEPS", "ALLOWLIST", "BROKER", "CREDENTIALS", "SPLIT", "LINK")
+INSTALL_CONSTANTS = (
+    "STEPS",
+    "ALLOWLIST",
+    "BROKER",
+    "CREDENTIALS",
+    "SPLIT",
+    "LINK",
+    "FRONTEND_STEPS",
+)
 
 
 def headings(text: str) -> set[str]:

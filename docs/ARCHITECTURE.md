@@ -547,6 +547,12 @@ package cache. **The deployment checkout therefore has to be readable by every u
 user**, which a checkout inside a login user's home is not — `install.sh` asks the kernel,
 with `sudo -u <user> test` for each one, before it writes a unit that could only fail. → #86, and ADR 0004 D3 for the same question asked from the laptop.
 
+**Node is a build-time tool too.** `install.sh` builds the frontend as the operator, with a
+Node pinned by version and SHA-256 and unpacked into the operator's home, and moves the
+result into `frontend/build` in the checkout only once the build succeeded. A unit reads
+those built files and nothing of Node, `node_modules` or npm's cache. → ADR 0041, D2 and
+D3; `docs/manual-steps/platform-ui.md`.
+
 `install.sh` **provisions** rather than instructs: it creates the `home-platform` group and
 every unit user that is absent, puts the checkout's group and mode where they can read it, and
 creates the journal archive directory. systemd creates each state directory from the unit's

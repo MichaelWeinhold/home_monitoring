@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 from datetime import datetime
 from typing import Final
 
@@ -6,6 +7,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
+from home_platform.capabilities import CapabilityError
+from home_platform.journal.records import JournalError
 from home_platform.ui.api.common import Strict, answer, parts
 from home_platform.ui.boots import Boot, Stretch
 
@@ -32,6 +35,7 @@ class Run(Strict):
 class Runs(Strict):
     rows: list[Run]
     note: str | None
+    archived: int | None
 
 
 def span(stretch: Stretch | None) -> Span | None:
@@ -61,8 +65,14 @@ def run(boot: Boot) -> Run:
 
 
 async def boots(request: Request) -> Response:
-    section = await asyncio.to_thread(parts(request).boots.section)
-    return answer(Runs(rows=[run(boot) for boot in section.rows], note=section.note))
+    found = parts(request)
+    section = await asyncio.to_thread(found.boots.section)
+    archived: int | None = None
+    with suppress(CapabilityError, JournalError):
+        archived = await asyncio.to_thread(found.journal.archived)
+    return answer(
+        Runs(rows=[run(boot) for boot in section.rows], note=section.note, archived=archived)
+    )
 
 
 ROUTES: Final = [Route("/api/boots", boots)]

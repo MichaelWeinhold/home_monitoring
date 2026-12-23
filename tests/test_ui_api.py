@@ -18,6 +18,7 @@ from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Marker
 from home_platform.journal.records import Entry, Priority
 from home_platform.notify.rules import FILENAME as RULES
+from home_platform.notify.rules import Rule
 from home_platform.profile import FRONTEND, Profile, layout
 from home_platform.registry import UNITS
 from home_platform.systemd import Observed
@@ -100,6 +101,8 @@ PAYLOADS: list[type[BaseModel]] = [
     monitor.Dials,
     settings.Next,
     settings.Sleep,
+    settings.Choice,
+    settings.Notifying,
     boots.Span,
     boots.Run,
     boots.Runs,
@@ -253,6 +256,23 @@ def test_without_a_build_the_policy_names_no_script_and_nothing_is_mounted(
         "default-src 'self'; frame-ancestors 'none'"
     )
     assert app.get("/index.html").status_code == 404
+
+
+def test_a_page_in_a_folder_is_served_and_its_boot_script_hashed(tmp_path: Path) -> None:
+    frontend = built(tmp_path)
+    nested = INDEX.replace("<h1>Home platform</h1>", "<h1>Power</h1>").replace(
+        "form: null", "form: nested"
+    )
+    (frontend.build / "settings").mkdir()
+    (frontend.build / "settings" / "power.html").write_text(nested, encoding="utf-8")
+    reread = Frontend.read(frontend.build)
+    assert reread is not None
+
+    response = client(platform(tmp_path), reread).get("/settings/power")
+
+    assert response.status_code == 200
+    assert "<h1>Power</h1></main>" in response.text
+    assert f"'{boot_script_hash(nested)}'" in response.headers["content-security-policy"]
 
 
 def test_the_hash_covers_inline_scripts_only() -> None:
@@ -534,13 +554,27 @@ def test_a_setting_without_an_identity_is_refused(tmp_path: Path, path: str) -> 
 
 def test_notification_rules_round_trip(tmp_path: Path) -> None:
     app = client(platform(tmp_path))
-    current = app.get("/api/settings/notifications").json()
+    current = settings.Notifying.model_validate_json(app.get("/api/settings/notifications").text)
 
-    response = app.post("/api/settings/notifications", json=current, headers={HEADER: ME})
+    response = app.post(
+        "/api/settings/notifications",
+        json=current.rules.model_dump(mode="json"),
+        headers={HEADER: ME},
+    )
 
+    assert not current.controls
+    assert [choice.rule for choice in current.choices] == list(Rule)
     assert response.status_code == 200
-    assert response.json() == current
+    assert settings.Notifying.model_validate_json(response.text).rules == current.rules
     assert (tmp_path / RULES).is_file()
+
+
+@pytest.mark.parametrize("path", ["/api/settings/power", "/api/settings/notifications"])
+def test_a_setting_offers_its_controls_only_to_an_identity(tmp_path: Path, path: str) -> None:
+    app = client(platform(tmp_path))
+
+    assert app.get(path, headers={HEADER: ME}).json()["controls"] is True
+    assert app.get(path).json()["controls"] is False
 
 
 def test_an_unwritable_setting_says_nothing_changed(tmp_path: Path) -> None:
@@ -560,7 +594,7 @@ def test_an_unwritable_setting_says_nothing_changed(tmp_path: Path) -> None:
 
     response = app.post(
         "/api/settings/notifications",
-        json=app.get("/api/settings/notifications").json(),
+        json=app.get("/api/settings/notifications").json()["rules"],
         headers={HEADER: ME},
     )
 

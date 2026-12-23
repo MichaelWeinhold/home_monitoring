@@ -56,7 +56,7 @@ def hashes(page: str) -> tuple[str, ...]:
 
 
 def pages(build: Path) -> list[Path]:
-    return sorted(path for path in build.glob(f"*{PAGE}") if path.is_file())
+    return sorted(path for path in build.rglob(f"*{PAGE}") if path.is_file())
 
 
 @dataclass(frozen=True, slots=True)

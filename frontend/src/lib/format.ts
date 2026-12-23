@@ -77,3 +77,70 @@ export function short(unit: string): string {
 export function plural(amount: number, one: string, many: string): string {
 	return `${count(amount)} ${amount === 1 ? one : many}`;
 }
+
+const DAY_AND_TIME = new Intl.DateTimeFormat(undefined, {
+	weekday: "short",
+	day: "numeric",
+	month: "short",
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23",
+});
+
+const DATE = new Intl.DateTimeFormat(undefined, {
+	day: "numeric",
+	month: "short",
+});
+
+const PERCENT = new Intl.NumberFormat(undefined, {
+	style: "percent",
+	maximumFractionDigits: 0,
+});
+const ONE_PLACE = new Intl.NumberFormat(undefined, {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+});
+const TWO_PLACES = new Intl.NumberFormat(undefined, {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+const WHOLE = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+export function weekly(at: string): string {
+	return DAY_AND_TIME.format(new Date(at));
+}
+
+export function day(at: string): string {
+	return DATE.format(new Date(at));
+}
+
+const SECONDS = new Intl.DateTimeFormat(undefined, {
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+	hourCycle: "h23",
+});
+
+export function seconds(at: string): string {
+	return SECONDS.format(new Date(at));
+}
+
+export function hhmm(at: string): string {
+	return at.slice(0, 5);
+}
+
+export function reading(series: string, value: number): string {
+	switch (series) {
+		case "temperature":
+			return `${ONE_PLACE.format(value)} °C`;
+		case "storage":
+		case "memory":
+			return PERCENT.format(value);
+		case "load":
+			return TWO_PLACES.format(value);
+		case "fan":
+			return `${WHOLE.format(value)} rpm`;
+		default:
+			return count(value);
+	}
+}

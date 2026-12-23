@@ -1,19 +1,12 @@
 import re
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final
 
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
-
-from home_platform.ui.forms import LIMIT
 
 HEADER: Final = "Tailscale-User-Login"
 LOGIN: Final = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}")
-
-type Endpoint = Callable[[Request], Awaitable[Response]]
-type PrivilegedEndpoint = Callable[[Request, str], Awaitable[Response]]
+LIMIT: Final = 4096
 
 
 def viewer(request: Request) -> str | None:
@@ -48,15 +41,3 @@ class Caller:
 
 def caller(request: Request) -> Caller:
     return Caller(viewer(request), same_origin(request))
-
-
-def privileged(endpoint: PrivilegedEndpoint) -> Endpoint:
-    async def guarded(request: Request) -> Response:
-        asking = caller(request)
-        if asking.login is None:
-            raise HTTPException(status_code=404)
-        if asking.refusal is not None:
-            raise HTTPException(status_code=403)
-        return await endpoint(request, asking.login)
-
-    return guarded

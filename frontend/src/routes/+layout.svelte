@@ -12,41 +12,54 @@
 	import { Separator } from "#lib/components/ui/separator/index.js";
 	import { Toaster } from "#lib/components/ui/sonner/index.js";
 
-	type Link = { href: string; label: string; icon: Component; built: boolean };
+	type Link = { href: string; label: string; icon: Component };
 
 	let { children } = $props();
 
 	const main: Link[] = [
-		{ href: "/", label: "Dashboard", icon: LayoutDashboardIcon, built: true },
-		{ href: "/logs", label: "Logs", icon: ScrollTextIcon, built: true },
-		{ href: "/boots", label: "Boots", icon: RotateCcwClockIcon, built: false },
-		{ href: "/monitor", label: "Monitor", icon: ActivityIcon, built: false },
+		{ href: "/", label: "Dashboard", icon: LayoutDashboardIcon },
+		{ href: "/logs", label: "Logs", icon: ScrollTextIcon },
+		{ href: "/boots", label: "Boots", icon: RotateCcwClockIcon },
+		{ href: "/monitor", label: "Monitor", icon: ActivityIcon },
 	];
 
 	const settings: Link[] = [
-		{ href: "/settings/power", label: "Power", icon: PowerIcon, built: false },
-		{ href: "/settings/notifications", label: "Notifications", icon: BellIcon, built: false },
+		{ href: "/settings/power", label: "Power", icon: PowerIcon },
+		{ href: "/settings/notifications", label: "Notifications", icon: BellIcon },
 	];
 
-	const titles: Record<string, string> = { "/": "Dashboard", "/logs": "Logs" };
+	const titles: Record<string, string> = {
+		"/": "Dashboard",
+		"/logs": "Logs",
+		"/boots": "Boots",
+		"/monitor": "Monitor",
+		"/settings/power": "Power",
+		"/settings/notifications": "Notifications",
+	};
 
-	const title = $derived(titles[page.url.pathname] ?? "Home platform");
+	const title = $derived(titles[page.url.pathname] ?? null);
+
+	function active(href: string): boolean {
+		const path = page.url.pathname;
+		return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
+	}
 </script>
 
 <svelte:head>
-	<title>{title} · Home platform</title>
+	{#if title}
+		<title>{title} · Home platform</title>
+	{/if}
 </svelte:head>
 
 {#snippet links(items: Link[])}
 	<Sidebar.Menu>
 		{#each items as item (item.href)}
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton isActive={page.url.pathname === item.href}>
+				<Sidebar.MenuButton isActive={active(item.href)}>
 					{#snippet child({ props })}
 						<a
 							href={item.href}
 							aria-current={page.url.pathname === item.href ? "page" : undefined}
-							data-sveltekit-reload={item.built ? undefined : true}
 							{...props}
 						>
 							<item.icon />

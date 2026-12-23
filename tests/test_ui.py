@@ -4,15 +4,10 @@ import tempfile
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
-from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from home_platform.audit import FILENAME, Audit
@@ -43,15 +38,16 @@ from home_platform.registry import UNITS
 from home_platform.systemd import Observed, parse
 from home_platform.ui.api import boots as api_boots
 from home_platform.ui.api import logs as api_logs
+from home_platform.ui.api import monitor as api_monitor
 from home_platform.ui.api import status as api_status
 from home_platform.ui.api.common import event
-from home_platform.ui.app import STATIC, build_app, gauge_grid
+from home_platform.ui.app import build_app
 from home_platform.ui.boots import Boots
 from home_platform.ui.control import Controller
 from home_platform.ui.history import Past
-from home_platform.ui.identity import HEADER, privileged
+from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import PAGE, SEARCH, Filter, Order
-from home_platform.ui.monitor import Monitor, Sources, duration
+from home_platform.ui.monitor import Level, Monitor, Sources, duration
 from home_platform.ui.notifications import Notifications
 from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
@@ -225,12 +221,10 @@ def runs_of(boots: Boots) -> api_boots.Runs:
     return api_boots.Runs.model_validate_json(client(boots=boots).get("/api/boots").text)
 
 
-async def act(request: Request, login: str) -> Response:
-    return PlainTextResponse(login)
-
-
-def guarded() -> TestClient:
-    return TestClient(Starlette(routes=[Route("/act", privileged(act), methods=["POST"])]))
+def gauges_of(monitor: Monitor) -> list[api_monitor.Dial]:
+    return api_monitor.Dials.model_validate_json(
+        client(monitor=monitor).get("/api/monitor").text
+    ).gauges
 
 
 def test_the_server_binds_loopback_and_nothing_else() -> None:
@@ -256,21 +250,18 @@ def test_the_server_binds_loopback_and_nothing_else() -> None:
     assert config.fd is None
 
 
-def test_the_page_renders_read_only_without_an_identity() -> None:
-    response = client().get("/monitor")
+def test_a_setting_offers_no_controls_without_an_identity() -> None:
+    response = client().get("/api/settings/power")
 
-    assert response.status_code == 200
-    assert "Read-only" in response.text
-    assert "Signed in" not in response.text
+    assert response.json()["controls"] is False
     assert response.headers["content-security-policy"].startswith("default-src 'self'")
 
 
-def test_the_page_does_not_print_the_viewer_from_the_tunnel_header() -> None:
-    response = client().get("/monitor", headers={HEADER: "michi@example.com"})
+def test_a_setting_does_not_echo_the_viewer_from_the_tunnel_header() -> None:
+    response = client().get("/api/settings/power", headers={HEADER: "michi@example.com"})
 
+    assert response.json()["controls"] is True
     assert "michi@example.com" not in response.text
-    assert "Signed in" not in response.text
-    assert "Read-only" not in response.text
 
 
 @pytest.mark.parametrize(
@@ -278,32 +269,23 @@ def test_the_page_does_not_print_the_viewer_from_the_tunnel_header() -> None:
     ["", "michi", "michi @example.com", "@example.com", "michi@", f"{'m' * 65}@example.com"],
 )
 def test_a_malformed_identity_is_no_identity(login: str) -> None:
-    assert "Read-only" in client().get("/monitor", headers={HEADER: login}).text
-    assert guarded().post("/act", headers={HEADER: login}).status_code == 404
+    app = client()
+
+    assert app.get("/api/settings/power", headers={HEADER: login}).json()["controls"] is False
+    assert app.post("/api/settings/power", json={}, headers={HEADER: login}).status_code == 403
 
 
 def test_a_repeated_identity_header_is_no_identity() -> None:
     headers = [(HEADER, "michi@example.com"), (HEADER, "other@example.com")]
 
-    assert guarded().post("/act", headers=headers).status_code == 404
-
-
-def test_a_privileged_route_does_not_exist_without_an_identity() -> None:
-    assert guarded().post("/act").status_code == 404
-
-
-def test_a_privileged_route_receives_the_viewer() -> None:
-    response = guarded().post("/act", headers={HEADER: "michi@example.com"})
-
-    assert response.status_code == 200
-    assert response.text == "michi@example.com"
+    assert client().post("/api/settings/power", json={}, headers=headers).status_code == 403
 
 
 @pytest.mark.parametrize("site", ["cross-site", "same-site", "none"])
-def test_a_privileged_route_refuses_a_request_another_page_sent(site: str) -> None:
+def test_a_setting_refuses_a_request_another_page_sent(site: str) -> None:
     headers = {HEADER: "michi@example.com", "sec-fetch-site": site}
 
-    assert guarded().post("/act", headers=headers).status_code == 403
+    assert client().post("/api/settings/power", json={}, headers=headers).status_code == 403
 
 
 async def test_the_status_route_lists_services_in_order() -> None:
@@ -399,62 +381,6 @@ async def test_a_change_stream_starts_with_the_current_board_and_follows_it() ->
 
 def test_an_event_carries_every_line_of_its_data() -> None:
     assert event("status", "<p>\none</p>") == "event: status\ndata: <p>\ndata: one</p>\n\n"
-
-
-@pytest.mark.parametrize(
-    ("name", "marker"),
-    [
-        ("htmx.min.js", 'version:"2.0.4"'),
-        ("sse.js", "Server Sent Events Extension"),
-        ("pico.classless.min.css", "Pico CSS ✨ v2.1.1"),
-    ],
-)
-def test_the_vendored_assets_are_the_pinned_versions(name: str, marker: str) -> None:
-    assert marker in Path(STATIC / name).read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "htmx.min.js",
-        "sse.js",
-        "pico.classless.min.css",
-        "platform.css",
-        "drawer.js",
-    ],
-)
-def test_the_app_serves_its_own_assets(name: str) -> None:
-    response = client().get(f"/static/{name}")
-
-    assert response.status_code == 200
-    assert response.content == (STATIC / name).read_bytes()
-
-
-@pytest.mark.parametrize("path", ["/monitor", "/settings/power", "/settings/notifications"])
-def test_every_asset_a_page_links_is_versioned_by_its_content(path: str) -> None:
-    html = client().get(path).text
-    urls = re.findall(r'(?:href|src)="([^"]*/static/[^"]*)"', html)
-
-    assert urls
-    for url in urls:
-        name, _, version = url.partition("/static/")[2].partition("?v=")
-        assert version == sha256((STATIC / name).read_bytes()).hexdigest()[:12], url
-
-
-def test_a_versioned_asset_is_cached_as_immutable() -> None:
-    html = client().get("/monitor").text
-    url = re.findall(r'href="(/static/platform\.css[^"]*)"', html)[0]
-
-    response = client().get(url)
-
-    assert response.status_code == 200
-    assert "immutable" in response.headers["cache-control"]
-
-
-def test_an_unversioned_asset_is_revalidated() -> None:
-    response = client().get("/static/platform.css")
-
-    assert response.headers["cache-control"] == "no-cache"
 
 
 async def test_closing_the_board_ends_every_change_stream() -> None:
@@ -681,37 +607,6 @@ def test_the_stream_marks_a_seam_against_its_resume_point_and_each_previous_batc
     ]
 
 
-@pytest.mark.parametrize(
-    ("path", "marked"),
-    [
-        ("/monitor", "/monitor"),
-        ("/settings/power", "/settings/power"),
-        ("/settings/notifications", "/settings/power"),
-    ],
-)
-def test_every_jinja_page_links_every_page_from_the_drawer_and_marks_its_own(
-    path: str, marked: str
-) -> None:
-    text = client().get(path).text
-    drawer = text[text.index('<dialog id="drawer"') : text.index("</dialog>")]
-
-    assert re.findall(r'<a href="([^"]+)"', drawer) == [
-        "/",
-        "/logs",
-        "/boots",
-        "/monitor",
-        "/settings/power",
-    ]
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', drawer) == [marked]
-
-
-def test_the_stylesheet_is_mobile_first() -> None:
-    css = (STATIC / "platform.css").read_text(encoding="utf-8")
-
-    assert re.findall(r"@media[^{]*max-width", css) == []
-    assert "@media (min-width" in css
-
-
 HOSTILE_FILTERS = [
     {"last": (date.today() + timedelta(days=1)).isoformat()},
     {"unit": "sshd.service"},
@@ -829,9 +724,14 @@ def test_newest_first_streams_and_pages_rows_newest_first() -> None:
     assert [row.message for row in older.rows] == ["message 2", "message 1"]
 
 
-def test_the_log_route_says_how_many_boots_are_archived() -> None:
-    assert logs_of(FakeJournal()).archived == 0
-    assert logs_of(FakeJournal(archived=3)).archived == 3
+def test_the_boot_route_says_how_many_boots_are_archived() -> None:
+    def archived(journal: FakeJournal) -> int | None:
+        response = client(journal=journal).get("/api/boots")
+        return api_boots.Runs.model_validate_json(response.text).archived
+
+    assert archived(FakeJournal()) == 0
+    assert archived(FakeJournal(archived=3)) == 3
+    assert archived(FakeJournal(missing=True)) is None
 
 
 UNIT_STATES = """Id=briefing-agent.service
@@ -893,13 +793,12 @@ def test_off_the_pi_the_status_route_lists_the_registry_and_says_why_it_shows_no
     assert all(row.active is None for row in found.units)
 
 
-def test_the_page_renders_the_gauges_and_streams_them() -> None:
-    text = client().get("/monitor").text
+def test_the_monitor_route_sends_every_gauge_unknown_off_the_pi() -> None:
+    found = gauges_of(Monitor(Profile.DEVELOPMENT))
 
-    assert "<h1>Monitor</h1>" in text
-    assert 'sse-connect="/monitor/stream"' in text
-    assert 'data-level="unknown"' in text
-    assert "CPU temperature" in text
+    assert len(found) == 7
+    assert {gauge.level for gauge in found} == {Level.UNKNOWN}
+    assert found[0].label == "CPU temperature"
 
 
 GIB = 1 << 30
@@ -938,100 +837,66 @@ def test_the_monitor_draws_a_day_with_its_gaps_named(tmp_path: Path) -> None:
     )
     monitor = recorded(tmp_path, Ledger(rows=(halted, Row(boot=BOOT_B, predecessor=BOOT_A))))
 
-    response = client(monitor=monitor).get("/monitor")
-    text = response.text
+    found = gauges_of(monitor)
+    curves = [gauge.curve for gauge in found if gauge.curve is not None]
 
-    assert text.count("<polyline") == 3 * 5
-    assert "the sampler was not running" in text
-    assert "the Pi was off — the scheduled halt" in text
-    assert "recorded until" in text
-    assert "the temperature, not the firmware&#39;s throttle flag" in text
-    assert 'href="/monitor/temperature"' in text
-    assert response.headers["content-security-policy"] == (
-        "default-src 'self'; frame-ancestors 'none'"
-    )
+    assert len(curves) == 5
+    assert all(len(curve.runs) == 3 for curve in curves)
+    assert [gap.label for gap in curves[0].gaps] == [
+        "the sampler was not running",
+        "the Pi was off — the scheduled halt",
+    ]
+    assert curves[0].caption == "the temperature, not the firmware's throttle flag"
+    assert curves[0].last is not None
 
 
 def test_the_streamed_gauges_carry_the_sparklines(tmp_path: Path) -> None:
-    grid = gauge_grid(recorded(tmp_path).gauges())
+    dials = api_monitor.dials(recorded(tmp_path).gauges()).gauges
+    curves = [gauge.curve for gauge in dials if gauge.curve is not None]
 
-    assert "<polyline" in grid
-    assert "the Pi was off," in grid
+    assert len(curves) == 5
+    assert all(curve.runs for curve in curves)
 
 
 def test_the_monitor_on_the_pi_with_no_rows_says_nothing_is_recorded_yet(tmp_path: Path) -> None:
     past = Past(Profile.PRODUCTION, tmp_path / "metrics.db", tmp_path / "boot-ledger.json")
     monitor = Monitor(Profile.PRODUCTION, Sources(storage=tmp_path / "absent"), past)
 
-    text = client(monitor=monitor).get("/monitor").text
+    curves = [gauge.curve for gauge in gauges_of(monitor) if gauge.curve is not None]
 
-    assert text.count("no history recorded yet") == 5
-    assert "<polyline" not in text
+    assert [curve.note for curve in curves] == ["no history recorded yet"] * 5
+    assert not any(curve.runs for curve in curves)
 
 
 def test_the_monitor_off_the_pi_says_why_it_has_no_history() -> None:
-    text = client().get("/monitor").text
+    curves = [
+        gauge.curve for gauge in gauges_of(Monitor(Profile.DEVELOPMENT)) if gauge.curve is not None
+    ]
 
-    assert (
-        text.count(
-            "no history — the host&#39;s readings are not available on the development profile"
-        )
-        == 5
-    )
+    assert [curve.note for curve in curves] == [
+        "no history — the host's readings are not available on the development profile"
+    ] * 5
 
 
-@pytest.mark.parametrize(("days", "name"), [("7", "7 days"), ("90", "90 days")])
-def test_a_range_renders_on_request_with_its_gaps_listed(
-    tmp_path: Path, days: str, name: str
-) -> None:
-    response = client(monitor=recorded(tmp_path)).get(f"/monitor/load?days={days}")
+@pytest.mark.parametrize("days", [7, 90])
+def test_a_range_answers_on_request_with_its_gaps(tmp_path: Path, days: int) -> None:
+    response = client(monitor=recorded(tmp_path)).get(f"/api/monitor/load?days={days}")
+    found = api_monitor.Curve.model_validate_json(response.text)
 
-    assert response.status_code == 200
-    assert "<h1>Load</h1>" in response.text
-    assert f"over the last {name}" in response.text
-    assert "<td>the sampler was not running</td>" in response.text
-    assert "sse-connect" not in response.text
-    assert response.headers["content-security-policy"] == (
-        "default-src 'self'; frame-ancestors 'none'"
-    )
+    assert found.series == "load"
+    assert found.span_seconds == days * 86400
+    assert "the sampler was not running" in [gap.label for gap in found.gaps]
+
+
+def test_a_range_defaults_to_a_week() -> None:
+    found = api_monitor.Curve.model_validate_json(client().get("/api/monitor/fan").text)
+
+    assert found.span_seconds == 7 * 86400
 
 
 @pytest.mark.parametrize(
-    ("path", "says"),
-    [
-        pytest.param("/monitor/fan", "The last 7 days", id="a range defaults to a week"),
-    ],
+    "path", ["/api/monitor/uptime", "/api/monitor/fan?days=3", "/api/monitor/fan?days=x"]
 )
-def test_a_page_with_no_parameters_says_what_it_shows(path: str, says: str) -> None:
-    assert says in client().get(path).text
-
-
-WINDOW_START = datetime(2026, 10, 20, 9, 0).astimezone()
-SHORT = {"first": "2026-10-20", "last": "2026-10-20", "start": "09:00", "end": "09:30"}
-
-
-def sampled(root: Path, minutes: range) -> Monitor:
-    Store(root / "metrics.db").append(
-        [
-            Sample(
-                WINDOW_START + minute * INTERVAL,
-                BOOT_A,
-                Readings(
-                    temperature=40.0 + minute,
-                    memory=Usage(total=4 * GIB, free=3 * GIB),
-                    storage=Usage(total=58 * GIB, free=45 * GIB),
-                    load=0.5,
-                    fan=3200,
-                ),
-            )
-            for minute in minutes
-        ]
-    )
-    past = Past(Profile.PRODUCTION, root / "metrics.db", root / "boot-ledger.json")
-    return Monitor(Profile.PRODUCTION, Sources(storage=root / "absent"), past)
-
-
-@pytest.mark.parametrize("path", ["/monitor/uptime", "/monitor/fan?days=3", "/monitor/fan?days=x"])
 def test_a_range_outside_the_allowlist_is_not_found(path: str) -> None:
     assert client().get(path).status_code == 404
 

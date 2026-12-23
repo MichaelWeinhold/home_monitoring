@@ -1,8 +1,8 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant to `platform-ui` scoped by unit and verb
 
-- **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #7; rewritten under #588 and #743
+- **Status:** Proposed
+- **Date:** 2026-12-23
+- **Issue:** #7; rewritten under #588, #743 and #808
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
   and stop" as the first privileged action that reopens it by itself.
 
@@ -31,7 +31,8 @@ registry grants it to (ADR 0024 D1, D6).
 | `platform-ui` | runs `platform-ui.service` only; its own state directory (the audit, the notification rules, the sleep schedule); the broker credential; `systemd-journal` and `platform-metrics` as groups; no sudo; **the polkit grant in D4** | `deploy/systemd/platform-ui.service`; `home_platform.registry` |
 | `briefing` | runs `briefing-agent.service` only; owns `state.db` and the refresh tokens; the agent's credentials, and no broker credential; no sudo | ADR 0024 D5 |
 | `platform-notifier`, `platform-sentinel`, `platform-metrics`, `platform-updates` | one unit each; the broker credential, and the notifier also the alert bot's token; no sudo | `home_platform.registry` |
-| `platform` (broker) | the **one** broker account, granted by name to every unit above but the agent | ADR 0024 D4 |
+| `pi-sleep`, `pi-wifi` | one unit each; no broker credential; no sudo; `pi-sleep` the `wakealarm` file through its own unit, the sleep schedule through group `platform-ui`, and `halt` by polkit; `pi-wifi` `network-control` by polkit | ADR 0038 D1–D4 |
+| `platform` (broker) | the **one** broker account, granted by name to every unit above but the agent, `pi-sleep` and `pi-wifi` | ADR 0024 D4 |
 | any local process | a TCP connection to `127.0.0.1` — the broker refuses it without the credential, the UI does not | ADR 0002 D8; ADR 0005 D6–D7 |
 | `michi` | a sudoers allowlist, root-equivalent by composition | ADR 0018 |
 
@@ -50,8 +51,9 @@ it: the decision is taken by `polkitd`, in its own process, against the caller's
 ### The precedent
 
 ADR 0008 put the first privileged effect behind the UI: a sleep schedule. It gave the UI **no**
-sudo and no runtime verb, and made a root `oneshot` the only thing that enacts. That works because
-a schedule is a **future, validated** write that root re-reads every five minutes; ADR 0008 D5 says in
+sudo and no runtime verb, and made `pi-sleep.service`, a resident unit under its own user, the only
+thing that enacts. That works because a schedule is a **future, validated** write that the enactor
+re-reads every minute; ADR 0008 D5 says in
 as many words that an **immediate** privileged action breaks the comparison carrying it. Start and
 stop are immediate. So the question this ADR answers is not "how does the UI reach root" but "what
 is the smallest grant that lets one named uid do one named verb to one named unit, now".
@@ -99,8 +101,8 @@ depends on it.
 
 **`platform-ui` is restart-only.** Stopping the UI from the UI leaves nothing to start it again but
 SSH, so the page never offers it. **Every other unit is watched and never controlled** — the broker,
-the notifier, the sentinel, the metrics recorder, the root timers and their services are on the page
-so the diff shows them, and no grant in D4 names them.
+the notifier, the sentinel, the metrics recorder, the sleep enactor, the timers and their services
+are on the page so the diff shows them, and no grant in D4 names them.
 
 ### D2 — Discovered state is read from systemd with `systemctl show`, unprivileged, by each consumer
 
@@ -111,8 +113,8 @@ no privilege and no polkit rule. Two consumers call it:
 
 - **The dashboard**, on demand: on a page load, and while a browser holds the status stream, on
   every bus status change and at least every 30 seconds, for every registered unit.
-- **The sentinel**, every 30 seconds around the clock, for the five long-running units and the
-  four timers. A rise in `NRestarts` is a restart nobody asked for, and a timer past its limit has
+- **The sentinel**, every 30 seconds around the clock, for the six long-running units and the
+  three timers. A rise in `NRestarts` is a restart nobody asked for, and a timer past its limit has
   stopped firing; each is an alert rule of its own (`docs/ARCHITECTURE.md`, the sentinel).
 
 **No per-host publisher of unit state.** Both consumers are on the host whose systemd they read,
@@ -179,7 +181,8 @@ polkit.addRule(function (action, subject) {
 The lookup goes through `hasOwnProperty` because `allowed[unit]` on a plain object also answers for
 inherited names — `constructor`, `toString` — and a unit name is caller-supplied. `NOT_HANDLED`
 leaves polkit's default for `manage-units`, `auth_admin_keep`: a password nobody in a sandbox can
-type.
+type. The same file holds a second rule, ADR 0038's: `network-control` to `pi-wifi` and `halt` to
+`pi-sleep`, matched by action and subject, with no `manage-units` in it.
 
 The UI runs `systemctl --no-ask-password <verb> <unit>` as itself, behind
 `require(Capability.SYSTEMD, profile)`. `tests/test_polkit_rule.py` holds the rule's table equal to
@@ -237,6 +240,9 @@ header for someone else; what is left is a process on the Pi that opens the loop
   the distribution's own daemons, `mosquitto` among them, gain something real: a stop of the briefing,
   which they cannot cause otherwise. It is recoverable with one tap, recorded under D7 in a table only
   `platform-ui` can write, and announced on the phone.
+- **`pi-sleep` and `pi-wifi`** gain nothing beyond what they hold: `pi-sleep` can already halt the
+  board and `pi-wifi` take it off the network (ADR 0038), and either stops the briefing as surely as
+  a forged stop does.
 - **`platform-notifier`** gains the same stop and could drop its announcement. That is no new reach:
   it already decides whether any alert reaches the phone, so a compromised notifier silences the
   platform with or without this. The audit row and the dashboard's "stopped" stand either way.
@@ -347,7 +353,7 @@ verbs on the same two units D4 grants directly. **Revisit if** D5 reopens.
 sandbox. polkit decides in its own process and needs neither. **Revisit if** polkit leaves the
 distribution.
 
-**A root `oneshot` reading a desired-state file**, the way ADR 0008 enacts the schedule. Rejected: ADR
+**A unit of its own reading a desired-state file**, the way ADR 0008 enacts the schedule. Rejected: ADR
 0008 D5 is explicit that the comparison carrying it fails for an immediate action, and a desired-state
 file is a second source of truth beside systemd's own, reconciled up to a minute late. **Revisit if** a
 control is ever wanted that is a *future* state rather than an action now.

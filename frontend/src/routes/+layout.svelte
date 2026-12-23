@@ -55,7 +55,10 @@
 	<Sidebar.Menu>
 		{#each items as item (item.href)}
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton isActive={active(item.href)}>
+				<Sidebar.MenuButton
+					isActive={active(item.href)}
+					class="data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground data-active:hover:bg-sidebar-primary/85 data-active:hover:text-sidebar-primary-foreground"
+				>
 					{#snippet child({ props })}
 						<a
 							href={item.href}

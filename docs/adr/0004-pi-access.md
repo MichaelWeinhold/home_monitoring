@@ -1,8 +1,8 @@
 # 4. Reaching the Raspberry Pi from a coding agent
 
 - **Status:** Accepted
-- **Date:** 2026-09-30
-- **Issue:** #52
+- **Date:** 2026-12-23
+- **Issue:** #52; D10 rewritten under #877
 - **Supersedes:** nothing. It decides how a *developer machine* reaches the Pi. How the
   *platform* updates itself is ADR 0001 and is untouched.
 - **Amended:** 2026-10-01 under #86, after the first real install. **D3 is corrected** and
@@ -78,7 +78,7 @@ question rests on the premise that was checked here for the first time.
 
 ### What is actually on the machine
 
-Read over SSH, changed nothing:
+Read over SSH on 2026-09-30, changed nothing:
 
 | | |
 |---|---|
@@ -90,7 +90,7 @@ Read over SSH, changed nothing:
 | `uv` | 0.10.8 at `/home/michi/.local/bin/uv`, **absent from the non-interactive `PATH`** |
 | This repository | no checkout. `install.sh` has never run, `/usr/local/sbin/` is empty |
 | Service account | no `briefing` user, no `/var/lib/briefing-agent`, no `/var/log/briefing-agent` |
-| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` is enabled on `[::]:9090` — kept for now, decided in #64 |
+| Everything else | the `radio-listener`, `telegram` and `grafito` units were removed under this issue; `mosquitto` is the only non-OS service left. `cockpit.socket` was enabled on `[::]:9090`; #64 purged Cockpit on 2026-10-06 |
 
 The `uv` row is the smallest fact here and the most instructive. `ssh rp5 'uv sync'`
 fails with `command not found` while the identical command in an interactive shell
@@ -385,22 +385,43 @@ the tunnel is off in its normal state and turning it on is the person's.
 > does not hold — because D1's control is that the session is the person's and watched, and
 > none of those is.
 
-### D10 — What is honest about this, and what gets watched
+### D10 — The agent holds `michi`'s reach, and four mechanisms are all that bound it
 
 **This ADR does not characterise the Pi's exposure.** It decides how a developer machine
 reaches the Pi, and the inbound surface of the host is a different question with a bigger
-answer: `cockpit.socket` is enabled on every interface on port 9090, with
-`cockpit-system`, `-storaged`, `-networkmanager` and `-packagekit` — a privileged host
-console on the LAN that predates every rule here and is a stricter exposure than anything
-this decision or ADR 0005 adds. It is #64's to settle, and `docs/MANUAL_STEPS.md` carries
-the step. Recorded here only so that "the Pi is reached over SSH" is not read as "SSH is
-how the Pi is reached".
+answer, which ADR 0012 decides. Its D9 drops every inbound connection the Pi was not told
+to accept, and `docs/manual-steps/host-firewall.md` holds that ruleset as installed.
+Recorded here only so that "the Pi is reached over SSH" is not read as "SSH is how the Pi
+is reached".
 
-**D2 is a sentence, not a lock.** An agent holding `ssh rp5` has root on the Pi, and
-nothing in this ADR prevents a command outside the allowed set. The mechanisms that do
-exist are the preflight refusing to proceed (D3), the attended laptop (D1), and the
-sudoers allowlist if D8's second item lands. Everything else is an instruction, and ADR
-0003 already said what an instruction is worth.
+**The agent's reach is whatever `michi` holds**, because D1 hands it `michi`'s session:
+
+- **Passwordless, the sudoers allowlist and nothing else.**
+  `deploy/sudoers/020_briefing-deploy` pins each deploy verb to an exact argument vector,
+  and ADR 0018 decides what it carries.
+- **`(ALL : ALL) ALL` behind `michi`'s password**, from `%sudo`. Under
+  `timestamp_type=global`, a password typed in any `michi` session on the Pi opens it to an
+  agent's `sudo -n` until the timestamp expires. #876 decides whether that stays so.
+- **Root through the deploy path.** Installing a unit file as root is root-equivalent, so
+  the allowlist does not stop `michi` escalating, and an agent is `michi`.
+
+So the allowlist is not a confinement. What it buys is a passwordless surface that is
+enumerable, and a second account kept off it.
+
+**D2 is a sentence, not a lock.** An agent holding `ssh rp5` can reach root on the Pi, and
+nothing in this ADR prevents a command outside the allowed set. Four mechanisms exist:
+
+1. **The preflight refuses to proceed** (D3) when the host, the checkout or the service
+   user's access is not what a deploy needs.
+2. **The preflight's drift check fails** when a hand-installed host file no longer equals
+   its tracked file in the deployed checkout, and names the section that re-installs it
+   (#871).
+3. **The attended laptop** (D1) holds the key: the session is watched, and revoking
+   access is closing a terminal.
+4. **The sudoers allowlist** (ADR 0018) keeps the passwordless surface to named argument
+   vectors, and `tests/test_install_allowlist.py` ties it to `install.sh`.
+
+Everything else is an instruction, and ADR 0003 already said what an instruction is worth.
 
 The session that wrote this ADR is the demonstration. Asked to clear the old stack off
 the Pi, it ran `systemctl disable --now`, deleted three unit files and `rm -rf`'d two

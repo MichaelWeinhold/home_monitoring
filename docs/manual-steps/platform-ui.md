@@ -17,7 +17,7 @@ Decided in `docs/adr/0005-platform-ui-frontend.md` (D6, D7).
 
   ⚠️ That path carries no `Tailscale-User-Login`, so the unit controls and the power form do
   not appear. A client on it can send the header itself; that is not a hole, because whoever is
-  on that forward is `michi`. → ADR 0005 D7, as amended under #100.
+  on that forward is `michi`. → ADR 0005 D7.
 
 **Verify** after any install that touches the unit:
 

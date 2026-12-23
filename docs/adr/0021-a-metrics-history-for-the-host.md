@@ -236,9 +236,9 @@ that is cheap enough for the five-second loop. Each gauge links to a range view 
 days, rendered on request and never streamed, because the 90-day read is the expensive one. The
 storage gauge carries D6's forecast in its detail line.
 
-The sparkline is an inline SVG rendered server-side by the Jinja template: ADR 0005 D1's
-no-build-step frontend, and a `Content-Security-Policy` of `default-src 'self'` that a charting
-library from a CDN would break. `PAGES` does not change, because `/monitor` already is the Pi's
+The sparkline is an inline SVG drawn by the page, ADR 41 D1's frontend, with no charting library:
+one from a CDN would break the `Content-Security-Policy` of `default-src 'self'` that ADR 41 D4
+keeps. `PAGES` does not change, because `/monitor` already is the Pi's
 health page; a second page for the same readings in the past tense would split one subject across
 two addresses.
 

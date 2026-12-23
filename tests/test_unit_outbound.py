@@ -2,7 +2,6 @@ from ipaddress import ip_network
 from pathlib import Path
 
 import pytest
-from _pytest.mark import ParameterSet
 
 from home_platform.registry import PRIVATE, RESOLVER, UNITS, Destination, Outbound, Unit
 
@@ -10,12 +9,6 @@ ROOT = Path(__file__).resolve().parents[1] / "deploy"
 KEYS = ("PrivateNetwork", "RestrictAddressFamilies", "IPAddressDeny", "IPAddressAllow")
 KEYWORDS = frozenset({"any", "localhost", "link-local", "multicast"})
 IP = "AF_UNIX AF_INET AF_INET6"
-PENDING = frozenset(
-    {
-        "briefing-agent.service",
-        "platform-notifier.service",
-    }
-)
 
 
 def unit_file(unit: Unit) -> Path:
@@ -76,31 +69,22 @@ def expected(unit: Unit) -> dict[str, list[str]]:
     }
 
 
-def enforced(unit: Unit) -> ParameterSet:
-    marks = (
-        [pytest.mark.xfail(reason="its sibling issue under issue 868", strict=True)]
-        if unit.name in PENDING
-        else []
-    )
-    return pytest.param(unit, id=unit.name, marks=marks)
-
-
-@pytest.mark.parametrize("unit", [enforced(unit) for unit in SERVICES])
+@pytest.mark.parametrize("unit", SERVICES, ids=lambda unit: unit.name)
 def test_a_unit_file_sets_exactly_the_network_directives_of_its_class(unit: Unit) -> None:
     assert directives(unit_file(unit)) == expected(unit)
 
 
-@pytest.mark.parametrize("unit", [enforced(unit) for unit in SERVICES if unit.destinations])
+@pytest.mark.parametrize(
+    "unit",
+    [unit for unit in SERVICES if unit.destinations],
+    ids=lambda unit: unit.name,
+)
 def test_each_pinned_range_carries_its_source_and_date_on_the_line_above(unit: Unit) -> None:
     text = lines(unit_file(unit))
 
     for destination in unit.destinations:
         line = text.index(f"IPAddressAllow={allowed(destination)}")
         assert text[line - 1] == comment(destination)
-
-
-def test_pending_names_only_registered_services() -> None:
-    assert {unit.name for unit in SERVICES} >= PENDING
 
 
 def shared_keywords(path: Path) -> list[str]:

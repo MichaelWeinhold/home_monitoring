@@ -148,9 +148,17 @@ reach `state.db` or the mail tokens. The shared group `home-platform` owns the c
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
 preflight asks the kernel on the Pi whether each user can enter each directory.
 
-P5 adds the rest of the planned set — `PrivateDevices=`, `ProtectKernelTunables=` and
-`ProtectControlGroups=` — once the agent has mail and LLM adapters whose needs can be
-measured against it.
+**Every platform unit also carries the broker's sandbox, but what it refuses** (#879).
+That is `deploy/mosquitto/hardening.conf`'s `PrivateDevices=`, `PrivateUsers=`, the three
+`ProtectKernel*` lines, `ProtectControlGroups=`, `ProtectClock=`, `ProtectHostname=`,
+`ProtectProc=invisible`, the three `Restrict*` lines, `LockPersonality=`,
+`MemoryDenyWriteExecute=`, `RemoveIPC=` and
+`SystemCallFilter=@system-service ~@privileged @resources`. No unit takes
+`ProcSubset=pid`: it hides `/proc/device-tree/model` from the `pi_hardware` capability,
+and the host-wide `/proc` files the sampler, the UI, the sentinel and the journal units
+read. A unit another reads through its group takes `UMask=0027`, and every other `0077`.
+`tests/test_unit_sandbox.py` holds each unit file to its set and records each refusal's
+reason. The network directives are *Outbound classes*, below.
 
 **No unit sets `MemoryMax=`, and none is planned.** The Pi's firmware puts
 `cgroup_disable=memory` on the kernel command line ahead of `cmdline.txt`, so a memory limit

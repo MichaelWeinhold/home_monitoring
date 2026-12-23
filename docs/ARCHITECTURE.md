@@ -389,12 +389,13 @@ and `StateDirectory=platform-ui`, which systemd makes writable under
 `ProtectSystem=strict` and nothing else. `briefing-agent.service` carries the same five
 settings under #158, with `StateDirectory=briefing-agent`, and so do the sentinel and the
 sampler. Each unit that keeps state has its own `StateDirectory=` with
-`StateDirectoryMode=0750`, and its `ReadWritePaths=` is empty. Every one of them logs to
-the journal and opens no log file. `pi-sleep.service` carries the same five and
-`StateDirectory=pi-sleep`; it calls `halt` through logind over D-Bus, which needs no
-writable path. `/sys` needs no entry, because `ProtectSystem=strict` leaves the API
-filesystems writable, and two `ExecStartPre=+` lines make the RTC alarm group `pi-sleep`,
-mode `0664`, on every start.
+`StateDirectoryMode=0750`, and its `ReadWritePaths=` is empty but for `pi-sleep`'s
+alarm. Every one of them logs to the journal and opens no log file. Each also carries the
+broker's sandbox, but what it refuses. → `docs/SECURITY.md`, *systemd sandboxing*.
+`pi-sleep.service` carries the same five and `StateDirectory=pi-sleep`; it calls `halt`
+through logind over D-Bus, which needs no writable path. Its one `ReadWritePaths=` entry
+is the RTC alarm, which `ProtectKernelTunables=` would otherwise make read-only, and two
+`ExecStartPre=+` lines make that alarm group `pi-sleep`, mode `0664`, on every start.
 
 **Every long-running unit and every timer-fired unit but the journal's runs as its own
 `nologin` system user, and that user's own group is its primary group.** The users are

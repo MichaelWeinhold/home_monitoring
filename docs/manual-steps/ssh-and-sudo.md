@@ -42,11 +42,12 @@ the board is correct. → ADR 0018 D1.
 ⚠️ `BRIEFING_WAKE` expires: it comes off once whether this RTC holds an alarm across a
 power-off is measured and recorded. → ADR 0008 D9.
 
-A timer's service is not startable through the allowlist. To run a sleep tick by hand, stop
-the timer and run `sudo .venv/bin/pi-sleep --config config.toml check-config`, which halts
-nothing.
-`platform-updates.service` is refused for the other reason — nothing non-interactive starts
-it, ADR 0018 D2 — and its by-hand run needs no `sudo` at all:
+`pi-sleep.service` takes `reenable` and `restart` alone, the two `install.sh` uses, and a
+restart inside an open window halts the board (ADR 0008 D9). To see what the enactor would
+decide, run `sudo .venv/bin/pi-sleep --config config.toml check-config` at the keyboard,
+which halts nothing; without `sudo` it cannot read the schedule (ADR 0008 D10).
+`platform-updates.service` is not startable through the allowlist, because nothing
+non-interactive starts it (ADR 0018 D2), and its by-hand run needs no `sudo` at all:
 
 ```bash
 cd /srv/home_monitoring
@@ -112,9 +113,9 @@ each `NOPASSWD:` set as **one line**, so `grep -c` returns 1 and reads as a miss
 count occurrences, and `grep -o platform-sentinel.service | wc -l` is 8, one `install` plus six
 verbs. ⚠️ `sudo -n -l <command>` answers yes when **any** rule permits it, the password rule
 `michi` holds through `sudo` included, so it never proves an entry passwordless: `sudo -k`,
-`sudo -n true` refused, then the command itself under `sudo -n` does. → #626. No
-`systemctl` verb names `pi-sleep.service`, `platform-updates.service` or
-`journal-snapshot.service`, and there is no
+`sudo -n true` refused, then the command itself under `sudo -n` does. → #626.
+`pi-sleep.service` takes `reenable` and `restart` and no other verb, no `systemctl` verb
+names `platform-updates.service` or `journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
 staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
 `platform-ui.service`'s own process:

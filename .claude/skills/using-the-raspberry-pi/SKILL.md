@@ -69,11 +69,11 @@ git -C <checkout> pull
 systemctl start|stop|restart|enable|disable <platform unit>
 ```
 
-**`pi-sleep.service` and `platform-updates.service` are not covered, and the refusal is
-deliberate.** Starting the first halts the board when the window is open, so its timer
-carries the verbs. Nothing non-interactive starts the second, so run the binary directly
-— it needs no `sudo` at all. → ADR 0008, D2; ADR 0018, D2;
-`docs/manual-steps/ssh-and-sudo.md` for both by-hand runs.
+**Leave `pi-sleep.service` and `platform-updates.service` out of the set.** Restart the
+first only through `install.sh`, since a restart inside an open window halts the board.
+Run the second's binary directly, with no `sudo`, since nothing non-interactive starts
+it. → ADR 0008, D9; ADR 0018, D2; `docs/manual-steps/ssh-and-sudo.md` for both by-hand
+checks.
 
 **`journal-archive.service` takes no `stop` or `restart`.** Its `ExecStop=` is the
 archive, so either one archives in the middle of a boot. → ADR 0011, D2.
@@ -156,15 +156,15 @@ touching the board; `journal-archive.service` `active (exited)`; and `timedatect
 reading `System clock synchronized: yes`.
 
 ```bash
-sudo .venv/bin/pi-sleep --config config.toml check-config
+HOME_PLATFORM_PROFILE=production .venv/bin/pi-sleep --config config.toml check-config
 systemctl is-active pi-sleep.service
 systemctl is-active journal-archive.service
 ls /var/lib/home-platform-journal
 ```
 
-`check-config` prints the window it read, the briefing time from `config.toml`, and
-whether this minute is inside a window. **Write down how many boot directories `ls`
-listed.**
+`check-config` prints the briefing time from `config.toml`, and `window unknown — …
+Permission denied`, since the schedule is `platform-ui`'s. → ADR 0008, D10. **Keep the
+list `ls` printed.**
 
 **2. Write a window** that opens two minutes from now and closes fifteen minutes after
 that, note when it closes, and leave the board alone for twenty-five minutes. A window
@@ -178,15 +178,22 @@ curl -X POST -H "Tailscale-User-Login: <login>" \
     http://127.0.0.1:8080/config/power
 ```
 
-`303` to `/config/power` is the answer. ⚠️ Nothing happens in a boot's first minute: the
-clock gate holds the enactor off until the clock is synchronised. → ADR 0008, D8.
+`303` to `/config/power` is the answer. **Read the window back off the panel**, whose
+*Next* names the halt:
+
+```bash
+curl -s -H "Tailscale-User-Login: <login>" http://127.0.0.1:8080/config/power
+```
+
+⚠️ Nothing happens in a boot's first minute: the clock gate holds the enactor off until
+the clock is synchronised. → ADR 0008, D8.
 
 **3. On return, read these five and nothing else:**
 
 | Read | What it establishes |
 |---|---|
 | `cat /proc/uptime` beside `date` | the real boot time, as `date` minus uptime. Journal timestamps and `ExecMainStartTimestamp` are the pre-NTP anchor early in a boot → ADR 0010 D2 |
-| `ls /var/lib/home-platform-journal` | one boot directory more than before. A scheduled halt is an orderly shutdown, so it is archived |
+| `ls /var/lib/home-platform-journal` | a boot directory step 1's list lacks. A scheduled halt is an orderly shutdown, so it is archived. The count stays at 14 once the archive is full, since the oldest is dropped → ADR 0011 D5 |
 | `journalctl --directory=/var/lib/home-platform-journal/<new boot id> -u pi-sleep.service -n 30` | `{"event": "halting until the window ends", "wakes": …}` — when the boot that went to sleep expected to be back |
 | `cat /proc/driver/rtc` and `cat /sys/class/rtc/rtc0/wakealarm` | `alarm_IRQ: no`, `alrm_pending: no`, `wakealarm` empty — the alarm fired and cleared itself |
 | `systemctl show pi-sleep.service -p ActiveState -p NRestarts` | `active` and `NRestarts=0` on the boot that came back |

@@ -1,7 +1,7 @@
 # 20. Model access is one shared module reached by a function call, and a typed request over a Unix socket is what it becomes if a second process ever needs it
 
 - **Status:** Accepted
-- **Date:** 2026-10-24
+- **Date:** 2026-12-23
 - **Issue:** #343
 - **Supersedes:** nothing. It **moves** what `docs/ARCHITECTURE.md`, *LLM routing*, describes
   as the briefing agent's router into shared platform code, per architecture rule 7, and it
@@ -154,7 +154,7 @@ callee is gone, and delivers a call at most once. → ADR 0033.
 ## Decision
 
 The issue asks five questions. D1 answers 1, D2 and D3 answer 2, D4 to D7 answer 3, D8
-answers 4, and D9 answers 5.
+answers 4, and D9 answers 5. D10 records that the module is inactive today.
 
 ### D1 — Model access is one shared module, `home_platform.llm`, and not a service
 
@@ -342,6 +342,16 @@ layer up.
 The honest placeholder is already in the tree and needs no code: the port, the `[llm]` config
 block, and a pipeline that already degrades when no provider answers.
 
+### D10 — `home_platform.llm` is inactive
+
+The module stays in the tree with its tests, and no part of the daily agent calls it. The
+operator set the router inactive on #581: "set the llm routing as currently inactive and
+ignore it for the walk and implementation". The giveaway triage reaches a model through
+`claude -p` on the operator's subscription instead (ADR 0039). #661 and #648 change nothing
+here (ADR 0029, D6).
+
+**Reopen it when the operator funds an API key** or names a caller for the module.
+
 ## Follow-ups
 
 Filed under #343, which closes when the last of them closes:
@@ -373,6 +383,9 @@ D9 refuses.
 
 ## Consequences
 
+- While D10 holds, no route in the table is called, and the budgets, the breaker and the
+  payload rule guard nothing at run time. They stay tested so that reactivating the module
+  is a config change.
 - The briefing agent gets its first LLM code as a consumer of platform code, not as the owner
   of it, so P1 lands with the module in place rather than with a router to move later.
 - There is no new unit, no new topic, no new listener and no new secret holder. The platform's

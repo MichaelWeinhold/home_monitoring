@@ -1,6 +1,6 @@
 # 4. Reaching the Raspberry Pi from a coding agent
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #52; D10 rewritten under #877
 - **Supersedes:** nothing. It decides how a *developer machine* reaches the Pi. How the

@@ -69,6 +69,15 @@ STAGED_DROPIN="$STAGE_DIR/mosquitto-hardening.conf"
 STAGED_LOG="$STAGE_DIR/mosquitto-log.conf"
 VENV_PYTHON="$ROOT/.venv/bin/python"
 PYTHON_DIR="/opt/uv/python"
+SERVED_UI="$ROOT/frontend/build"
+NODE_VERSION_FILE="$ROOT/frontend/.node-version"
+NODE_PIN="$ROOT/frontend/.node-sha256"
+NODE_DIST="https://nodejs.org/dist"
+NODE_ARCH="linux-arm64"
+TOOLCHAIN="$HOME/.local/share/home-platform-ui"
+UI_WORK="$TOOLCHAIN/work"
+UI_BUILT_FROM="$TOOLCHAIN/built-from"
+NPM_CACHE="$TOOLCHAIN/npm-cache"
 NOLOGIN="/usr/sbin/nologin"
 STEPS='docs/manual-steps/raspberry-pi-host.md, "Raspberry Pi host"'
 ALLOWLIST='docs/manual-steps/ssh-and-sudo.md, "SSH and sudo on the Pi"'
@@ -76,6 +85,7 @@ BROKER='docs/manual-steps/mqtt-broker.md, "One account per platform unit"'
 CREDENTIALS='docs/manual-steps/raspberry-pi-host.md, "Setting a credential"'
 SPLIT='docs/manual-steps/unit-users.md, "One user and one state directory per unit"'
 LINK='docs/manual-steps/raspberry-pi-host.md, "The link this host is on"'
+FRONTEND_STEPS='docs/manual-steps/platform-ui.md, "The frontend build"'
 
 fail() {
     echo "install failed: $*" >&2
@@ -124,6 +134,74 @@ first_unreachable() {
         fi
     done
     return 1
+}
+
+fetch_node() {
+    local fetch unpacked
+    fetch="$(mktemp -d "$TOOLCHAIN/fetch.XXXXXX")"
+    unpacked="$fetch/${NODE_TARBALL%.tar.xz}"
+    note "fetching $NODE_TARBALL from $NODE_DIST"
+    if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --output "$fetch/$NODE_TARBALL" "$NODE_DIST/v$NODE_VERSION/$NODE_TARBALL"; then
+        rm -rf "$fetch"
+        fail "could not download $NODE_DIST/v$NODE_VERSION/$NODE_TARBALL. An install needs
+nodejs.org whenever the Node pin changes. Nothing was unpacked and no unit was touched.
+See $FRONTEND_STEPS"
+    fi
+    if ! (cd "$fetch" && sha256sum --check --strict --quiet "$NODE_PIN"); then
+        rm -rf "$fetch"
+        fail "$NODE_TARBALL does not match the SHA-256 in $NODE_PIN, so it is not the Node the
+repository pins. It was deleted without being unpacked, and no unit was touched. See $FRONTEND_STEPS"
+    fi
+    if ! tar -xJf "$fetch/$NODE_TARBALL" -C "$fetch" --no-same-owner \
+        || [ "$("$unpacked/bin/node" --version)" != "v$NODE_VERSION" ]; then
+        rm -rf "$fetch"
+        fail "$NODE_TARBALL matched its pin but did not unpack into a node that reports
+v$NODE_VERSION. See $FRONTEND_STEPS"
+    fi
+    rm -rf "$NODE_HOME"
+    mv "$unpacked" "$NODE_HOME"
+    rm -rf "$fetch"
+}
+
+build_frontend() {
+    [ "$(uname -m)" = "aarch64" ] || fail "this host is $(uname -m), and $NODE_PIN pins Node
+for $NODE_ARCH alone, so the frontend cannot be built here"
+    mkdir -p "$TOOLCHAIN"
+    chmod 700 "$TOOLCHAIN"
+    if [ ! -x "$NODE_HOME/bin/node" ]; then
+        fetch_node
+    fi
+    rm -rf "$UI_WORK" "$SERVED_UI.new" "$SERVED_UI.old"
+    mkdir "$UI_WORK"
+    git -C "$ROOT" archive --format=tar "$UI_TREE" | tar -x -C "$UI_WORK" \
+        || fail "could not export the frontend's tree $UI_TREE from $ROOT into $UI_WORK"
+    note "building the frontend from tree $UI_TREE with Node $NODE_VERSION, about 30 s at 600 MB"
+    (
+        cd "$UI_WORK" \
+            && export PATH="$NODE_HOME/bin:$PATH" npm_config_cache="$NPM_CACHE" \
+                npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false \
+            && npm ci --ignore-scripts \
+            && npm run build
+    ) || fail "the frontend build failed, so $SERVED_UI is as it was and no unit was touched.
+npm's output is above, and $UI_WORK is left to read until the next install. An install needs
+registry.npmjs.org whenever the frontend changed. See $FRONTEND_STEPS"
+    [ -f "$UI_WORK/build/index.html" ] \
+        || fail "the frontend build wrote no index.html, so $SERVED_UI is as it was"
+    mv "$UI_WORK/build" "$SERVED_UI.new"
+    chmod -R u=rwX,go=rX "$SERVED_UI.new"
+    if [ -e "$SERVED_UI" ]; then
+        mv "$SERVED_UI" "$SERVED_UI.old"
+    fi
+    mv "$SERVED_UI.new" "$SERVED_UI"
+    printf '%s\n' "$UI_TREE" >"$UI_BUILT_FROM"
+    rm -rf "$SERVED_UI.old" "$UI_WORK"
+    for old in "$TOOLCHAIN"/node-v*; do
+        if [ "$old" != "$NODE_HOME" ]; then
+            rm -rf "$old"
+        fi
+    done
+    note "built the frontend into $SERVED_UI"
 }
 
 command -v uv >/dev/null 2>&1 || fail "uv is not on PATH"
@@ -319,6 +397,28 @@ $ARCHIVE_ENTRY_POINT"
 grep -q "^ExecStart=__ROOT__/.venv/bin/journal-archive " "$HERE/$SNAPSHOT_UNIT" \
     || fail "$SNAPSHOT_UNIT does not start the entry point this script builds at
 $ARCHIVE_ENTRY_POINT"
+
+NODE_VERSION="$(cat "$NODE_VERSION_FILE")" || fail "$NODE_VERSION_FILE is missing"
+read -r _ NODE_TARBALL <"$NODE_PIN" || fail "$NODE_PIN is missing or empty. See $FRONTEND_STEPS"
+[ "$NODE_TARBALL" = "node-v$NODE_VERSION-$NODE_ARCH.tar.xz" ] \
+    || fail "$NODE_PIN pins $NODE_TARBALL, but $NODE_VERSION_FILE says $NODE_VERSION, which
+is the Node CI builds with. Change both in one commit, with the hash from nodejs.org's signed
+SHASUMS256.txt. See $FRONTEND_STEPS"
+NODE_HOME="$TOOLCHAIN/node-v$NODE_VERSION-$NODE_ARCH"
+UI_TREE="$(git -C "$ROOT" rev-parse --verify --quiet HEAD:frontend)" \
+    || fail "git cannot name the frontend's tree at HEAD in $ROOT"
+if [ -f "$SERVED_UI/index.html" ] && [ "$(cat "$UI_BUILT_FROM" 2>/dev/null)" = "$UI_TREE" ]; then
+    note "the frontend in $SERVED_UI is built from tree $UI_TREE already, which holds the Node
+pin, the lockfile and the source"
+else
+    build_frontend
+fi
+as_user "$UI_USER" test -r "$SERVED_UI/index.html" \
+    || fail "$UI_USER cannot read $SERVED_UI/index.html, which it serves. See $FRONTEND_STEPS"
+if as_user "$UI_USER" test -e "$TOOLCHAIN"; then
+    fail "$UI_USER can reach $TOOLCHAIN, which holds Node, node_modules and the npm cache. It
+may read the built files in $SERVED_UI and nothing of the toolchain. See $FRONTEND_STEPS"
+fi
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \

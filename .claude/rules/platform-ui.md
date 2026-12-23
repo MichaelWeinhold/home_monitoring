@@ -42,7 +42,11 @@ npm run check
 npm run build
 ```
 
-`frontend/.node-version` holds the Node version CI runs on.
+`frontend/.node-version` holds the Node version CI and the Pi build with, and
+`frontend/.node-sha256` the SHA-256 of its `linux-arm64.tar.xz`, which `install.sh`
+checks. **Change both in one commit**, the hash taken from that release's
+`SHASUMS256.txt` once `gpgv` accepts its `.sig` against nodejs/release-keys'
+`gpg-only-active-keys/pubring.kbx`. → ADR 41, D3.
 
 ## The guides to read
 

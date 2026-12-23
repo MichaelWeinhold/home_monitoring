@@ -540,6 +540,23 @@ computes the next transition from the schedule file instead. → ADR 0008 D5 and
 narrowest screen and widened with `min-width` queries only, and a test refuses a
 `max-width` in it. → #190.
 
+**The SvelteKit pages read `/api/…`, and every answer there is a pydantic model with
+`extra="forbid"`.** `home_platform.ui.api` holds one module per area — `status`, `logs`,
+`monitor`, `settings`, `boots` — of module-level handlers that take their parts from the one
+`Parts` on `app.state`. JSON: `GET /api/status`, `/api/logs`, `/api/logs/older`,
+`/api/logs/around`, `/api/monitor`, `/api/monitor/{series}`, `/api/boots`, and `GET` and
+`POST` at `/api/settings/power` and `/api/settings/notifications`; `POST /api/units` acts.
+SSE: `/api/status/stream`, `/api/monitor/stream` and `/api/logs/stream`, whose event id is the
+journald cursor, so `Last-Event-ID` resumes it. Instants are ISO 8601, durations seconds and
+sizes bytes. Every `POST` passes `api.common.guarded` — 413, 415, 422 worded by
+`complaints`, then 403 with the reason — and every failure is one `Failure(reason, acted)`:
+`acted` is false when the audit could not record the request, so nothing ran, and true when
+the action ran but its outcome row could not be written, which is still logged and announced.
+The monitor computes the gauges once per tick, off the event loop, for every follower at once.
+`build_app` mounts `layout(profile).frontend` — `frontend/build` in the checkout — at `/` after
+the Jinja routes, with `_app/immutable/` cached for a year and everything else `no-cache`.
+→ ADR 41, D1; #837.
+
 **`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so no unit user needs `uv`, a `$HOME` or a

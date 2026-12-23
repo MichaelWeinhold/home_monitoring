@@ -91,6 +91,12 @@ class Mark:
 
 
 @dataclass(frozen=True, slots=True)
+class Sample:
+    at: datetime
+    value: float
+
+
+@dataclass(frozen=True, slots=True)
 class Spark:
     series: Series
     span: Span
@@ -100,6 +106,8 @@ class Spark:
     low: str = ""
     high: str = ""
     last: datetime | None = None
+    samples: list[list[Sample]] = field(default_factory=list)
+    bounds: tuple[float, float] | None = None
 
     @property
     def caption(self) -> str:
@@ -112,6 +120,7 @@ class Extent:
     note: str | None = None
     low: str = ""
     high: str = ""
+    bounds: tuple[float, float] | None = None
 
 
 def extent(series: Series, extremes: Extremes) -> Extent:
@@ -119,7 +128,8 @@ def extent(series: Series, extremes: Extremes) -> Extent:
     if found is None:
         return Extent(series, QUIET)
     form = FORMATS[series]
-    return Extent(series, low=form.format(found[0]), high=form.format(found[1]))
+    low, high = found
+    return Extent(series, low=form.format(low), high=form.format(high), bounds=(low, high))
 
 
 def label(gap: Gap, boots: Ledger) -> str:
@@ -172,11 +182,19 @@ def spark(series: Series, span: Span, since: datetime, history: History, boots: 
         ]
         return " ".join(coordinates * 2 if len(coordinates) == 1 else coordinates)
 
+    def sampled(run: list[Bucket]) -> list[Sample]:
+        return [
+            Sample(bucket.start + span.width / 2, reading)
+            for bucket in run
+            if (reading := value(bucket)) is not None
+        ]
+
     form = FORMATS[series]
+    together = list(runs(history.buckets, history.gaps, value))
     return Spark(
         series,
         span,
-        lines=[points(run) for run in runs(history.buckets, history.gaps, value)],
+        lines=[points(run) for run in together],
         marks=[
             Mark(
                 x(gap.start),
@@ -190,6 +208,8 @@ def spark(series: Series, span: Span, since: datetime, history: History, boots: 
         low=form.format(low),
         high=form.format(high),
         last=history.last,
+        samples=[sampled(run) for run in together],
+        bounds=(low, high),
     )
 
 

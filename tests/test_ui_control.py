@@ -22,6 +22,7 @@ from home_platform.ui.identity import HEADER
 from home_platform.ui.journal import Filter
 from home_platform.ui.monitor import Monitor
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.status import StatusBoard
 from home_platform.ui.units import SELF, command
@@ -171,7 +172,7 @@ async def test_a_failed_verb_logs_systemctls_whole_reason_and_returns_it(tmp_pat
     with capture_logs() as entries:
         outcome = await control.perform(ME, AGENT, "restart", same_site=True)
 
-    assert outcome == Outcome(Result.FAILED, POLKIT.strip())
+    assert outcome == Outcome(Result.FAILED, POLKIT.strip(), "inactive")
     [entry] = [entry for entry in entries if entry["event"] == Marker.UNIT_CONTROL]
     assert (entry["status"], entry["reason"]) == (4, POLKIT.strip())
 
@@ -219,14 +220,16 @@ async def test_an_unreachable_bus_does_not_undo_the_record(tmp_path: Path) -> No
 def page(tmp_path: Path, units: Units) -> TestClient:
     power = Power(tmp_path / "sleep-schedule.json", EXAMPLE_CONFIG)
     app = build_app(
-        StatusBoard(),
-        NoJournal(),
-        power,
-        units,
-        controller(tmp_path, units),
-        Monitor(Profile.DEVELOPMENT),
-        Notifications(tmp_path / RULES),
-        Boots(Profile.DEVELOPMENT),
+        Parts(
+            StatusBoard(),
+            NoJournal(),
+            power,
+            units,
+            controller(tmp_path, units),
+            Monitor(Profile.DEVELOPMENT),
+            Notifications(tmp_path / RULES),
+            Boots(Profile.DEVELOPMENT),
+        )
     )
     return TestClient(app, follow_redirects=False)
 

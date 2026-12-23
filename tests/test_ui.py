@@ -41,12 +41,12 @@ from home_platform.presence import offline_will
 from home_platform.profile import Profile
 from home_platform.registry import UNITS
 from home_platform.systemd import Observed, parse
+from home_platform.ui.api.common import event
 from home_platform.ui.app import (
     HUES,
     STATIC,
     ago,
     build_app,
-    event,
     gauge_grid,
     hue,
     since,
@@ -59,6 +59,7 @@ from home_platform.ui.identity import HEADER, privileged
 from home_platform.ui.journal import PAGE, SEARCH, Filter, Include, Order
 from home_platform.ui.monitor import Monitor, Sources, duration
 from home_platform.ui.notifications import Notifications
+from home_platform.ui.parts import Parts
 from home_platform.ui.power import Power
 from home_platform.ui.server import HOST, PORT, server_config
 from home_platform.ui.status import StatusBoard
@@ -193,14 +194,16 @@ def client(
     chosen = units or FakeUnits()
     return TestClient(
         build_app(
-            board or StatusBoard(),
-            journal or FakeJournal(),
-            power or unwritten(),
-            chosen,
-            controller(chosen),
-            monitor or Monitor(Profile.DEVELOPMENT),
-            settings(),
-            boots or Boots(Profile.DEVELOPMENT),
+            Parts(
+                board or StatusBoard(),
+                journal or FakeJournal(),
+                power or unwritten(),
+                chosen,
+                controller(chosen),
+                monitor or Monitor(Profile.DEVELOPMENT),
+                settings(),
+                boots or Boots(Profile.DEVELOPMENT),
+            )
         )
     )
 
@@ -217,14 +220,16 @@ def test_the_server_binds_loopback_and_nothing_else() -> None:
     units = FakeUnits()
     config = server_config(
         build_app(
-            StatusBoard(),
-            FakeJournal(),
-            unwritten(),
-            units,
-            controller(units),
-            Monitor(Profile.DEVELOPMENT),
-            settings(),
-            Boots(Profile.DEVELOPMENT),
+            Parts(
+                StatusBoard(),
+                FakeJournal(),
+                unwritten(),
+                units,
+                controller(units),
+                Monitor(Profile.DEVELOPMENT),
+                settings(),
+                Boots(Profile.DEVELOPMENT),
+            )
         )
     )
 

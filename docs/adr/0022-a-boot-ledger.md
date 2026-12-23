@@ -1,8 +1,8 @@
 # 22. Every boot gets a reason, resolved at the next boot and recorded where the journal cannot reach
 
-- **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #450; D10 and the rewrite under #709
+- **Status:** Proposed
+- **Date:** 2026-12-23
+- **Issue:** #450; D10 and the rewrite under #709; D6 under #841
 - **Supersedes:** nothing. It settles the open item ADR 0021 D5 hands to this issue — a gap in
   the metrics series is labelled "the Pi was off" and nothing more until a ledger exists — and
   it answers the sentence ADR 0011 D4 leaves open: *"anything that reports on the previous day
@@ -156,6 +156,16 @@ The preflight was 7/7, `production` at `82c72ca`, and every reading was read-onl
   the tail's last record as an exact end, ahead of the anchor. With a snapshot, a wall-cut
   boot would end up to four hours early, and nothing would say so.
 
+### What part 8's walk found, 2026-12-23
+
+→ #582, Stage 2 and running list 22.
+
+- **The Boots section put fifteen rows above the log table on every `/logs` load**, ahead
+  of the readings strip and the filters. That was the main reason the table did not fill
+  the page.
+- **The operator asked for the boots on a page of their own**, with routing that makes
+  sense, and chose the sidebar entry `Boots` at `/boots` on 2026-12-23.
+
 ### The one real incident, as the ledger would have read it
 
 2026-10-09: the board lost all networking at about 10:21 and was recovered at 10:40:08. There is
@@ -215,8 +225,8 @@ reason outlives the logs it describes (D8).
 
 **The running boot's start is the one thing a reader computes.** It is the time now minus
 the uptime, once the clock is synchronised. It cannot expire while the boot runs, which is
-the only reason D2 records anything. The sentinel computes it for its alert (D7), and the
-Boots section for the running row (D6). The ledger records it at the first root write that
+the only reason D2 records anything. The sentinel computes it for its alert (D7), and
+`/boots` for the running row (D6). The ledger records it at the first root write that
 has it:
 
 - the shutdown record, whose `ExecStop=` finds the clock synchronised on any boot that
@@ -288,21 +298,25 @@ The ledger does not read `metrics.db`, and the series is **not** the better boun
 the anchor exists: ADR 0021 D4 commits every fifteen samples and so loses up to fifteen
 minutes at a power cut, against the anchor's measured 0 to 5.2. Where the series earns its
 place is a board that reset with the mains on, where the RTC held, systemd logged no
-anchor, and the last snapshot may be four hours old. So the Boots section takes the
+anchor, and the last snapshot may be four hours old. So `/boots` takes the
 **latest** of the ledger's bound and the series' last committed sample, and names which
 one it used; the ledger depends on neither.
 
-### D6 — A `Boots` section on `/logs`, and `PAGES` does not change
+### D6 — The boot history is its own page, `/boots`, and each boot links into `/logs`
 
-`/logs` already is the address of the archive: it reads every archived boot through `--file=`,
-and it already counts them in a sentence. One row per boot above the filters — reason, when it
-started, how long it was up, the gap before it, and a link that filters the log view to that
-boot's own span. The link needs no new `Filter` field, because a row carries an exact start and
-end and `since`/`until` already exist.
+`/boots` shows one row per boot: the reason, when it started, how long it was up, the gap
+before it, and a link to `/logs?since=…&until=…` for that boot's own span. The link needs
+no new `Filter` field, because a row carries an exact start and end and `since`/`until`
+already exist. The page also states how far back the archive goes (ADR 0011 D7).
 
-A second page for the same subject would split it across two addresses, which is ADR 0021 D8's
-ground for keeping the sparklines on `/monitor`. `/monitor` takes the reason for a series gap
-from the ledger when #461 renders those gaps, which is what ADR 0021 D5 promises.
+Boots and log rows are two subjects, and the link joins them. A boot row is a fact the
+ledger resolved once, a reason, an uptime and a gap, and it outlives the logs it describes
+(D8). A log row is the journal's. So each has its own address, and `/logs` keeps the
+page for its table. ADR 0021 D8's case is the other one: the sparklines are the same
+readings as the gauges, and a second page would split one subject in two.
+
+`/monitor` takes the reason for a series gap from the ledger, which is what ADR 0021 D5
+promises.
 
 ### D7 — A power loss and a crash or reset each alert once, under a switch of its own, and the power loss starts off
 
@@ -371,7 +385,7 @@ its link; the page says the logs are gone, which is true and is not a default.
 
 The boot id, the archive and `journalctl` are all `Capability.SYSTEMD` or the Pi itself, so on a
 development profile the writers' entry points `require` and raise rather than inventing a boot
-(rule 8, and how the sentinel behaves under ADR 0015 D1). The Boots section then reads *"no boot
+(rule 8, and how the sentinel behaves under ADR 0015 D1). `/boots` then reads *"no boot
 history — the journal archive is not available on the development profile"*, in the place the
 rows would be. On the Pi, an absent or empty ledger reads *"no boot has been recorded yet"*.
 Tests write their own ledger into a temporary directory, which is the store under test and not a
@@ -389,7 +403,7 @@ logind writes its line only on the way down.
 - **Its last record gives the start exactly**, as realtime minus monotonic (D2), and **a
   lower bound on the end** (D5), recorded as `Source.SNAPSHOT`.
 - **`Evidence.archive` stays the shutdown archive's alone.** A row resolved from a
-  snapshot says its logs end at the snapshot, which the Boots section shows as such.
+  snapshot says its logs end at the snapshot, which `/boots` shows as such.
 
 The test needs no marker file from the snapshot, which keeps ADR 0011 D8's copy the same
 copy as the shutdown archive's. It also fails safe. A shutdown record whose copy then failed
@@ -398,15 +412,16 @@ its end comes from the record's time, never from the snapshot.
 
 ## Follow-ups
 
-Filed under #709, which closes when the last of them closes. #450's six follow-ups are
-done. Issue 722, ADR 0011 D8's snapshot, waits for the first.
+1 to 3 are filed under #709, which closes when the last of them closes. #450's six
+follow-ups are done. Issue 722, ADR 0011 D8's snapshot, waits for the first. #839 builds
+`/boots` and #838 takes the Boots section off `/logs`, both in ADR 41's rework (D6).
 
 1. **Feat** — the resolver reads a boot directory with no shutdown behind it as the last
    snapshot: `Source.SNAPSHOT`, the end as the later bound, uptime as a lower bound (D5,
    D10).
 2. **Feat** — the two boot rules, `boot_power_loss` off by default, and the sentinel's
    alert waiting for the clock to say how long the Pi was off (D2, D7).
-3. **Feat** — the Boots section shows the running boot's start, and an uptime and an end
+3. **Feat** — the boot history shows the running boot's start, and an uptime and an end
    bounded after a cut as bounds (D2, D5). The one-word *"at most"* fix is issue 714.
 
 ## Consequences
@@ -423,8 +438,8 @@ cut, and it costs the ledger its sharpest signal. `docs/manual-steps/raspberry-p
 says so where the recommendation is.
 
 **A real power cut goes unannounced by default.** The operator switches the Pi off at the
-wall, and the ledger cannot tell that from an outage, so `boot_power_loss` starts off. The
-Boots section still names every `POWER_LOSS`, and one switch turns the alert on.
+wall, and the ledger cannot tell that from an outage, so `boot_power_loss` starts off.
+`/boots` still names every `POWER_LOSS`, and one switch turns the alert on.
 
 **A crash or reset with no anchor is dated by its last snapshot**, up to four hours early,
 when `metrics.db` has nothing later. The row says which bound it used.
@@ -443,9 +458,9 @@ since ADR 0008.
 journal archive writes about 12 MiB on a long day in the same `ExecStop=` (ADR 0011,
 *Consequences*), so the ledger is noise against the thing it indexes.
 
-**The Logs page grows a second subject.** It is the archive's index and the archive's reader on
-one address, which is deliberate (D6) and is the first time that page has shown anything that is
-not a log line.
+**The archive has an index and a reader on two pages.** `/boots` lists the boots and
+`/logs` reads their records, so the log table has its page to itself (D6). A boot's logs
+are one click from its row, and the platform UI has one more page in its sidebar.
 
 **A reason, once recorded, is never recomputed** — so a bug in the resolver is baked into every
 row written before the fix, and the fix does not repair history. A row records the evidence it
@@ -509,6 +524,12 @@ mute it. **Reopens** if the board ever runs unattended somewhere nobody can see 
 **Alerting on `UNEXPLAINED`.** Rejected in D7: it is the bucket, and it fires on a pruned
 predecessor and an unreadable file as readily as on a fault.
 
+**A `Boots` section on `/logs`, with no page of its own.** The boot history and the log
+rows on one address, which is how the section was built. Rejected in D6 under #841: its
+fifteen rows sat above the table on every load and pushed it down the page, and the
+operator asked for a page of its own. **Reopens** if the boots are only ever read on the
+way to their logs, so that the link is a detour every time.
+
 **Inferring the reason from the sleep schedule or from the length of the gap.** Rejected in D4,
 on ADR 0021 D5's ground and with `324f91ee` and `809bb14f` as the counterexamples.
 
@@ -568,3 +589,6 @@ incompatibly.
   https://github.com/MichaelWeinhold/home_monitoring/issues/578#issuecomment-7735603991
 - The operator, 2026-12-15, on the eight warnings: they cut the power at the wall each
   time. The operator, 2026-12-16, choosing two switches with the power loss off. → #709.
+- #582, part 8's walk of the UI, Stage 2 and the operator's requests of 2026-12-23,
+  read at `origin/main` `668e2b8`:
+  https://github.com/MichaelWeinhold/home_monitoring/issues/582#issuecomment-7988468373

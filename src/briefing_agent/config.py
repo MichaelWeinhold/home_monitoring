@@ -12,9 +12,9 @@ from pydantic import (
 )
 
 from briefing_agent.addon import UNIT as AGENT_UNIT
+from home_llm.settings import LLMConfig
 from home_platform.bus.contracts import NumericQuantity
 from home_platform.config_file import ConfigFileError, SleepTable, document, section
-from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
 from home_platform.secrets import SecretsError, credentials
 

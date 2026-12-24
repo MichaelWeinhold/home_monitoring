@@ -49,15 +49,15 @@ asyncio process handles the whole workload comfortably on a Pi.
 
 Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
 `adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
-exception: the port, the router and every adapter are platform code in
-`home_platform.llm`, which ADR 0020 D1 placed beside the agents rather than inside
-one.
+exception: the port, the router and every adapter are the library add-on `home_llm`
+in `addons/llm/`, beside the agents rather than inside one (ADR 0020, D1; ADR 0040,
+D2).
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
 | `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
+| `LLMProvider` — in `home_llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
@@ -164,8 +164,8 @@ dropped without processing.
 
 Your requirement was: local, Gemini, or Claude, switchable by config, possibly
 several in play depending on usage limits. The router implements exactly that, and it
-is platform code: `LLMRouter` and every adapter live in `home_platform.llm`, which
-ADR 0020 D1 decided.
+is a library add-on: `LLMRouter` and every adapter live in `home_llm`, in
+`addons/llm/` (ADR 0020, D1; ADR 0040, D2).
 
 ```
 LLMRouter.complete(task="draft", instructions, material, schema)
@@ -193,9 +193,9 @@ million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
 
 A budget is checked before a call and never during one, so one call's size limits bound
 what it can cost. Every hosted request carries `MAX_OUTPUT_TOKENS` (16,000, thinking
-included) in `home_platform.llm.port`, as `max_tokens` to Anthropic and
+included) in `home_llm.port`, as `max_tokens` to Anthropic and
 `maxOutputTokens` to Gemini. The untrusted material of one call is at most
-`MAX_MATERIAL_CHARS` (40,000 characters) in `home_platform.llm.fence`, each item and all
+`MAX_MATERIAL_CHARS` (40,000 characters) in `home_llm.fence`, each item and all
 of them together, and more is refused before dispatch, never truncated. That is about
 10k tokens of ordinary text, and at most 160k tokens, since no tokenizer spends more
 than one token per UTF-8 byte. The limit is an assumption until a stage measures what it

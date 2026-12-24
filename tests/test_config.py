@@ -9,9 +9,9 @@ from briefing_agent.config import (
     load_config,
     load_secrets,
 )
+from home_llm.settings import HOSTED, family
 from home_platform.bus.contracts import Quantity
 from home_platform.config_file import CORE_TABLES, UNMOVED
-from home_platform.llm.settings import HOSTED, family
 from home_platform.profile import Profile
 
 TELEGRAM = "[telegram]\nchat_id = 4711\n\n"

@@ -4,7 +4,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from home_platform.llm.port import LLMMessage, PayloadRefusedError
+from home_llm.port import LLMMessage, PayloadRefusedError
 
 MAX_MATERIAL_CHARS: Final = 40_000
 

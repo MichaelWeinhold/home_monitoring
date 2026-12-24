@@ -431,7 +431,7 @@ Two mitigations available without a redesign:
   `[llm.endpoint.<name>]`, and none runs on this Pi until one is measured there.
   → ADR 0020, D5 and D6.
 - Add a local redaction pass (IBANs, phone numbers, addresses) before any cloud
-  call. Its home is `home_platform.llm`, where every provider's prompt is
+  call. Its home is `home_llm`, where every provider's prompt is
   assembled; it is not built yet, and it never makes a free tier acceptable.
 
 ## Audit log

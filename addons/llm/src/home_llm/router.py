@@ -8,10 +8,10 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 
-from home_platform.llm.breaker import Breaker
-from home_platform.llm.fence import Untrusted, fenced
-from home_platform.llm.ledger import Usage, UsageLedger
-from home_platform.llm.port import (
+from home_llm.breaker import Breaker
+from home_llm.fence import Untrusted, fenced
+from home_llm.ledger import Usage, UsageLedger
+from home_llm.port import (
     DegradedModeError,
     LLMProvider,
     PayloadRefusedError,
@@ -21,11 +21,11 @@ from home_platform.llm.port import (
     Tokens,
     permits,
 )
-from home_platform.llm.settings import LLMConfig
+from home_llm.settings import LLMConfig
 from home_platform.logging import get_logger
 from home_platform.validation import complaints
 
-log: Final = get_logger("home_platform.llm")
+log: Final = get_logger("home_llm")
 
 
 def now_utc() -> datetime:

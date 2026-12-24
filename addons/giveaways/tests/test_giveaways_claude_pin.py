@@ -5,7 +5,7 @@ from giveaway_agent import claude
 from giveaway_agent.settings import state
 from home_platform.profile import Profile
 
-STEPS = Path(__file__).resolve().parents[1] / "docs" / "manual-steps" / "claude-code.md"
+STEPS = Path(__file__).resolve().parents[1] / "MANUAL_STEPS.md"
 
 
 def test_the_pin_names_one_version_platform_and_checksum() -> None:

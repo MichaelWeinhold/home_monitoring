@@ -17,6 +17,8 @@ in a skill. → kit ADR 0010.
 Read this index and the file for the subsystem being changed. A new subsystem is a new file
 and a new row. A reference to another file's heading is a relative link. → kit ADR 0010.
 
+An add-on's steps are `MANUAL_STEPS.md` in its own folder, with a row here. → ADR 0040, D3.
+
 The rows are in the order a new card is rebuilt; the last three are not part of a rebuild.
 
 | # | File | What it covers |
@@ -30,12 +32,12 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 7 | [raspberry-pi-host.md](manual-steps/raspberry-pi-host.md) | The checkout, the credstore, halt and wake, the Wi-Fi link |
 | 8 | [ssh-and-sudo.md](manual-steps/ssh-and-sudo.md) | The sudoers allowlist, `sshd` hardening, the vendor sudoers files |
 | 9 | [unit-users.md](manual-steps/unit-users.md) | One system user and state directory per unit |
-| 10 | [claude-code.md](manual-steps/claude-code.md) | The pinned `claude` binary, its token, the training setting, the giveaway login |
-| 11 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
-| 12 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
-| 13 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
-| 14 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind, the frontend build and the Tailscale tunnel |
-| 15 | [addon-briefing.md](manual-steps/addon-briefing.md) | The briefing add-on: turning it on and the teardown that turns it off |
+| 10 | [mqtt-broker.md](manual-steps/mqtt-broker.md) | `mosquitto`: accounts, authentication, the ACL, the log, the LAN listener |
+| 11 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
+| 12 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
+| 13 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind, the frontend build and the Tailscale tunnel |
+| 14 | [addon-briefing.md](manual-steps/addon-briefing.md) | The briefing add-on: turning it on and the teardown that turns it off |
+| 15 | [addons/giveaways/MANUAL_STEPS.md](../addons/giveaways/MANUAL_STEPS.md) | The giveaways add-on: the app registration, the pinned `claude` binary, its token, the training setting, the mailbox login, the teardown |
 | 16 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
 | 17 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
 | 18 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |

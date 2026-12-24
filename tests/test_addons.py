@@ -204,8 +204,8 @@ def test_core_s_distribution_is_the_root_project() -> None:
         assert tomllib.load(file)["project"]["name"] == DISTRIBUTION
 
 
-def test_the_installed_add_ons_ship_in_core_s_distribution_until_they_move() -> None:
-    assert dict(distributions()) == {"briefing": DISTRIBUTION, "giveaways": DISTRIBUTION}
+def test_each_installed_add_on_ships_in_its_own_distribution_or_core_s_until_it_moves() -> None:
+    assert dict(distributions()) == {"briefing": DISTRIBUTION, "giveaways": "home-giveaways"}
 
 
 def test_an_add_on_s_distribution_is_read_through_its_entry_point() -> None:

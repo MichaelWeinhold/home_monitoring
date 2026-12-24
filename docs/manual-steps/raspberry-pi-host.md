@@ -45,7 +45,7 @@ default guess at.
       needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
 - [ ] Before the promotion that carries #819, add `[addons]` with
       `enabled = ["briefing", "giveaways"]` to `config.toml`; it holds `[giveaways]` →
-      [*Claude Code*](claude-code.md). `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m home_platform --config
+      [*The giveaways add-on*](../../addons/giveaways/MANUAL_STEPS.md). `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m home_platform --config
       config.toml check-config` names every table's owner and exits `0`. → ADR 0040, D7.
 - [ ] Before the promotion that carries #820, add `[sleep]` with `awake_at = ["<send_at>"]`
       to `config.toml`, the value copied from `[briefing] send_at`. `install.sh` refuses

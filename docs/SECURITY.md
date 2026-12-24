@@ -242,11 +242,12 @@ demands `pi-sleep.service`'s. → ADR 0013 D1.
 
 `deploy/polkit/50-home-monitoring.rules`, installed by `install.sh` into
 `/etc/polkit-1/rules.d/`, is the one privilege `platform-ui` holds beyond its own files. It
-answers `YES` for `org.freedesktop.systemd1.manage-units` when the subject is `platform-ui` and
-the unit and
-verb are in its table — start, stop and restart on `briefing-agent.service`, restart on
-`platform-ui.service` — and `NOT_HANDLED` for everything else, which leaves polkit's default:
-`auth_admin_keep`, a password nobody in a sandbox can type. The unit name is looked up with
+answers `YES` for `org.freedesktop.systemd1.manage-units` when the subject is `platform-ui`
+and the unit and verb are in its table — restart on `platform-ui.service` — and
+`NOT_HANDLED` for everything else, which leaves polkit's default: `auth_admin_keep`, a
+password nobody in a sandbox can type. Each enabled add-on with a controllable unit adds
+`deploy/polkit/60-addon-<name>.rules` of the same shape for its own units alone: today
+start, stop and restart on `briefing-agent.service`. → ADR 0040, D5. The unit name is looked up with
 `hasOwnProperty`, because it is caller-supplied and a plain lookup would also answer for
 `constructor`.
 
@@ -269,8 +270,8 @@ unsynchronised clock — and is recorded rather than overridden. → ADR 0010 D4
 there is no webhook endpoint and nothing inbound to it. Every other connection the agent
 makes — Gmail, Graph, Open-Meteo, the LLM providers — is an outbound HTTPS call it
 initiates. The broker is mosquitto on `127.0.0.1:1883`; an MQTT subscriber dials out and
-opens no port. Each unit authenticates under its own account, and `deploy/mosquitto/acl`
-confines it to its own status and alert topics, so a compromised unit cannot report another
+opens no port. Each unit authenticates under its own account, and the ACL `install.sh`
+renders for the enabled units confines it to its own status and alert topics, so a compromised unit cannot report another
 unit's state or alert in its name. → ADR 0032.
 
 `platform-ui.service` is the one listener, and it binds `127.0.0.1:8080` as a constant

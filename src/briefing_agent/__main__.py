@@ -9,6 +9,7 @@ import httpx
 
 from briefing_agent import __version__
 from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation, TelegramError
+from briefing_agent.addon import UNIT as AGENT_UNIT
 from briefing_agent.app import Application
 from briefing_agent.config import (
     UNIT,
@@ -23,7 +24,7 @@ from briefing_agent.storage import SCHEMA_VERSION
 from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
-from home_platform.profile import Profile, ProfileError, resolve
+from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import Keepalive, Unanswered, ready, until_answered
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.secrets import described
@@ -94,13 +95,24 @@ async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
 
 
 def check_config(profile: Profile, config: Config, path: Path) -> int:
+    state = config.state_path(profile)
+    directory = layout(profile).state(AGENT_UNIT)
+    if profile.is_production and not state.is_relative_to(directory):
+        print(
+            f"the production state database is {state}, which is outside {directory}. "
+            f"{UNIT} sets ProtectSystem=strict and StateDirectory={directory.name}, so the "
+            "agent would start and then fail to open its own state. Drop [general] state_db, "
+            f"or point it inside {directory}.",
+            file=sys.stderr,
+        )
+        return 2
     sent = kept_awake(path, config)
     sources = ", ".join(source.name for source in config.enabled_sources()) or "none"
     print(f"profile     {profile}")
     print(f"config      {len(config.sources)} sources defined, enabled: {sources}")
     print(f"briefing    {sent.isoformat()} {config.general.timezone}, in [sleep] awake_at")
     print(f"weather     {config.weather.latitude}, {config.weather.longitude}")
-    print(f"state       {config.state_path(profile)} (schema {SCHEMA_VERSION})")
+    print(f"state       {state} (schema {SCHEMA_VERSION})")
     print(f"telegram    chat {config.telegram.chat_id}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"host        {describe(profile)}")

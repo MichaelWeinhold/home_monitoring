@@ -5,9 +5,19 @@ import pytest
 
 from briefing_agent.addon import ADDON as BRIEFING
 from giveaway_agent.addon import ADDON as GIVEAWAYS
-from home_platform.addons import Addon, AddonError, compose, configured, installed, known, manifests
+from home_platform.addons import (
+    Addon,
+    AddonError,
+    compose,
+    configured,
+    installed,
+    known,
+    manifests,
+    plan,
+)
+from home_platform.bus.acl import render
 from home_platform.config_file import ConfigFileError
-from home_platform.registry import CORE, Control, Outbound, RegistryError, Unit
+from home_platform.registry import CORE, Control, Outbound, RegistryError, Start, Unit
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = Unit("extra.service", Control.WATCH, Outbound.NONE)
@@ -118,3 +128,55 @@ def test_the_example_config_composes() -> None:
 def test_an_add_on_the_config_cannot_name_fails_as_a_config_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigFileError, match=r"\[addons\]"):
         configured(written(tmp_path, '[addons]\nenabled = ["Briefing"]\n'))
+
+
+SERVED = Unit(
+    "served.service",
+    Control.WATCH,
+    Outbound.NONE,
+    user="served",
+    start=Start.RESTART,
+    entry="served",
+)
+
+
+def test_the_plan_lists_core_then_each_enabled_add_on_s_shipped_units_with_owners() -> None:
+    found = {"one": Addon("one", (SERVED,)), "two": Addon("two")}
+
+    lines = plan(("one",), found).lines
+
+    assert lines[0] == "addon one"
+    assert lines[1].endswith(" core")
+    assert lines[-1] == "unit served.service served ExecStart=served restart one"
+    assert len(lines) == 2 + sum(unit.shipped for unit in CORE.units)
+
+
+def test_the_plan_names_each_unit_of_a_turned_off_add_on_with_its_user() -> None:
+    found = {"one": Addon("one", (SERVED, EXTRA)), "two": Addon("two")}
+
+    lines = plan((), found).lines
+
+    assert not any(line.startswith("addon ") for line in lines)
+    assert lines[-2:] == ("off one served.service served", "off one extra.service -")
+
+
+def test_the_plan_refuses_an_enabled_add_on_that_is_not_installed() -> None:
+    with pytest.raises(AddonError, match="missing"):
+        plan(("missing",), {"one": Addon("one")})
+
+
+def test_every_shipped_unit_with_a_user_names_the_entry_point_it_starts() -> None:
+    for unit in known().units:
+        if unit.shipped:
+            assert (unit.entry is None) is (unit.user is None), unit.name
+
+
+def test_an_enabled_add_on_s_broker_account_is_rendered_after_core_s() -> None:
+    talking = Unit("talking.service", Control.WATCH, Outbound.LOOPBACK, bus="talking")
+    found = {"one": Addon("one", (talking,))}
+
+    composed = render(compose(("one",), found).units)
+
+    assert composed.startswith(render())
+    assert composed.removeprefix(render()).strip().splitlines()[0] == "user talking"
+    assert render(compose((), found).units) == render()

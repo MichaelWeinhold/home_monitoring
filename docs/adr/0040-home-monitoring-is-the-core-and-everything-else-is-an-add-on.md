@@ -1,8 +1,8 @@
 # 40. Home monitoring is the core and runs alone, and everything else is an add-on turned on by name
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
-- **Issue:** #778
+- **Date:** 2026-12-24
+- **Issue:** #778; D5 and D6 rewritten under #823
 
 In the context of a repository the operator wants to be a full home-monitoring system
 first, facing core code that reads the briefing agent's config, a deploy built around the
@@ -143,18 +143,22 @@ its unit files into `home-monitoring.target`, writes its ACL lines into the comp
 broker ACL, installs its polkit rule, and starts it with the rest. The credentials, the
 broker password and the sudoers drop-in stay manual steps in the add-on's
 `MANUAL_STEPS.md` (ADR 0024, D8; ADR 0032, D5). A development checkout runs
-`uv sync --all-packages`.
+`uv sync --all-packages`. Until the workspace of D2 exists, one environment holds every
+add-on, and `install.sh` installs the enabled set's units, users, ACL lines and polkit
+rules from it.
 
-### D6 — Turning an add-on off leaves nothing behind, and `install.sh` refuses while its user still exists
+### D6 — Turning an add-on off is a hand teardown, and `install.sh` refuses while its user or a unit file remains
 
-An add-on is turned off by taking its name out of `[addons] enabled`. On its next run,
-`install.sh` stops and disables the add-on's units and deletes their files. It drops its
-ACL lines and polkit rule and syncs the environment without it. The add-on's
-`MANUAL_STEPS.md` has a teardown: it deletes the credentials, the broker password, the
-sudoers drop-in and the state directory, and deletes the add-on's users last. While a
-turned-off add-on's user still exists, `install.sh` names the teardown and refuses before
-it stops anything. A grant left without its unit is access nobody watches. The user is
-the one trace `install.sh` can see without privilege, and it goes last.
+An add-on is turned off by taking its name out of `[addons] enabled`. The add-on's
+`MANUAL_STEPS.md` has a teardown, run by hand. It stops and disables the add-on's units
+and deletes their files and its polkit rule. It then deletes the credentials, the broker
+password, the sudoers drop-in and the state directory, and deletes the add-on's users
+last. `install.sh` holds no grant on a turned-off add-on's units, since that grant is in
+the drop-in the teardown deletes. While a turned-off add-on's user or one of its unit
+files still exists, `install.sh` names the teardown and refuses before it changes
+anything. On its next run it renders the ACL without the add-on's lines. A grant left
+without its unit is access nobody watches. The user and the unit files are the traces
+`install.sh` can see without privilege, and the user goes last.
 
 ### D7 — Each part validates only the config tables it owns, and an add-on owns the table named after it
 
@@ -284,8 +288,8 @@ when it starts, and the briefing move carries it along.
   each add-on's unit files to its manifest.
 - D4: `tests/test_registry.py` holds the composed registry to the core rows and the
   installed manifests.
-- D5, D6: `tests/test_install_script.py` asserts the enabled loop and the refusal on a
-  turned-off add-on's user; each add-on's `MANUAL_STEPS.md` holds the set-up and the
+- D5, D6: `tests/test_install_script.py` asserts the plan read and the refusal on a
+  turned-off add-on's user or unit file; each add-on's `MANUAL_STEPS.md` holds the set-up and the
   teardown.
 - D7: `tests/test_config.py` refuses an unowned top-level table and an extra key in each
   owned one.
@@ -313,7 +317,7 @@ in this order.
 5. **Refactor**: the deploy names no add-on: distribution, probe user, staging directory
    and sudoers file; ADR 0004 amended (D12).
 6. **Feat**: `install.sh` installs the enabled add-ons and refuses on a turned-off one's
-   user; ADR 0032 amended (D5, D6).
+   user or unit file; ADR 0032 amended (D5, D6).
 7. **Build**: the uv workspace, with `home_platform.llm` moved to `addons/llm/` as
    `home_llm` (D2, D3).
 8. **Refactor**: `giveaway_agent` moved to `addons/giveaways/`, a library add-on the

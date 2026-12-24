@@ -4,6 +4,9 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/useradd --system --user-group --no-create-h
 Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/home-monitoring-deploy/briefing-agent.service \
     /etc/systemd/system/briefing-agent.service
+Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/60-addon-briefing.rules \
+    /etc/polkit-1/rules.d/60-addon-briefing.rules
 Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl enable briefing-agent.service, \
     /usr/bin/systemctl reenable briefing-agent.service, \
     /usr/bin/systemctl disable briefing-agent.service, \
@@ -12,5 +15,5 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl enable briefing-agent.service, \
     /usr/bin/systemctl restart briefing-agent.service
 Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
 
-michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_UNIT, BRIEFING_CTL
+michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL
 michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE

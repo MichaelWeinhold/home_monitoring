@@ -6,6 +6,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Final, Protocol
 
+from home_platform.config_file import CORE as OWNER
 from home_platform.config_file import AddonsTable, section
 from home_platform.registry import CORE, Registry, Unit
 
@@ -79,3 +80,53 @@ def known() -> Registry:
 
 def configured(config: Path) -> Registry:
     return compose(section(config, "addons", AddonsTable).enabled)
+
+
+@dataclass(frozen=True, slots=True)
+class Owned:
+    owner: str
+    unit: Unit
+
+    @property
+    def row(self) -> str:
+        user = self.unit.user or "-"
+        entry = "-" if self.unit.entry is None else f"{self.unit.directive}={self.unit.entry}"
+        return f"unit {self.unit.name} {user} {entry} {self.unit.start} {self.owner}"
+
+    @property
+    def retired(self) -> str:
+        return f"off {self.owner} {self.unit.name} {self.unit.user or '-'}"
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    enabled: tuple[str, ...]
+    units: tuple[Owned, ...]
+    off: tuple[Owned, ...]
+
+    @property
+    def lines(self) -> tuple[str, ...]:
+        return (
+            *(f"addon {name}" for name in self.enabled),
+            *(owned.row for owned in self.units if owned.unit.shipped),
+            *(owned.retired for owned in self.off),
+        )
+
+
+def plan(enabled: Iterable[str], found: Mapping[str, Addon] | None = None) -> Plan:
+    available = installed() if found is None else found
+    wanted = tuple(enabled)
+    compose(wanted, available)
+    return Plan(
+        wanted,
+        (
+            *(Owned(OWNER, unit) for unit in CORE.units),
+            *(Owned(name, unit) for name in wanted for unit in available[name].units),
+        ),
+        tuple(
+            Owned(name, unit)
+            for name, addon in available.items()
+            if name not in wanted
+            for unit in addon.units
+        ),
+    )

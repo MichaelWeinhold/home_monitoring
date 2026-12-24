@@ -121,9 +121,10 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
 - **The Wi-Fi firmware does not roam on its own.** `/etc/modprobe.d/brcmfmac.conf` holds
-  `options brcmfmac roamoff=1`, written by hand on 2026-12-21, and
-  `sudo cat /sys/module/brcmfmac/parameters/roamoff` reads `1` after a boot. Delete the file
-  and reboot to revert it. → ADR 0037, #764.
+  `options brcmfmac roamoff=1`, written by hand on 2026-12-21. After a boot the operator
+  types `sudo cat /sys/module/brcmfmac/parameters/roamoff` and reads `1`; an agent does not,
+  since the parameter is `0400` root and no allowlist entry reads it. Delete the file and
+  reboot to revert it. → ADR 0037, #764.
 
   ```bash
   echo 'options brcmfmac roamoff=1' | sudo tee /etc/modprobe.d/brcmfmac.conf

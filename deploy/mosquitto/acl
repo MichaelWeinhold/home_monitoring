@@ -15,6 +15,15 @@ user metrics
 topic write home/system/metrics/status
 topic write home/notify/metrics
 
+user readings
+topic write home/system/readings/status
+topic write home/notify/readings
+topic read home/+/+/temperature
+topic read home/+/+/humidity
+topic read home/+/+/power
+topic read home/+/+/energy
+topic read home/+/+/contact
+
 user updates
 topic write home/system/updates/status
 topic write home/notify/updates

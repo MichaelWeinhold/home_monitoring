@@ -345,4 +345,4 @@ def test_a_rules_file_written_before_the_power_loss_switch_reads_with_it_off(
 
     assert stored.permits(Rule.BOOT_UNEXPECTED)
     assert not stored.permits(Rule.BOOT_POWER_LOSS)
-    assert stored == Rules()
+    assert not stored.permits(Rule.SENSOR_THRESHOLD)

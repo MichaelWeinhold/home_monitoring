@@ -18,22 +18,19 @@ and does nothing.
 **Core's file is `deploy/sudoers/020_home-monitoring-deploy`**, and it names no add-on.
 Each add-on with a unit adds its own, `addons/<name>/deploy/sudoers/030_addon-<name>`:
 today the briefing's, for the agent's user, unit and verbs (ADR 0040, D3 and D12). Each is
-tracked here and installed byte for byte. They and
-`deploy/systemd/install.sh` change **together** or the deploy breaks. sudoers matches the
-exact argument vector, so argument order in the script is load-bearing, every unit has to
-be spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout
-path has to be the real one.
+tracked here and installed byte for byte. They and `deploy/systemd/install.sh` change
+**together** or the deploy breaks. sudoers matches the exact argument vector, so argument
+order in the script is load-bearing, every unit has to be spelled in full —
+`briefing-agent.service`, never `briefing-agent` — and the checkout path has to be the real one.
 
 `tests/test_install_allowlist.py` holds the script to the files argument for argument, and
 each file to the `sha256` recorded below. It cannot see the Pi, so that hash is the whole of
-what ties this repository to the host. → `deploy/sudoers/README.md`, *What the test holds*.
+what ties this repository to the host. → `deploy/sudoers/README.md`, *What the test holds*,
+and why each entry is there and which properties are deliberate: read it before changing a file.
 
 CI runs `visudo -c -f` on each file as the `checks / sudoers` job. A file in
 `/etc/sudoers.d` that does not parse takes `sudo` down with it, on a host whose recovery
 path is a physical console.
-
-→ `deploy/sudoers/README.md` for why each entry is there and which properties are
-deliberate. Read it before changing a file.
 
 ⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
 ADR's open measurement, and **an attended command is not a reason**: a password prompt at
@@ -75,6 +72,9 @@ broker's three `install -C -v` lines, its drop-in directory, `reload` and `resta
 `install -d -o root`, `pi-sleep.timer`, `tee` or `.env`. A non-interactive
 `ssh rp5 sudo -n true` is refused, and `sudo -n -u` runs `true` as `platform-ui` and as
 `briefing`.
+
+- [ ] **Re-install `020_home-monitoring-deploy`, `sha256 721da9f9`, before the promotion
+      that carries #827**, which adds `platform-readings`, by **Reproduce**. Record it above.
 
 ⚠️ `production`'s `install.sh` from before #822 stages into `~/.cache/briefing-agent-deploy`,
 which these files do not grant: **deploy nothing older than the promotion that carries #822**.

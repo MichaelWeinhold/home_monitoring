@@ -39,6 +39,7 @@ UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-sentinel"
 METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
+READINGS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-readings"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 WIFI_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-wifi"
 SLEEP_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-sleep"
@@ -528,6 +529,7 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
         ("pi-wifi", WIFI_ENTRY_POINT),
         ("platform-metrics", METRICS_ENTRY_POINT),
         ("platform-notifier", NOTIFIER_ENTRY_POINT),
+        ("platform-readings", READINGS_ENTRY_POINT),
         ("platform-sentinel", SENTINEL_ENTRY_POINT),
         ("platform-ui", UI_ENTRY_POINT),
         ("platform-updates", UPDATES_ENTRY_POINT),
@@ -601,6 +603,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "pi-wifi.timer",
         "platform-metrics.service",
         "platform-notifier.service",
+        "platform-readings.service",
         "platform-sentinel.service",
         "platform-ui.service",
         "platform-updates.service",

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Final
 
 from home_platform.addons import known
-from home_platform.bus.acl import FEEDS, PROBE
+from home_platform.bus.acl import PROBE, PROBED
 from home_platform.bus.mqtt import (
     Attempt,
     Delivery,
@@ -78,7 +78,7 @@ def check_config(profile: Profile, broker: BrokerTable, unit: str) -> int:
 
 
 def confinement(unit: str, delivery: Delivery) -> tuple[str, bool]:
-    feed = FEEDS[PROBE]
+    feed = PROBED
     if delivery.reach is not Reach.ACCEPTED:
         return f"{feed} could not be read — {delivery.detail}", False
     granted = PROBE in known().by_name[unit].reads
@@ -117,7 +117,7 @@ async def check_broker(
     if answer is Verdict.NOT_ENFORCED:
         print("confined    no account is, since the broker accepts anonymous clients")
         return NOT_CONFINED
-    line, holds = confinement(unit, await attempt_read(broker, FEEDS[PROBE]))
+    line, holds = confinement(unit, await attempt_read(broker, PROBED))
     print(f"confined    {line}")
     return EXIT[answer] if holds else NOT_CONFINED
 

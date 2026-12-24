@@ -146,11 +146,12 @@ refused on receive rather than read as a plausible 48 °C. The room and the devi
 as a `Sensor(room, device)` key. **No node exists yet** — the contract is what lets the
 console sitting that opens port 1883 be about the broker rather than about the schema.
 
-The briefing is what reads one. `ReadingSource` is a `SignalSource` like Gmail is, and it
-is deliberately not a feed: a reading becomes a `Signal` when it **crosses a threshold**
-and when it comes back, never once a minute. The source keeps the band per sensor and
-quantity, a quantity with no threshold in `config.toml` reaches nobody, and a door contact
-needs no threshold because its two states are the event. Configuration names the quantity
+Core's `platform-readings` is what reads one, with no add-on enabled, and it is
+deliberately not a feed: a reading becomes an alert on `home/notify/readings` when it
+**crosses a threshold** and when it comes back, never once a minute. It keeps the band per
+sensor and quantity, a quantity with no threshold in `[readings]` reaches nobody, and a
+door contact needs no threshold because its two states are the event; the notifications
+page mutes either kind, and contact changes start muted. Configuration names the quantity
 and the bounds and **never a topic** — a topic is in `contracts.py` or it does not exist,
 and a config key that could name one that does not was the half-built part this replaced.
 The reasoning, including why a reading is never retained and why the node emits this JSON

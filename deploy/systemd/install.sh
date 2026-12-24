@@ -432,8 +432,8 @@ fi
 "$UV" sync --project "$ROOT" --frozen ${PACKAGES[@]+"${PACKAGES[@]}"} || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform \
     --config "$ROOT/config.toml" check-config || fail "a table in $ROOT/config.toml has no
-owner. Core owns [addons], [broker], [notifier] and [sleep]; every other table belongs to an add-on
-that [addons] enabled names, per ADR 0040 D7. See $STEPS"
+owner. Core owns [addons], [broker], [notifier], [readings] and [sleep]; every other table belongs
+to an add-on that [addons] enabled names, per ADR 0040 D7. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
     --config "$ROOT/config.toml" check-config \
     || fail "the platform UI rejected its configuration"
@@ -457,6 +457,10 @@ configuration. It reads [broker] from $ROOT/config.toml like every other service
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-metrics \
     --config "$ROOT/config.toml" check-config || fail "the metrics sampler rejected its
 configuration. It reads [broker] from $ROOT/config.toml like every other service. See $BROKER"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-readings \
+    --config "$ROOT/config.toml" check-config || fail "the readings watch rejected its
+configuration. [readings] in $ROOT/config.toml takes one [[readings.threshold]] per quantity,
+each with below, above or both, and below under above. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform.bus \
     --config "$ROOT/config.toml" check-config || fail "the broker configuration was rejected.
 [broker] in $ROOT/config.toml is host and port only; the account is a credential in

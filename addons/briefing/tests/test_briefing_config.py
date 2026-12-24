@@ -5,12 +5,10 @@ import pytest
 from briefing_agent.config import (
     TABLE,
     ConfigError,
-    ReadingSourceConfig,
     load_config,
     load_secrets,
 )
 from home_llm.settings import HOSTED, family
-from home_platform.bus.contracts import Quantity
 from home_platform.config_file import CORE_TABLES
 from home_platform.profile import Profile
 
@@ -153,45 +151,9 @@ def test_blank_token_is_rejected(tmp_path: Path) -> None:
         load_secrets(Profile.DEVELOPMENT, env_file)
 
 
-def test_the_readings_source_names_quantities_rather_than_topics(example_config_path: Path) -> None:
-    config = load_config(example_config_path)
-
-    readings = [source for source in config.sources if isinstance(source, ReadingSourceConfig)]
-
-    assert len(readings) == 1
-    assert [rule.quantity for rule in readings[0].threshold] == [
-        Quantity.TEMPERATURE,
-        Quantity.HUMIDITY,
-    ]
-
-
-@pytest.mark.parametrize(
-    ("extra", "complaint"),
-    [
-        pytest.param("topic = 'home/+/health/#'\n", "topic", id="a source naming a topic"),
-        pytest.param(
-            "\n[[briefing.sources.threshold]]\nquantity = 'temperature'\n",
-            "needs below, above, or both",
-            id="a threshold with no bound",
-        ),
-        pytest.param(
-            "\n[[briefing.sources.threshold]]\nquantity = 'temperature'\n"
-            "below = 30.0\nabove = 5.0\n",
-            "below has to be under above",
-            id="bounds the wrong way round",
-        ),
-        pytest.param(
-            "\n[[briefing.sources.threshold]]\nquantity = 'contact'\nabove = 1.0\n",
-            "quantity",
-            id="a contact takes no threshold",
-        ),
-    ],
-)
-def test_a_malformed_readings_source_is_rejected(
-    tmp_path: Path, extra: str, complaint: str
-) -> None:
+def test_a_readings_source_is_refused_since_core_raises_the_crossings(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
-    path.write_text(READINGS + extra, encoding="utf-8")
+    path.write_text(READINGS, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match=complaint):
+    with pytest.raises(ConfigError, match="readings"):
         load_config(path)

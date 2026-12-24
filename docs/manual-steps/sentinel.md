@@ -40,10 +40,11 @@ lists `log_level` alone. Switching it on is the operator's choice, as `restarts`
       `pi-wifi.timer is stopped`, then `sudo systemctl start pi-wifi.timer`. Both verbs
       are in the allowlist. Record it in the issue.
 
-⚠️ **`boot_unexpected` (#483), `storage_forecast` (#462) and `boot_power_loss` (#725) read
-off after their promotions**, for the same reason: the saved file lists `log_level` alone.
-Each is the operator's to switch. `boot_power_loss` starts off everywhere, since the operator
-at the wall is its usual cause.
+⚠️ **`boot_unexpected` (#483), `storage_forecast` (#462), `boot_power_loss` (#725),
+`sensor_threshold` and `sensor_contact` (#827) read off after their promotions**, for the
+same reason: the saved file lists `log_level` alone. Each is the operator's to switch.
+`boot_power_loss` starts off everywhere, since the operator at the wall is its usual cause,
+and `sensor_contact` too, so a door does not page the operator.
 
 - [ ] **See one power-loss alert, after the promotion that carries #725, with
       `boot_power_loss` on.** Pull the Pi's power while it runs, restore it, and expect within

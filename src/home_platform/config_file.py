@@ -8,6 +8,7 @@ from typing import Annotated, Final, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from home_platform.bus.contracts import NumericQuantity
 from home_platform.validation import complaints
 
 
@@ -112,10 +113,37 @@ class SleepTable(Table):
         return self
 
 
+class ReadingThreshold(Table):
+    quantity: NumericQuantity
+    below: float | None = None
+    above: float | None = None
+
+    @model_validator(mode="after")
+    def bounds_are_usable(self) -> Self:
+        if self.below is None and self.above is None:
+            raise ValueError("needs below, above, or both")
+        if self.below is not None and self.above is not None and self.below >= self.above:
+            raise ValueError("below has to be under above")
+        return self
+
+
+class ReadingsTable(Table):
+    threshold: tuple[ReadingThreshold, ...] = ()
+
+    @model_validator(mode="after")
+    def one_per_quantity(self) -> Self:
+        named = [rule.quantity for rule in self.threshold]
+        repeated = sorted({str(quantity) for quantity in named if named.count(quantity) > 1})
+        if repeated:
+            raise ValueError(f"threshold names {', '.join(repeated)} more than once")
+        return self
+
+
 class CoreTables(Table):
     addons: AddonsTable = Field(default_factory=AddonsTable)
     broker: BrokerTable = Field(default_factory=BrokerTable)
     notifier: NotifierTable | None = None
+    readings: ReadingsTable = Field(default_factory=ReadingsTable)
     sleep: SleepTable = Field(default_factory=SleepTable)
 
 
@@ -148,7 +176,7 @@ def ownership(path: Path) -> Ownership:
     if orphans:
         raise ConfigFileError(
             f"{path} has {'; '.join(orphans)} — a table neither core nor an enabled add-on "
-            "owns. Core owns [addons], [broker], [notifier] and [sleep]; an add-on owns the table "
-            "named after it once [addons] enabled names it"
+            "owns. Core owns [addons], [broker], [notifier], [readings] and [sleep]; an add-on "
+            "owns the table named after it once [addons] enabled names it"
         )
     return Ownership(core, {name: owned for name, owned in owners.items() if owned is not None})

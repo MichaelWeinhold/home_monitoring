@@ -57,7 +57,7 @@ ALLOWLIST='docs/manual-steps/ssh-and-sudo.md, "SSH and sudo on the Pi"'
 BROKER='docs/manual-steps/mqtt-broker.md, "One account per platform unit"'
 CREDENTIALS='docs/manual-steps/raspberry-pi-host.md, "Setting a credential"'
 LINK='docs/manual-steps/raspberry-pi-host.md, "The link this host is on"'
-TEARDOWN='docs/manual-steps/addon-<name>.md, "Turning it off"'
+TEARDOWN='addons/<name>/MANUAL_STEPS.md, "Turning it off"'
 FRONTEND_STEPS='docs/manual-steps/platform-ui.md, "The frontend build"'
 
 fail() {
@@ -70,11 +70,27 @@ note() {
 }
 
 stage() {
-    sed -e "s|__ROOT__|$ROOT|g" -e "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" "$HERE/$1" >"$2"
+    sed -e "s|__ROOT__|$ROOT|g" -e "s|__JOURNAL_DIR__|$JOURNAL_DIR|g" "$1" >"$2"
     if grep -qE '__[A-Z_]+__' "$2"; then
         rm -f "$2"
-        fail "$1 still holds a placeholder this script does not substitute"
+        fail "${1#"$ROOT/"} still holds a placeholder this script does not substitute"
     fi
+}
+
+addon_dir() {
+    echo "$ROOT/addons/$1/deploy"
+}
+
+unit_file() {
+    local record name owner
+    for record in "${UNITS[@]}"; do
+        read -r name _ _ _ owner <<<"$record"
+        if [ "$name" = "$1" ] && [ "$owner" != core ]; then
+            echo "$(addon_dir "$owner")/systemd/$1"
+            return
+        fi
+    done
+    echo "$HERE/$1"
 }
 
 units() {
@@ -321,29 +337,30 @@ fi
 
 for record in "${UNITS[@]}"; do
     read -r name _ exec kind _ <<<"$record"
+    file="$(unit_file "$name")"
     if [ "$exec" != - ]; then
-        grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
+        grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$file" \
             || fail "$name does not set HOME_PLATFORM_PROFILE=production"
-        grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$HERE/$name" \
+        grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$file" \
             || fail "$name does not start the entry point this script builds at $BIN/${exec#*=}"
     fi
     if [ "$kind" = start-once ]; then
-        if grep -q "^PartOf=" "$HERE/$name"; then
+        if grep -q "^PartOf=" "$file"; then
             fail "$name is PartOf= a target. Its work is in ExecStop=, so stopping that target
 would run it then, and the shutdown that follows would find the unit already stopped and run
 nothing."
         fi
     else
-        grep -qx "PartOf=$TARGET" "$HERE/$name" \
+        grep -qx "PartOf=$TARGET" "$file" \
             || fail "$name is not PartOf=$TARGET, so a stop of the target would leave it running"
     fi
     if [ "$kind" = triggered ]; then
-        if grep -q "^\[Install\]" "$HERE/$name"; then
+        if grep -q "^\[Install\]" "$file"; then
             fail "$name carries an [Install] section, but its timer is the only thing that may
 trigger it."
         fi
     else
-        grep -qx "WantedBy=$TARGET" "$HERE/$name" \
+        grep -qx "WantedBy=$TARGET" "$file" \
             || fail "$name is not installed into $TARGET, which ADR 0001 D3 says groups every
 platform unit"
     fi
@@ -493,9 +510,9 @@ argument. See $ALLOWLIST"
 
 mkdir -p "$STAGE_DIR"
 chmod 700 "$STAGE_DIR"
-stage "$TARGET" "$STAGED_TARGET"
+stage "$HERE/$TARGET" "$STAGED_TARGET"
 for name in $(units); do
-    stage "$name" "$STAGE_DIR/$name"
+    stage "$(unit_file "$name")" "$STAGE_DIR/$name"
 done
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
 "$UV" run --project "$ROOT" --frozen python -m home_platform --config "$ROOT/config.toml" \
@@ -518,8 +535,8 @@ that lets $UI_USER start, stop and restart the units the dashboard controls, $WI
 bring a connection up and $SLEEP_USER halt the board, and nothing else; polkit reads it without a restart. See $ALLOWLIST"
 for addon in $ADDONS; do
     rule="$ADDON_POLKIT$addon.rules"
-    if [ -f "$ROOT/deploy/polkit/$rule" ]; then
-        install -m 600 "$ROOT/deploy/polkit/$rule" "$STAGE_DIR/$rule"
+    if [ -f "$(addon_dir "$addon")/polkit/$rule" ]; then
+        install -m 600 "$(addon_dir "$addon")/polkit/$rule" "$STAGE_DIR/$rule"
         sudo -n install -o root -g root -m 644 "$STAGE_DIR/$rule" "$POLKIT_DIR/$rule" \
             || fail "sudo refused the install of $STAGE_DIR/$rule into $POLKIT_DIR. The add-on
 $addon's drop-in grants it. See $ALLOWLIST"

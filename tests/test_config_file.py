@@ -122,7 +122,8 @@ def test_the_example_config_has_an_owner_for_every_table(example_config_path: Pa
     assert owned.core.addons.enabled == ("briefing", "giveaways")
     assert {name for name, owner in owned.owners.items() if owner == CORE} == CORE_TABLES
     assert owned.owners["giveaways"] == "giveaways"
-    assert owned.owners["briefing"] == owned.owners["weather"] == "briefing"
+    assert owned.owners["briefing"] == "briefing"
+    assert set(owned.owners) == {*CORE_TABLES, "briefing", "giveaways"}
 
 
 def test_a_file_with_core_tables_alone_needs_no_addon(tmp_path: Path) -> None:
@@ -153,8 +154,8 @@ def test_a_file_without_a_sleep_table_keeps_no_awake_time(tmp_path: Path) -> Non
         ),
         pytest.param(
             b"[addons]\nenabled = ['giveaways']\n\n[weather]\nlatitude = 1.0\n",
-            "[weather], which is briefing's —",
-            id="an unmoved table of an add-on not enabled",
+            "[weather] —",
+            id="a table an add-on kept at the top level before it moved",
         ),
         pytest.param(b"stray = 1\n", "[stray] —", id="a top-level key"),
     ],

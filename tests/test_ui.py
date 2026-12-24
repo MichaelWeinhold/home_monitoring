@@ -643,7 +643,7 @@ def test_a_filter_outside_the_allowlist_is_a_bad_request_on_every_route(
     assert journal.filters == []
 
 
-FILTER = {"unit": "briefing-agent.service", "level": "warning", "include": "severe"}
+FILTER = {"unit": "platform-notifier.service", "level": "warning", "include": "severe"}
 
 
 def test_the_filter_reaches_the_journal_on_every_route() -> None:
@@ -737,7 +737,7 @@ def test_the_boot_route_says_how_many_boots_are_archived() -> None:
     assert archived(FakeJournal(missing=True)) is None
 
 
-UNIT_STATES = """Id=briefing-agent.service
+UNIT_STATES = """Id=platform-notifier.service
 LoadState=loaded
 ActiveState=active
 SubState=running

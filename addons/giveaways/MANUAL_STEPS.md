@@ -11,7 +11,7 @@ signed in with the operator's own subscription, and keeps its Pi state in
 
 **State.** `[addons] enabled` in `config.toml` names `giveaways`, and `config.toml` holds
 the `[giveaways]` table from `config.example.toml` in this folder. `install.sh` then syncs
-`home-giveaways`; the briefing add-on carries it in today in any case.
+`home-giveaways`; `home-briefing` depends on it in any case.
 
 **Reproduce.** The five steps below, in order.
 

@@ -7,7 +7,7 @@ from home_platform.sentinel.watch import REPEAT, Watcher
 from home_platform.systemd import Observed
 
 NOON = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
-AGENT = "briefing-agent.service"
+AGENT = "platform-notifier.service"
 WATCHED = known().watched
 
 

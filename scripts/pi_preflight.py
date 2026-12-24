@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
-from home_platform.addons import known
+from home_platform.addons import installed, known
 from home_platform.profile import PRODUCTION_STATE
 from home_platform.registry import CHECKOUT, Unit
 
@@ -38,7 +38,7 @@ SERVICE: Final = "units"
 SYSTEM: Final = "system"
 DEPLOYED_FILES: Final = ("config.toml",)
 VENV_PYTHON: Final = ".venv/bin/python"
-UNIT_DIRECTORY: Final = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+REPOSITORY: Final = Path(__file__).resolve().parents[1]
 ROOT_PLACEHOLDER: Final = "__ROOT__"
 EXEC_START: Final = re.compile(r"^ExecStart=[-+!@:]*(\S+)", re.MULTILINE)
 USER: Final = re.compile(r"^User=(\S+)", re.MULTILINE)
@@ -186,15 +186,27 @@ def marked(result: Result, marker: str) -> list[str]:
     return [value for key, value in reported(result.out) if key == marker]
 
 
-def platform_units() -> list[str]:
-    return sorted(
-        unit.name for unit in (*UNIT_DIRECTORY.glob("*.service"), *UNIT_DIRECTORY.glob("*.timer"))
+def unit_directories() -> tuple[Path, ...]:
+    return (
+        REPOSITORY / "deploy" / "systemd",
+        *(REPOSITORY / "addons" / name / "deploy" / "systemd" for name in sorted(installed())),
     )
+
+
+def unit_files(pattern: str) -> list[Path]:
+    return sorted(
+        (unit for directory in unit_directories() for unit in directory.glob(pattern)),
+        key=lambda unit: unit.name,
+    )
+
+
+def platform_units() -> list[str]:
+    return sorted(unit.name for unit in (*unit_files("*.service"), *unit_files("*.timer")))
 
 
 def entry_points(root: PurePosixPath) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
-    for unit in sorted(UNIT_DIRECTORY.glob("*.service")):
+    for unit in unit_files("*.service"):
         body = unit.read_text(encoding="utf-8")
         user = USER.search(body)
         if user is None:

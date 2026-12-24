@@ -157,7 +157,7 @@ Commands and callbacks:
 | Draft → *Send* | Runs the send gate (see SECURITY.md), then sends |
 | Draft → *Discard* | Deletes the mailbox draft |
 
-Every update is checked against `[telegram] chat_id` before parsing. Anything else is
+Every update is checked against `[briefing.telegram] chat_id` before parsing. Anything else is
 dropped without processing.
 
 ## LLM routing
@@ -169,7 +169,7 @@ is a library add-on: `LLMRouter` and every adapter live in `home_llm`, in
 
 ```
 LLMRouter.complete(task="draft", instructions, material, schema)
-  → read config [[llm.route]] where task == "draft"
+  → read config [[briefing.llm.route]] where task == "draft"
   → raise PayloadRefused if the material is over MAX_MATERIAL_CHARS
   → for each provider in order:
       skip if the entry has no configured provider
@@ -209,7 +209,7 @@ implies. The worst case of one call, with the instructions on top:
 | `gemini-flash-latest` | $1.50 / $7.50 | $0.36 |
 | `gemini-pro-latest` | $2 / $12 | $0.51 |
 
-A self-hosted model is a named `[llm.endpoint.<name>]` with a `base_url` and a
+A self-hosted model is a named `[briefing.llm.endpoint.<name>]` with a `base_url` and a
 `timeout_seconds`, and a route entry `<name>:<model>`. `SelfHostedProvider` speaks
 `/v1/chat/completions`, which `llama-server` and Ollama both serve, so a model on this
 Pi and one on another host over the tailnet differ by the URL alone. → ADR 0020, D5.

@@ -101,7 +101,8 @@ def check_config(profile: Profile, config: Config, path: Path) -> int:
         print(
             f"the production state database is {state}, which is outside {directory}. "
             f"{UNIT} sets ProtectSystem=strict and StateDirectory={directory.name}, so the "
-            "agent would start and then fail to open its own state. Drop [general] state_db, "
+            "agent would start and then fail to open its own state. "
+            "Drop [briefing.general] state_db, "
             f"or point it inside {directory}.",
             file=sys.stderr,
         )

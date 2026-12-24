@@ -3,20 +3,17 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from briefing_agent.addon import UNIT as AGENT
+from deployed import DEPLOYS, scripts, unit_file, unit_files
 from home_platform.addons import installed, known, plan
-from home_platform.profile import Profile, layout
 from home_platform.registry import CORE
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
-UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
@@ -31,12 +28,22 @@ SNAPSHOT_UNIT = DEPLOY / "journal-snapshot.service"
 SNAPSHOT_TIMER = DEPLOY / "journal-snapshot.timer"
 TARGET = DEPLOY / "home-monitoring.target"
 BROKER_LOG = DEPLOY.parent / "mosquitto" / "log.conf"
-SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
-TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
+SERVICES = tuple(unit_files("*.service"))
+TIMERS = tuple(unit_files("*.timer"))
 TRIGGERED = (WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
-INSTALLED = (*(DEPLOY / unit.name for unit in known().units if unit.shipped), TARGET)
-LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT, SLEEP_UNIT)
+INSTALLED = (*(unit_file(unit.name) for unit in known().units if unit.shipped), TARGET)
+ADDON_RUNNING = tuple(
+    unit_file(unit.name) for addon in installed().values() for unit in addon.units if unit.restarts
+)
+LONG_RUNNING = (
+    UI_UNIT,
+    NOTIFIER_UNIT,
+    SENTINEL_UNIT,
+    METRICS_UNIT,
+    SLEEP_UNIT,
+    *ADDON_RUNNING,
+)
 PAIRS = (
     (WIFI_UNIT, WIFI_TIMER),
     (UPDATES_UNIT, UPDATES_TIMER),
@@ -47,9 +54,7 @@ STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
 LOOP = re.compile(r"^for name in \$\(units([\w -]*)\); do\n(.*?)^done$", re.MULTILINE | re.DOTALL)
 KINDS = ("restart", "restart-last", "start", "start-once", "triggered")
-SCRIPTS = tomllib.loads((DEPLOY.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))[
-    "project"
-]["scripts"]
+SCRIPTS = scripts()
 SWAP = (
     '    if [ "$name" = "$UI_UNIT" ] && [ "$UI_NEXT" != "$SERVED_UI" ]; then\n'
     "        swap_frontend\n"
@@ -168,7 +173,7 @@ def test_what_the_list_enables_is_what_carries_an_install_section(script: str) -
 
     assert sorted(enabled) == sorted(set(KINDS) - {"triggered"})
     for row in listed():
-        body = (DEPLOY / row.name).read_text(encoding="utf-8")
+        body = unit_file(row.name).read_text(encoding="utf-8")
         assert ("[Install]" in body.splitlines()) is (row.kind in enabled), row.name
 
 
@@ -200,10 +205,10 @@ def test_nothing_is_staged_in_tmp(script: str) -> None:
 def test_the_entry_point_it_demands_is_the_one_that_unit_starts(script: str) -> None:
     demanded = [row for row in listed() if row.entry is not None]
 
-    assert 'grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$HERE/$name"' in script
+    assert 'grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$file"' in script
     assert {row.name for row in demanded} == {path.name for path in SERVICES}
     for row in demanded:
-        body = (DEPLOY / row.name).read_text(encoding="utf-8").splitlines()
+        body = unit_file(row.name).read_text(encoding="utf-8").splitlines()
         line = f"{row.directive}=__ROOT__/.venv/bin/{row.entry} "
         assert any(setting.startswith(line) for setting in body), row.name
 
@@ -330,7 +335,10 @@ def test_every_table_is_held_to_an_owner_before_any_part_reads_its_own(script: s
 
 def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> None:
     present = {
-        path.name for path in DEPLOY.iterdir() if path.suffix in (".service", ".target", ".timer")
+        path.name
+        for deploy in DEPLOYS
+        for path in (deploy / "systemd").iterdir()
+        if path.suffix in (".service", ".target", ".timer")
     }
     installed = {row.name for row in listed()} | {named(script, "TARGET")}
 
@@ -397,7 +405,7 @@ def test_every_entry_point_is_tested_as_the_user_its_unit_runs_as(script: str) -
     assert '\nBIN="$ROOT/.venv/bin"\n' in script
     for row in listed():
         if row.entry is not None:
-            body = (DEPLOY / row.name).read_text(encoding="utf-8").splitlines()
+            body = unit_file(row.name).read_text(encoding="utf-8").splitlines()
             assert f"User={row.user}" in body, row.name
 
 
@@ -409,14 +417,6 @@ def test_the_update_check_declares_nothing_writable() -> None:
     ]
 
     assert writable == [""]
-
-
-def test_the_agent_may_write_exactly_the_directory_systemd_makes_for_it(script: str) -> None:
-    lines = UNIT.read_text(encoding="utf-8").splitlines()
-
-    assert "ReadWritePaths=" in lines
-    assert f"StateDirectory={layout(Profile.PRODUCTION).state(AGENT).name}" in lines
-    assert "STATE_DIR" not in script
 
 
 def test_a_turned_off_add_on_s_user_or_unit_file_stops_the_install_before_any_change(
@@ -570,7 +570,7 @@ def test_every_unit_user_joins_the_checkout_group(script: str) -> None:
     )
 
 
-@pytest.mark.parametrize("unit", [UNIT, UI_UNIT, NOTIFIER_UNIT], ids=unit_name)
+@pytest.mark.parametrize("unit", [UI_UNIT, NOTIFIER_UNIT, *ADDON_RUNNING], ids=unit_name)
 def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
     lines = unit.read_text(encoding="utf-8").splitlines()
     settings = dict(line.split("=", 1) for line in lines if "=" in line)

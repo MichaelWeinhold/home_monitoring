@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 import pytest
 from pydantic import ValidationError
 
+from deployed import unit_files
 from home_platform.capabilities import CapabilityError
 from home_platform.journal import follow
 from home_platform.journal.follow import BACKLOG, BATCH, arguments, drain
@@ -24,7 +25,6 @@ from home_platform.journal.records import (
 from home_platform.profile import Profile
 from home_platform.ui.journal import Around, Filter, Journalctl, Order, matches
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
 BOOT = "4bfd46c972254952940e0caecfefcba2"
 
@@ -69,13 +69,13 @@ def test_a_record_is_projected_to_the_five_fields() -> None:
 
 
 def test_systemd_reporting_on_a_unit_is_attributed_to_that_unit() -> None:
-    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
+    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="platform-notifier.service"))
 
-    assert projected.unit == "briefing-agent.service"
+    assert projected.unit == "platform-notifier.service"
 
 
 def test_systemd_reporting_on_a_unit_is_a_lifecycle_marker() -> None:
-    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="briefing-agent.service"))
+    projected = entry(line(1, _SYSTEMD_UNIT="init.scope", UNIT="platform-notifier.service"))
 
     assert projected.kind is Kind.LIFECYCLE
 
@@ -202,7 +202,7 @@ def test_anything_else_is_not_a_cursor(value: str) -> None:
 
 
 def test_the_correlation_set_is_every_platform_service() -> None:
-    assert set(units()) == {path.name for path in DEPLOY.glob("*.service")}
+    assert set(units()) == {path.name for path in unit_files("*.service")}
 
 
 def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None:
@@ -512,7 +512,7 @@ def test_anything_outside_the_allowlist_is_refused(data: dict[str, object]) -> N
 def test_a_filter_survives_its_own_query_string() -> None:
     chosen = Filter.model_validate(
         {
-            "unit": ("briefing-agent.service",),
+            "unit": ("platform-notifier.service",),
             "level": "warning",
             "include": "mild",
             "order": "newest",

@@ -14,8 +14,8 @@ from giveaway_agent.claude import ClaudeError
 from giveaway_agent.graph import Graph, GraphError, Message
 from giveaway_agent.plan import MESSAGE_ID, Category, Decision, GiveawayRef, Plan
 from giveaway_agent.report import Report, line, report
+from giveaway_agent.settings import GiveawaysTable
 from giveaway_agent.tracker import Entry, Ledger, Tracker
-from home_platform.config_file import GiveawaysTable
 from home_platform.logging import get_logger
 from home_platform.validation import complaints
 

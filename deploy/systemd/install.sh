@@ -38,8 +38,9 @@ BROKER_DROPIN="/etc/systemd/system/mosquitto.service.d/hardening.conf"
 BROKER_LOG="/etc/mosquitto/conf.d/log.conf"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-SERVICE_USER="briefing"
+AGENT_USER="briefing"
 UI_USER="platform-ui"
+PROBE_USER="platform-ui"
 UPDATES_USER="platform-updates"
 WIFI_USER="pi-wifi"
 SLEEP_USER="pi-sleep"
@@ -50,7 +51,7 @@ MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule
 JOURNAL_DIR="/var/lib/home-platform-journal"
 JOURNAL_GROUP="systemd-journal"
 BIN="$ROOT/.venv/bin"
-STAGE_DIR="$HOME/.cache/briefing-agent-deploy"
+STAGE_DIR="$HOME/.cache/home-monitoring-deploy"
 STAGED_TARGET="$STAGE_DIR/$TARGET"
 STAGED_POLKIT_RULE="$STAGE_DIR/$POLKIT_RULE"
 STAGED_ACL="$STAGE_DIR/mosquitto.acl"
@@ -113,8 +114,8 @@ unit_users() {
     done | awk '!seen[$0]++'
 }
 
-as_service() {
-    sudo -n -u "$SERVICE_USER" "$@"
+as_probe() {
+    sudo -n -u "$PROBE_USER" "$@"
 }
 
 as_user() {
@@ -137,7 +138,7 @@ first_unreachable() {
         component="${rest%%/*}"
         if [ "$component" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
         path="$path/$component"
-        if ! as_service test -x "$path"; then
+        if ! as_probe test -x "$path"; then
             echo "$path"
             return 0
         fi
@@ -254,7 +255,7 @@ as $user are allowed. See $STEPS and $ALLOWLIST"
 done
 
 for name in $MOVED_STATE; do
-    if as_service test -e "$STATE_DIR/$name"; then
+    if as_user "$AGENT_USER" test -e "$STATE_DIR/$name"; then
         fail "$STATE_DIR/$name is still in the agent's directory, and the unit that writes it
 now runs as its own user with its own StateDirectory=. Started like this it would begin again
 from nothing. Move the files once by hand, then run this script again. See $SPLIT"
@@ -272,17 +273,17 @@ sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT" \
 sudo -n chmod 750 "$ROOT" \
     || fail "could not set the mode of $ROOT. See $ALLOWLIST"
 
-if ! as_service test -x "$ROOT"; then
+if ! as_probe test -x "$ROOT"; then
     BLOCKED="$(first_unreachable "$ROOT" || true)"
     if [ -n "$BLOCKED" ] && [ "$BLOCKED" != "$ROOT" ]; then
-        fail "$SERVICE_USER cannot traverse $BLOCKED, which is a parent of $ROOT and is
+        fail "$PROBE_USER cannot traverse $BLOCKED, which is a parent of $ROOT and is
 $(stat -c '%U:%G %a' "$BLOCKED"). This script repairs $ROOT and refuses to widen anything
 above it: opening a home directory so a service account can reach a checkout inside it is
 the workaround, not the fix. Move the checkout instead. See $STEPS"
     fi
 fi
 
-if ! as_service test -r "$ROOT/config.toml"; then
+if ! as_probe test -r "$ROOT/config.toml"; then
     note "letting $CHECKOUT_GROUP read $ROOT/config.toml"
     sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT/config.toml" \
         || fail "could not set the group of $ROOT/config.toml. See $ALLOWLIST"
@@ -306,8 +307,8 @@ argument. See $ALLOWLIST"
 export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
 
 INTERPRETER="$(readlink -f "$VENV_PYTHON" 2>/dev/null || true)"
-if [ -n "$INTERPRETER" ] && ! as_service test -x "$INTERPRETER"; then
-    note "the environment's interpreter at $INTERPRETER is unreachable for $SERVICE_USER — rebuilding"
+if [ -n "$INTERPRETER" ] && ! as_probe test -x "$INTERPRETER"; then
+    note "the environment's interpreter at $INTERPRETER is unreachable for $PROBE_USER — rebuilding"
     rm -rf "$ROOT/.venv"
 fi
 

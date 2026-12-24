@@ -79,7 +79,7 @@ jobs:
       # host whose recovery path is a physical console. visudo does not need the
       # users to exist, so the runner can answer this.
       - name: Validate the Pi's sudoers allowlist
-        run: visudo -c -f deploy/sudoers/020_briefing-deploy
+        run: for file in deploy/sudoers/0*; do visudo -c -f "$file"; done
 
   # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
   # Pi, so a build that needs an install script fails here first.

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from home_platform.addons import known
+from home_platform.registry import CORE
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
@@ -226,12 +227,18 @@ def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None
 
 
 def test_the_checkout_group_and_mode_are_set_before_they_are_tested(script: str) -> None:
-    assert script.index('sudo -n chmod 750 "$ROOT"') < script.index(
-        'if ! as_service test -x "$ROOT"'
-    )
+    assert script.index('sudo -n chmod 750 "$ROOT"') < script.index('if ! as_probe test -x "$ROOT"')
     assert script.index('sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT"') < script.index(
-        'if ! as_service test -x "$ROOT"'
+        'if ! as_probe test -x "$ROOT"'
     )
+
+
+def test_the_checkout_is_proven_readable_as_a_core_unit_user(script: str) -> None:
+    probe = named(script, "PROBE_USER")
+
+    assert probe in {unit.user for unit in CORE.units}
+    assert 'sudo -n -u "$PROBE_USER" "$@"' in script
+    assert 'if ! as_probe test -r "$ROOT/config.toml"' in script
 
 
 def test_a_parent_it_cannot_repair_is_named_rather_than_opened(script: str) -> None:
@@ -402,7 +409,7 @@ def test_state_moved_out_of_the_agents_directory_stops_the_install(script: str) 
     moved = named(script, "MOVED_STATE").split()
 
     assert {"metrics.db", "notification-rules.json", "sleep-schedule.json"} <= set(moved)
-    assert 'as_service test -e "$STATE_DIR/$name"' in script
+    assert 'as_user "$AGENT_USER" test -e "$STATE_DIR/$name"' in script
     assert script.index("for name in $MOVED_STATE") < script.index('"$UV" sync')
     assert "$SPLIT" in script
 

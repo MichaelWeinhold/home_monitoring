@@ -1,6 +1,7 @@
 ---
 paths:
   - "tests/**"
+  - "addons/*/tests/**"
 ---
 
 # Testing the platform

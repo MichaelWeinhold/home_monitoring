@@ -8,7 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
-from home_platform.llm.port import (
+from home_llm.port import (
     MAX_OUTPUT_TOKENS,
     LLMMessage,
     LLMResult,
@@ -18,7 +18,7 @@ from home_platform.llm.port import (
     Terms,
     Tokens,
 )
-from home_platform.llm.settings import LLMConfig, family
+from home_llm.settings import LLMConfig, family
 from home_platform.validation import complaints
 
 FAMILY: Final = "gemini"

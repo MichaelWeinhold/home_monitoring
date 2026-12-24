@@ -1,6 +1,6 @@
-from home_platform.llm.fence import Untrusted, fenced
-from home_platform.llm.ledger import UsageLedger
-from home_platform.llm.port import (
+from home_llm.fence import Untrusted, fenced
+from home_llm.ledger import UsageLedger
+from home_llm.port import (
     DegradedModeError,
     LLMError,
     LLMMessage,
@@ -15,8 +15,8 @@ from home_platform.llm.port import (
     Tokens,
     permits,
 )
-from home_platform.llm.router import Completion, LLMRouter
-from home_platform.llm.settings import LLMBudget, LLMConfig, LLMEndpoint, LLMRoute
+from home_llm.router import Completion, LLMRouter
+from home_llm.settings import LLMBudget, LLMConfig, LLMEndpoint, LLMRoute
 
 __all__ = [
     "Completion",

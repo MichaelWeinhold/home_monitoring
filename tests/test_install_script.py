@@ -130,7 +130,8 @@ def test_the_units_come_from_the_plan_and_not_from_a_list_in_the_script(script: 
 
     assert "UNITS=(\n" not in script
     assert (
-        '"$UV" run --project "$ROOT" --frozen --isolated --no-dev python -m home_platform' in script
+        '"$UV" run --project "$ROOT" --frozen --isolated --no-dev --all-packages python -m '
+        "home_platform" in script
     )
     assert script.index('export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"') < planned
     assert planned < script.index("for user in $(unit_users); do")

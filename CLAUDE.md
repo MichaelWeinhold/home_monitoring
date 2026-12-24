@@ -56,9 +56,11 @@ Python 3.12 and `uv`. `ruff`, `mypy` strict, `pytest`; `structlog` with JSON out
 
 ```bash
 uv sync
+uv run pytest tests
+uv sync --all-packages
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy src tests scripts .claude/hooks
+uv run mypy src addons tests scripts .claude/hooks
 uv run pytest
 uv run python scripts/check_instructions.py
 uv run python scripts/agent_kit.py check

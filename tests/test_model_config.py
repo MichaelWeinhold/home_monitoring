@@ -8,10 +8,11 @@ import pytest
 from pydantic import BaseModel
 
 from giveaway_agent import auth, graph
-from home_platform.llm import anthropic, fence, gemini, self_hosted
+from home_llm import anthropic, fence, gemini, self_hosted
 
-SRC = Path(__file__).resolve().parents[1] / "src"
-PACKAGES = tuple(sorted(path.name for path in SRC.iterdir() if (path / "__init__.py").is_file()))
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = (ROOT / "src", *sorted(ROOT.glob("addons/*/src")))
+PACKAGES = tuple(sorted(path.parent.name for src in SOURCES for path in src.glob("*/__init__.py")))
 
 
 def module_names() -> Iterator[str]:
@@ -51,7 +52,7 @@ def named(model: type[BaseModel]) -> str:
 
 def test_the_walk_reaches_every_package_and_its_models() -> None:
     found = models()
-    assert {"briefing_agent", "giveaway_agent", "home_platform"} <= set(PACKAGES)
+    assert {"briefing_agent", "giveaway_agent", "home_llm", "home_platform"} <= set(PACKAGES)
     assert {model.__module__.split(".")[0] for model in found} == set(PACKAGES)
     assert {
         fence.Untrusted,

@@ -228,14 +228,16 @@ live so that it is not inside a home directory. The allowlist pins it argument f
 argument. See $ALLOWLIST"
 export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
 
-PLAN="$("$UV" run --project "$ROOT" --frozen --isolated --no-dev python -m home_platform \
+PLAN="$("$UV" run --project "$ROOT" --frozen --isolated --no-dev --all-packages python -m home_platform \
     --config "$ROOT/config.toml" install-plan)" || fail "no install plan for $ROOT/config.toml, for the
 reason above. Every enabled add-on has to be installed, and every table owned. ADR 0040 D5, D7"
+PACKAGES=()
 UNITS=()
 OFF=()
 ADDONS=""
 while read -r tag record; do
     case "$tag" in
+        package) PACKAGES+=(--package "$record") ;;
         addon) ADDONS="$ADDONS $record" ;;
         unit) UNITS+=("$record") ;;
         off) OFF+=("$record") ;;
@@ -410,7 +412,7 @@ if as_user "$UI_USER" test -e "$TOOLCHAIN"; then
 may read the built files in $SERVED_UI and nothing of the toolchain. See $FRONTEND_STEPS"
 fi
 
-"$UV" sync --project "$ROOT" --frozen || fail "uv sync"
+"$UV" sync --project "$ROOT" --frozen ${PACKAGES[@]+"${PACKAGES[@]}"} || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform \
     --config "$ROOT/config.toml" check-config || fail "a table in $ROOT/config.toml has no
 owner. Core owns [addons], [broker], [notifier] and [sleep]; every other table belongs to an add-on

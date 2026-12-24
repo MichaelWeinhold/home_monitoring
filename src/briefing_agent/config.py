@@ -12,13 +12,7 @@ from pydantic import (
 )
 
 from home_platform.bus.contracts import NumericQuantity
-from home_platform.config_file import (
-    BrokerTable,
-    ConfigFileError,
-    GiveawaysTable,
-    NotifierTable,
-    document,
-)
+from home_platform.config_file import ConfigFileError, document
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
 from home_platform.registry import AGENT_UNIT, BY_NAME
@@ -150,9 +144,6 @@ class Config(Section):
     briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     weather: WeatherConfig
     telegram: TelegramConfig
-    broker: BrokerTable = Field(default_factory=BrokerTable)
-    notifier: NotifierTable | None = None
-    giveaways: GiveawaysTable | None = None
     sources: list[SourceConfig] = Field(default_factory=list)
     triage: TriageConfig = Field(default_factory=TriageConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -165,6 +156,9 @@ class Config(Section):
 
     def state_path(self, profile: Profile) -> Path:
         return self.general.state_db or layout(profile).state(AGENT_UNIT) / "state.db"
+
+
+TABLES: Final = frozenset(Config.model_fields)
 
 
 class Secrets(Section):
@@ -199,7 +193,7 @@ def load_config(path: Path) -> Config:
     except ConfigFileError as error:
         raise ConfigError(str(error)) from error
     try:
-        return Config.model_validate(found)
+        return Config.model_validate({k: v for k, v in found.items() if k in TABLES})
     except ValidationError as error:
         raise ConfigError(_describe(error, str(path))) from error
 

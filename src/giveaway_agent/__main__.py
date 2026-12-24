@@ -16,10 +16,10 @@ from giveaway_agent.dashboard import render
 from giveaway_agent.graph import Graph, GraphError
 from giveaway_agent.plan import PlanError, plan
 from giveaway_agent.report import lines, report
-from giveaway_agent.settings import settings, state
+from giveaway_agent.settings import GiveawaysTable, settings, state
 from giveaway_agent.tracker import Tracker, TrackerError
 from giveaway_agent.triage import EMPTIED, SUBFOLDERS, SYSTEM, record, schema, target, triage
-from home_platform.config_file import ConfigFileError, GiveawaysTable
+from home_platform.config_file import ConfigFileError
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
 from home_platform.registry import AGENT_UNIT

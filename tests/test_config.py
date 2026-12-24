@@ -3,12 +3,14 @@ from pathlib import Path
 import pytest
 
 from briefing_agent.config import (
+    TABLES,
     ConfigError,
     ReadingSourceConfig,
     load_config,
     load_secrets,
 )
 from home_platform.bus.contracts import Quantity
+from home_platform.config_file import CORE_TABLES, UNMOVED
 from home_platform.llm.settings import HOSTED, family
 from home_platform.profile import Profile
 
@@ -118,11 +120,19 @@ def test_the_chat_id_comes_from_the_telegram_table(example_config_path: Path) ->
     assert load_config(example_config_path).telegram.chat_id == 0
 
 
-def test_the_service_tables_are_accepted_beside_the_agent_ones(example_config_path: Path) -> None:
-    config = load_config(example_config_path)
+def test_the_agent_validates_no_table_it_does_not_own(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        MINIMAL + "\n[broker]\nport = 0\n\n[notifier]\n\n[giveaways]\n\n[addons]\nx = 1\n",
+        encoding="utf-8",
+    )
 
-    assert (config.broker.host, config.broker.port) == ("localhost", 1883)
-    assert config.notifier is not None
+    assert load_config(path).telegram.chat_id == 4711
+
+
+def test_the_agent_owns_its_own_table_and_the_ones_core_leaves_it_until_the_move() -> None:
+    assert frozenset({"briefing"}) | UNMOVED["briefing"] == TABLES
+    assert not TABLES & CORE_TABLES
 
 
 def test_the_example_config_names_only_served_providers(example_config_path: Path) -> None:

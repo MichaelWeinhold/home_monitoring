@@ -43,6 +43,10 @@ default guess at.
 - [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
       `/boot/firmware/config.txt`. No cell today (`/sys/class/power_supply/` is empty). ADR 0008
       needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
+- [ ] Before the promotion that carries #819, add `[addons]` with
+      `enabled = ["briefing", "giveaways"]` to `config.toml`; it holds `[giveaways]` →
+      [*Claude Code*](claude-code.md). `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m home_platform --config
+      config.toml check-config` names every table's owner and exits `0`. → ADR 0040, D7.
 
 ## Setting a credential
 

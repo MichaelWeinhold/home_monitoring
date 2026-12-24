@@ -52,6 +52,7 @@ required-checks = [
   "checks / secrets",
   "checks / sudoers",
   "checks / frontend",
+  "checks / host-files",
   "kit / closing-references",
   "kit / dependencies",
   "kit / bug-test",

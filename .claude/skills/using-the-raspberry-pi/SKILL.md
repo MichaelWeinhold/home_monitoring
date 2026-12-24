@@ -177,16 +177,17 @@ under six minutes is refused, and the halt starts a second after the window open
 loopback route ADR 0005 D7 sanctions, with a login that names the session:
 
 ```bash
-curl -X POST -H "Tailscale-User-Login: <login>" \
-    --data "enabled=on&day=<weekday>&start=<HH:MM>&end=<HH:MM>" \
-    http://127.0.0.1:8080/config/power
+curl -s -X POST -H "Tailscale-User-Login: <login>" \
+    -H "Content-Type: application/json" \
+    --data '{"sleep":{"days":["<weekday>"],"start":"<HH:MM>","end":"<HH:MM>"}}' \
+    http://127.0.0.1:8080/api/settings/power
 ```
 
-`303` to `/config/power` is the answer. **Read the window back off the panel**, whose
-*Next* names the halt:
+`200` is the answer. A `422` names in `reason` why the window was refused, and nothing
+was saved. **Read the window back**; `next.at`, with `next.change` `sleep`, is the halt:
 
 ```bash
-curl -s -H "Tailscale-User-Login: <login>" http://127.0.0.1:8080/config/power
+curl -s -H "Tailscale-User-Login: <login>" http://127.0.0.1:8080/api/settings/power
 ```
 
 ⚠️ Nothing happens in a boot's first minute: the clock gate holds the enactor off until
@@ -217,8 +218,12 @@ Tell rows two and three apart by the real boot time against the archived `wakes`
 again on its next matching night:
 
 ```bash
-curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/config/power
+curl -s -X POST -H "Tailscale-User-Login: <login>" \
+    -H "Content-Type: application/json" --data '{"sleep":null}' \
+    http://127.0.0.1:8080/api/settings/power
 ```
+
+`200` is the answer, with `schedule.sleep` `null`.
 
 ## When the Pi cannot be reached
 

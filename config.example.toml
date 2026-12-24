@@ -234,21 +234,6 @@ nudge_after_days = 4
 [knowledge]
 backend = "null"
 
-# ── Giveaways ───────────────────────────────────────────────
-# The giveaway-mail triage behind `uv run giveaways` and the triage-giveaways skill.
-# client_id is the Azure app registration's Application (client) ID — public, not a
-# secret; docs/manual-steps/microsoft.md says how to register one.
-
-[giveaways]
-client_id = "00000000-0000-0000-0000-000000000000"
-mailbox = "you@outlook.com"
-# Parent of Teilgenommen, Gewonnen, Nicht gewonnen and Sonstiges; "A/B" nests.
-root = "Giveaways"
-body_max_chars = 6000
-# Days after a giveaway's end date before no win counts as not won.
-grace_days = 14
-# The model `giveaways triage` asks through `claude -p`, on the operator's subscription:
-# an alias such as "haiku" or "sonnet", or a full model ID. → ADR 0039, D8.
-model = "haiku"
-# Seconds before one `claude -p` call is killed and the run reports a timeout.
-timeout_seconds = 300
+# ── Add-ons ─────────────────────────────────────────────────
+# Each add-on keeps its own table's example in its folder. Append it for each add-on
+# [addons] enabled names: addons/giveaways/config.example.toml holds [giveaways].

@@ -50,7 +50,12 @@ def test_the_install_plan_names_the_enabled_add_ons_and_their_units(
     assert main(["--config", str(example_config_path), "install-plan"]) == 0
 
     lines = capsys.readouterr().out.splitlines()
-    assert lines[:3] == ["package home-monitoring", "addon briefing", "addon giveaways"]
+    assert lines[:4] == [
+        "package home-monitoring",
+        "package home-giveaways",
+        "addon briefing",
+        "addon giveaways",
+    ]
     assert "unit briefing-agent.service briefing ExecStart=briefing-agent restart briefing" in lines
     assert not any(line.startswith("off ") for line in lines)
 

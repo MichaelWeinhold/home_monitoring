@@ -371,6 +371,7 @@ on macOS, and on Linux its systemd is not the deployed system, so Docker stands 
 ```bash
 cp .env.example .env          # fill in both bot tokens
 cp config.example.toml config.toml   # and both chat IDs
+cat addons/giveaways/config.example.toml >> config.toml
 docker compose -f deploy/local/docker-compose.yml up
 ```
 
@@ -409,6 +410,7 @@ this against the same token.
 ```bash
 cp .env.example .env          # development secrets, then chmod 600 .env
 cp config.example.toml config.toml
+cat addons/giveaways/config.example.toml >> config.toml   # each enabled add-on's table
 uv sync --all-packages                 # core and every add-on, for development
 uv run briefing-agent check-config     # validates config.toml, exits 2 on a problem
 ./deploy/systemd/install.sh            # installs and starts the systemd unit

@@ -5,6 +5,7 @@ description = "A self-hosted platform of agents and services for a Raspberry Pi"
 requires-python = ">=3.12"
 dependencies = [
     "aiomqtt>=2.5.1",
+    "home-giveaways",
     "home-llm",
     "httpx>=0.28.1",
     "pydantic>=2.13",
@@ -16,7 +17,6 @@ dependencies = [
 
 [project.scripts]
 briefing-agent = "briefing_agent.__main__:main"
-giveaways = "giveaway_agent.__main__:main"
 journal-archive = "home_platform.journal.__main__:main"
 pi-sleep = "home_platform.sleep.__main__:main"
 pi-wifi = "home_platform.wifi.__main__:main"
@@ -28,12 +28,12 @@ platform-ui = "home_platform.ui.__main__:main"
 
 [project.entry-points."home_monitoring.addons"]
 briefing = "briefing_agent.addon:ADDON"
-giveaways = "giveaway_agent.addon:ADDON"
 
 [tool.uv.workspace]
 members = ["addons/*"]
 
 [tool.uv.sources]
+home-giveaways = { workspace = true }
 home-llm = { workspace = true }
 
 [build-system]
@@ -41,7 +41,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/briefing_agent", "src/giveaway_agent", "src/home_platform"]
+packages = ["src/briefing_agent", "src/home_platform"]
 
 [dependency-groups]
 dev = [
@@ -94,7 +94,7 @@ select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 # and asks timedatectl whether the clock is synchronised. Constants plus a listed path.
 "src/home_platform/boots/evidence.py" = ["S603", "S607"]
 # The giveaway triage runs the pinned claude binary, whose path comes from the profile.
-"src/giveaway_agent/claude.py" = ["S603"]
+"addons/giveaways/src/giveaway_agent/claude.py" = ["S603"]
 "scripts/check_issue_umbrellas.py" = ["S603", "S607"]
 "scripts/check_dependencies.py" = ["S603", "S607"]
 # The gauge asks git which skills it ignores, so a local-only skill is measured as CI sees it.

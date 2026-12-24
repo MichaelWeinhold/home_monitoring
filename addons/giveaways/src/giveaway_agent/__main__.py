@@ -155,7 +155,7 @@ def signed_in(profile: Profile, env_file: Path) -> str:
     token = found.get(CLAUDE_CREDENTIAL)
     if token is None:
         raise ClaudeError(
-            "no Claude sign-in: store agent.claude-oauth-token → docs/manual-steps/claude-code.md"
+            "no Claude sign-in: store agent.claude-oauth-token → addons/giveaways/MANUAL_STEPS.md"
         )
     return token
 

@@ -33,6 +33,7 @@ class Directive(StrEnum):
 class Feed(StrEnum):
     STATUS = "status"
     ALERTS = "alerts"
+    READINGS = "readings"
 
 
 class Outbound(StrEnum):
@@ -191,6 +192,20 @@ METRICS_UNIT: Final = Unit(
     start=Start.RESTART,
     entry="platform-metrics",
 )
+READINGS_UNIT: Final = Unit(
+    "platform-readings.service",
+    Control.WATCH,
+    Outbound.LOOPBACK,
+    bus="readings",
+    alerts=True,
+    reads=(Feed.READINGS,),
+    credentials=(broker("readings"),),
+    user="platform-readings",
+    restarts=True,
+    groups=("platform-ui",),
+    start=Start.RESTART,
+    entry="platform-readings",
+)
 UPDATES_UNIT: Final = Unit(
     "platform-updates.service",
     Control.WATCH,
@@ -235,6 +250,7 @@ CORE_UNITS: Final = (
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
+    READINGS_UNIT,
     Unit(
         "journal-archive.service",
         Control.WATCH,

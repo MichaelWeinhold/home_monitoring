@@ -51,6 +51,14 @@ default guess at.
       to `config.toml`, the value copied from `[briefing] send_at`. `install.sh` refuses
       while the briefing's send time is not in it. Check: `uv run briefing-agent --config
       config.toml check-config` prints `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
+- [ ] Before the promotion that carries #827, add the broker account `readings` by
+      [*One account per platform unit*](mqtt-broker.md#one-account-per-platform-unit), with
+      `U=readings` and `A=readings`, and name it in that section's lists; without it
+      `install.sh` stops at the restart of `platform-readings.service`. Add `[readings]` and
+      its `[[readings.threshold]]` tables to `config.toml`, copied from `config.example.toml`;
+      without them the unit raises a door contact alone. Check: `check-broker` with
+      `N=platform-readings` passes, and `uv run platform-readings --config config.toml
+      check-config` lists each threshold and exits `0`. → ADR 0040, D10.
 
 ## Setting a credential
 

@@ -16,8 +16,7 @@
 They are peers. Neither imports the other, and anything they come to share moves
 into a common module rather than into one of them. The briefing agent's ports are
 what let service health reach the briefing later without either side knowing about
-the other: `ReadingSource` publishing `Signal(kind="alert")` off five reading topics is an
-adapter, and adding it changed no stage of the pipeline.
+the other: a new source is an adapter, and adding one changes no stage of the pipeline.
 
 ## The problem this shape solves
 
@@ -55,7 +54,7 @@ D2).
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
-| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
+| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource` | a service-status source (Pi health) |
 | `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
 | `LLMProvider` — in `home_llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
@@ -297,16 +296,16 @@ a `.service` file with a `__ROOT__` placeholder and an `install.sh` that substit
 real path, runs `uv sync`, and enables the unit. Every unit carries
 `Environment=HOME_PLATFORM_PROFILE=production`, and `install.sh` verifies that line is
 present and validates the configuration under that profile before installing anything — so
-the pre-install check exercises the same paths the running unit will. Five long-running
+the pre-install check exercises the same paths the running unit will. Six long-running
 services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
-`platform-sentinel.service` and `platform-metrics.service`, all
+`platform-sentinel.service`, `platform-metrics.service` and `platform-readings.service`, all
 `After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once
 Telegram answers, the UI once it listens, the notifier once the broker has accepted it and
 Telegram answers, the sentinel once the broker has accepted it and `journalctl` has
-started, and the metrics sampler once the broker has accepted it, through
+started, and the metrics sampler and the readings watch once the broker has accepted them, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of `home/notify/+`,
-so until it ran nothing published there reached anyone. `pi-sleep.service` is the sixth
+so until it ran nothing published there reached anyone. `pi-sleep.service` is the seventh
 `Type=notify` unit, needing no bus and ordered after no clock target, since its own clock
 gate keeps it off an unset clock (ADR 0008 D8): a loop as `pi-sleep` that
 ticks every minute, which its unit hands the RTC alarm and polkit lets halt the board (ADR
@@ -330,8 +329,8 @@ first and the archive replaces its copy (ADR 0011, D8). All of them are grouped 
 — ADR 0001 D3. Each is `PartOf=` the target, so one `systemctl stop` on it takes the stack
 down. The exception is `journal-archive.service`: a stop of the target would archive at
 that moment, and the real shutdown after it would then archive nothing.
-`platform-notifier.service`, `platform-sentinel.service` and `platform-metrics.service`
-order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
+`platform-notifier.service`, `platform-sentinel.service`, `platform-metrics.service` and
+`platform-readings.service` order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
 will too.
 
 **The boot ledger is written by the journal unit that already runs at the two moments**,
@@ -402,7 +401,7 @@ is the RTC alarm, which `ProtectKernelTunables=` would otherwise make read-only,
 **Every long-running unit and every timer-fired unit but the journal's runs as its own
 `nologin` system user, and that user's own group is its primary group.** The users are
 `briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
-`platform-updates`, `pi-wifi` and `pi-sleep`. A process
+`platform-readings`, `platform-updates`, `pi-wifi` and `pi-sleep`. A process
 can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
 directory can be entered only by its owner and its group, so a compromised UI no longer reads
 the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` declares each
@@ -705,8 +704,9 @@ it to `offline` when the broker loses the connection; `MqttBus` republishes the 
 status a service announced over that Will on every reconnect. `platform-notifier` does this
 today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
-remaining work — `type = "service_status"` beside the readings source, which is why the
-discriminator names the input and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing stages as email.
+remaining work — `type = "service_status"`, which is why the discriminator names the input
+and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing
+stages as email.
 
 There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
 journald for logs, so `home/system/{service}/status` is the only topic under that
@@ -714,13 +714,15 @@ prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`
 is not there, it does not exist.
 
 **Sensor readings.** Five reading topics exist — temperature, humidity, power, energy and
-a door contact, one topic per quantity under `home/{room}/{device}/` — and
-`briefing_agent.adapters.bus.ReadingSource` consumes all five. It is architecture rule 6
-rather than a special case in the pipeline, and it is a `Signal` only on a **threshold
-crossing**: the source keeps the last band per sensor and quantity, a quantity with no
-threshold in `config.toml` produces nothing, and a door contact needs none because its two
-states are the event. Configuration names quantities and bounds, never a topic — the
-topics are in `contracts.py` and nowhere else. → ADR 0014, D7.
+a door contact, one topic per quantity under `home/{room}/{device}/` — and core's
+`platform-readings.service` reads all five, with no add-on enabled. It raises an alert on
+`home/notify/readings` only on a **threshold crossing**: `home_platform.readings.watch`
+keeps the last band per sensor and quantity, a crossing is a `warning` and a return to
+range is `info`, a quantity with no threshold in `[readings]` produces nothing, and a door
+contact needs none because its two states are the event. A crossing is under the
+`sensor_threshold` rule and a contact change under `sensor_contact`, which starts off so a
+door does not page the operator. Configuration names quantities and bounds, never a topic —
+the topics are in `contracts.py` and nowhere else. → ADR 0014, D7; ADR 0040, D10.
 
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
@@ -728,8 +730,8 @@ adapter — additive, and it does not touch the pipeline.
 The service registry, log correlation, and starting and stopping units are platform
 work rather than agent work, decided in ADR 0010 under #7 and built. That decision did
 not settle whether the briefing consumes MQTT directly or reads from the platform's own
-store; `ReadingSource` settles it for a reading — it subscribes to the bus directly and
-keeps its own state — and the service-status source above inherits that answer.
+store; `platform-readings` settles it for a reading — it subscribes to the bus directly
+and keeps its own state — and the service-status source above inherits that answer.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs

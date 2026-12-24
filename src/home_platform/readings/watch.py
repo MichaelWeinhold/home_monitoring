@@ -1,11 +1,10 @@
 import enum
-from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Final, TypeVar
 
-from briefing_agent.config import ReadingSourceConfig, ReadingThreshold
-from briefing_agent.domain import Signal, SignalKind
+from home_platform.bus import contracts
 from home_platform.bus.contracts import (
     ALL_CONTACT,
     ALL_ENERGY,
@@ -14,18 +13,26 @@ from home_platform.bus.contracts import (
     ALL_TEMPERATURE,
     Contact,
     ContactState,
+    Notification,
     NumericQuantity,
     NumericReading,
     Quantity,
     Sensor,
+    Severity,
 )
 from home_platform.bus.port import Bus
-from home_platform.bus.topics import Subscription
+from home_platform.bus.topics import BusError, Subscription
+from home_platform.config_file import ReadingsTable, ReadingThreshold
 from home_platform.logging import get_logger
+from home_platform.notify.rules import Rule, loaded
+from home_platform.registry import READINGS_UNIT
 
-PENDING: Final = 256
+SERVICE: Final = "readings"
+UNIT: Final = READINGS_UNIT.name
 
 R = TypeVar("R", bound=NumericReading)
+
+log: Final = get_logger("home_platform.readings")
 
 
 class Band(enum.StrEnum):
@@ -63,27 +70,24 @@ def describe(
     return f"{where} {value} back in range"
 
 
-class ReadingSource:
+def severity(band: Band) -> Severity:
+    return Severity.INFO if band is Band.NORMAL else Severity.WARNING
+
+
+class Watch:
     def __init__(
         self,
-        config: ReadingSourceConfig,
+        table: ReadingsTable,
         bus: Bus,
+        rules: Path,
         clock: Callable[[], datetime] = utc,
-        pending: int = PENDING,
     ) -> None:
-        self._name = config.name
-        self._thresholds = {rule.quantity: rule for rule in config.threshold}
+        self._thresholds = {rule.quantity: rule for rule in table.threshold}
         self._bus = bus
+        self._rules = rules
         self._clock = clock
-        self._limit = pending
-        self._pending: deque[Signal] = deque(maxlen=pending)
         self._bands: dict[tuple[Sensor, Quantity], Band] = {}
         self._contacts: dict[Sensor, ContactState] = {}
-        self._log = get_logger("briefing_agent.readings")
-
-    @property
-    def name(self) -> str:
-        return self._name
 
     async def start(self) -> None:
         await self._watch(Quantity.TEMPERATURE, ALL_TEMPERATURE)
@@ -92,19 +96,14 @@ class ReadingSource:
         await self._watch(Quantity.ENERGY, ALL_ENERGY)
         await self._bus.subscribe(ALL_CONTACT, self.opened_or_closed)
 
-    async def fetch(self, since: datetime) -> list[Signal]:
-        drained = list(self._pending)
-        self._pending.clear()
-        return [signal for signal in drained if signal.received_at >= since]
-
     async def opened_or_closed(self, sensor: Sensor, reading: Contact) -> None:
         previous = self._contacts.get(sensor, ContactState.CLOSED)
         self._contacts[sensor] = reading.state
         if reading.state is previous:
             return
-        self._remember(
-            sensor,
-            Quantity.CONTACT,
+        await self._raise(
+            Rule.SENSOR_CONTACT,
+            Severity.INFO,
             f"{sensor.room}/{sensor.device} contact {reading.state}",
             reading.at,
         )
@@ -113,11 +112,13 @@ class ReadingSource:
         self, quantity: NumericQuantity, subscription: Subscription[Sensor, R]
     ) -> None:
         async def crossed(sensor: Sensor, reading: R) -> None:
-            self._cross(sensor, quantity, reading)
+            await self._cross(sensor, quantity, reading)
 
         await self._bus.subscribe(subscription, crossed)
 
-    def _cross(self, sensor: Sensor, quantity: NumericQuantity, reading: NumericReading) -> None:
+    async def _cross(
+        self, sensor: Sensor, quantity: NumericQuantity, reading: NumericReading
+    ) -> None:
         threshold = self._thresholds.get(quantity)
         if threshold is None:
             return
@@ -126,26 +127,19 @@ class ReadingSource:
         self._bands[(sensor, quantity)] = band
         if band is previous:
             return
-        self._remember(
-            sensor,
-            quantity,
+        await self._raise(
+            Rule.SENSOR_THRESHOLD,
+            severity(band),
             describe(sensor, quantity, reading.value, band, threshold),
             reading.at,
         )
 
-    def _remember(
-        self, sensor: Sensor, quantity: Quantity, subject: str, at: datetime | None
-    ) -> None:
-        received = instant(at, self._clock)
-        if len(self._pending) == self._limit:
-            self._log.warning("the oldest pending reading was dropped", source=self._name)
-        self._pending.append(
-            Signal(
-                id=f"{sensor.room}/{sensor.device}/{quantity}@{received.isoformat()}",
-                source=self._name,
-                kind=SignalKind.ALERT,
-                received_at=received,
-                subject=subject,
-                thread_ref=f"{sensor.room}/{sensor.device}/{quantity}",
-            )
-        )
+    async def _raise(self, rule: Rule, level: Severity, title: str, at: datetime | None) -> None:
+        if not loaded(self._rules).permits(rule):
+            log.info("a reading alert is muted by its rule", rule=rule.value, title=title)
+            return
+        alert = Notification(severity=level, title=title, at=instant(at, self._clock))
+        try:
+            await self._bus.publish(contracts.notification(SERVICE), alert)
+        except BusError as error:
+            log.error("a reading alert could not be sent", title=title, error=str(error))

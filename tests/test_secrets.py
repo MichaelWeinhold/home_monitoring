@@ -172,6 +172,7 @@ def test_core_alone_requires_its_broker_passwords_once_each() -> None:
         "notifier.mqtt-password",
         "sentinel.mqtt-password",
         "metrics.mqtt-password",
+        "readings.mqtt-password",
         "updates.mqtt-password",
     )
 

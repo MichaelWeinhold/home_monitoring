@@ -31,6 +31,8 @@ class Rule(StrEnum):
     BOOT_UNEXPECTED = "boot_unexpected"
     BOOT_POWER_LOSS = "boot_power_loss"
     STORAGE_FORECAST = "storage_forecast"
+    SENSOR_THRESHOLD = "sensor_threshold"
+    SENSOR_CONTACT = "sensor_contact"
 
     @property
     def label(self) -> str:
@@ -45,8 +47,10 @@ LABELS: Final = {
     Rule.BOOT_UNEXPECTED: "The Pi came back from a crash or reset",
     Rule.BOOT_POWER_LOSS: "The Pi came back from a power loss",
     Rule.STORAGE_FORECAST: "The storage forecast says the card fills within two weeks",
+    Rule.SENSOR_THRESHOLD: "A sensor reading crosses its threshold or comes back",
+    Rule.SENSOR_CONTACT: "A door or window contact opens or closes",
 }
-OFF: Final = frozenset({Rule.BOOT_POWER_LOSS})
+OFF: Final = frozenset({Rule.BOOT_POWER_LOSS, Rule.SENSOR_CONTACT})
 DEFAULT: Final = tuple(rule for rule in RULES if rule not in OFF)
 
 

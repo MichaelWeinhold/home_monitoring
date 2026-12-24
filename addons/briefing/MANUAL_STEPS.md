@@ -53,6 +53,12 @@ cp config.toml ~/config.toml.before-826
 **Undo.** `cp ~/config.toml.before-826 config.toml`, together with the checkout it came
 from.
 
+- [ ] Before the promotion that carries #827, delete the `[[briefing.sources]]` block with
+      `type = "readings"` and its `[[briefing.sources.threshold]]` tables from the Pi's
+      `config.toml`, moving the thresholds to core's `[[readings.threshold]]`.
+      `briefing-agent check-config` refuses a `readings` source from then on: core's
+      `platform-readings` raises the crossings. → ADR 0040, D10.
+
 ## Turning it off
 
 `install.sh` holds no grant on the add-on once its sudoers drop-in is gone, so the

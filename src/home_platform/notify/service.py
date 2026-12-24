@@ -4,6 +4,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Final
 
+from home_platform.addons import known
 from home_platform.bus.contracts import (
     NOTIFICATIONS,
     Notification,
@@ -16,7 +17,6 @@ from home_platform.logging import get_logger
 from home_platform.notify.port import Channel, NotifyError
 from home_platform.notify.settings import SERVICE
 from home_platform.presence import announce
-from home_platform.registry import ALERTERS
 
 PROBE_EVERY: Final = 60.0
 DETAIL: Final = 1000
@@ -53,7 +53,7 @@ class NotifierService:
                 await self._report(channel, reason)
 
     async def deliver(self, service: str, notification: Notification) -> None:
-        if service not in ALERTERS:
+        if service not in known().alerters:
             self._log.warning(
                 "an alert from an unknown sender was dropped",
                 service=service,

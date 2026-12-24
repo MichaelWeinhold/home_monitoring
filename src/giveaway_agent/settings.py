@@ -3,12 +3,18 @@ from typing import Final
 
 from pydantic import Field
 
+from home_platform.addons import known
 from home_platform.config_file import Table, section
 from home_platform.profile import Profile, layout
-from home_platform.registry import AGENT_UNIT
+from home_platform.registry import Unit
 
 SECTION: Final = "giveaways"
 DIRECTORY: Final = "giveaways"
+HOST: Final = "briefing-agent.service"
+
+
+class GiveawaysError(RuntimeError):
+    pass
 
 
 class GiveawaysTable(Table):
@@ -29,5 +35,12 @@ def settings(path: Path) -> GiveawaysTable:
     return section(path, SECTION, GiveawaysTable)
 
 
+def host() -> Unit:
+    found = known().by_name.get(HOST)
+    if found is None:
+        raise GiveawaysError(f"the giveaway triage runs inside {HOST}, which is not installed")
+    return found
+
+
 def state(profile: Profile) -> Path:
-    return layout(profile).state(AGENT_UNIT) / DIRECTORY
+    return layout(profile).state(host()) / DIRECTORY

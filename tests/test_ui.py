@@ -10,6 +10,7 @@ from urllib.parse import quote
 import pytest
 from starlette.testclient import TestClient
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME, Audit
 from home_platform.boots.ledger import (
     Clock,
@@ -28,13 +29,13 @@ from home_platform.bus.memory import MemoryBus
 from home_platform.capabilities import CapabilityError
 from home_platform.host import Usage
 from home_platform.journal.markers import Kind
-from home_platform.journal.records import UNITS as JOURNAL_UNITS
 from home_platform.journal.records import Entry, JournalError, Priority, cursor
+from home_platform.journal.records import units as journal_units
 from home_platform.metrics.store import INTERVAL, Readings, Sample, Store
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.presence import offline_will
 from home_platform.profile import Profile
-from home_platform.registry import UNITS
+from home_platform.registry import Unit
 from home_platform.systemd import Observed, parse
 from home_platform.ui.api import boots as api_boots
 from home_platform.ui.api import logs as api_logs
@@ -141,6 +142,8 @@ class FakeJournal:
 
 
 class FakeUnits:
+    registered: tuple[Unit, ...] = known().units
+
     def __init__(self, observed: dict[str, Observed] | None = None) -> None:
         self._observed = observed
 
@@ -426,7 +429,7 @@ def test_the_log_route_sends_the_newest_records_and_streams_from_the_last() -> N
     assert [row.message for row in found.rows] == ["message 1", "<b>bold</b>"]
     assert [row.cursor for row in found.rows] == [make_cursor(1), make_cursor(2)]
     assert found.after == make_cursor(2)
-    assert found.units == list(JOURNAL_UNITS)
+    assert found.units == list(journal_units())
 
 
 def test_a_short_first_page_is_already_the_start_of_the_boot() -> None:
@@ -769,7 +772,7 @@ def test_the_status_route_sends_systemd_and_bus_side_by_side_and_marks_the_disag
     found = status_of(client(units=FakeUnits(observed)))
     rows = {row.name: row for row in found.units}
 
-    assert list(rows) == [unit.name for unit in UNITS]
+    assert list(rows) == [unit.name for unit in known().units]
     ui = rows["platform-ui.service"]
     assert (ui.active, ui.sub, ui.uptime_seconds) == ("active", "running", 600)
     assert ui.attention
@@ -789,7 +792,7 @@ def test_off_the_pi_the_status_route_lists_the_registry_and_says_why_it_shows_no
     found = status_of(client())
 
     assert found.unread == "systemd needs the Raspberry Pi"
-    assert [row.name for row in found.units] == [unit.name for unit in UNITS]
+    assert [row.name for row in found.units] == [unit.name for unit in known().units]
     assert all(row.active is None for row in found.units)
 
 

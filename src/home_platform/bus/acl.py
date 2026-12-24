@@ -9,7 +9,7 @@ from home_platform.bus.contracts import (
     notification,
     service_status,
 )
-from home_platform.registry import UNITS, Feed, Unit
+from home_platform.registry import CORE, Feed, Unit
 
 
 class Access(enum.StrEnum):
@@ -46,7 +46,7 @@ def grants(unit: Unit) -> tuple[Grant, ...]:
     )
 
 
-def render(units: Iterable[Unit] = UNITS) -> str:
+def render(units: Iterable[Unit] = CORE.units) -> str:
     blocks = [
         "\n".join((f"user {unit.bus}", *(grant.line for grant in grants(unit))))
         for unit in units

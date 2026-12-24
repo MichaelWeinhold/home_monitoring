@@ -7,8 +7,9 @@ from typing import Final
 
 from dotenv import dotenv_values
 
+from home_platform.addons import known
 from home_platform.profile import Profile
-from home_platform.registry import BY_NAME, UNITS, Credential
+from home_platform.registry import Credential
 
 ENV_KEY: Final = "CREDENTIALS_DIRECTORY"
 
@@ -29,7 +30,7 @@ def environment(env_file: Path | None = None) -> dict[str, str]:
 
 
 def declared(unit: str, names: Iterable[str]) -> tuple[Credential, ...]:
-    registered = BY_NAME.get(unit)
+    registered = known().by_name.get(unit)
     granted = {} if registered is None else {c.name: c for c in registered.credentials}
     wanted = tuple(names)
     unknown = [name for name in wanted if name not in granted]
@@ -82,7 +83,7 @@ def credentials(
 
 
 def described(unit: str, profile: Profile) -> str:
-    registered = BY_NAME.get(unit)
+    registered = known().by_name.get(unit)
     found = () if registered is None else registered.credentials
     names = (
         (credential.store if profile.is_production else credential.env_key)
@@ -95,7 +96,7 @@ def described(unit: str, profile: Profile) -> str:
 def required() -> tuple[str, ...]:
     stores = (
         credential.store
-        for unit in UNITS
+        for unit in known().units
         if unit.shipped
         for credential in unit.credentials
         if credential.required

@@ -7,6 +7,7 @@ import aiomqtt
 import pytest
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.bus.settings import BrokerSettings
 from home_platform.config_file import ChannelName
 from home_platform.notify.__main__ import run as run_notifier
@@ -88,7 +89,7 @@ async def test_a_broker_that_refuses_the_ui_still_leaves_the_page_served(
 ) -> None:
     _, serving = arrange(monkeypatch, failures=1000)
     with capture_logs() as logs:
-        code = await run_ui(Profile.DEVELOPMENT, BROKER, NO_POWER, NO_RULES)
+        code = await run_ui(Profile.DEVELOPMENT, BROKER, NO_POWER, NO_RULES, known())
     assert code == 0
     assert serving.calls == 1
     [entry] = [line for line in logs if line["event"] == "the bus could not be reached"]
@@ -103,7 +104,7 @@ async def test_the_ui_announces_itself_once_the_broker_finally_accepts_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     broker, _ = arrange(monkeypatch, failures=2, seconds=0.2)
-    assert await run_ui(Profile.DEVELOPMENT, BROKER, NO_POWER, NO_RULES) == 0
+    assert await run_ui(Profile.DEVELOPMENT, BROKER, NO_POWER, NO_RULES, known()) == 0
     assert broker.attempts > 2
     assert STATUS in broker.published
 

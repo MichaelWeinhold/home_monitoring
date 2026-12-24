@@ -100,23 +100,6 @@ def broker(owner: str) -> Credential:
     return Credential("mqtt-password", f"{owner}.mqtt-password")
 
 
-AGENT: Final = (
-    Credential("telegram-bot-token", "agent.telegram-bot-token"),
-    *(
-        Credential(name, f"agent.{name}", required=False)
-        for name in (
-            "anthropic-api-key",
-            "claude-oauth-token",
-            "gemini-api-key",
-            "google-client-id",
-            "google-client-secret",
-            "ms-client-id",
-            "token-encryption-key",
-        )
-    ),
-)
-
-
 @dataclass(frozen=True, slots=True)
 class Unit:
     name: str
@@ -131,6 +114,7 @@ class Unit:
     user: str | None = None
     state: bool = False
     groups: tuple[str, ...] = ()
+    restarts: bool = False
 
     @property
     def verbs(self) -> tuple[str, ...]:
@@ -145,15 +129,6 @@ class Unit:
         return self.name.removesuffix(".service")
 
 
-AGENT_UNIT: Final = Unit(
-    "briefing-agent.service",
-    Control.FULL,
-    Outbound.NAMED,
-    destinations=(TELEGRAM,),
-    credentials=AGENT,
-    user="briefing",
-    state=True,
-)
 UI_UNIT: Final = Unit(
     "platform-ui.service",
     Control.RESTART,
@@ -163,6 +138,7 @@ UI_UNIT: Final = Unit(
     reads=(Feed.STATUS,),
     credentials=(broker("ui"),),
     user="platform-ui",
+    restarts=True,
     state=True,
     groups=(JOURNAL, "platform-metrics"),
 )
@@ -174,6 +150,7 @@ SENTINEL_UNIT: Final = Unit(
     alerts=True,
     credentials=(broker("sentinel"),),
     user="platform-sentinel",
+    restarts=True,
     state=True,
     groups=(JOURNAL, "platform-ui"),
 )
@@ -185,6 +162,7 @@ METRICS_UNIT: Final = Unit(
     alerts=True,
     credentials=(broker("metrics"),),
     user="platform-metrics",
+    restarts=True,
     state=True,
 )
 UPDATES_UNIT: Final = Unit(
@@ -202,12 +180,12 @@ SLEEP_UNIT: Final = Unit(
     Control.WATCH,
     Outbound.NONE,
     user="pi-sleep",
+    restarts=True,
     state=True,
     groups=("platform-ui",),
 )
 
-UNITS: Final = (
-    AGENT_UNIT,
+CORE_UNITS: Final = (
     UI_UNIT,
     Unit(
         "platform-notifier.service",
@@ -221,6 +199,7 @@ UNITS: Final = (
             broker("notifier"),
         ),
         user="platform-notifier",
+        restarts=True,
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
@@ -243,5 +222,38 @@ UNITS: Final = (
     Unit("mosquitto.service", Control.WATCH, Outbound.LOOPBACK, shipped=False),
 )
 
-BY_NAME: Final = {unit.name: unit for unit in UNITS}
-ALERTERS: Final = frozenset(unit.bus for unit in UNITS if unit.alerts and unit.bus is not None)
+
+class RegistryError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Registry:
+    units: tuple[Unit, ...]
+
+    def __post_init__(self) -> None:
+        names = [unit.name for unit in self.units]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise RegistryError(f"{', '.join(repeated)} is registered more than once")
+
+    @property
+    def by_name(self) -> dict[str, Unit]:
+        return {unit.name: unit for unit in self.units}
+
+    @property
+    def watched(self) -> tuple[str, ...]:
+        return tuple(unit.name for unit in self.units if unit.restarts)
+
+    @property
+    def alerters(self) -> frozenset[str]:
+        return frozenset(unit.bus for unit in self.units if unit.alerts and unit.bus is not None)
+
+    @property
+    def services(self) -> tuple[str, ...]:
+        return tuple(
+            unit.name for unit in self.units if unit.shipped and unit.name.endswith(".service")
+        )
+
+
+CORE: Final = Registry(CORE_UNITS)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import UNITS
+from home_platform.addons import known
 from test_install_allowlist import allowlist, granted
 
 REPO = Path(__file__).resolve().parents[1]
@@ -169,13 +169,13 @@ def test_every_shipped_unit_and_the_target_is_installed(trace: Trace) -> None:
         if command[:6] == ["install", "-o", "root", "-g", "root", "-m"]
         and command[-1].startswith(f"{SYSTEMD}/")
     }
-    shipped = {unit.name for unit in UNITS if unit.shipped}
+    shipped = {unit.name for unit in known().units if unit.shipped}
 
     assert installed == shipped | {TARGET}
 
 
 def test_every_unit_user_is_probed(trace: Trace) -> None:
-    users = {unit.user for unit in UNITS if unit.user}
+    users = {unit.user for unit in known().units if unit.user}
 
     assert {user for user, *_ in trace.probes} == users
 
@@ -183,7 +183,7 @@ def test_every_unit_user_is_probed(trace: Trace) -> None:
 def test_what_is_enabled_is_what_carries_an_install_section(trace: Trace) -> None:
     sections = {
         unit.name
-        for unit in UNITS
+        for unit in known().units
         if unit.shipped
         and "[Install]" in (DEPLOY / "systemd" / unit.name).read_text(encoding="utf-8")
     }

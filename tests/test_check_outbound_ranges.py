@@ -3,7 +3,8 @@ from datetime import date
 import pytest
 
 from check_outbound_ranges import main
-from home_platform.registry import TELEGRAM, UNITS, Control, Destination, Outbound, Unit
+from home_platform.addons import known
+from home_platform.registry import TELEGRAM, Control, Destination, Outbound, Unit
 
 SOURCE = "https://example.test/cidr.txt"
 SERVICE = Destination("svc", ("192.0.2.0/24", "2001:db8::/32"), SOURCE, date(2026, 12, 23))
@@ -72,5 +73,5 @@ def test_the_registry_matches_telegrams_list_as_recorded_on_its_read_date() -> N
         sources.append(url)
         return TELEGRAM_CIDR
 
-    assert main([], fetch, UNITS) == 0
+    assert main([], fetch, known().units) == 0
     assert sources == [TELEGRAM.source]

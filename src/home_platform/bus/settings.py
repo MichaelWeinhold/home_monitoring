@@ -3,10 +3,10 @@ from typing import Final, Self
 
 from pydantic import Field, ValidationError, model_validator
 
+from home_platform.addons import known
 from home_platform.bus.topics import BusError
 from home_platform.config_file import BrokerTable, ConfigFileError, section
 from home_platform.profile import Profile
-from home_platform.registry import BY_NAME
 from home_platform.secrets import SecretsError, credentials
 from home_platform.validation import complaints
 
@@ -44,7 +44,7 @@ def broker_table(config: Path | None = None) -> BrokerTable:
 
 
 def account(unit: str) -> str:
-    registered = BY_NAME.get(unit)
+    registered = known().by_name.get(unit)
     if registered is None or registered.bus is None:
         raise BusError(f"{unit} has no bus name in the registry, so it has no broker account")
     return registered.bus

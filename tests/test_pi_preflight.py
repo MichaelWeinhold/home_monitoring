@@ -341,12 +341,12 @@ def test_a_unit_user_inside_another_units_state_fails(
 
 def test_every_state_directory_is_written_by_its_own_user() -> None:
     assert owned() == [
-        ("briefing", "/var/lib/briefing-agent"),
         ("platform-ui", "/var/lib/platform-ui"),
         ("platform-sentinel", "/var/lib/platform-sentinel"),
         ("platform-metrics", "/var/lib/platform-metrics"),
         ("pi-sleep", "/var/lib/pi-sleep"),
         ("platform-updates", "/var/lib/platform-updates"),
+        ("briefing", "/var/lib/briefing-agent"),
     ]
 
 

@@ -14,12 +14,12 @@ from home_platform.journal.follow import BACKLOG, BATCH, arguments, drain
 from home_platform.journal.markers import KINDS, Kind, Marker
 from home_platform.journal.records import (
     MESSAGE_LIMIT,
-    UNITS,
     Entry,
     JournalError,
     Priority,
     cursor,
     entry,
+    units,
 )
 from home_platform.profile import Profile
 from home_platform.ui.journal import Around, Filter, Journalctl, Order, matches
@@ -201,7 +201,7 @@ def test_anything_else_is_not_a_cursor(value: str) -> None:
 
 
 def test_the_correlation_set_is_every_platform_service() -> None:
-    assert set(UNITS) == {path.name for path in DEPLOY.glob("*.service")}
+    assert set(units()) == {path.name for path in DEPLOY.glob("*.service")}
 
 
 def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None:
@@ -212,7 +212,7 @@ def test_journalctl_is_asked_for_this_boot_and_the_platform_units_only() -> None
     assert "--output=json" in argv
     assert "--output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT" in argv
     assert [flag for flag in argv if flag.startswith("_SYSTEMD_UNIT=")] == [
-        f"_SYSTEMD_UNIT={unit}" for unit in UNITS
+        f"_SYSTEMD_UNIT={unit}" for unit in units()
     ]
     assert "-u" not in argv
     assert argv[-1] == "--follow"
@@ -397,7 +397,7 @@ def test_no_filter_asks_for_every_platform_unit_for_today_and_nothing_else() -> 
     today = date.today()
 
     assert Filter().flags() == [
-        *matches(UNITS),
+        *matches(units()),
         *window(local(today), local(today + timedelta(days=1))),
     ]
 

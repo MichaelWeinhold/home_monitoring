@@ -1,8 +1,9 @@
 # 10. The registry is a typed list in this repository, and start/stop is a polkit grant to `platform-ui` scoped by unit and verb
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
-- **Issue:** #7; rewritten under #588, #743 and #808
+- **Date:** 2026-12-24
+- **Issue:** #7; rewritten under #588, #743 and #808; D1 under #821, as ADR 0040
+  D4 decided
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, whose reopen condition names "#7's start
   and stop" as the first privileged action that reopens it by itself.
 
@@ -60,9 +61,9 @@ is the smallest grant that lets one named uid do one named verb to one named uni
 
 ## Decision
 
-### D1 — The registry is a typed tuple in `home_platform.registry`, and the target is held to it
+### D1 — The registry is core's typed rows plus each enabled add-on's manifest, and the target is held to it
 
-One module declares every unit the platform knows about and what may be done to each:
+`home_platform.registry` declares core's units and what may be done to each:
 
 ```python
 class Control(StrEnum):
@@ -80,12 +81,28 @@ VERBS: Final[dict[Control, tuple[str, ...]]] = {
 
 A `Unit` is a name and a `Control`, plus what the rest of the platform reads from the same row:
 `shipped` (this repository installs it), `bus` (the name it announces on
-`home/system/{service}/status`, `None` for a unit that never connects), and ADR 0024's `user`,
-`credentials`, `state` and `groups`. `briefing-agent.service` is `FULL`, `platform-ui.service` is
-`RESTART`, and every other unit is `WATCH`.
+`home/system/{service}/status`, `None` for a unit that never connects), `restarts` (the
+sentinel counts its restarts), and ADR 0024's `user`, `credentials`, `state` and `groups`.
+`platform-ui.service` is `RESTART`, and every other core unit is `WATCH`.
+
+An add-on declares its own rows in its manifest, an `Addon` from `home_platform.addons` that
+the entry point group `home_monitoring.addons` finds (ADR 0040, D4). The briefing agent's
+manifest declares `briefing-agent.service`, `FULL`. The giveaway triage's declares no unit,
+since it runs inside the agent's. The registry is core's rows followed by each add-on's, in
+the order `[addons] enabled` names them. An enabled add-on that is not installed raises, and
+so does a unit name registered twice. The registry is read in two compositions:
+
+- **What runs** is core plus the add-ons `[addons] enabled` names. The UI's unit table and
+  control and the sentinel's restart watch list read it.
+- **What is known** is core plus every installed manifest. A lookup by name reads it — a
+  unit's credentials, its broker account, the log view's allowlist — so a turned-off unit's
+  logs and secrets stay readable.
+- **The broker ACL** is rendered from core's rows, since no add-on unit holds a broker
+  account.
 
 `home-monitoring.target` stays systemd's grouping, as ADR 0001 D3 decided. It is not a second list
-kept in step by hand: `tests/test_registry.py` holds the shipped units equal to the files in
+kept in step by hand: `tests/test_registry.py` holds the known registry's shipped units equal
+to the files in
 `deploy/systemd/` and asserts *controllable ⊆ target ⊆ shipped*. The target also holds watched
 units — the timers and `journal-archive.service` — so equality would be the wrong test. The log
 view's allowlist is a projection of the registry, so it cannot drift from it.
@@ -100,7 +117,7 @@ runtime on this host is ADR 0020's question, and gets a row if that answer ever 
 depends on it.
 
 **`platform-ui` is restart-only.** Stopping the UI from the UI leaves nothing to start it again but
-SSH, so the page never offers it. **Every other unit is watched and never controlled** — the broker,
+SSH, so the page never offers it. **Every other core unit is watched and never controlled** — the broker,
 the notifier, the sentinel, the metrics recorder, the sleep enactor, the timers and their services
 are on the page so the diff shows them, and no grant in D4 names them.
 

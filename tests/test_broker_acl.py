@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from home_platform.addons import known
 from home_platform.bus.acl import FEEDS, PROBE, Access, grants, render
 from home_platform.bus.contracts import (
     ALL_SERVICE_STATUS,
@@ -9,10 +10,10 @@ from home_platform.bus.contracts import (
     SERVICE_STATUS,
     service_status,
 )
-from home_platform.registry import UNITS, Control, Feed, Outbound, Unit
+from home_platform.registry import Control, Feed, Outbound, Unit
 
 ACL = Path(__file__).resolve().parents[1] / "deploy" / "mosquitto" / "acl"
-BROKER_UNITS = tuple(unit for unit in UNITS if unit.bus is not None)
+BROKER_UNITS = tuple(unit for unit in known().units if unit.bus is not None)
 
 
 def test_the_tracked_acl_is_what_the_registry_implies() -> None:
@@ -66,8 +67,8 @@ def test_the_probe_feed_is_retained_so_a_refused_read_is_observable() -> None:
 def test_a_unit_added_to_the_registry_changes_the_acl() -> None:
     added = Unit("sensor.service", Control.WATCH, Outbound.LOOPBACK, bus="sensor-kitchen")
 
-    assert render((*UNITS, added)) != render()
-    assert render((*UNITS, added)).endswith(
+    assert render((*known().units, added)) != render()
+    assert render((*known().units, added)).endswith(
         f"user sensor-kitchen\ntopic write {service_status('sensor-kitchen').path}\n"
     )
 

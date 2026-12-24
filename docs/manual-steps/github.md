@@ -7,7 +7,7 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Rule | `main` | `production` |
 |---|---|---|
 | Direct push blocked (PR required) | yes | yes |
-| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`, `closing-references`, `dependencies`, `bug-test` | yes | yes |
+| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`, `checks / host-files`, `closing-references`, `dependencies`, `bug-test` | yes | yes |
 | Branch must be up to date before merge | yes | yes |
 | Force-push blocked | yes | yes |
 | Branch deletion blocked | yes | yes |
@@ -18,10 +18,11 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Required approvals | 0 | 0 |
 | `require_extra_approval_for_unattributed_changes` | `false` | `false` |
 
-- All five required checks are reported by the GitHub Actions app (`integration_id`
+- All eight required checks are reported by the GitHub Actions app (`integration_id`
   15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
   job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and `checks / sudoers` is a job of its
-  own in `checks.yml` rather than a sixth step in `check` (ADR 0018 D5).
+  own in `checks.yml` rather than a step in `check` (ADR 0018 D5), as is `checks / host-files`
+  (#551, #924).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
@@ -50,7 +51,7 @@ gh api repos/:owner/:repo/rulesets/<id> \
 ```
 
 `checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`,
-`kit / closing-references`, `kit / dependencies`, `kit / bug-test`, on both ids.
+`checks / host-files`, `kit / closing-references`, `kit / dependencies`, `kit / bug-test`, on both ids.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 

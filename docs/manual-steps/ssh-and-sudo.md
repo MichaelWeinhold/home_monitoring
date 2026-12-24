@@ -66,19 +66,18 @@ in its own terminal alone until it expires. `install.sh` run over a non-interact
 proves every entry it called. Run from a terminal that typed the password, it proves
 nothing about an entry unless `sudo -k` ran first. → ADR 0018 D7.
 
-**State.** `/etc/sudoers.d/020_briefing-deploy` holds the single file from before #822,
-`-r--r----- root root`, `sha256 f383bce7`: re-installed under #906, which added
-`Defaults:michi timestamp_type=tty`. `sudo -n -l` lists `groupadd`, nine `useradd`, nine
-`usermod`, `install -d -o journal-archive` and `chown -R journal-archive` on the journal
-archive, the broker's three `install -C -v` lines, its drop-in directory, `reload` and
-`restart`, and no `install -d -o root`, `pi-sleep.timer`, `tee` or `.env`.
+**State.** `/etc/sudoers.d/020_home-monitoring-deploy`, `sha256 65ec73da`, and
+`/etc/sudoers.d/030_addon-briefing`, `sha256 d988d226`, hold the tracked files byte for
+byte, each `-r--r----- root root`: installed on 2026-12-24 under #822, in place of
+`020_briefing-deploy`. `sudo -n -l` lists `groupadd`, nine `useradd`, nine `usermod`,
+`install -d -o journal-archive` and `chown -R journal-archive` on the journal archive, the
+broker's three `install -C -v` lines, its drop-in directory, `reload` and `restart`, and no
+`install -d -o root`, `pi-sleep.timer`, `tee` or `.env`. A non-interactive
+`ssh rp5 sudo -n true` is refused, and `sudo -n -u` runs `true` as `platform-ui` and as
+`briefing`.
 
-- [ ] **Swap to the two files before the promotion that carries #822**, whose `install.sh`
-      stages into `~/.cache/home-monitoring-deploy`, which the old file does not grant.
-      Run **Reproduce** with `sudo rm /etc/sudoers.d/020_briefing-deploy` right after core's
-      `install`, since the old file and the drop-in both define the `BRIEFING_` aliases,
-      then `rmdir ~/.cache/briefing-agent-deploy`. Expect `020_home-monitoring-deploy`,
-      `sha256 65ec73da`, and `030_addon-briefing`, `sha256 d988d226`; record both above.
+⚠️ `production`'s `install.sh` from before #822 stages into `~/.cache/briefing-agent-deploy`,
+which these files do not grant: **deploy nothing older than the promotion that carries #822**.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against

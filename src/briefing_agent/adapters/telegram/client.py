@@ -22,7 +22,9 @@ def clip(text: str) -> str:
 
 
 class TelegramError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class TelegramClient:
@@ -40,7 +42,7 @@ class TelegramClient:
     async def call(self, method: str, payload: Mapping[str, object]) -> object:
         response = await self._client.post(f"{self._prefix}/{method}", json=dict(payload))
         if response.is_error:
-            raise TelegramError(f"{method}: HTTP {response.status_code}")
+            raise TelegramError(f"{method}: HTTP {response.status_code}", response.status_code)
         body: object = response.json()
         if not isinstance(body, dict):
             raise TelegramError(f"{method}: response was not an object")

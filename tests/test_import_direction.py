@@ -214,6 +214,13 @@ def test_a_member_declares_what_its_pyproject_names() -> None:
     assert {"home-monitoring", "httpx", "pydantic"} <= llm.declared
 
 
+def test_the_giveaway_triage_is_a_member_that_declares_only_core_and_its_two_packages() -> None:
+    (giveaways,) = [found for found in members(ROOT) if found.name == "home-giveaways"]
+
+    assert giveaways.packages == ("giveaway_agent",)
+    assert giveaways.declared == {"home-monitoring", "httpx", "pydantic"}
+
+
 @pytest.mark.parametrize(
     ("relative", "source", "found"),
     [

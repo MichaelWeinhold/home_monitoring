@@ -108,5 +108,6 @@ never by interpolating it. → `.claude/rules/security-boundary.md`.
 **Keep every test off production data**: no real Gmail, Outlook or Telegram account,
 no paid LLM call. → `.claude/rules/testing-the-platform.md`.
 
-**Keep `config.toml` out of git.** **Add a new config key to `config.example.toml`
-(behaviour) or `.env.example` (secrets) in the same commit.** → `docs/SECURITY.md`.
+**Keep `config.toml` out of git.** **Add a new config key to `config.example.toml` — an
+add-on's to the one in its folder — (behaviour) or `.env.example` (secrets) in the same
+commit.** → `docs/SECURITY.md`.

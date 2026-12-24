@@ -397,7 +397,7 @@ def test_triage_without_a_claude_sign_in_moves_nothing(
 
     assert run_cli(tmp_path, monkeypatch, mailbox, "") == 1
     assert capsys.readouterr().out == (
-        "no Claude sign-in: store agent.claude-oauth-token → docs/manual-steps/claude-code.md\n"
+        "no Claude sign-in: store agent.claude-oauth-token → addons/giveaways/MANUAL_STEPS.md\n"
     )
     assert mailbox.moved == {}
 

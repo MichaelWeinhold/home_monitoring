@@ -1,15 +1,44 @@
-# Claude Code — the giveaway triage on the Pi
+# The giveaways add-on
 
-The daily agent runs the giveaway triage through `claude -p`, signed in with the operator's
-own subscription. Four hand steps carry it: the pinned binary, its token, the training
-setting, and the giveaway mailbox's login as `briefing`. → ADR 0039.
+The add-on `giveaways` is the giveaway-mail triage, a library add-on with no unit of its
+own. It runs inside `briefing-agent.service` as the user `briefing`, through `claude -p`
+signed in with the operator's own subscription, and keeps its Pi state in
+`/var/lib/briefing-agent/giveaways`. → ADR 0039; ADR 0040, D3 and D9.
 
-**State.** Three of the four are done on the Pi, at the promotion of #829; the training
-setting is open.
+**State.** Turned on on the Pi. Of the five hand steps below, the training setting is open.
 
-## The pinned binary
+## Turning it on
 
-**State.** The pin is `VERSION`, `PLATFORM` and `SHA256` in `src/giveaway_agent/claude.py`.
+**State.** `[addons] enabled` in `config.toml` names `giveaways`, and `config.toml` holds
+the `[giveaways]` table from `config.example.toml` in this folder. `install.sh` then syncs
+`home-giveaways`; the briefing add-on carries it in today in any case.
+
+**Reproduce.** The five steps below, in order.
+
+**Verify.** `uv run python -m home_platform --config config.toml check-config` names
+`giveaways   [giveaways]`, and `.venv/bin/giveaways --config config.toml whoami`, run as
+`briefing`, prints the mailbox.
+
+**Undo.** *Turning it off*, below.
+
+### The app registration
+
+An app registration of its own, separate from the agent's: it can move mail but has no
+`Mail.Send`.
+
+**State.** App `giveaway-triage`, personal accounts only, public client flows on, delegated
+`Mail.ReadWrite`, `User.Read` and `offline_access`, no secret. Its client ID is in
+`[giveaways] client_id`; the token is `token.json` in the profile's `giveaways` state
+directory, mode 0600.
+
+**Reproduce.** The operator, in the Azure portal: register the app with those settings, then
+`uv run giveaways login` and sign in as the `[giveaways] mailbox`.
+
+**Verify**: `uv run giveaways whoami` prints that mailbox.
+
+### The pinned binary
+
+**State.** The pin is `VERSION`, `PLATFORM` and `SHA256` in this folder's `src/giveaway_agent/claude.py`.
 The binary sits at `/opt/claude/<VERSION>/claude`, `root:root 0755`, so `briefing` can run it
 and not change it. `/opt/claude/2.1.326/claude` is installed, and its sha256 equals the pin.
 → ADR 0039, D7.
@@ -48,7 +77,7 @@ rm /tmp/claude
 the old version's directory. The binary never updates itself: `/opt` is root's, and every run
 sets `DISABLE_UPDATES=1`.
 
-## The token
+### The token
 
 **State.** The token is `/etc/credstore/agent.claude-oauth-token`, minted by `claude
 setup-token` from the operator's own subscription and loaded into `briefing-agent.service`
@@ -63,7 +92,7 @@ claude setup-token
 ```
 
 On the Pi, store it by
-[*Setting a credential*](raspberry-pi-host.md#setting-a-credential) with
+[*Setting a credential*](../../docs/manual-steps/raspberry-pi-host.md#setting-a-credential) with
 `S=agent.claude-oauth-token`. Restart `briefing-agent.service`, which loads a credential only
 when it starts. Then write the date one year from today on the *Expires* line.
 
@@ -79,7 +108,7 @@ Claude.ai session token outside Anthropic's own flow; `setup-token` is that flow
 ⚠️ On the laptop, a run reads the same token from `AGENT_CLAUDE_OAUTH_TOKEN` in `.env`. It
 never reads the laptop's own login, since every run has an empty `CLAUDE_CONFIG_DIR`.
 
-## The training setting
+### The training setting
 
 **State.** Not yet confirmed off. With training on the account's chats and coding sessions
 off at claude.ai, a giveaway mail is kept 30 days and never trained on. → ADR 0039, D2.
@@ -93,7 +122,7 @@ off at claude.ai, a giveaway mail is kept 30 days and never trained on. → ADR 
 
 ⚠️ Nothing on the Pi can read this setting. Check it again whenever the token is renewed.
 
-## The giveaway mailbox's login
+### The giveaway mailbox's login
 
 **State.** The Pi's `config.toml` has the laptop's `[giveaways]` table, and `briefing` is
 signed in as its `mailbox`. The Graph token is `/var/lib/briefing-agent/giveaways/token.json`,
@@ -121,3 +150,27 @@ Run `whoami` after it, and `logout` at once on `signed in as …, not …`.
 
 ⚠️ A refresh token lapses after 90 days unused. A Pi that misses that many daily runs needs
 this login again.
+
+## Turning it off
+
+The add-on has no unit and no user, so `install.sh` sees no trace of it; the teardown
+removes what the steps above left.
+
+1. On the Pi, as `briefing`, run `.venv/bin/giveaways --config config.toml logout`.
+2. Take `giveaways` out of `[addons] enabled`, and delete the `[giveaways]` table.
+3. Delete its state and the pinned binary:
+
+   ```bash
+   sudo rm -r /var/lib/briefing-agent/giveaways
+   sudo rm -r /opt/claude
+   ```
+
+4. Delete `/etc/credstore/agent.claude-oauth-token`, then restart
+   `briefing-agent.service`, which starts without the optional credential.
+5. In the Azure portal, delete the app registration `giveaway-triage`.
+
+⚠️ The state directory holds the ledger of every giveaway entered; copy it first when the
+add-on may come back.
+
+**Verify.** `uv run python -m home_platform --config config.toml check-config` names no
+`giveaways` line, and `ls /var/lib/briefing-agent` shows no `giveaways`.

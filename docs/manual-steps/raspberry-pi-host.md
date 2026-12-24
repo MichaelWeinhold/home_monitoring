@@ -64,8 +64,9 @@ sudo chmod 600 /etc/credstore/$S
 sudo wc -c /etc/credstore/$S
 ```
 
-**Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
-exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
+**Verify.** `install.sh`: a unit missing a required store exits before it reports ready, so
+the install's restarts fail. `NRestarts=0` on each after. A store that did not reach its unit
+is named in `journalctl -u <unit>` as `Couldn't read inherited credential '<store>'`.
 
 Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
 `<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.

@@ -11,6 +11,7 @@ from home_platform.config_file import AddonsTable, section
 from home_platform.registry import CORE, Registry, Unit
 
 GROUP: Final = "home_monitoring.addons"
+DISTRIBUTION: Final = "home-monitoring"
 NAME: Final = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 
 
@@ -61,6 +62,33 @@ def installed() -> Mapping[str, Addon]:
     return manifests(entry_points(group=GROUP))
 
 
+class Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class Packaged(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def dist(self) -> Named | None: ...
+
+
+def sources(points: Iterable[Packaged]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for point in points:
+        if point.dist is None:
+            raise AddonError(f"the add-on {point.name} belongs to no installed distribution")
+        found[point.name] = point.dist.name
+    return found
+
+
+@cache
+def distributions() -> Mapping[str, str]:
+    return sources(entry_points(group=GROUP))
+
+
 def compose(enabled: Iterable[str], found: Mapping[str, Addon] | None = None) -> Registry:
     available = installed() if found is None else found
     wanted = tuple(enabled)
@@ -100,6 +128,7 @@ class Owned:
 
 @dataclass(frozen=True, slots=True)
 class Plan:
+    packages: tuple[str, ...]
     enabled: tuple[str, ...]
     units: tuple[Owned, ...]
     off: tuple[Owned, ...]
@@ -107,17 +136,24 @@ class Plan:
     @property
     def lines(self) -> tuple[str, ...]:
         return (
+            *(f"package {name}" for name in self.packages),
             *(f"addon {name}" for name in self.enabled),
             *(owned.row for owned in self.units if owned.unit.shipped),
             *(owned.retired for owned in self.off),
         )
 
 
-def plan(enabled: Iterable[str], found: Mapping[str, Addon] | None = None) -> Plan:
+def plan(
+    enabled: Iterable[str],
+    found: Mapping[str, Addon] | None = None,
+    packaged: Mapping[str, str] | None = None,
+) -> Plan:
     available = installed() if found is None else found
     wanted = tuple(enabled)
     compose(wanted, available)
+    owners = distributions() if packaged is None else packaged
     return Plan(
+        tuple(dict.fromkeys((DISTRIBUTION, *(owners[name] for name in wanted)))),
         wanted,
         (
             *(Owned(OWNER, unit) for unit in CORE.units),

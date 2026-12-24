@@ -4,7 +4,7 @@ from typing import Final, Self
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from home_platform.llm.port import Payload, Terms, permits
+from home_llm.port import Payload, Terms, permits
 
 HOSTED: Final = frozenset({"anthropic", "gemini"})
 DECLARED: Final = frozenset({"gemini"})

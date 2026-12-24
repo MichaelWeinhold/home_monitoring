@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from briefing_agent.config import ConfigError, load_config
-from home_platform.llm import LLMConfig, PayloadRefusedError, Untrusted, fenced
+from home_llm import LLMConfig, PayloadRefusedError, Untrusted, fenced
 
 WEATHER = "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
 MARKER = "privatetaskname"

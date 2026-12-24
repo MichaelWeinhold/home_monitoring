@@ -6,6 +6,12 @@ resolution-markers = [
     "python_full_version < '3.15'",
 ]
 
+[manifest]
+members = [
+    "home-llm",
+    "home-monitoring",
+]
+
 [[package]]
 name = "aiomqtt"
 version = "2.5.1"
@@ -261,11 +267,29 @@ wheels = [
 ]
 
 [[package]]
+name = "home-llm"
+version = "0.1.0"
+source = { editable = "addons/llm" }
+dependencies = [
+    { name = "home-monitoring" },
+    { name = "httpx" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "home-monitoring", editable = "." },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "pydantic", specifier = ">=2.13" },
+]
+
+[[package]]
 name = "home-monitoring"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiomqtt" },
+    { name = "home-llm" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "python-dotenv" },
@@ -290,6 +314,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiomqtt", specifier = ">=2.5.1" },
+    { name = "home-llm", editable = "addons/llm" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.13" },
     { name = "python-dotenv", specifier = ">=1.2" },

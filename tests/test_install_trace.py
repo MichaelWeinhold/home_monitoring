@@ -65,6 +65,7 @@ esac
     "git": f"#!/bin/bash\necho {TREE}\n",
     "systemctl": "#!/bin/bash\nexit 0\n",
     "uv": """#!/bin/bash
+[ "$1" = sync ] && printf '%s\\n' "$*" >>"$TRACE_DIR/uv"
 case " $* " in
     *" install-plan "* | *" acl "*)
         while [ "$1" != python ]; do shift; done
@@ -81,6 +82,7 @@ class Trace:
     scenario: str
     root: list[list[str]]
     probes: list[list[str]]
+    syncs: list[list[str]]
     output: str
     returncode: int
 
@@ -138,7 +140,14 @@ def run(base: Path, scenario: str, enabled: str = '"briefing"') -> Trace:
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         return [normalised(line, checkout, home) for line in lines]
 
-    return Trace(scenario, read("root"), read("probes"), done.stdout + done.stderr, done.returncode)
+    return Trace(
+        scenario,
+        read("root"),
+        read("probes"),
+        read("uv"),
+        done.stdout + done.stderr,
+        done.returncode,
+    )
 
 
 @pytest.fixture(scope="module", params=SCENARIOS)
@@ -289,3 +298,11 @@ def test_a_turned_off_add_on_whose_user_remains_stops_the_install_before_any_uni
     assert "docs/manual-steps/addon-briefing.md" in done.output
     assert not any(command[0] in ("systemctl", "useradd", "usermod") for command in done.root)
     assert not any(command[-1].startswith(f"{SYSTEMD}/") for command in done.root)
+
+
+def test_the_environment_is_synced_with_core_and_each_enabled_add_on_s_package(
+    trace: Trace,
+) -> None:
+    assert trace.syncs == [
+        ["sync", "--project", PI_ROOT, "--frozen", "--package", "home-monitoring"]
+    ]

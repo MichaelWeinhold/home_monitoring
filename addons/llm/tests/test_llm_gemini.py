@@ -10,7 +10,7 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from home_platform.llm import (
+from home_llm import (
     DegradedModeError,
     LLMConfig,
     LLMMessage,
@@ -23,8 +23,8 @@ from home_platform.llm import (
     Untrusted,
     UsageLedger,
 )
-from home_platform.llm.gemini import GeminiProvider, gemini_providers
-from home_platform.llm.ledger import Spent
+from home_llm.gemini import GeminiProvider, gemini_providers
+from home_llm.ledger import Spent
 
 ZONE = ZoneInfo("Europe/Berlin")
 EVENING = datetime(2026, 10, 26, 21, 0, tzinfo=UTC)

@@ -409,7 +409,7 @@ this against the same token.
 ```bash
 cp .env.example .env          # development secrets, then chmod 600 .env
 cp config.example.toml config.toml
-uv sync
+uv sync --all-packages                 # core and every add-on, for development
 uv run briefing-agent check-config     # validates config.toml, exits 2 on a problem
 ./deploy/systemd/install.sh            # installs and starts the systemd unit
 ```

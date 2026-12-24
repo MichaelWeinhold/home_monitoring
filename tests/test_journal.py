@@ -129,9 +129,10 @@ def test_an_entry_names_its_boot_from_the_cursor() -> None:
 
 
 def test_every_marker_is_spelled_only_in_the_markers_module() -> None:
-    source = Path(__file__).resolve().parents[1] / "src"
+    root = Path(__file__).resolve().parents[1]
     spelled = {
-        str(path.relative_to(source))
+        str(path.relative_to(root))
+        for source in (root / "src", *root.glob("addons/*/src"))
         for path in source.rglob("*.py")
         if path.name != "markers.py"
         for marker in Marker

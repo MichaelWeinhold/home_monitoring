@@ -1,3 +1,4 @@
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -6,14 +7,17 @@ import pytest
 from briefing_agent.addon import ADDON as BRIEFING
 from giveaway_agent.addon import ADDON as GIVEAWAYS
 from home_platform.addons import (
+    DISTRIBUTION,
     Addon,
     AddonError,
     compose,
     configured,
+    distributions,
     installed,
     known,
     manifests,
     plan,
+    sources,
 )
 from home_platform.bus.acl import render
 from home_platform.config_file import ConfigFileError
@@ -21,6 +25,18 @@ from home_platform.registry import CORE, Control, Outbound, RegistryError, Start
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = Unit("extra.service", Control.WATCH, Outbound.NONE)
+PACKAGED = {"one": "home-one", "two": "home-two"}
+
+
+@dataclass(frozen=True)
+class Dist:
+    name: str
+
+
+@dataclass(frozen=True)
+class Shipped:
+    name: str
+    dist: Dist | None
 
 
 @dataclass(frozen=True)
@@ -143,20 +159,21 @@ SERVED = Unit(
 def test_the_plan_lists_core_then_each_enabled_add_on_s_shipped_units_with_owners() -> None:
     found = {"one": Addon("one", (SERVED,)), "two": Addon("two")}
 
-    lines = plan(("one",), found).lines
+    lines = plan(("one",), found, PACKAGED).lines
 
-    assert lines[0] == "addon one"
-    assert lines[1].endswith(" core")
+    assert lines[:3] == ("package home-monitoring", "package home-one", "addon one")
+    assert lines[3].endswith(" core")
     assert lines[-1] == "unit served.service served ExecStart=served restart one"
-    assert len(lines) == 2 + sum(unit.shipped for unit in CORE.units)
+    assert len(lines) == 4 + sum(unit.shipped for unit in CORE.units)
 
 
 def test_the_plan_names_each_unit_of_a_turned_off_add_on_with_its_user() -> None:
     found = {"one": Addon("one", (SERVED, EXTRA)), "two": Addon("two")}
 
-    lines = plan((), found).lines
+    lines = plan((), found, PACKAGED).lines
 
-    assert not any(line.startswith("addon ") for line in lines)
+    assert lines[0] == "package home-monitoring"
+    assert not any(line.startswith(("addon ", "package home-")) for line in lines[1:])
     assert lines[-2:] == ("off one served.service served", "off one extra.service -")
 
 
@@ -180,3 +197,30 @@ def test_an_enabled_add_on_s_broker_account_is_rendered_after_core_s() -> None:
     assert composed.startswith(render())
     assert composed.removeprefix(render()).strip().splitlines()[0] == "user talking"
     assert render(compose((), found).units) == render()
+
+
+def test_core_s_distribution_is_the_root_project() -> None:
+    with (ROOT / "pyproject.toml").open("rb") as file:
+        assert tomllib.load(file)["project"]["name"] == DISTRIBUTION
+
+
+def test_the_installed_add_ons_ship_in_core_s_distribution_until_they_move() -> None:
+    assert dict(distributions()) == {"briefing": DISTRIBUTION, "giveaways": DISTRIBUTION}
+
+
+def test_an_add_on_s_distribution_is_read_through_its_entry_point() -> None:
+    points = [Shipped("one", Dist("home-one")), Shipped("two", Dist("home-monitoring"))]
+
+    assert sources(points) == {"one": "home-one", "two": "home-monitoring"}
+
+
+def test_an_add_on_with_no_distribution_raises() -> None:
+    with pytest.raises(AddonError, match="belongs to no installed distribution"):
+        sources([Shipped("one", None)])
+
+
+def test_the_plan_syncs_core_and_each_enabled_add_on_s_distribution_once() -> None:
+    found = {"one": Addon("one"), "two": Addon("two"), "three": Addon("three")}
+    packaged = {"one": DISTRIBUTION, "two": "home-two", "three": "home-two"}
+
+    assert plan(("one", "two", "three"), found, packaged).packages == (DISTRIBUTION, "home-two")

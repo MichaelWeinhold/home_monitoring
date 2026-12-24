@@ -10,7 +10,7 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from home_platform.llm import (
+from home_llm import (
     DegradedModeError,
     LLMConfig,
     LLMMessage,
@@ -20,8 +20,8 @@ from home_platform.llm import (
     Untrusted,
     UsageLedger,
 )
-from home_platform.llm.ledger import Spent
-from home_platform.llm.self_hosted import (
+from home_llm.ledger import Spent
+from home_llm.self_hosted import (
     SelfHostedProvider,
     client_for,
     self_hosted_providers,

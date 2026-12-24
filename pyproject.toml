@@ -5,6 +5,7 @@ description = "A self-hosted platform of agents and services for a Raspberry Pi"
 requires-python = ">=3.12"
 dependencies = [
     "aiomqtt>=2.5.1",
+    "home-llm",
     "httpx>=0.28.1",
     "pydantic>=2.13",
     "python-dotenv>=1.2",
@@ -28,6 +29,12 @@ platform-ui = "home_platform.ui.__main__:main"
 [project.entry-points."home_monitoring.addons"]
 briefing = "briefing_agent.addon:ADDON"
 giveaways = "giveaway_agent.addon:ADDON"
+
+[tool.uv.workspace]
+members = ["addons/*"]
+
+[tool.uv.sources]
+home-llm = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -65,13 +72,14 @@ required-checks = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "scripts"]
+src = ["src", "tests", "scripts", "addons/*/src", "addons/*/tests"]
 
 [tool.ruff.lint]
 select = ["ANN", "B", "E", "F", "I", "N", "RUF", "S", "SIM", "UP", "W"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106"]
+"addons/*/tests/*" = ["S101", "S105", "S106"]
 # The preflight and the commit guard shell out on purpose, and both name their binary.
 "scripts/pi_preflight.py" = ["S603", "S607"]
 # The one command runner: the clock asks timedatectl, the sleep enactor halts, the Wi-Fi
@@ -125,7 +133,7 @@ warn_unreachable = true
 enable_error_code = ["redundant-expr", "truthy-bool", "ignore-without-code"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "addons"]
 pythonpath = ["scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -134,6 +142,6 @@ addopts = "-n auto --dist worksteal --durations=10"
 timeout = 5
 
 [tool.coverage.run]
-source = ["src", "scripts", ".claude/hooks"]
+source = ["src", "addons", "scripts", ".claude/hooks"]
 dynamic_context = "test_function"
 data_file = ".coverage"

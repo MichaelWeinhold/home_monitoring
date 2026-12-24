@@ -104,7 +104,7 @@ The first phase with write access.
   service announces `SystemStatus` on `home/system/{service}/status`,
   `platform-notifier` sends alerts, and the UI's Monitoring page reads the host. What
   is left is a `service_status` source subscribing to `ALL_SERVICE_STATUS`, so those
-  alerts join the briefing — `ReadingSource` is the worked example. Optional `IssueSink`
+  alerts join the briefing. Optional `IssueSink`
   to open GitHub issues.
 - **Knowledge.** `sqlite-vec` behind `KnowledgeStore`, wired into drafting.
 - **Redaction.** Local scrubber in the router before cloud calls.

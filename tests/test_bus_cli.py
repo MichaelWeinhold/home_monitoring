@@ -147,6 +147,7 @@ def test_every_broker_unit_can_be_checked() -> None:
         "platform-notifier.service",
         "platform-sentinel.service",
         "platform-metrics.service",
+        "platform-readings.service",
         "platform-updates.service",
     )
 

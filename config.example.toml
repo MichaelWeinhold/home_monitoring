@@ -1,6 +1,6 @@
 # Copy to config.toml. Behaviour and routing only — no secrets.
 
-# Core owns [addons], [broker], [notifier] and [sleep]. Each add-on named here
+# Core owns [addons], [broker], [notifier], [readings] and [sleep]. Each add-on named here
 # owns the table named after it and every table under it (ADR 0040, D7).
 # `python -m home_platform check-config` refuses a table that nobody named here owns.
 [addons]
@@ -32,6 +32,23 @@ channels = ["telegram"]
 # somewhere else. The bot token is notifier.telegram-bot-token.
 [notifier.telegram]
 chat_id = 0
+
+# platform-readings raises an alert on home/notify/readings when a sensor
+# reading crosses one of these and when it comes back, never on every reading.
+# No topic is named here: the topics are in src/home_platform/bus/contracts.py.
+# A quantity with no threshold is watched by nobody. A door contact needs none,
+# since its two states are the event. The notifications page mutes either kind
+# (ADR 0014, D7; ADR 0040, D10).
+[readings]
+
+[[readings.threshold]]
+quantity = "temperature"
+below = 5.0
+above = 30.0
+
+[[readings.threshold]]
+quantity = "humidity"
+above = 70.0
 
 # ── Add-ons ─────────────────────────────────────────────────
 # Each add-on keeps its own table's example in its folder. Append it for each add-on

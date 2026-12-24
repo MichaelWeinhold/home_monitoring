@@ -231,11 +231,11 @@ and long passwords are already in place. → ADR 0032, *Consequences*.
       topic write home/kitchen/dht22/temperature
       topic write home/kitchen/dht22/humidity
       ```
-      The platform account that consumes readings gains `topic read` on exactly those
-      topics, through the registry. ⚠️ A sensor account that gains a `read` line could
-      subscribe to `home/notify/+`, so an actuated node is a decision, not a line.
-      → ADR 0014, D1 and D5; ADR 0032, D4. `tests/test_broker_acl.py` has to learn the
-      sensor blocks in the same change.
+      `readings` reads all five through the registry, so the block names no reader. ⚠️ A
+      sensor account that gains a `read` line could subscribe to `home/notify/+`, so an
+      actuated node is a decision, not a line.
+      → ADR 0014, D1 and D5; ADR 0032, D4. `tests/test_broker_acl.py` learns the sensor
+      blocks in the same change.
 - [ ] Widen `IPAddressAllow=localhost` in `deploy/mosquitto/hardening.conf` to the LAN's
       subnet and promote it. ⚠️ Without it the listener below binds, and systemd drops every
       packet from a sensor node in silence. → *The unit's confinement*.

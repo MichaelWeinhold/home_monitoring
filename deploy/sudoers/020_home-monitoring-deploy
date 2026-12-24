@@ -10,6 +10,8 @@ Cmnd_Alias CORE_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform platform-metrics, \
     /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-readings, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform platform-updates, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform pi-wifi, \
@@ -21,6 +23,7 @@ Cmnd_Alias CORE_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/usermod --append --groups home-platform platform-notifier, \
     /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
     /usr/sbin/usermod --append --groups home-platform platform-metrics, \
+    /usr/sbin/usermod --append --groups home-platform platform-readings, \
     /usr/sbin/usermod --append --groups home-platform platform-updates, \
     /usr/sbin/usermod --append --groups home-platform pi-wifi, \
     /usr/sbin/usermod --append --groups home-platform pi-sleep, \
@@ -46,6 +49,9 @@ Cmnd_Alias CORE_UNIT = /usr/bin/install -o root -g root -m 644 \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/home-monitoring-deploy/platform-metrics.service \
     /etc/systemd/system/platform-metrics.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-readings.service \
+    /etc/systemd/system/platform-readings.service, \
     /usr/bin/install -o root -g root -m 644 \
     /home/michi/.cache/home-monitoring-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
@@ -98,6 +104,12 @@ Cmnd_Alias CORE_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start platform-metrics.service, \
     /usr/bin/systemctl stop platform-metrics.service, \
     /usr/bin/systemctl restart platform-metrics.service, \
+    /usr/bin/systemctl enable platform-readings.service, \
+    /usr/bin/systemctl reenable platform-readings.service, \
+    /usr/bin/systemctl disable platform-readings.service, \
+    /usr/bin/systemctl start platform-readings.service, \
+    /usr/bin/systemctl stop platform-readings.service, \
+    /usr/bin/systemctl restart platform-readings.service, \
     /usr/bin/systemctl reenable pi-sleep.service, \
     /usr/bin/systemctl restart pi-sleep.service, \
     /usr/bin/systemctl enable pi-wifi.timer, \
@@ -151,6 +163,7 @@ michi ALL=(platform-ui) NOPASSWD: CORE_PROBE
 michi ALL=(platform-notifier) NOPASSWD: CORE_PROBE
 michi ALL=(platform-sentinel) NOPASSWD: CORE_PROBE
 michi ALL=(platform-metrics) NOPASSWD: CORE_PROBE
+michi ALL=(platform-readings) NOPASSWD: CORE_PROBE
 michi ALL=(platform-updates) NOPASSWD: CORE_PROBE
 michi ALL=(pi-wifi) NOPASSWD: CORE_PROBE
 michi ALL=(pi-sleep) NOPASSWD: CORE_PROBE

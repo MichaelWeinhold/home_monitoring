@@ -56,30 +56,9 @@ type = "google_calendar"
 enabled = true
 horizon_days = 2
 
-# Sensor readings off the bus. No topic is named here: the topics are in
-# src/home_platform/bus/contracts.py and nowhere else, so this block says which
-# readings matter rather than where they arrive.
-[[briefing.sources]]
-name = "readings"
-type = "readings"
-# No node exists yet, and the broker still listens on loopback only.
-enabled = false
-
-# A numeric reading becomes a signal when it crosses one of these and when it
-# comes back, never on every reading. A quantity with no threshold here is
-# collected by nobody. A door contact needs none — its two states are the event.
-[[briefing.sources.threshold]]
-quantity = "temperature"
-below = 5.0
-above = 30.0
-
-[[briefing.sources.threshold]]
-quantity = "humidity"
-above = 70.0
-
 # Future — no change to the pipeline, only a block like the one above plus an
-# adapter. Pi health is service status rather than a reading, so it arrives as
-# its own source type instead of widening this one.
+# adapter. A sensor reading is no source: core's platform-readings raises the
+# crossings as alerts (ADR 0040, D10).
 # [[briefing.sources]]
 # name = "pi-health"
 # type = "service_status"

@@ -134,13 +134,13 @@ Restart=on-failure
 ```
 
 **Each unit is its own user, and no state directory is group-writable.** The users are
-`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics` and
-`platform-updates`, and `journal-archive` for both journal units, all `nologin` system
+`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
+`platform-readings` and `platform-updates`, and `journal-archive` for both journal units, all `nologin` system
 accounts. The kernel lets a process read another's
 `/proc/<pid>/environ` only when both run as the same uid, so one unit no longer reads another
 unit's credentials from its environment. A read across units is a `SupplementaryGroups=` line
 naming the writer's group, and it grants read access only. The UI reads `platform-metrics`;
-the sentinel and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
+the sentinel, the readings watch and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
 halt intent. The UI, the sentinel and both journal units join `systemd-journal` to read the
 journal. Nothing joins `briefing`, so no other unit can
 reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
@@ -173,7 +173,7 @@ broker's drop-in, to exactly these lines:
 | Class | It may reach | Units |
 |---|---|---|
 | `none` | nothing: `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX` | `pi-sleep`, `pi-wifi`, `journal-archive`, `journal-snapshot` |
-| `loopback` | `localhost` only: `IPAddressDeny=any`, `IPAddressAllow=localhost`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` | `platform-ui`, `platform-sentinel`, `platform-metrics`, `platform-updates`, `mosquitto` |
+| `loopback` | `localhost` only: `IPAddressDeny=any`, `IPAddressAllow=localhost`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` | `platform-ui`, `platform-sentinel`, `platform-metrics`, `platform-readings`, `platform-updates`, `mosquitto` |
 | `named` | `loopback`, plus the resolver and each named service's published prefixes | `platform-notifier` and `briefing-agent`: Telegram |
 | `open` | anything but link-local, multicast and the private ranges, plus `localhost` and the resolver | none today |
 

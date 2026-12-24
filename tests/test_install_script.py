@@ -18,6 +18,7 @@ UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
 METRICS_UNIT = DEPLOY / "platform-metrics.service"
+READINGS_UNIT = DEPLOY / "platform-readings.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 WIFI_UNIT = DEPLOY / "pi-wifi.service"
 WIFI_TIMER = DEPLOY / "pi-wifi.timer"
@@ -41,6 +42,7 @@ LONG_RUNNING = (
     NOTIFIER_UNIT,
     SENTINEL_UNIT,
     METRICS_UNIT,
+    READINGS_UNIT,
     SLEEP_UNIT,
     *ADDON_RUNNING,
 )

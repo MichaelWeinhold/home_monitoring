@@ -7,12 +7,14 @@ from typing import Protocol
 import pytest
 from starlette.testclient import TestClient
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
 from home_platform.journal.records import Entry, JournalError
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.profile import Profile
+from home_platform.registry import Unit
 from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Change, Schedule, Weekday, Window, loaded
 from home_platform.systemd import Observed
@@ -53,6 +55,8 @@ class NoJournal:
 
 
 class NoUnits:
+    registered: tuple[Unit, ...] = known().units
+
     async def observe(self) -> dict[str, Observed]:
         return {}
 

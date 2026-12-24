@@ -3,20 +3,21 @@ from pathlib import Path
 import pytest
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME, NOBODY, Audit, Result
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Marker
-from home_platform.registry import UNITS, Unit
+from home_platform.registry import Unit
 from home_platform.systemd import Observed
 from home_platform.ui.control import Controller, Outcome
 from home_platform.ui.units import SELF, command
 
 ME = "michi@example.com"
-AGENT = next(unit for unit in UNITS if unit.name == "briefing-agent.service")
-UI = next(unit for unit in UNITS if unit.name == "platform-ui.service")
-BROKER = next(unit for unit in UNITS if unit.name == "mosquitto.service")
+AGENT = next(unit for unit in known().units if unit.name == "briefing-agent.service")
+UI = next(unit for unit in known().units if unit.name == "platform-ui.service")
+BROKER = next(unit for unit in known().units if unit.name == "mosquitto.service")
 
 
 POLKIT = (
@@ -26,6 +27,8 @@ POLKIT = (
 
 
 class Units:
+    registered: tuple[Unit, ...] = known().units
+
     def __init__(self, status: int = 0, present: bool = True, reason: str = "") -> None:
         self.status = status
         self.present = present

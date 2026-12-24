@@ -9,6 +9,7 @@ import httpx
 import pytest
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.bus.__main__ import build_parser
 from home_platform.bus.contracts import (
     Notification,
@@ -32,7 +33,6 @@ from home_platform.notify.settings import SERVICE, NotifierSettings, TelegramSet
 from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import offline_will
 from home_platform.readiness import Unanswered
-from home_platform.registry import ALERTERS
 from home_platform.sentinel.watch import SERVICE as SENTINEL
 from home_platform.ui.server import SERVICE as UI
 from home_platform.updates.state import SERVICE as UPDATES
@@ -335,7 +335,7 @@ async def test_a_probe_loop_stops_when_asked() -> None:
 
 
 def test_every_unit_that_writes_alerts_is_a_known_sender() -> None:
-    assert {UI, SENTINEL, METRICS, UPDATES} == ALERTERS
+    assert {UI, SENTINEL, METRICS, UPDATES} == known().alerters
 
 
 async def test_the_notifier_announces_itself_as_online() -> None:

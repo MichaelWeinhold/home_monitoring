@@ -161,12 +161,12 @@ def test_development_describes_a_unit_by_its_env_keys_and_marks_the_optional() -
 
 def test_the_required_stores_are_listed_once_each() -> None:
     assert required() == (
-        "agent.telegram-bot-token",
         "ui.mqtt-password",
         "notifier.mqtt-password",
         "sentinel.mqtt-password",
         "metrics.mqtt-password",
         "updates.mqtt-password",
+        "agent.telegram-bot-token",
     )
 
 

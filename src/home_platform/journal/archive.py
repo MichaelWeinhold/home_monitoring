@@ -13,11 +13,11 @@ from home_platform.host import BOOT
 from home_platform.journal.records import (
     CURRENT,
     FIELDS,
-    UNITS,
     Entry,
     JournalError,
     Priority,
     entry,
+    units,
 )
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
@@ -110,7 +110,7 @@ def read(profile: Profile, boot: Boot, worst: Priority = Priority.WARNING) -> li
         "--all",
         "--no-pager",
         f"--output-fields={','.join(FIELDS)}",
-        *(flag for unit in UNITS for flag in ("-u", unit)),
+        *(flag for unit in units() for flag in ("-u", unit)),
         "-p",
         f"{Priority.EMERGENCY}..{worst}",
     ]

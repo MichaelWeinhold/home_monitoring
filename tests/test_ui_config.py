@@ -7,6 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
@@ -16,6 +17,7 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import RULES as SWITCHES
 from home_platform.notify.rules import Rule, Rules, loaded, read
 from home_platform.profile import Profile
+from home_platform.registry import Unit
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
 from home_platform.systemd import Observed
 from home_platform.ui.api.common import Failure
@@ -52,6 +54,8 @@ class NoJournal:
 
 
 class NoUnits:
+    registered: tuple[Unit, ...] = known().units
+
     async def observe(self) -> dict[str, Observed]:
         return {}
 

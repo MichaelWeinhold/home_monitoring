@@ -7,7 +7,8 @@ from typing import Final
 
 import httpx
 
-from home_platform.registry import UNITS, Unit
+from home_platform.addons import known
+from home_platform.registry import Unit
 
 TIMEOUT: Final = 30.0
 
@@ -65,10 +66,10 @@ def drift(units: Iterable[Unit], fetch: Fetch) -> list[str]:
     return problems
 
 
-def main(argv: list[str], fetch: Fetch = from_url, units: Iterable[Unit] = UNITS) -> int:
+def main(argv: list[str], fetch: Fetch = from_url, units: Iterable[Unit] | None = None) -> int:
     del argv
     try:
-        problems = drift(units, fetch)
+        problems = drift(known().units if units is None else units, fetch)
     except RangeError as error:
         print(error, file=sys.stderr)
         return 2

@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from home_platform.addons import known
 from home_platform.profile import PRODUCTION_STATE
-from home_platform.registry import BY_NAME, CHECKOUT, UNITS, Unit
+from home_platform.registry import CHECKOUT, Unit
 
 HOST_ENV: Final = "HOME_MONITORING_PI_HOST"
 ROOT_ENV: Final = "HOME_MONITORING_PI_ROOT"
@@ -342,7 +343,7 @@ done
 
 
 def accounts() -> list[str]:
-    return sorted({unit.user for unit in UNITS if unit.user})
+    return sorted({unit.user for unit in known().units if unit.user})
 
 
 def directory_of(unit: Unit) -> str:
@@ -350,19 +351,19 @@ def directory_of(unit: Unit) -> str:
 
 
 def owned() -> list[tuple[str, str]]:
-    return [(unit.user, directory_of(unit)) for unit in UNITS if unit.state and unit.user]
+    return [(unit.user, directory_of(unit)) for unit in known().units if unit.state and unit.user]
 
 
 def scheduled() -> frozenset[str]:
     return frozenset(
         directory_of(unit)
-        for unit in UNITS
-        if unit.state and unit.user and f"{unit.directory}.timer" in BY_NAME
+        for unit in known().units
+        if unit.state and unit.user and f"{unit.directory}.timer" in known().by_name
     )
 
 
 def barred() -> list[tuple[str, str]]:
-    joined = {unit.user: unit.groups for unit in UNITS if unit.user}
+    joined = {unit.user: unit.groups for unit in known().units if unit.user}
     return [
         (user, directory)
         for owner, directory in owned()

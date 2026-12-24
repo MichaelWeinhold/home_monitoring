@@ -2,10 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, UNITS, Unit
+from home_platform.addons import known
+from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, Unit
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
-SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
+SHIPPED_SERVICES = tuple(
+    unit for unit in known().units if unit.shipped and unit.name.endswith(".service")
+)
 SHARED_USER = {"journal-archive.service", "journal-snapshot.service"}
 
 
@@ -40,10 +43,10 @@ def test_a_unit_file_joins_exactly_the_groups_the_registry_declares(unit: Unit) 
 
 
 def test_every_unit_user_is_its_own_but_the_two_journal_units_share_one() -> None:
-    users = [unit.user for unit in UNITS if unit.user and unit.name not in SHARED_USER]
+    users = [unit.user for unit in known().units if unit.user and unit.name not in SHARED_USER]
 
     assert len(users) == len(set(users))
-    assert {unit.user for unit in UNITS if unit.name in SHARED_USER} == {ARCHIVIST}
+    assert {unit.user for unit in known().units if unit.name in SHARED_USER} == {ARCHIVIST}
     assert ARCHIVIST not in users
 
 
@@ -93,13 +96,13 @@ def test_the_snapshot_syncs_as_root_before_it_copies() -> None:
 
 
 def test_a_group_joined_is_another_units_or_the_journal() -> None:
-    owners = {unit.user for unit in UNITS if unit.state and unit.user}
+    owners = {unit.user for unit in known().units if unit.state and unit.user}
 
-    for unit in UNITS:
+    for unit in known().units:
         for group in unit.groups:
             assert group == JOURNAL or group in owners, (unit.name, group)
             assert group != unit.user, unit.name
 
 
 def test_the_agents_state_is_shared_with_no_other_unit() -> None:
-    assert all("briefing" not in unit.groups for unit in UNITS)
+    assert all("briefing" not in unit.groups for unit in known().units)

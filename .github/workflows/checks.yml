@@ -62,9 +62,8 @@ jobs:
       - name: Kit files
         run: uv run python scripts/agent_kit.py check
 
-  # Its own job rather than a sixth step in `check`: scripts/check_instructions.py
-  # compares that job's run steps to CLAUDE.md's Tooling block for equality, and
-  # this is not one of the checks a session runs locally.
+  # Out of `check`, whose run steps must equal CLAUDE.md's Tooling block.
+  # → .claude/rules/deployment.md; ADR 0018, D5.
   sudoers:
     if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04

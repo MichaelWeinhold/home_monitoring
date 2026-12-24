@@ -14,7 +14,7 @@ from home_platform.config_file import ChannelName
 from home_platform.notify import __main__ as notifier
 from home_platform.notify.settings import SERVICE, NotifierSettings, TelegramSettings
 from home_platform.notify.telegram import TelegramChannel
-from home_platform.readiness import Keepalive
+from home_platform.readiness import WINDOW, Keepalive
 
 TOKEN = "123456:secret-token-value"
 QUICK = BrokerSettings(identifier=SERVICE, connect_timeout_seconds=0.05, reconnect_min_seconds=0.01)
@@ -83,8 +83,8 @@ class Started:
 def quick(monkeypatch: pytest.MonkeyPatch) -> Started:
     started = Started()
     monkeypatch.setattr("home_platform.bus.mqtt.aiomqtt.Client", IdleBroker())
-    monkeypatch.setattr("home_platform.notify.__main__.WINDOW", 0.2)
-    monkeypatch.setattr("home_platform.notify.__main__.PAUSE", 0.01)
+    monkeypatch.setattr("home_platform.readiness.WINDOW", 0.2)
+    monkeypatch.setattr("home_platform.readiness.PAUSE", 0.01)
     monkeypatch.setattr("home_platform.notify.__main__.ready", started.readied)
     monkeypatch.setattr("home_platform.notify.__main__.watched", started.watching)
     return started
@@ -170,4 +170,4 @@ def test_the_start_window_ends_inside_the_units_start_timeout() -> None:
     match = re.search(r"^TimeoutStartSec=(\d+)$", UNIT.read_text(), re.MULTILINE)
     assert match is not None
     probe = TelegramSettings(bot_token=TOKEN, chat_id=1).timeout_seconds
-    assert notifier.WINDOW + probe < int(match.group(1))
+    assert WINDOW + probe < int(match.group(1))

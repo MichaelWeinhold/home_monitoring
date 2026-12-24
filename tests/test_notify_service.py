@@ -25,12 +25,13 @@ from home_platform.bus.topics import decode, encode
 from home_platform.config_file import ChannelName
 from home_platform.metrics.store import SERVICE as METRICS
 from home_platform.notify.__main__ import run
-from home_platform.notify.port import NotifyError, Unanswered
+from home_platform.notify.port import NotifyError
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.service import NotifierService
 from home_platform.notify.settings import SERVICE, NotifierSettings, TelegramSettings
 from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import offline_will
+from home_platform.readiness import Unanswered
 from home_platform.registry import ALERTERS
 from home_platform.sentinel.watch import SERVICE as SENTINEL
 from home_platform.ui.server import SERVICE as UI

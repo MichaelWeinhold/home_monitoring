@@ -1,11 +1,12 @@
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import time
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from home_platform.validation import complaints
 
@@ -92,10 +93,30 @@ class AddonsTable(Table):
         return self
 
 
+def local_minute(value: time) -> time:
+    if value.tzinfo is not None or value.second or value.microsecond:
+        raise ValueError("is a local time of day, to the minute")
+    return value
+
+
+type LocalMinute = Annotated[time, AfterValidator(local_minute)]
+
+
+class SleepTable(Table):
+    awake_at: tuple[LocalMinute, ...] = Field(default=(), max_length=24)
+
+    @model_validator(mode="after")
+    def named_once_each(self) -> Self:
+        if len(set(self.awake_at)) != len(self.awake_at):
+            raise ValueError("awake_at names a time more than once")
+        return self
+
+
 class CoreTables(Table):
     addons: AddonsTable = Field(default_factory=AddonsTable)
     broker: BrokerTable = Field(default_factory=BrokerTable)
     notifier: NotifierTable | None = None
+    sleep: SleepTable = Field(default_factory=SleepTable)
 
 
 CORE: Final = "core"
@@ -147,7 +168,7 @@ def ownership(path: Path) -> Ownership:
     if orphans:
         raise ConfigFileError(
             f"{path} has {'; '.join(orphans)} — a table neither core nor an enabled add-on "
-            "owns. Core owns [addons], [broker] and [notifier]; an add-on owns the table "
+            "owns. Core owns [addons], [broker], [notifier] and [sleep]; an add-on owns the table "
             "named after it once [addons] enabled names it"
         )
     return Ownership(core, {name: owned for name, owned in owners.items() if owned is not None})

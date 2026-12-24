@@ -1,10 +1,10 @@
 # Copy to config.toml. Behaviour and routing only — no secrets.
 
-# Core owns [addons], [broker] and [notifier]. Each add-on named here owns the
-# table named after it; until the briefing add-on moves (ADR 0040, D7), it also
-# owns [general], [weather], [telegram], [[sources]], [triage], [llm], [drafts],
-# [tasks] and [knowledge]. `python -m home_platform check-config` refuses a
-# table that nobody named here owns.
+# Core owns [addons], [broker], [notifier] and [sleep]. Each add-on named here
+# owns the table named after it; until the briefing add-on moves (ADR 0040, D7),
+# it also owns [general], [weather], [telegram], [[sources]], [triage], [llm],
+# [drafts], [tasks] and [knowledge]. `python -m home_platform check-config`
+# refuses a table that nobody named here owns.
 [addons]
 enabled = ["briefing", "giveaways"]
 
@@ -42,6 +42,14 @@ chat_id = 0
 [broker]
 host = "localhost"
 port = 1883
+
+# The times the Pi stays awake for: pi-sleep and the power page refuse a sleep
+# window in effect at any of them or ending less than 10 minutes before
+# (ADR 0008, D4). An add-on that runs at a time checks in its own check-config
+# that the time is here, as the briefing does for [briefing] send_at. Empty, the
+# Pi sleeps whenever a window says so.
+[sleep]
+awake_at = ["06:45"]
 
 # The platform notifier delivers every alert to each channel named here, and
 # needs a [notifier.<name>] table and the credentials of each one it names. A

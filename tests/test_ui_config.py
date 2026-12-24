@@ -72,7 +72,7 @@ def client(settings: Notifications) -> TestClient:
     state = settings.state.parent
     state.mkdir(parents=True, exist_ok=True)
     config = state / "config.toml"
-    config.write_text('[briefing]\nsend_at = "06:45"\n', encoding="utf-8")
+    config.write_text('[sleep]\nawake_at = ["06:45"]\n', encoding="utf-8")
     power = Power(state / SCHEDULE, config)
     return TestClient(
         build_app(

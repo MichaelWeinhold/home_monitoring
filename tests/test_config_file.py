@@ -1,4 +1,5 @@
 import re
+from datetime import time
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,17 @@ def test_a_file_with_core_tables_alone_needs_no_addon(tmp_path: Path) -> None:
     assert owned.owners == {"broker": CORE}
 
 
+def test_core_owns_the_awake_times_with_no_addon_enabled(tmp_path: Path) -> None:
+    owned = ownership(written(tmp_path, b"[sleep]\nawake_at = ['06:45', '18:00']\n"))
+
+    assert owned.core.sleep.awake_at == (time(6, 45), time(18, 0))
+    assert owned.owners == {"sleep": CORE}
+
+
+def test_a_file_without_a_sleep_table_keeps_no_awake_time(tmp_path: Path) -> None:
+    assert ownership(written(tmp_path, b"[broker]\n")).core.sleep.awake_at == ()
+
+
 @pytest.mark.parametrize(
     ("content", "complaint"),
     [
@@ -166,6 +178,12 @@ def test_a_table_nobody_owns_is_refused(tmp_path: Path, content: bytes, complain
             id="a name twice",
         ),
         pytest.param(b"[broker]\nport = 0\n", "broker.port", id="an invalid core table"),
+        pytest.param(b"[sleep]\nawake_at = ['hunter2']\n", "sleep.awake_at.0", id="an awake time"),
+        pytest.param(
+            b"[sleep]\nawake_at = ['06:45', '06:45']\n",
+            "awake_at names a time more than once",
+            id="an awake time twice",
+        ),
         pytest.param(
             b"[notifier]\nchannels = ['telegram']\nsecret = 'hunter2'\n",
             "notifier",

@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from home_platform.bus.contracts import NumericQuantity
-from home_platform.config_file import ConfigFileError, document
+from home_platform.config_file import ConfigFileError, SleepTable, document, section
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
 from home_platform.registry import AGENT_UNIT, BY_NAME
@@ -196,6 +196,20 @@ def load_config(path: Path) -> Config:
         return Config.model_validate({k: v for k, v in found.items() if k in TABLES})
     except ValidationError as error:
         raise ConfigError(_describe(error, str(path))) from error
+
+
+def kept_awake(path: Path, config: Config) -> time:
+    try:
+        awake = section(path, "sleep", SleepTable).awake_at
+    except ConfigFileError as error:
+        raise ConfigError(str(error)) from error
+    sent = config.briefing.send_at
+    if sent not in awake:
+        raise ConfigError(
+            f"[briefing] send_at {sent.isoformat(timespec='minutes')} is not in [sleep] "
+            f"awake_at in {path}, so the Pi may sleep through the briefing — add it there"
+        )
+    return sent
 
 
 def load_secrets(profile: Profile, env_file: Path | None = None) -> Secrets:

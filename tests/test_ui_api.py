@@ -533,14 +533,14 @@ def test_a_sleep_window_is_saved_and_answered(tmp_path: Path) -> None:
     assert [each for each in entries if each["event"] == Marker.SLEEP_SCHEDULE_SAVED]
 
 
-def test_a_sleep_window_over_the_briefing_is_refused_unsaved(tmp_path: Path) -> None:
+def test_a_sleep_window_over_an_awake_time_is_refused_unsaved(tmp_path: Path) -> None:
     window = {"days": ["monday"], "start": "00:00:00", "end": "12:00:00"}
     response = client(platform(tmp_path)).post(
         "/api/settings/power", json={"sleep": window}, headers={HEADER: ME}
     )
 
     assert response.status_code == 422
-    assert "briefing" in Failure.model_validate_json(response.text).reason
+    assert "in effect at 06:45" in Failure.model_validate_json(response.text).reason
     assert not (tmp_path / "sleep-schedule.json").exists()
 
 

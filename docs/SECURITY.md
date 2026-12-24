@@ -319,11 +319,11 @@ first member, and the one that was argued hardest, is writing a **future, bounde
 validated** power schedule to a file. Not halting the host now, not setting an arbitrary
 alarm, not reaching any privileged verb — the UI runs as `platform-ui` and still has no
 sudo, and `pi-sleep.service` enforces every bound again as `pi-sleep` from a file in
-`production`. What carries the acceptance is that the realistic principal is `briefing`,
-which **is** the agent: a compromised `briefing` can already stop the briefing from
-happening by not doing its job, and what the schedule adds is that the outage becomes the
-host rather than the agent — recoverable with a button press, and bounded so that it
-cannot swallow the briefing. A real escalation and a small one, stated rather than bounded
+`production`. What carries the acceptance is that the realistic principal is an add-on's
+user, such as `briefing`, which **is** that add-on: a compromised one can already stop its
+add-on's work by not doing it, and what the schedule adds is that the outage becomes the
+host rather than the add-on — recoverable with a button press, and bounded so that it
+cannot swallow a time in `[sleep] awake_at`. A real escalation and a small one, stated rather than bounded
 away. **Reopen it if the panel gains a "sleep now" action, or any action that takes effect
 without a schedule**, because that turns a future validated write into an immediate
 privileged one and the comparison stops holding. → ADR 0008 D5; ADR 0005 D7, which named

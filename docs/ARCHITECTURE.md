@@ -531,9 +531,10 @@ and no write exists for it. Each body is JSON validated against the stored model
 the model is a refusal, not a field that gets ignored. On success the file is written and the
 answer is the section as stored; on refusal it is a `Failure` at 422, worded by
 `home_platform.validation.complaints`, so no `ValidationError` ever carries the submitted
-values into the page. The sleep window's overlap with
-`[briefing] send_at` is refused here **and again** in the enactor, which is the copy that
-counts — ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
+values into the page. The sleep window's overlap with a
+time in core's `[sleep] awake_at` is refused here **and again** in the enactor, which is the
+copy that counts; the briefing agent's `check-config` requires its `send_at` in that list —
+ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
 floor and the set of rules allowed to fire, stored by name under `layout(profile).state` as
 `notification-rules.json`, where a missing or unparseable file means the working default
 rather than silence. No bus topic is added by either: the broker dies with the host, so a

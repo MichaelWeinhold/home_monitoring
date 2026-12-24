@@ -47,6 +47,10 @@ default guess at.
       `enabled = ["briefing", "giveaways"]` to `config.toml`; it holds `[giveaways]` →
       [*Claude Code*](claude-code.md). `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m home_platform --config
       config.toml check-config` names every table's owner and exits `0`. → ADR 0040, D7.
+- [ ] Before the promotion that carries #820, add `[sleep]` with `awake_at = ["<send_at>"]`
+      to `config.toml`, the value copied from `[briefing] send_at`. `install.sh` refuses
+      while the briefing's send time is not in it. Check: `uv run briefing-agent --config
+      config.toml check-config` prints `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
 
 ## Setting a credential
 

@@ -1,10 +1,8 @@
 import argparse
 import asyncio
 import sys
-import time
 from contextlib import suppress
 from pathlib import Path
-from typing import Final
 
 from home_platform.bus.contracts import NOTIFICATIONS, ServiceState
 from home_platform.bus.mqtt import MqttBus
@@ -13,7 +11,7 @@ from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
 from home_platform.config_file import BrokerTable, ChannelName, NotifierTable
 from home_platform.logging import configure_logging, get_logger
-from home_platform.notify.port import Channel, NotifyError, Unanswered
+from home_platform.notify.port import Channel, NotifyError
 from home_platform.notify.service import NotifierService
 from home_platform.notify.settings import (
     SERVICE,
@@ -25,13 +23,9 @@ from home_platform.notify.settings import (
 from home_platform.notify.telegram import TelegramChannel
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.readiness import Keepalive, ready
+from home_platform.readiness import Keepalive, Unanswered, ready, until_answered
 from home_platform.runtime import install_signal_handlers, run_until_complete, watched
 from home_platform.secrets import described
-
-WINDOW: Final = 60.0
-PAUSE: Final = 1.0
-LONGEST_PAUSE: Final = 15.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,28 +56,16 @@ async def answering(
     channel: Channel, stop: asyncio.Event, keepalive: Keepalive
 ) -> Unanswered | None:
     log = get_logger("home_platform.notify")
-    deadline = time.monotonic() + WINDOW
-    pause = PAUSE
-    attempt = 1
-    while not stop.is_set():
-        unanswered = await channel.answered()
-        if unanswered is None or unanswered.lasting:
-            return unanswered
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return unanswered
+
+    def retrying(attempt: int, unanswered: Unanswered) -> None:
         log.warning(
             "a channel did not answer yet, so the notifier asks again",
             channel=channel.name.value,
             attempt=attempt,
             error=unanswered.reason,
         )
-        keepalive.beat()
-        with suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), min(pause, left))
-        pause = min(pause * 2, LONGEST_PAUSE)
-        attempt += 1
-    return None
+
+    return await until_answered(channel.answered, stop, keepalive, retrying)
 
 
 def chosen(settings: NotifierSettings) -> tuple[Channel, ...]:

@@ -18,6 +18,7 @@ from home_platform.readiness import (
     WATCHDOG,
     WATCHDOG_PID,
     Keepalive,
+    Unanswered,
     address,
     alive,
     ready,
@@ -108,14 +109,14 @@ async def test_a_rejected_token_is_named_and_the_token_is_not() -> None:
 
     complaint = await answered(client(rejected))
 
-    assert complaint == "getMe: HTTP 401"
+    assert complaint == Unanswered("getMe: HTTP 401", lasting=True)
 
 
 async def test_an_unreachable_telegram_is_named_by_the_error_type_only() -> None:
     def unreachable(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("no route to https://telegram.test/bottoken/getMe")
 
-    assert await answered(client(unreachable)) == "ConnectError"
+    assert await answered(client(unreachable)) == Unanswered("ConnectError", lasting=False)
 
 
 def test_without_a_watchdog_there_is_no_interval(monkeypatch: pytest.MonkeyPatch) -> None:

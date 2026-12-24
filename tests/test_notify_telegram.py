@@ -6,9 +6,10 @@ from structlog.testing import capture_logs
 
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.config_file import ChannelName
-from home_platform.notify.port import NotifyError, Unanswered
+from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import TelegramSettings
 from home_platform.notify.telegram import LIMIT, TRUNCATED, TelegramChannel, render
+from home_platform.readiness import Unanswered
 
 TOKEN = "123456:secret-token-value"
 AT = datetime(2026, 9, 1, 6, 45, tzinfo=UTC)

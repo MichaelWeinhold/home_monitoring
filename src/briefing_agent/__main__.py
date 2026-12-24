@@ -1,7 +1,9 @@
 import argparse
 import asyncio
 import sys
+from functools import partial
 from pathlib import Path
+from typing import Final
 
 import httpx
 
@@ -14,9 +16,12 @@ from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.readiness import Keepalive, ready
+from home_platform.readiness import Keepalive, Unanswered, ready, until_answered
 from home_platform.runtime import install_signal_handlers, run_until_complete
 from home_platform.secrets import described
+
+PROBE: Final = 10.0
+RETRYABLE: Final = frozenset({429})
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,14 +36,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def answered(client: TelegramClient) -> str | None:
+def lasting(error: TelegramError) -> bool:
+    return error.status is None or (error.status < 500 and error.status not in RETRYABLE)
+
+
+async def answered(client: TelegramClient) -> Unanswered | None:
     try:
-        await client.call("getMe", {})
+        async with asyncio.timeout(PROBE):
+            await client.call("getMe", {})
     except TelegramError as error:
-        return str(error)
-    except httpx.HTTPError as error:
-        return type(error).__name__
+        return Unanswered(str(error), lasting=lasting(error))
+    except (httpx.HTTPError, TimeoutError) as error:
+        return Unanswered(type(error).__name__, lasting=False)
     return None
+
+
+def retrying(attempt: int, unanswered: Unanswered) -> None:
+    get_logger("main").warning(
+        "telegram did not answer yet, so the agent asks again",
+        attempt=attempt,
+        error=unanswered.reason,
+    )
 
 
 async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
@@ -51,13 +69,16 @@ async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
     application = Application(config, conversation, connection)
     stop = asyncio.Event()
     install_signal_handlers(stop)
+    keepalive = Keepalive()
     try:
-        unanswered = await answered(client)
+        unanswered = await until_answered(partial(answered, client), stop, keepalive, retrying)
+        if stop.is_set():
+            return 0
         if unanswered is not None:
-            log.error("telegram did not answer, so the agent is not ready", error=unanswered)
+            log.error("telegram did not answer, so the agent is not ready", error=unanswered.reason)
             return 1
         ready()
-        await application.run(stop, Keepalive().beat)
+        await application.run(stop, keepalive.beat)
     finally:
         await client.close()
         connection.close()

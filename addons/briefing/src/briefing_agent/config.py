@@ -36,14 +36,6 @@ class GeneralConfig(Section):
     state_db: Path | None = None
 
 
-class BriefingConfig(Section):
-    send_at: time = time(hour=6, minute=45)
-    include_weather: bool = True
-    include_calendar: bool = True
-    include_waiting_on: bool = True
-    max_tasks_shown: int = Field(default=7, ge=1, le=50)
-
-
 class WeatherConfig(Section):
     provider: Literal["open-meteo"] = "open-meteo"
     latitude: float = Field(ge=-90.0, le=90.0)
@@ -140,8 +132,12 @@ class KnowledgeConfig(Section):
 
 
 class Config(Section):
+    send_at: time = time(hour=6, minute=45)
+    include_weather: bool = True
+    include_calendar: bool = True
+    include_waiting_on: bool = True
+    max_tasks_shown: int = Field(default=7, ge=1, le=50)
     general: GeneralConfig = Field(default_factory=GeneralConfig)
-    briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     weather: WeatherConfig
     telegram: TelegramConfig
     sources: list[SourceConfig] = Field(default_factory=list)
@@ -158,7 +154,7 @@ class Config(Section):
         return self.general.state_db or layout(profile).state(AGENT_UNIT) / "state.db"
 
 
-TABLES: Final = frozenset(Config.model_fields)
+TABLE: Final = "briefing"
 
 
 class Secrets(Section):
@@ -179,10 +175,10 @@ class Secrets(Section):
         return value
 
 
-def _describe(error: ValidationError, origin: str) -> str:
+def _describe(error: ValidationError, origin: str, within: tuple[str, ...] = ()) -> str:
     lines = [f"{origin} is invalid:"]
     for detail in error.errors(include_url=False, include_input=False):
-        location = ".".join(str(part) for part in detail["loc"]) or "<root>"
+        location = ".".join((*within, *(str(part) for part in detail["loc"]))) or "<root>"
         lines.append(f"  {location}: {detail['msg']}")
     return "\n".join(lines)
 
@@ -192,10 +188,13 @@ def load_config(path: Path) -> Config:
         found = document(path)
     except ConfigFileError as error:
         raise ConfigError(str(error)) from error
+    table = found.get(TABLE, {})
+    if not isinstance(table, dict):
+        raise ConfigError(f"[{TABLE}] in {path} is not a table")
     try:
-        return Config.model_validate({k: v for k, v in found.items() if k in TABLES})
+        return Config.model_validate(table)
     except ValidationError as error:
-        raise ConfigError(_describe(error, str(path))) from error
+        raise ConfigError(_describe(error, str(path), (TABLE,))) from error
 
 
 def kept_awake(path: Path, config: Config) -> time:
@@ -203,7 +202,7 @@ def kept_awake(path: Path, config: Config) -> time:
         awake = section(path, "sleep", SleepTable).awake_at
     except ConfigFileError as error:
         raise ConfigError(str(error)) from error
-    sent = config.briefing.send_at
+    sent = config.send_at
     if sent not in awake:
         raise ConfigError(
             f"[briefing] send_at {sent.isoformat(timespec='minutes')} is not in [sleep] "

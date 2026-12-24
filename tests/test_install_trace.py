@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.addons import known
+from deployed import addon_deploy, unit_file
+from home_platform.addons import DISTRIBUTION, distributions, installed, known
 from home_platform.registry import CORE
 from test_install_allowlist import allowlist, granted
 
@@ -23,6 +24,14 @@ RECORDER = "journal-archive.service"
 BROKER = "mosquitto.service"
 TREE = "0123456789abcdef0123456789abcdef01234567"
 SCENARIOS = ("fresh", "steady")
+ADDONS = tuple(installed())
+ENABLED = ", ".join(f'"{name}"' for name in ADDONS)
+RULED = tuple(
+    name for name in ADDONS if (addon_deploy(name) / "polkit" / f"60-addon-{name}.rules").is_file()
+)
+PEOPLED = tuple(
+    (name, unit.user) for name in ADDONS for unit in installed()[name].units if unit.user
+)
 
 SUDO = """#!/bin/bash
 [ "$1" = "-n" ] || { echo "sudo without -n: $*" >&2; exit 99; }
@@ -94,6 +103,9 @@ def lay_out(base: Path, enabled: str) -> tuple[Path, Path, Path]:
     shutil.copytree(DEPLOY / "systemd", checkout / "deploy" / "systemd")
     shutil.copytree(DEPLOY / "polkit", checkout / "deploy" / "polkit")
     shutil.copytree(DEPLOY / "mosquitto", checkout / "deploy" / "mosquitto")
+    for name in ADDONS:
+        if addon_deploy(name).is_dir():
+            shutil.copytree(addon_deploy(name), checkout / "addons" / name / "deploy")
     (checkout / "frontend" / "build").mkdir(parents=True)
     (checkout / "frontend" / "build" / "index.html").write_text("", encoding="utf-8")
     for pin in (".node-version", ".node-sha256"):
@@ -114,7 +126,7 @@ def normalised(line: str, checkout: Path, home: Path) -> list[str]:
     return line.split()
 
 
-def run(base: Path, scenario: str, enabled: str = '"briefing"') -> Trace:
+def run(base: Path, scenario: str, enabled: str = ENABLED) -> Trace:
     checkout, home, stubs = lay_out(base, enabled)
     bash = shutil.which("bash")
     assert bash is not None
@@ -200,8 +212,7 @@ def test_what_is_enabled_is_what_carries_an_install_section(trace: Trace) -> Non
     sections = {
         unit.name
         for unit in known().units
-        if unit.shipped
-        and "[Install]" in (DEPLOY / "systemd" / unit.name).read_text(encoding="utf-8")
+        if unit.shipped and "[Install]" in unit_file(unit.name).read_text(encoding="utf-8")
     }
 
     assert set(systemctl(trace, "reenable")) == sections | {TARGET}
@@ -278,24 +289,29 @@ def test_a_core_install_on_a_pi_that_never_saw_an_add_on_installs_core_alone(
 
     assert done.returncode == 0, done.output
     assert installed_units(done) == {unit.name for unit in CORE.units if unit.shipped} | {TARGET}
-    assert not any("briefing" in " ".join(command) for command in done.root)
-    assert not any("briefing" in " ".join(probe) for probe in done.probes)
+    for name in ADDONS:
+        assert not any(name in " ".join(command) for command in done.root)
+        assert not any(name in " ".join(probe) for probe in done.probes)
 
 
-def test_an_enabled_add_on_s_polkit_rule_is_installed(trace: Trace) -> None:
-    rule = "/etc/polkit-1/rules.d/60-addon-briefing.rules"
+@pytest.mark.parametrize("addon", RULED)
+def test_an_enabled_add_on_s_polkit_rule_is_installed_from_its_folder(
+    trace: Trace, addon: str
+) -> None:
+    rule = f"/etc/polkit-1/rules.d/60-addon-{addon}.rules"
 
     assert any(command[0] == "install" and command[-1] == rule for command in trace.root)
 
 
+@pytest.mark.parametrize(("addon", "user"), PEOPLED)
 def test_a_turned_off_add_on_whose_user_remains_stops_the_install_before_any_unit(
-    tmp_path: Path,
+    tmp_path: Path, addon: str, user: str
 ) -> None:
     done = run(tmp_path, "steady", enabled="")
 
     assert done.returncode == 1
-    assert "the add-on briefing is turned off, and its user briefing still exists" in done.output
-    assert "docs/manual-steps/addon-briefing.md" in done.output
+    assert f"the add-on {addon} is turned off, and its user {user} still exists" in done.output
+    assert f"addons/{addon}/MANUAL_STEPS.md" in done.output
     assert not any(command[0] in ("systemctl", "useradd", "usermod") for command in done.root)
     assert not any(command[-1].startswith(f"{SYSTEMD}/") for command in done.root)
 
@@ -303,6 +319,14 @@ def test_a_turned_off_add_on_whose_user_remains_stops_the_install_before_any_uni
 def test_the_environment_is_synced_with_core_and_each_enabled_add_on_s_package(
     trace: Trace,
 ) -> None:
+    packages = dict.fromkeys((DISTRIBUTION, *(distributions()[name] for name in ADDONS)))
+
     assert trace.syncs == [
-        ["sync", "--project", PI_ROOT, "--frozen", "--package", "home-monitoring"]
+        [
+            "sync",
+            "--project",
+            PI_ROOT,
+            "--frozen",
+            *(part for name in packages for part in ("--package", name)),
+        ]
     ]

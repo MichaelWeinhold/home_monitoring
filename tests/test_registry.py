@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from deployed import unit_files
 from home_platform.addons import known
 from home_platform.journal.records import units as journaled
 from home_platform.metrics import sampler, store
@@ -18,7 +19,7 @@ TARGET = DEPLOY / "home-monitoring.target"
 def wanted_by_target() -> set[str]:
     return {
         path.name
-        for path in DEPLOY.iterdir()
+        for path in unit_files()
         if f"WantedBy={TARGET.name}" in path.read_text(encoding="utf-8").splitlines()
     }
 
@@ -31,7 +32,7 @@ def test_every_unit_is_registered_once() -> None:
 
 def test_the_shipped_units_are_exactly_the_unit_files_in_the_deploy_directory() -> None:
     shipped = {unit.name for unit in known().units if unit.shipped}
-    files = {path.name for path in DEPLOY.iterdir() if path.suffix in (".service", ".timer")}
+    files = {path.name for path in unit_files() if path.suffix in (".service", ".timer")}
 
     assert shipped == files
 

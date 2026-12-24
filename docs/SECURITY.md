@@ -46,7 +46,7 @@ extraction stage is a junk task in your list.
 Every condition must hold, checked in Python at the moment of sending:
 
 ```
-1. Callback originates from the `[telegram] chat_id`
+1. Callback originates from the `[briefing.telegram] chat_id`
 2. Draft is in state `pending` and less than 24h old
 3. Recipients ⊆ participants of the original thread
 4. Draft body has not changed since it was shown to you
@@ -410,16 +410,16 @@ model-training setting stays off at claude.ai, so a mail is kept 30 days and nev
 trained on, which makes it a `paid` provider in ADR 0020, D4's terms. Nothing on the
 Pi can read that setting; it is a manual step. → ADR 0039, D2.
 
-That is enforced, not remembered. Every `[[llm.route]]` declares a `payload` of
+That is enforced, not remembered. Every `[[briefing.llm.route]]` declares a `payload` of
 `personal` or `nonpersonal`, and leaving it out means `personal`. Every provider
 has `terms` of `unpaid`, `paid` or `self_hosted`; Gemini's are declared in
-`[llm.terms]`, because one endpoint serves both tiers and the adapter cannot tell
+`[briefing.llm.terms]`, because one endpoint serves both tiers and the adapter cannot tell
 which. A `personal` route naming an `unpaid` provider is rejected when the config
 loads, and the router raises `PayloadRefusedError` before dispatch — never by
 skipping to the next provider. → ADR 0020, D4.
 
 **"Self-hosted" is checked against the URL, not taken from the config section.** An
-`[llm.endpoint.<name>]` `base_url` loads only over `https`, or over plain `http` to a
+`[briefing.llm.endpoint.<name>]` `base_url` loads only over `https`, or over plain `http` to a
 loopback address (`localhost` included) or to the tailnet — `100.64.0.0/10` or a
 `*.ts.net` name. Plain `http` to a LAN address is refused too: mail crosses a network
 only inside TLS or the tailnet's WireGuard. → ADR 0020, D5; #667.
@@ -428,7 +428,7 @@ Two mitigations available without a redesign:
 
 - Route `triage` to a self-hosted model, so the ~90% of mail that is never drafted
   is classified without leaving a host you run. It is a base URL under
-  `[llm.endpoint.<name>]`, and none runs on this Pi until one is measured there.
+  `[briefing.llm.endpoint.<name>]`, and none runs on this Pi until one is measured there.
   → ADR 0020, D5 and D6.
 - Add a local redaction pass (IBANs, phone numbers, addresses) before any cloud
   call. Its home is `home_llm`, where every provider's prompt is

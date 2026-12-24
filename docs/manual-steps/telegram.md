@@ -1,7 +1,7 @@
 # Telegram
 
 **State.** A bot of its own, separate from the notifier's below: the token in the store
-`agent.telegram-bot-token`, the chat ID in `[telegram] chat_id`, privacy **Enabled** (DMs
+`agent.telegram-bot-token`, the chat ID in `[briefing.telegram] chat_id`, privacy **Enabled** (DMs
 only). `/setcommands` is for a command wanted in the menu; a typed one is answered anyway.
 
 **Reproduce.** The operator, in BotFather: `/newbot`; message the bot, read the chat ID from

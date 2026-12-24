@@ -63,7 +63,7 @@ jobs:
           restore-keys: mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
 
       - name: Type check
-        run: uv run mypy src addons tests scripts .claude/hooks
+        run: uv run mypy conftest.py src addons tests scripts .claude/hooks
 
       - name: Test
         run: uv run pytest
@@ -87,7 +87,7 @@ jobs:
       # host whose recovery path is a physical console. visudo does not need the
       # users to exist, so the runner can answer this.
       - name: Validate the Pi's sudoers allowlist
-        run: for file in deploy/sudoers/0*; do visudo -c -f "$file"; done
+        run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
 
   # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
   # Pi, so a build that needs an install script fails here first.

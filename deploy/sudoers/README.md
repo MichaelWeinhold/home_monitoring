@@ -1,6 +1,7 @@
 # `020_home-monitoring-deploy` and the add-on drop-ins
 
-Why each entry of these files is there, and which of their properties are deliberate. What
+Why each entry of these files is there, and which of their properties are deliberate. An
+add-on's drop-in is in its own folder, `addons/<name>/deploy/sudoers/`. What
 is installed on the Pi, and how, is `docs/manual-steps/ssh-and-sudo.md`, *1. The sudoers
 allowlist*. Moved from there under #549. → kit ADR 0004, D2.
 

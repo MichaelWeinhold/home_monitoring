@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
+from deployed import addon_deploy
 from home_platform.addons import installed, known
-from home_platform.registry import CORE, Control
+from home_platform.registry import CORE, Control, Outbound, Unit
 
 REPO = Path(__file__).resolve().parents[1]
 POLKIT = REPO / "deploy" / "polkit"
@@ -37,9 +38,14 @@ def table(rule: str) -> dict[str, tuple[str, ...]]:
 
 def addon_rules() -> dict[str, str]:
     return {
-        path.name.removeprefix(ADDON_RULE).removesuffix(".rules"): path.read_text(encoding="utf-8")
-        for path in sorted(POLKIT.glob(f"{ADDON_RULE}*.rules"))
+        name: path.read_text(encoding="utf-8")
+        for name in sorted(installed())
+        if (path := addon_deploy(name) / "polkit" / f"{ADDON_RULE}{name}.rules").is_file()
     }
+
+
+def test_no_add_on_rule_is_left_in_core_s_folder() -> None:
+    assert not list(POLKIT.glob(f"{ADDON_RULE}*.rules"))
 
 
 def test_core_s_grant_names_exactly_core_s_controllable_units_and_their_verbs(
@@ -68,8 +74,9 @@ def test_an_add_on_s_rule_grants_the_ui_its_own_units_verbs_alone() -> None:
 
 def test_a_full_unit_may_be_started_stopped_and_restarted_and_the_ui_only_restarted() -> None:
     verbs = {unit.name: unit.verbs for unit in known().units}
+    full = Unit("sample.service", Control.FULL, Outbound.NONE)
 
-    assert verbs["briefing-agent.service"] == ("start", "stop", "restart")
+    assert full.verbs == ("start", "stop", "restart")
     assert verbs["platform-ui.service"] == ("restart",)
     assert all(not unit.verbs for unit in known().units if unit.control is Control.WATCH)
 

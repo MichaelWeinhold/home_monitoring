@@ -53,7 +53,7 @@ The daily message, no writes anywhere.
 - Compose and deliver the 06:45 Telegram briefing
 
 **Done when:** you get a useful morning message. Scopes so far are read-only.
-Run it for a week and tune `[triage]` before moving on.
+Run it for a week and tune `[briefing.triage]` before moving on.
 
 ## P2 — Tasks
 

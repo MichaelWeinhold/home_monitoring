@@ -5,7 +5,7 @@ import pytest
 from home_platform import capabilities
 from home_platform.capabilities import Capability
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parent
 EXAMPLE = "config.example.toml"
 
 

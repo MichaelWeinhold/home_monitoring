@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from briefing_agent.config import ConfigError, load_config
 from home_llm import LLMConfig, PayloadRefusedError, Untrusted, fenced
 
-WEATHER = "[weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
+WEATHER = "[briefing.weather]\nlatitude = 48.1\nlongitude = 11.5\n\n"
 MARKER = "privatetaskname"
 
 
@@ -44,9 +44,11 @@ def test_the_refusal_at_load_carries_no_validation_input(tmp_path: Path) -> None
     path = tmp_path / "config.toml"
     path.write_text(
         WEATHER
-        + f"[[llm.route]]\ntask = '{MARKER}'\npayload = 'nonpersonal'\nproviders = ['gemini:a']\n"
-        + "[[llm.route]]\ntask = 'triage'\npayload = 'personal'\nproviders = ['gemini:a']\n"
-        + "[llm.terms]\ngemini = 'unpaid'\n",
+        + f"[[briefing.llm.route]]\ntask = '{MARKER}'\npayload = 'nonpersonal'\n"
+        + "providers = ['gemini:a']\n"
+        + "[[briefing.llm.route]]\ntask = 'triage'\npayload = 'personal'\n"
+        + "providers = ['gemini:a']\n"
+        + "[briefing.llm.terms]\ngemini = 'unpaid'\n",
         encoding="utf-8",
     )
 

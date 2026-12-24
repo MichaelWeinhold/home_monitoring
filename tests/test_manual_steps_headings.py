@@ -22,7 +22,6 @@ INSTALL_CONSTANTS = (
     "ALLOWLIST",
     "BROKER",
     "CREDENTIALS",
-    "SPLIT",
     "LINK",
     "FRONTEND_STEPS",
 )

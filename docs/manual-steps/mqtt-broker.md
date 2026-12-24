@@ -115,11 +115,12 @@ NRestarts` on the platform units: `is-active` is not health.
 
 ## The ACL
 
-**State.** `/etc/mosquitto/acl` is `deploy/mosquitto/acl`, `root:mosquitto 0640`, installed by
-`install.sh` alone: an explicit `user` block per account, no `pattern`, since a pattern grants
-every account. With `acl_file` set, an account with no line is denied, loopback included.
-`tests/test_broker_acl.py` holds the file to the registry, and `home_platform.bus.acl.render`
-writes a new unit's block. → ADR 0032, D3 and D4.
+**State.** `/etc/mosquitto/acl` is `root:mosquitto 0640`, installed by `install.sh` alone,
+which renders it for `[addons] enabled` with `python -m home_platform acl`: an explicit
+`user` block per account, no `pattern`, since a pattern grants every account. With
+`acl_file` set, an account with no line is denied, loopback included. The tracked
+`deploy/mosquitto/acl` is core's rendering, and `tests/test_broker_acl.py` holds it to the
+registry. → ADR 0032, D3 and D4.
 
 **Reproduce.** `install.sh` installs it with `install -C -v`, which copies only when content,
 owner or mode differ, and reloads `mosquitto.service` only then: `SIGHUP` rereads the ACL

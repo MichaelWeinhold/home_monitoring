@@ -35,15 +35,16 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 12 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
 | 13 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
 | 14 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind, the frontend build and the Tailscale tunnel |
-| 15 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
-| 16 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
-| 17 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
-| 18 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
-| 19 | [print-stack.md](manual-steps/print-stack.md) | The print stack, removed |
-| 20 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
-| 21 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
-| 22 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
-| 23 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
-| 24 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
-| 25 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
-| 26 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |
+| 15 | [addon-briefing.md](manual-steps/addon-briefing.md) | The briefing add-on: turning it on and the teardown that turns it off |
+| 16 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
+| 17 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |
+| 18 | [cockpit.md](manual-steps/cockpit.md) | Cockpit, removed |
+| 19 | [modemmanager-cups-browsed-bluetooth.md](manual-steps/modemmanager-cups-browsed-bluetooth.md) | ModemManager, cups-browsed and bluetooth, removed |
+| 20 | [print-stack.md](manual-steps/print-stack.md) | The print stack, removed |
+| 21 | [nfs-common-and-rpcbind.md](manual-steps/nfs-common-and-rpcbind.md) | The NFS client and `rpcbind`, removed |
+| 22 | [libreoffice.md](manual-steps/libreoffice.md) | LibreOffice, removed |
+| 23 | [boot-target.md](manual-steps/boot-target.md) | `multi-user.target` as the default |
+| 24 | [host-firewall.md](manual-steps/host-firewall.md) | `nftables` and the expected listening set |
+| 25 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
+| 26 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
+| 27 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |

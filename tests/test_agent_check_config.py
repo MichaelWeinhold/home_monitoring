@@ -57,3 +57,19 @@ def test_an_unusable_sleep_table_fails_the_check_without_echoing_it(tmp_path: Pa
         kept_awake(path, load_config(path))
 
     assert "hunter2" not in str(refused.value)
+
+
+def test_a_production_state_db_outside_the_agent_s_directory_fails_the_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f'[general]\nstate_db = "{tmp_path / "state.db"}"\n\n{AGENT}{TELEGRAM}',
+        encoding="utf-8",
+    )
+
+    assert check_config(Profile.PRODUCTION, load_config(path), path) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "outside /var/lib/briefing-agent" in captured.err

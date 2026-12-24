@@ -67,9 +67,9 @@ proves every entry it called. Run from a terminal that typed the password, it pr
 nothing about an entry unless `sudo -k` ran first. → ADR 0018 D7.
 
 **State.** `/etc/sudoers.d/020_home-monitoring-deploy`, `sha256 65ec73da`, and
-`/etc/sudoers.d/030_addon-briefing`, `sha256 d988d226`, hold the tracked files byte for
-byte, each `-r--r----- root root`: installed on 2026-12-24 under #822, in place of
-`020_briefing-deploy`. `sudo -n -l` lists `groupadd`, nine `useradd`, nine `usermod`,
+`/etc/sudoers.d/030_addon-briefing`, `sha256 d988d226`, are each `-r--r----- root root`:
+installed on 2026-12-24 under #822, in place of `020_briefing-deploy`. The tracked
+`030_addon-briefing` is `sha256 eb7bcc6d`, which adds `BRIEFING_POLKIT` under #823. `sudo -n -l` lists `groupadd`, nine `useradd`, nine `usermod`,
 `install -d -o journal-archive` and `chown -R journal-archive` on the journal archive, the
 broker's three `install -C -v` lines, its drop-in directory, `reload` and `restart`, and no
 `install -d -o root`, `pi-sleep.timer`, `tee` or `.env`. A non-interactive
@@ -126,8 +126,8 @@ non-interactive `ssh`, `sudo -n true` refused, then the command itself under `su
 `pi-sleep.service` takes `reenable` and `restart` and no other verb, no `systemctl` verb
 names `platform-updates.service` or `journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
-staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
-`platform-ui.service`'s own process:
+staleness. After a change to a polkit rule, core's or an add-on's, ask the matrix ADR 0010
+D4 measured, for `platform-ui.service`'s own process:
 
 ```bash
 PID=$(systemctl show -p MainPID --value platform-ui.service)

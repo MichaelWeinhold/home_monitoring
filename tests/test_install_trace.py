@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from home_platform.addons import known
+from home_platform.registry import CORE
 from test_install_allowlist import allowlist, granted
 
 REPO = Path(__file__).resolve().parents[1]
@@ -64,7 +66,10 @@ esac
     "systemctl": "#!/bin/bash\nexit 0\n",
     "uv": """#!/bin/bash
 case " $* " in
-    *" briefing-agent "*) echo "state  /var/lib/briefing-agent/state.db (schema 3)" ;;
+    *" install-plan "* | *" acl "*)
+        while [ "$1" != python ]; do shift; done
+        shift
+        exec "$PYTHON" "$@" ;;
 esac
 exit 0
 """,
@@ -77,9 +82,10 @@ class Trace:
     root: list[list[str]]
     probes: list[list[str]]
     output: str
+    returncode: int
 
 
-def lay_out(base: Path) -> tuple[Path, Path, Path]:
+def lay_out(base: Path, enabled: str) -> tuple[Path, Path, Path]:
     checkout = base / "srv"
     home = base / "home"
     stubs = base / "bin"
@@ -90,7 +96,7 @@ def lay_out(base: Path) -> tuple[Path, Path, Path]:
     (checkout / "frontend" / "build" / "index.html").write_text("", encoding="utf-8")
     for pin in (".node-version", ".node-sha256"):
         shutil.copy(REPO / "frontend" / pin, checkout / "frontend" / pin)
-    (checkout / "config.toml").write_text("", encoding="utf-8")
+    (checkout / "config.toml").write_text(f"[addons]\nenabled = [{enabled}]\n", encoding="utf-8")
     toolchain = home / ".local" / "share" / "home-platform-ui"
     toolchain.mkdir(parents=True)
     (toolchain / "built-from").write_text(f"{TREE}\n", encoding="utf-8")
@@ -106,8 +112,8 @@ def normalised(line: str, checkout: Path, home: Path) -> list[str]:
     return line.split()
 
 
-def run(base: Path, scenario: str) -> Trace:
-    checkout, home, stubs = lay_out(base)
+def run(base: Path, scenario: str, enabled: str = '"briefing"') -> Trace:
+    checkout, home, stubs = lay_out(base, enabled)
     bash = shutil.which("bash")
     assert bash is not None
     assert " " not in str(base)
@@ -117,6 +123,7 @@ def run(base: Path, scenario: str) -> Trace:
         "SCENARIO": scenario,
         "TRACE_DIR": str(base),
         "PI_HOME": PI_HOME,
+        "PYTHON": sys.executable,
     }
     done = subprocess.run(
         [bash, str(checkout / "deploy" / "systemd" / "install.sh")],
@@ -125,20 +132,21 @@ def run(base: Path, scenario: str) -> Trace:
         text=True,
         check=False,
     )
-    assert done.returncode == 0, done.stdout + done.stderr
 
     def read(name: str) -> list[list[str]]:
         path = base / name
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         return [normalised(line, checkout, home) for line in lines]
 
-    return Trace(scenario, read("root"), read("probes"), done.stdout)
+    return Trace(scenario, read("root"), read("probes"), done.stdout + done.stderr, done.returncode)
 
 
 @pytest.fixture(scope="module", params=SCENARIOS)
 def trace(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Trace:
     scenario = str(request.param)
-    return run(tmp_path_factory.mktemp(scenario), scenario)
+    done = run(tmp_path_factory.mktemp(scenario), scenario)
+    assert done.returncode == 0, done.output
+    return done
 
 
 def systemctl(trace: Trace, verb: str) -> list[str]:
@@ -243,3 +251,41 @@ def test_it_ends_by_naming_every_enabled_unit_as_running(trace: Trace) -> None:
     assert final.endswith("running")
     for name in systemctl(trace, "reenable"):
         assert name in final, name
+
+
+def installed_units(trace: Trace) -> set[str]:
+    return {
+        Path(command[-1]).name
+        for command in trace.root
+        if command[:6] == ["install", "-o", "root", "-g", "root", "-m"]
+        and command[-1].startswith(f"{SYSTEMD}/")
+    }
+
+
+def test_a_core_install_on_a_pi_that_never_saw_an_add_on_installs_core_alone(
+    tmp_path: Path,
+) -> None:
+    done = run(tmp_path, "fresh", enabled="")
+
+    assert done.returncode == 0, done.output
+    assert installed_units(done) == {unit.name for unit in CORE.units if unit.shipped} | {TARGET}
+    assert not any("briefing" in " ".join(command) for command in done.root)
+    assert not any("briefing" in " ".join(probe) for probe in done.probes)
+
+
+def test_an_enabled_add_on_s_polkit_rule_is_installed(trace: Trace) -> None:
+    rule = "/etc/polkit-1/rules.d/60-addon-briefing.rules"
+
+    assert any(command[0] == "install" and command[-1] == rule for command in trace.root)
+
+
+def test_a_turned_off_add_on_whose_user_remains_stops_the_install_before_any_unit(
+    tmp_path: Path,
+) -> None:
+    done = run(tmp_path, "steady", enabled="")
+
+    assert done.returncode == 1
+    assert "the add-on briefing is turned off, and its user briefing still exists" in done.output
+    assert "docs/manual-steps/addon-briefing.md" in done.output
+    assert not any(command[0] in ("systemctl", "useradd", "usermod") for command in done.root)
+    assert not any(command[-1].startswith(f"{SYSTEMD}/") for command in done.root)

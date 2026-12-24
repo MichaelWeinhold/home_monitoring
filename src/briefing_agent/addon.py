@@ -1,7 +1,7 @@
 from typing import Final
 
 from home_platform.addons import Addon
-from home_platform.registry import TELEGRAM, Control, Credential, Outbound, Unit
+from home_platform.registry import TELEGRAM, Control, Credential, Outbound, Start, Unit
 
 OPTIONAL: Final = (
     "anthropic-api-key",
@@ -25,5 +25,7 @@ UNIT: Final = Unit(
     user="briefing",
     state=True,
     restarts=True,
+    start=Start.RESTART,
+    entry="briefing-agent",
 )
 ADDON: Final = Addon("briefing", (UNIT,))

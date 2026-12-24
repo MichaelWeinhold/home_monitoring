@@ -1,8 +1,8 @@
 # 32. One broker account per service, each confined by an explicit ACL, before the LAN listener
 
 - **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #587
+- **Date:** 2026-12-24
+- **Issue:** #587; D4 and D5 rewritten under #823
 - **Supersedes:** ADR 0012 D6's verdict that the ACL waits for the LAN listener, and ADR 0024
   D4's second half, that the broker account stays shared. Both are rewritten in place to
   point here. ADR 0002 D8's order stands: the ACL still goes on before the listener, and
@@ -120,23 +120,25 @@ because a `pattern` applies to every account. The first sensor account would gai
 `home/system/sensor-kitchen/status` and `home/notify/sensor-kitchen`, and with them a way
 to make the Pi send from the LAN. Eleven explicit grant lines cost less than that.
 
-### D4 — The registry declares the grants, and the tracked ACL is held to it
+### D4 — The registry declares the grants, and the ACL is rendered from it
 
 `registry.Unit` declares whether a unit writes alerts and which statuses or alerts it reads.
-The ACL is a tracked file, `deploy/mosquitto/acl`, and a test fails when it differs from what
-the registry implies. This is how ADR 0024 D6 holds the unit files to their credentials. The
-grant list stays reviewable in git, and a unit added to the registry fails CI until the ACL
-gains its lines.
+`home_platform.bus.acl.render` writes the ACL from the units of core and of each enabled
+add-on (ADR 0040, D5). The tracked `deploy/mosquitto/acl` is core's rendering, and a test
+fails when it differs from what core's registry implies. This is how ADR 0024 D6 holds the
+unit files to their credentials. Core's grant list stays reviewable in git, and an add-on's
+lines are reviewed in its manifest.
 
 A sensor account's lines go into the same file when its node exists (ADR 0014 D1 and D5).
 Its name is not a secret.
 
-### D5 — `install.sh` installs the ACL; the accounts' passwords stay a manual step
+### D5 — `install.sh` installs the rendered ACL; the accounts' passwords stay a manual step
 
-- **The ACL** is installed by `install.sh` as `/etc/mosquitto/acl`, `root:mosquitto 0640`,
-  through one new allowlist line (ADR 0018). The broker is reloaded only when the content
-  changed. That adds no new class of privilege: the deploy user already installs unit files
-  that run as root.
+- **The ACL** is rendered for `[addons] enabled` by `python -m home_platform acl` and
+  installed by `install.sh` as `/etc/mosquitto/acl`, `root:mosquitto 0640`, through one
+  allowlist line (ADR 0018). The broker is reloaded only when the content changed. That
+  adds no new class of privilege: the deploy user already installs unit files that run as
+  root.
 - **The `acl_file` line** in `conf.d/auth.conf` is a one-time hand step in the switch (D6).
   After it, the ACL changes only through a deploy.
 - **The password file** holds hashes of secrets and is never tracked. An account is added

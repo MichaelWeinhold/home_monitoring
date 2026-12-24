@@ -3,11 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.addons import known
-from home_platform.registry import Control
+from home_platform.addons import installed, known
+from home_platform.registry import CORE, Control
 
 REPO = Path(__file__).resolve().parents[1]
-RULE = REPO / "deploy" / "polkit" / "50-home-monitoring.rules"
+POLKIT = REPO / "deploy" / "polkit"
+RULE = POLKIT / "50-home-monitoring.rules"
+ADDON_RULE = "60-addon-"
 SCRIPT = REPO / "deploy" / "systemd" / "install.sh"
 TABLE = re.compile(r"var allowed = \{(.*?)\};", re.DOTALL)
 ENTRY = re.compile(r'"([^"]+)":\s*\[([^\]]*)\]')
@@ -33,10 +35,35 @@ def table(rule: str) -> dict[str, tuple[str, ...]]:
     }
 
 
-def test_the_grant_names_exactly_the_registry_s_controllable_units_and_their_verbs(
+def addon_rules() -> dict[str, str]:
+    return {
+        path.name.removeprefix(ADDON_RULE).removesuffix(".rules"): path.read_text(encoding="utf-8")
+        for path in sorted(POLKIT.glob(f"{ADDON_RULE}*.rules"))
+    }
+
+
+def test_core_s_grant_names_exactly_core_s_controllable_units_and_their_verbs(
     rule: str,
 ) -> None:
-    assert table(rule) == {unit.name: unit.verbs for unit in known().units if unit.verbs}
+    assert table(rule) == {unit.name: unit.verbs for unit in CORE.units if unit.verbs}
+
+
+def test_each_add_on_with_a_controllable_unit_has_a_rule_and_no_other_does() -> None:
+    assert set(addon_rules()) == {
+        name for name, addon in installed().items() if any(unit.verbs for unit in addon.units)
+    }
+
+
+def test_an_add_on_s_rule_grants_the_ui_its_own_units_verbs_alone() -> None:
+    for name, text in addon_rules().items():
+        units = installed()[name].units
+
+        assert table(text) == {unit.name: unit.verbs for unit in units if unit.verbs}, name
+        assert 'action.id !== "org.freedesktop.systemd1.manage-units"' in text, name
+        assert 'subject.user !== "platform-ui"' in text, name
+        assert "Object.prototype.hasOwnProperty.call(allowed, unit)" in text, name
+        assert len(RULES.findall(text)) == 1, name
+        assert RESULT.findall(text).count("YES") == 1, name
 
 
 def test_a_full_unit_may_be_started_stopped_and_restarted_and_the_ui_only_restarted() -> None:
@@ -87,3 +114,6 @@ def test_install_sh_installs_the_rule_root_owned_and_world_readable() -> None:
         'sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKIT_RULE"'
         in script
     )
+    assert 'ADDON_POLKIT="60-addon-"' in script
+    assert 'rule="$ADDON_POLKIT$addon.rules"' in script
+    assert 'sudo -n install -o root -g root -m 644 "$STAGE_DIR/$rule" "$POLKIT_DIR/$rule"' in script

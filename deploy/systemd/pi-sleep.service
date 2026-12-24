@@ -1,7 +1,6 @@
 [Unit]
 Description=Enact the Pi sleep schedule
 Documentation=https://github.com/MichaelWeinhold/home_monitoring
-After=time-sync.target
 PartOf=home-monitoring.target
 StartLimitIntervalSec=300
 StartLimitBurst=5

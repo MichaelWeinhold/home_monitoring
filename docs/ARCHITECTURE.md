@@ -306,7 +306,8 @@ started, and the metrics sampler once the broker has accepted it, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of `home/notify/+`,
 so until it ran nothing published there reached anyone. `pi-sleep.service` is the sixth
-`Type=notify` unit, `After=time-sync.target` and needing no bus: a loop as `pi-sleep` that
+`Type=notify` unit, needing no bus and ordered after no clock target, since its own clock
+gate keeps it off an unset clock (ADR 0008 D8): a loop as `pi-sleep` that
 ticks every minute, which its unit hands the RTC alarm and polkit lets halt the board (ADR
 0008 D2, ADR 0038 D2). Then three oneshots fired by timers: `pi-wifi.service`,
 every five minutes by `pi-wifi.timer` and as `pi-wifi`, which polkit

@@ -149,9 +149,9 @@ promotion waits for the reset unless the operator says otherwise.
 
 ## Follow-ups
 
-1. In the kit: a research issue on letting a repository gate `main` by a local merge
-   gate, with CI and the gate callers only into its release branch and on Dependabot's
-   pull requests (D1, D2).
+1. In the kit, MichaelWeinhold/agent-kit#139: whether a repository may gate `main` by a
+   local merge gate, with CI and the gate callers only into its release branch and on
+   Dependabot's pull requests (D1, D2).
 2. `scripts/merge_gate.py` and the hook that runs it on `gh pr merge` (D1, D3).
 3. `pr.yml` runs into `production` and for Dependabot; `main.yml` is removed (D2).
 4. The rulesets and `required-checks` match D2, recorded in `docs/MANUAL_STEPS.md`, with

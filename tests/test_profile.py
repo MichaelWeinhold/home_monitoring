@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
+from briefing_agent.addon import UNIT as AGENT_UNIT
 from briefing_agent.config import Config, TelegramConfig, WeatherConfig
+from home_platform.addons import known
 from home_platform.logging import default_level
 from home_platform.profile import (
     ENV_KEY,
@@ -12,7 +14,6 @@ from home_platform.profile import (
     resolve,
     user_base,
 )
-from home_platform.registry import AGENT_UNIT, UNITS
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,7 @@ def test_production_paths_are_unchanged() -> None:
 
 def test_each_production_unit_has_its_own_state_directory() -> None:
     places = layout(Profile.PRODUCTION)
-    owned = [unit for unit in UNITS if unit.state]
+    owned = [unit for unit in known().units if unit.state]
 
     assert len({places.state(unit) for unit in owned}) == len(owned)
     for unit in owned:
@@ -89,7 +90,7 @@ def test_each_production_unit_has_its_own_state_directory() -> None:
 def test_development_keeps_every_unit_in_one_directory() -> None:
     places = layout(Profile.DEVELOPMENT)
 
-    assert {places.state(unit) for unit in UNITS} == {places.states}
+    assert {places.state(unit) for unit in known().units} == {places.states}
 
 
 def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> None:

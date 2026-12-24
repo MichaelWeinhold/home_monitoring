@@ -5,7 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
-from home_platform.registry import UNITS
+from home_platform.addons import known
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
@@ -24,9 +24,9 @@ STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 UNIT = "briefing-agent.service"
 ENACTOR = "pi-sleep.service"
-INSTALLED = (*(unit.name for unit in UNITS if unit.shipped), "home-monitoring.target")
+INSTALLED = (*(unit.name for unit in known().units if unit.shipped), "home-monitoring.target")
 UNRESOLVED = "$"
-ACCOUNTS = sorted({unit.user for unit in UNITS if unit.user})
+ACCOUNTS = sorted({unit.user for unit in known().units if unit.user})
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
 RETIRED_ENV = "/srv/home_monitoring/.env"
 POWER = frozenset(

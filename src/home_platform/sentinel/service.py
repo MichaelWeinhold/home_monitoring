@@ -23,7 +23,7 @@ from home_platform.presence import announce
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
 from home_platform.sentinel.boots import Boots
-from home_platform.sentinel.restarts import WATCHED, Restarts, Units
+from home_platform.sentinel.restarts import Restarts, Units
 from home_platform.sentinel.state import ResumeError, UnwritableError, booted, resumed, write
 from home_platform.sentinel.timers import TIMED, Timers
 from home_platform.sentinel.watch import SERVICE, Levels, Watcher
@@ -53,8 +53,8 @@ class Sentinel:
     rules: Path
     resume: Path
     boots: Boots
+    restarts: Restarts
     watcher: Watcher = field(default_factory=Watcher)
-    restarts: Restarts = field(default_factory=Restarts)
     timers: Timers = field(default_factory=Timers)
     keepalive: Keepalive = field(default_factory=Keepalive)
     units: Units = show
@@ -148,7 +148,7 @@ class Sentinel:
             allowed = [found.message] if current.permits(found.rule) else []
             await self._send(Marker.UNEXPECTED_BOOT, found.message, allowed)
         try:
-            observed = await self.units(self.profile, (*WATCHED, *TIMED))
+            observed = await self.units(self.profile, (*self.restarts.watched, *TIMED))
         except (UnitError, CapabilityError) as error:
             log.error("the platform units could not be read", reason=str(error))
             return

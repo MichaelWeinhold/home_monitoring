@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME, Audit, Result
 from home_platform.bus.contracts import Notification
 from home_platform.capabilities import CapabilityError
@@ -20,7 +21,7 @@ from home_platform.journal.records import Entry, Priority
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import Rule
 from home_platform.profile import FRONTEND, Profile, layout
-from home_platform.registry import UNITS
+from home_platform.registry import Unit
 from home_platform.systemd import Observed
 from home_platform.ui.api import boots, logs, monitor, settings, status
 from home_platform.ui.api.common import Failure, Strict
@@ -40,7 +41,7 @@ ME = "michi@example.com"
 JSON = {"content-type": "application/json"}
 SIGNED = {**JSON, HEADER: ME}
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.toml"
-AGENT = next(unit for unit in UNITS if unit.name == "briefing-agent.service")
+AGENT = next(unit for unit in known().units if unit.name == "briefing-agent.service")
 AT = datetime(2026, 10, 1, 7, 30, tzinfo=UTC)
 BOOT = "4bfd46c972254952940e0caecfefcba2"
 BOOT_SCRIPT = """
@@ -147,6 +148,8 @@ class Journal:
 
 
 class Units:
+    registered: tuple[Unit, ...] = known().units
+
     def __init__(self, present: bool = True) -> None:
         self.present = present
         self.acted: list[tuple[str, str]] = []
@@ -349,7 +352,7 @@ def test_the_status_route_names_each_units_credentials_and_never_a_value(
     store = tmp_path / "credstore"
     store.mkdir()
     values: list[str] = []
-    for unit in UNITS:
+    for unit in known().units:
         for credential in unit.credentials:
             value = f"secret-{credential.store}-value"
             values.append(value)
@@ -361,7 +364,7 @@ def test_the_status_route_names_each_units_credentials_and_never_a_value(
     found = status.Status.model_validate_json(response.text)
 
     assert {row.name: [secret.name for secret in row.credentials] for row in found.units} == {
-        unit.name: [credential.name for credential in unit.credentials] for unit in UNITS
+        unit.name: [credential.name for credential in unit.credentials] for unit in known().units
     }
     assert values
     assert not [value for value in values if value in response.text]

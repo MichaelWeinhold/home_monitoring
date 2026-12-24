@@ -10,7 +10,7 @@ from starlette.routing import Route
 
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Kind
-from home_platform.journal.records import UNITS, Entry, JournalError, Priority, cursor
+from home_platform.journal.records import Entry, JournalError, Priority, cursor, units
 from home_platform.ui.api.common import Strict, answer, event, parts, stream
 from home_platform.ui.journal import PAGE, Around, Filter, Page, paged, starts
 from home_platform.ui.queries import log_filter, query_data, resume_from
@@ -75,7 +75,7 @@ async def logs(request: Request) -> Response:
             at_start=len(page.rows) < PAGE,
             after=page.rows[-1].cursor if page.rows else None,
             unavailable=unavailable,
-            units=list(UNITS),
+            units=list(units()),
         )
     )
 

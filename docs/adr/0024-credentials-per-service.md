@@ -1,8 +1,8 @@
 # 24. Each service gets its own user and only its own credentials, delivered by systemd and declared in the registry
 
 - **Status:** Accepted
-- **Date:** 2026-12-22
-- **Issue:** #476
+- **Date:** 2026-12-24
+- **Issue:** #476; D6 under #821, as ADR 0040 D4 decided
 - **Supersedes:** the *Secrets* section of `docs/SECURITY.md` as it stands — one `.env`, read by
   every unit — and its "optional hardening" line about `.env.age`, which D3 answers. The broker
   account is ADR 0032's, one per unit.
@@ -167,19 +167,23 @@ repair, the preflight's `[briefing]` checks and the state paths in `layout(profi
 wait for it, and do not stand without it: until it lands, a compromised unit still reads a
 sibling's secrets out of its memory.
 
-### D6 — The registry declares each unit's credentials, and the unit files are held to it
+### D6 — Each unit's row declares its credentials, core's in the registry and an add-on's in its manifest, and the unit files are held to it
 
-`home_platform.registry.Unit` gains `credentials: tuple[Credential, ...]`, where a `Credential`
-holds the in-unit name, the store name and whether it is required. It is the one declaration:
+`home_platform.registry.Unit` holds `credentials: tuple[Credential, ...]`, where a `Credential`
+holds the in-unit name, the store name and whether it is required. A core unit's row is in
+`home_platform.registry`; an add-on's is in its manifest, so `briefing-agent.service`'s
+credentials are declared in `briefing_agent.addon` (ADR 0040, D4). The row is the one
+declaration:
 
-- A test holds every shipped unit file's `LoadCredential=` lines to the registry, as
+- A test holds every shipped unit file's `LoadCredential=` lines to the row, as
   `tests/test_install_script.py` already holds the units to their sandboxing settings, and fails
   on any `EnvironmentFile=`.
-- `home_platform.secrets` reads only names the registry declares for the calling unit.
+- `home_platform.secrets` reads only names the row declares for the calling unit, found among
+  core's rows and every installed manifest's.
 - The UI lists them (D7).
 
-A new service therefore gets credential handling by adding a registry row and its unit file, and
-the test refuses a unit file that does not match.
+A new service therefore gets credential handling by adding a row, in core or in its add-on's
+manifest, and its unit file, and the test refuses a unit file that does not match.
 
 ### D7 — The dashboard shows which credentials a unit has, never a value, and writes none
 

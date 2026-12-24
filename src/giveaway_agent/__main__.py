@@ -16,13 +16,12 @@ from giveaway_agent.dashboard import render
 from giveaway_agent.graph import Graph, GraphError
 from giveaway_agent.plan import PlanError, plan
 from giveaway_agent.report import lines, report
-from giveaway_agent.settings import GiveawaysTable, settings, state
+from giveaway_agent.settings import HOST, GiveawaysError, GiveawaysTable, settings, state
 from giveaway_agent.tracker import Tracker, TrackerError
 from giveaway_agent.triage import EMPTIED, SUBFOLDERS, SYSTEM, record, schema, target, triage
 from home_platform.config_file import ConfigFileError
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
-from home_platform.registry import AGENT_UNIT
 from home_platform.secrets import SecretsError, credentials
 
 SIGN_IN: Final = "token.json"
@@ -150,7 +149,7 @@ def apply(
 
 def signed_in(profile: Profile, env_file: Path) -> str:
     try:
-        found = credentials(AGENT_UNIT.name, (CLAUDE_CREDENTIAL,), profile, env_file)
+        found = credentials(HOST, (CLAUDE_CREDENTIAL,), profile, env_file)
     except SecretsError as error:
         raise ClaudeError(f"no Claude sign-in: {error}") from None
     token = found.get(CLAUDE_CREDENTIAL)
@@ -199,7 +198,7 @@ def main() -> int:
     try:
         table = settings(Path(arguments.config))
         tracker = Tracker(state(profile))
-    except (ConfigFileError, TrackerError) as error:
+    except (ConfigFileError, GiveawaysError, TrackerError) as error:
         print(error, file=sys.stderr)
         return 2
     if arguments.command == "report":

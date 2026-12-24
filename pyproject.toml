@@ -25,6 +25,10 @@ platform-sentinel = "home_platform.sentinel.__main__:main"
 platform-updates = "home_platform.updates.__main__:main"
 platform-ui = "home_platform.ui.__main__:main"
 
+[project.entry-points."home_monitoring.addons"]
+briefing = "briefing_agent.addon:ADDON"
+giveaways = "giveaway_agent.addon:ADDON"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

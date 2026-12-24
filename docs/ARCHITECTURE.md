@@ -7,7 +7,8 @@
 - **Agents** — long-running assistants. The daily briefing agent is the first, and
   the only one with code today. Everything below describes it.
 - **Services** — the units running on the Pi. `home_platform.registry` declares
-  every one and what may be done to it, the dashboard shows each one's systemd and
+  core's and each enabled add-on's manifest declares its own, with what may be done
+  to each (`home_platform.addons`, ADR 0040 D4). The dashboard shows each one's systemd and
   bus state side by side, and its start, stop and restart buttons are audited and run
   under the grant in `deploy/polkit/` (`docs/SECURITY.md`, *The polkit grant*).
   → ADR 0010, #7.
@@ -420,8 +421,8 @@ ADR 0011 D6.
 **Four units read the journal: the UI, the sentinel and the two journal units, and no
 others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
-`home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
-registry is held equal to the files in `deploy/systemd/` by a test. The units go to
+`home_platform.journal.records.units()` is the shipped `.service` units of core and every
+installed add-on, and they are held equal to the files in `deploy/systemd/` by a test. The units go to
 `journalctl` as the field matches systemd 257's `-u` expands to, written as four groups
 by field, never as `-u`: the same records, and a search over the archive scans them in
 0.65 s instead of 0.83 s (#843). A page
@@ -628,7 +629,8 @@ delivered. → ADR 0015 D4 and D5.
 
 **A unit that restarts on its own is an alert of its own rule, not a lower floor.** systemd
 writes both `Watchdog timeout` and `Start request repeated too quickly` at `err`, below the
-`CRITICAL` floor, so the sentinel reads `NRestarts` of the five long-running units on its tick
+`CRITICAL` floor, so the sentinel reads `NRestarts` on its tick of the long-running units the
+registry marks `restarts`, core's and each enabled add-on's,
 instead, through `home_platform.systemd` — the same `systemctl show` reader the dashboard uses.
 A manual start resets the count, so any rise is a restart nobody asked for. It opens an episode
 for that unit and sends one `Notification`, and further restarts inside the episode are

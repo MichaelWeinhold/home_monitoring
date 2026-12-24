@@ -4,6 +4,7 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
+from home_platform.addons import AddonError, configured
 from home_platform.audit import Audit
 from home_platform.audit import path as audit_path
 from home_platform.bus.contracts import ServiceState
@@ -11,13 +12,14 @@ from home_platform.bus.mqtt import MqttBus
 from home_platform.bus.settings import BrokerSettings, broker_settings, broker_table
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import describe
-from home_platform.config_file import BrokerTable
+from home_platform.config_file import BrokerTable, ConfigFileError
 from home_platform.logging import configure_logging, get_logger
 from home_platform.notify.publisher import BusNotifier
 from home_platform.notify.rules import path as rules_path
 from home_platform.presence import announce, offline_will
 from home_platform.profile import Profile, ProfileError, layout, resolve
 from home_platform.readiness import Keepalive
+from home_platform.registry import Registry
 from home_platform.runtime import install_signal_handlers, run_until_complete, supervised
 from home_platform.secrets import described
 from home_platform.sleep.schedule import path
@@ -47,13 +49,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def check_config(
-    profile: Profile, broker: BrokerTable, power: Power, notifications: Notifications
+    profile: Profile,
+    broker: BrokerTable,
+    power: Power,
+    notifications: Notifications,
+    registry: Registry,
 ) -> int:
     print(f"profile     {profile}")
     print(f"broker      {broker.host}:{broker.port}")
     print(f"identifier  {SERVICE}")
     print(f"credentials {described(UNIT, profile)}")
     print(f"listening   http://{HOST}:{PORT}")
+    print(f"units       {', '.join(unit.name for unit in registry.units)}")
     print(f"frontend    {layout(profile).frontend}")
     print(f"schedule    {power.state}")
     print(f"rules       {notifications.state}")
@@ -62,7 +69,11 @@ def check_config(
 
 
 async def run(
-    profile: Profile, broker: BrokerSettings, power: Power, notifications: Notifications
+    profile: Profile,
+    broker: BrokerSettings,
+    power: Power,
+    notifications: Notifications,
+    registry: Registry,
 ) -> int:
     log = get_logger("home_platform.ui")
     board = StatusBoard()
@@ -74,7 +85,7 @@ async def run(
             await announce(bus, SERVICE, ServiceState.ONLINE)
 
     bus = MqttBus(broker, offline_will(SERVICE), link)
-    units = Systemctl(profile)
+    units = Systemctl(profile, registry.units)
     control = Controller(units, Audit(audit_path(profile)), BusNotifier(bus, SERVICE))
     monitor = Monitor(profile)
     parts = Parts(
@@ -116,15 +127,16 @@ def main() -> int:
     power = Power(path(profile), config)
     notifications = Notifications(rules_path(profile))
     try:
+        registry = configured(config)
         if arguments.command == "check-config":
-            return check_config(profile, broker_table(config), power, notifications)
+            return check_config(profile, broker_table(config), power, notifications, registry)
         broker = broker_settings(
             SERVICE, profile, UNIT, config=config, env_file=Path(arguments.env_file)
         )
-    except BusError as error:
+    except (AddonError, BusError, ConfigFileError) as error:
         print(error, file=sys.stderr)
         return 2
-    return run_until_complete(run(profile, broker, power, notifications))
+    return run_until_complete(run(profile, broker, power, notifications, registry))
 
 
 if __name__ == "__main__":

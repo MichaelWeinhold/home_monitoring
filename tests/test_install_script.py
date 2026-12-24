@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import UNITS
-from home_platform.sentinel.restarts import WATCHED
+from home_platform.addons import known
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
@@ -33,7 +32,7 @@ SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
 TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
 TRIGGERED = (WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
-INSTALLED = (*(DEPLOY / unit.name for unit in UNITS if unit.shipped), TARGET)
+INSTALLED = (*(DEPLOY / unit.name for unit in known().units if unit.shipped), TARGET)
 LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT, SLEEP_UNIT)
 PAIRS = (
     (WIFI_UNIT, WIFI_TIMER),
@@ -126,7 +125,7 @@ def selected(script: str, line: str) -> set[str]:
 
 def test_the_unit_list_is_the_registrys_shipped_units_with_their_users(script: str) -> None:
     rows = listed(script)
-    shipped = {unit.name: unit.user for unit in UNITS if unit.shipped}
+    shipped = {unit.name: unit.user for unit in known().units if unit.shipped}
 
     assert len(rows) == len({row.name for row in rows})
     assert {row.name: row.user for row in rows} == shipped
@@ -585,7 +584,7 @@ def test_a_restart_loop_ends_in_failed_rather_than_running_forever(unit: Path) -
 def test_the_sentinel_counts_the_restarts_of_exactly_the_units_that_restart() -> None:
     restarting = {unit.name for unit in SERVICES if settings_of(unit).get("Restart")}
 
-    assert restarting == set(WATCHED) == {unit.name for unit in LONG_RUNNING}
+    assert restarting == set(known().watched) == {unit.name for unit in LONG_RUNNING}
 
 
 def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(script: str) -> None:

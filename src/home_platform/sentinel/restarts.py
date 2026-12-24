@@ -1,21 +1,12 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Final, Protocol
+from typing import Protocol
 
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.profile import Profile
 from home_platform.sentinel.watch import REPEAT
 from home_platform.systemd import RUNNING, Observed
-
-WATCHED: Final = (
-    "briefing-agent.service",
-    "platform-ui.service",
-    "platform-notifier.service",
-    "platform-sentinel.service",
-    "platform-metrics.service",
-    "pi-sleep.service",
-)
 
 
 class Units(Protocol):
@@ -38,13 +29,14 @@ def restarted(name: str, unit: Observed, count: int, at: datetime) -> Notificati
 
 @dataclass(slots=True)
 class Restarts:
+    watched: tuple[str, ...]
     quiet: timedelta = REPEAT
     seen: dict[str, int] = field(default_factory=dict)
     changed: dict[str, datetime] = field(default_factory=dict)
 
     def observe(self, observed: Mapping[str, Observed], now: datetime) -> list[Notification]:
         alerts: list[Notification] = []
-        for name in WATCHED:
+        for name in self.watched:
             unit = observed.get(name)
             if unit is None or unit.restarts is None:
                 continue

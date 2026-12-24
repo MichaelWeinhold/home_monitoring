@@ -11,15 +11,15 @@ from pydantic import (
     model_validator,
 )
 
+from briefing_agent.addon import UNIT as AGENT_UNIT
 from home_platform.bus.contracts import NumericQuantity
 from home_platform.config_file import ConfigFileError, SleepTable, document, section
 from home_platform.llm.settings import LLMConfig
 from home_platform.profile import Profile, layout
-from home_platform.registry import AGENT_UNIT, BY_NAME
 from home_platform.secrets import SecretsError, credentials
 
-UNIT: Final = "briefing-agent.service"
-CREDENTIALS: Final = tuple(credential.name for credential in BY_NAME[UNIT].credentials)
+UNIT: Final = AGENT_UNIT.name
+CREDENTIALS: Final = tuple(credential.name for credential in AGENT_UNIT.credentials)
 
 
 class ConfigError(RuntimeError):

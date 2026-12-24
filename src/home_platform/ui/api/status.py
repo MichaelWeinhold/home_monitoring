@@ -10,7 +10,6 @@ from starlette.routing import Route
 from home_platform.audit import Result
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
-from home_platform.registry import BY_NAME
 from home_platform.systemd import headline
 from home_platform.ui.api.common import (
     REFRESH_SECONDS,
@@ -143,7 +142,7 @@ async def unit_control(request: Request) -> Response:
     if isinstance(found, Response):
         return found
     asked, asking = found
-    unit = BY_NAME.get(asked.unit)
+    unit = next((row for row in parts(request).units.registered if row.name == asked.unit), None)
     if unit is None:
         return failed(UNREGISTERED, 422)
     try:

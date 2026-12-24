@@ -3,10 +3,14 @@ name: Checks
 on:
   workflow_call:
     # A push to main carries the tree its PR already passed, so it runs only `check`,
-    # which saves the main-scoped mypy and uv caches a PR restores. The other jobs save
-    # no cache a PR reads. → issue 925.
+    # which saves the main-scoped mypy and uv caches a PR restores, and `frontend` when
+    # the push changes the npm lockfile, whose exact-match cache a PR restores too.
+    # → issues 925, 931.
     inputs:
       check-only:
+        type: boolean
+        default: false
+      frontend:
         type: boolean
         default: false
 
@@ -80,7 +84,7 @@ jobs:
   # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
   # Pi, so a build that needs an install script fails here first.
   frontend:
-    if: ${{ !inputs.check-only }}
+    if: ${{ !inputs.check-only || inputs.frontend }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

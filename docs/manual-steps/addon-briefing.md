@@ -5,10 +5,6 @@ user `briefing`, with its state in `/var/lib/briefing-agent`. → ADR 0040, D5 a
 
 ## Turning it on
 
-- [ ] Re-install `030_addon-briefing` before the promotion that carries #823, whose
-      `install.sh` installs `60-addon-briefing.rules` and stops without `BRIEFING_POLKIT`.
-      → [*The sudoers allowlist*](ssh-and-sudo.md#1-the-sudoers-allowlist).
-
 **State.** `[addons] enabled` in `config.toml` names `briefing`. `install.sh` then creates
 the user `briefing`, installs `briefing-agent.service` and
 `/etc/polkit-1/rules.d/60-addon-briefing.rules`, runs `briefing-agent check-config`, and

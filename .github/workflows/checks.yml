@@ -2,6 +2,13 @@ name: Checks
 
 on:
   workflow_call:
+    # A push to main carries the tree its PR already passed, so it runs only `check`,
+    # which saves the main-scoped mypy and uv caches a PR restores. The other jobs save
+    # no cache a PR reads. → issue 925.
+    inputs:
+      check-only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,6 +66,7 @@ jobs:
   # compares that job's run steps to CLAUDE.md's Tooling block for equality, and
   # this is not one of the checks a session runs locally.
   sudoers:
+    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -73,6 +81,7 @@ jobs:
   # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
   # Pi, so a build that needs an install script fails here first.
   frontend:
+    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -98,6 +107,7 @@ jobs:
         run: npm run build
 
   host-files:
+    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -120,6 +130,7 @@ jobs:
         run: apt-config --config-file deploy/apt/52home-monitoring dump Unattended-Upgrade
 
   secrets:
+    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

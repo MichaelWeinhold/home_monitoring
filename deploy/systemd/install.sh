@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UNITS=(
-    "briefing-agent.service    briefing          ExecStart=briefing-agent    restart"
-    "platform-ui.service       platform-ui       ExecStart=platform-ui       restart"
-    "platform-notifier.service platform-notifier ExecStart=platform-notifier restart"
-    "platform-sentinel.service platform-sentinel ExecStart=platform-sentinel restart"
-    "platform-metrics.service  platform-metrics  ExecStart=platform-metrics  restart"
-    "pi-sleep.service          pi-sleep          ExecStart=pi-sleep          restart-last"
-    "pi-wifi.service           pi-wifi           ExecStart=pi-wifi           triggered"
-    "pi-wifi.timer             -                 -                           start"
-    "platform-updates.service  platform-updates  ExecStart=platform-updates  triggered"
-    "platform-updates.timer    -                 -                           start"
-    "journal-archive.service   journal-archive   ExecStop=journal-archive    start-once"
-    "journal-snapshot.service  journal-archive   ExecStart=journal-archive   triggered"
-    "journal-snapshot.timer    -                 -                           start"
-)
 ENABLED_KINDS="restart restart-last start start-once"
-UNIT="briefing-agent.service"
 UI_UNIT="platform-ui.service"
 SLEEP_UNIT="pi-sleep.service"
 WIFI_UNIT="pi-wifi.service"
@@ -30,6 +14,8 @@ SNAPSHOT_TIMER="journal-snapshot.timer"
 TARGET="home-monitoring.target"
 POLKIT_RULE="50-home-monitoring.rules"
 POLKIT_DIR="/etc/polkit-1/rules.d"
+ADDON_POLKIT="60-addon-"
+SYSTEMD_DIR="/etc/systemd/system"
 BROKER_ACL="/etc/mosquitto/acl"
 BROKER_GROUP="mosquitto"
 BROKER_UNIT="mosquitto.service"
@@ -38,7 +24,6 @@ BROKER_DROPIN="/etc/systemd/system/mosquitto.service.d/hardening.conf"
 BROKER_LOG="/etc/mosquitto/conf.d/log.conf"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-AGENT_USER="briefing"
 UI_USER="platform-ui"
 PROBE_USER="platform-ui"
 UPDATES_USER="platform-updates"
@@ -46,8 +31,6 @@ WIFI_USER="pi-wifi"
 SLEEP_USER="pi-sleep"
 ARCHIVE_USER="journal-archive"
 CHECKOUT_GROUP="home-platform"
-STATE_DIR="/var/lib/briefing-agent"
-MOVED_STATE="metrics.db platform-audit.db notification-rules.json sleep-schedule.json sentinel-cursor.json sentinel-boot.json"
 JOURNAL_DIR="/var/lib/home-platform-journal"
 JOURNAL_GROUP="systemd-journal"
 BIN="$ROOT/.venv/bin"
@@ -73,8 +56,8 @@ STEPS='docs/manual-steps/raspberry-pi-host.md, "Raspberry Pi host"'
 ALLOWLIST='docs/manual-steps/ssh-and-sudo.md, "SSH and sudo on the Pi"'
 BROKER='docs/manual-steps/mqtt-broker.md, "One account per platform unit"'
 CREDENTIALS='docs/manual-steps/raspberry-pi-host.md, "Setting a credential"'
-SPLIT='docs/manual-steps/unit-users.md, "One user and one state directory per unit"'
 LINK='docs/manual-steps/raspberry-pi-host.md, "The link this host is on"'
+TEARDOWN='docs/manual-steps/addon-<name>.md, "Turning it off"'
 FRONTEND_STEPS='docs/manual-steps/platform-ui.md, "The frontend build"'
 
 fail() {
@@ -97,7 +80,7 @@ stage() {
 units() {
     local record name kind
     for record in "${UNITS[@]}"; do
-        read -r name _ _ kind <<<"$record"
+        read -r name _ _ kind _ <<<"$record"
         case " ${*:-$kind} " in
             *" $kind "*) echo "$name" ;;
         esac
@@ -107,7 +90,7 @@ units() {
 unit_users() {
     local record user
     for record in "${UNITS[@]}"; do
-        read -r _ user _ _ <<<"$record"
+        read -r _ user _ _ _ <<<"$record"
         if [ "$user" != - ]; then
             echo "$user"
         fi
@@ -239,6 +222,42 @@ if ! getent group "$CHECKOUT_GROUP" >/dev/null; then
         || fail "could not create the group $CHECKOUT_GROUP. See $ALLOWLIST"
 fi
 
+sudo -n install -d -o "$OWNER" -g "$CHECKOUT_GROUP" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
+    || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
+live so that it is not inside a home directory. The allowlist pins it argument for
+argument. See $ALLOWLIST"
+export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
+
+PLAN="$("$UV" run --project "$ROOT" --frozen --isolated --no-dev python -m home_platform \
+    --config "$ROOT/config.toml" install-plan)" || fail "no install plan for $ROOT/config.toml, for the
+reason above. Every enabled add-on has to be installed, and every table owned. ADR 0040 D5, D7"
+UNITS=()
+OFF=()
+ADDONS=""
+while read -r tag record; do
+    case "$tag" in
+        addon) ADDONS="$ADDONS $record" ;;
+        unit) UNITS+=("$record") ;;
+        off) OFF+=("$record") ;;
+        *) fail "the install plan printed a line this script does not read: $tag $record" ;;
+    esac
+done <<<"$PLAN"
+note "add-ons enabled:${ADDONS:- none}"
+
+for record in ${OFF[@]+"${OFF[@]}"}; do
+    read -r addon name user <<<"$record"
+    if [ "$user" != - ] && id "$user" >/dev/null 2>&1; then
+        fail "the add-on $addon is turned off, and its user $user still exists. A turned-off
+add-on leaves nothing behind, and its user goes last, so its teardown is unfinished. Finish
+it, or name $addon in [addons] enabled again. Nothing was changed. See ${TEARDOWN/<name>/$addon}"
+    fi
+    if [ -e "$SYSTEMD_DIR/$name" ]; then
+        fail "the add-on $addon is turned off, and $SYSTEMD_DIR/$name is still installed. Its
+teardown stops it and deletes that file before anything else. Nothing was changed. See
+${TEARDOWN/<name>/$addon}"
+    fi
+done
+
 for user in $(unit_users); do
     if ! id "$user" >/dev/null 2>&1; then
         note "creating the service account $user"
@@ -252,14 +271,6 @@ for user in $(unit_users); do
     as_user "$user" true || fail "cannot run a command as $user, so nothing below can be
 proven about the account its unit runs as. sudo asks for a password unless true and test
 as $user are allowed. See $STEPS and $ALLOWLIST"
-done
-
-for name in $MOVED_STATE; do
-    if as_user "$AGENT_USER" test -e "$STATE_DIR/$name"; then
-        fail "$STATE_DIR/$name is still in the agent's directory, and the unit that writes it
-now runs as its own user with its own StateDirectory=. Started like this it would begin again
-from nothing. Move the files once by hand, then run this script again. See $SPLIT"
-    fi
 done
 
 if is_login_home "$ROOT"; then
@@ -300,12 +311,6 @@ enabled and never start. See $STEPS"
 enough — the owner and the mode have to let $CHECKOUT_GROUP in. See $STEPS"
 done
 
-sudo -n install -d -o "$OWNER" -g "$CHECKOUT_GROUP" -m 750 "$(dirname "$PYTHON_DIR")" "$PYTHON_DIR" \
-    || fail "sudo refused install -d for $PYTHON_DIR, where a managed interpreter has to
-live so that it is not inside a home directory. The allowlist pins it argument for
-argument. See $ALLOWLIST"
-export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"
-
 INTERPRETER="$(readlink -f "$VENV_PYTHON" 2>/dev/null || true)"
 if [ -n "$INTERPRETER" ] && ! as_probe test -x "$INTERPRETER"; then
     note "the environment's interpreter at $INTERPRETER is unreachable for $PROBE_USER — rebuilding"
@@ -313,7 +318,7 @@ if [ -n "$INTERPRETER" ] && ! as_probe test -x "$INTERPRETER"; then
 fi
 
 for record in "${UNITS[@]}"; do
-    read -r name _ exec kind <<<"$record"
+    read -r name _ exec kind _ <<<"$record"
     if [ "$exec" != - ]; then
         grep -qx "Environment=HOME_PLATFORM_PROFILE=production" "$HERE/$name" \
             || fail "$name does not set HOME_PLATFORM_PROFILE=production"
@@ -410,21 +415,6 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m 
     --config "$ROOT/config.toml" check-config || fail "a table in $ROOT/config.toml has no
 owner. Core owns [addons], [broker], [notifier] and [sleep]; every other table belongs to an add-on
 that [addons] enabled names, per ADR 0040 D7. See $STEPS"
-AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
-    --config "$ROOT/config.toml" check-config)" || fail "configuration rejected"
-printf '%s\n' "$AGENT_CONFIG"
-STATE_PATH="$(printf '%s\n' "$AGENT_CONFIG" | sed -n 's|^state  *\(.*\) (schema .*$|\1|p')"
-[ -n "$STATE_PATH" ] \
-    || fail "check-config printed no state path, so this script cannot tell whether the
-state database is a path $UNIT is allowed to write. Its StateDirectory= is $STATE_DIR and
-nothing else, because ProtectSystem=strict makes the rest of /var read-only."
-case "$STATE_PATH" in
-    "$STATE_DIR"/*) ;;
-    *) fail "the production state database is $STATE_PATH, which is outside $STATE_DIR.
-$UNIT sets ProtectSystem=strict and StateDirectory=${STATE_DIR##*/}, so the agent would start and
-then fail to open its own state. Either drop [general] state_db from $ROOT/config.toml and
-let the profile layout choose the path, or point it inside $STATE_DIR." ;;
-esac
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-ui \
     --config "$ROOT/config.toml" check-config \
     || fail "the platform UI rejected its configuration"
@@ -454,12 +444,25 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m 
 /etc/credstore, which this script cannot read. The restart of each unit below is what proves it
 was supplied: a unit missing a required credential exits before it reports ready. See $BROKER"
 
+CHECKED=" "
+for record in "${UNITS[@]}"; do
+    read -r name _ exec _ owner <<<"$record"
+    case "$owner $exec $CHECKED" in
+        "core "* | *" - "* | *" ${exec#*=} "*) continue ;;
+    esac
+    CHECKED="$CHECKED${exec#*=} "
+    HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen "${exec#*=}" \
+        --config "$ROOT/config.toml" check-config || fail "${exec#*=}, which $name of the
+add-on $owner starts, rejected its configuration in $ROOT/config.toml. Its own tables are
+the ones named after it, per ADR 0040 D7"
+done
+
 INTERPRETER="$(readlink -f "$VENV_PYTHON")" \
     || fail "$VENV_PYTHON does not resolve to an interpreter after uv sync"
 
 PROBED=" "
 for record in "${UNITS[@]}"; do
-    read -r _ user exec _ <<<"$record"
+    read -r _ user exec _ _ <<<"$record"
     entry="$BIN/${exec#*=}"
     case "$exec $PROBED" in
         "- "* | *" $user:$entry "*) continue ;;
@@ -493,14 +496,16 @@ for name in $(units); do
     stage "$name" "$STAGE_DIR/$name"
 done
 install -m 600 "$ROOT/deploy/polkit/$POLKIT_RULE" "$STAGED_POLKIT_RULE"
-install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"
+"$UV" run --project "$ROOT" --frozen python -m home_platform --config "$ROOT/config.toml" \
+    acl >"$STAGED_ACL" || fail "the broker ACL could not be rendered for the enabled add-ons"
+chmod 600 "$STAGED_ACL"
 install -m 600 "$ROOT/deploy/mosquitto/hardening.conf" "$STAGED_DROPIN"
 install -m 600 "$ROOT/deploy/mosquitto/log.conf" "$STAGED_LOG"
 
-sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "/etc/systemd/system/$TARGET" \
+sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "$SYSTEMD_DIR/$TARGET" \
     || fail "sudo refused the install of $STAGED_TARGET into /etc/systemd/system. See $ALLOWLIST"
 for name in $(units); do
-    sudo -n install -o root -g root -m 644 "$STAGE_DIR/$name" "/etc/systemd/system/$name" \
+    sudo -n install -o root -g root -m 644 "$STAGE_DIR/$name" "$SYSTEMD_DIR/$name" \
         || fail "sudo refused the install of $STAGE_DIR/$name into /etc/systemd/system. The
 allowlist pins that exact source path, and it is a directory only the operator can write,
 because the file it names becomes a root-owned unit. See $ALLOWLIST"
@@ -509,6 +514,16 @@ sudo -n install -o root -g root -m 644 "$STAGED_POLKIT_RULE" "$POLKIT_DIR/$POLKI
     || fail "sudo refused the install of $STAGED_POLKIT_RULE into $POLKIT_DIR. It is the grant
 that lets $UI_USER start, stop and restart the units the dashboard controls, $WIFI_USER
 bring a connection up and $SLEEP_USER halt the board, and nothing else; polkit reads it without a restart. See $ALLOWLIST"
+for addon in $ADDONS; do
+    rule="$ADDON_POLKIT$addon.rules"
+    if [ -f "$ROOT/deploy/polkit/$rule" ]; then
+        install -m 600 "$ROOT/deploy/polkit/$rule" "$STAGE_DIR/$rule"
+        sudo -n install -o root -g root -m 644 "$STAGE_DIR/$rule" "$POLKIT_DIR/$rule" \
+            || fail "sudo refused the install of $STAGE_DIR/$rule into $POLKIT_DIR. The add-on
+$addon's drop-in grants it. See $ALLOWLIST"
+        rm -f "$STAGE_DIR/$rule"
+    fi
+done
 getent group "$BROKER_GROUP" >/dev/null \
     || fail "there is no group $BROKER_GROUP, so mosquitto is not installed and $BROKER_ACL has
 no reader. See $BROKER"

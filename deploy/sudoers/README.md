@@ -16,7 +16,7 @@ ADR's open measurement. An entry citing none of the three comes off, and **an at
 | `CORE_CTL` — `enable`, `disable`, `stop` | the **Change** set; `install.sh` calls none of the three |
 | `CORE_CTL` — `journal-archive.service` | `install.sh` reenables and starts it; the **Change** set starts, enables and disables it, and never stops or restarts it |
 | `CORE_PROBE` | `install.sh`, and the preflight's checks 5 and 6 |
-| `BRIEFING_USER`, `BRIEFING_UNIT`, `BRIEFING_CTL`, `BRIEFING_PROBE` in `030_addon-briefing` | the same, for the agent's user and unit alone |
+| `BRIEFING_USER`, `BRIEFING_UNIT`, `BRIEFING_POLKIT`, `BRIEFING_CTL`, `BRIEFING_PROBE` in `030_addon-briefing` | the same, for the agent's user, unit and polkit rule alone, while `[addons] enabled` names `briefing` |
 | `CORE_BROKER` | `install.sh`: the broker ACL with a reload, and its systemd drop-in and its log destination with a restart, each only when `install -C -v` reports a copy. ADR 0032 D5; #629, #630 |
 
 `CORE_USER` and `CORE_REPAIR` are there because `install.sh` creates the unit users

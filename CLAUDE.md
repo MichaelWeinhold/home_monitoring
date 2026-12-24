@@ -43,7 +43,9 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    no state under `/var/log`; `platform.system()`, never `sys.platform`. → README.
 6. **Add a new `SignalSource` for a new input type**, never a special case in a stage.
 7. **Make a new kind of thing additive.** Agents and services never import each other;
-   what they share moves into a common module.
+   what they share moves into a common module. **Import no add-on from core**;
+   `tests/test_import_direction.py` fails on one. Import into an add-on only core and the
+   library add-ons it declares. → ADR 0040, D1 and D9.
 8. **Put anything only the Pi can do behind a `Capability`**, called by `require(...)`.
    **Raise when it is absent**, never return a plausible default. Telegram and MQTT are
    not capabilities. → README, *Capabilities*.

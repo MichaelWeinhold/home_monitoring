@@ -67,8 +67,8 @@ On the Pi, store it by
 `S=agent.claude-oauth-token`. Restart `briefing-agent.service`, which loads a credential only
 when it starts. Then write the date one year from today on the *Expires* line.
 
-**Verify.** `sudo wc -c /etc/credstore/agent.claude-oauth-token` is more than zero, and the
-journal of the restart has no `Couldn't read inherited credential 'agent.claude-oauth-token'`.
+**Verify.** `journalctl -u briefing-agent.service` since the restart has no `Couldn't read
+inherited credential 'agent.claude-oauth-token'`; it needs no `sudo`.
 
 **Undo.** `sudo rm /etc/credstore/agent.claude-oauth-token`; the credential is optional, so the
 agent starts without it and the triage reports the lapsed sign-in.

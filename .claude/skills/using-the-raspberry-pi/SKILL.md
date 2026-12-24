@@ -99,8 +99,9 @@ Only the deploy path's verbs are passwordless, each pinned to an exact argument 
 ## Ask — everything else, on an explicit yes
 
 `apt`, `rm`, `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a one-off
-`pip`. The monthly `apt upgrade` is `.claude/skills/upgrading-the-pi/SKILL.md`, and the
-operator's to type.
+`pip`. **The operator types each `sudo` among them**, with the password; one sent from
+this side is refused and alerts the phone. The monthly `apt upgrade` is
+`.claude/skills/upgrading-the-pi/SKILL.md`.
 
 1. **Name the command**, say what it changes and whether it is reversible, and wait for
    an answer. "May I work on the Pi" is not an ask. A yes covers one command.
@@ -120,8 +121,11 @@ claims it succeeded.
 The Pi holds `/etc/credstore`, every credential a unit reads, and a state database of mail
 refresh tokens encrypted with one of them.
 
-- **Size a file under `/etc/credstore` with `sudo wc -c` or `sudo ls -l`**, never read it.
-  **Ask `systemctl show` only for the properties the observe set names**, never bare and
+- **Read whether a credential reached its unit from `journalctl -u <unit>`**, never from
+  `/etc/credstore`: a start that lacks one logs `Couldn't read inherited credential
+  '<store>'`. No allowlist entry reads that directory, so `sudo ls` or `sudo wc -c` there
+  is refused and alerts the phone. → #937.
+- **Ask `systemctl show` only for the properties the observe set names**, never bare and
   never `env`; both print `Environment=` lines.
 - The preflight checks that `config.toml` exists **and that every unit user may read
   it** — `test -e` and `test -r`, never the contents.

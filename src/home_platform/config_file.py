@@ -121,21 +121,6 @@ class CoreTables(Table):
 
 CORE: Final = "core"
 CORE_TABLES: Final = frozenset(CoreTables.model_fields)
-UNMOVED: Final[Mapping[str, frozenset[str]]] = {
-    "briefing": frozenset(
-        {
-            "drafts",
-            "general",
-            "knowledge",
-            "llm",
-            "sources",
-            "tasks",
-            "telegram",
-            "triage",
-            "weather",
-        }
-    ),
-}
 
 
 @dataclass(frozen=True)
@@ -149,12 +134,7 @@ def owner(name: str, enabled: tuple[str, ...]) -> str | None:
         return CORE
     if name in enabled:
         return name
-    return next((addon for addon in enabled if name in UNMOVED.get(addon, ())), None)
-
-
-def unowned(name: str) -> str:
-    addons = sorted(addon for addon, names in UNMOVED.items() if name in names)
-    return f"[{name}], which is {addons[0]}'s" if addons else f"[{name}]"
+    return None
 
 
 def ownership(path: Path) -> Ownership:
@@ -164,7 +144,7 @@ def ownership(path: Path) -> Ownership:
     except ValidationError as error:
         raise ConfigFileError(f"{path} has an invalid core table: {complaints(error)}") from error
     owners = {name: owner(name, core.addons.enabled) for name in sorted(found)}
-    orphans = [unowned(name) for name, owned in owners.items() if owned is None]
+    orphans = [f"[{name}]" for name, owned in owners.items() if owned is None]
     if orphans:
         raise ConfigFileError(
             f"{path} has {'; '.join(orphans)} — a table neither core nor an enabled add-on "

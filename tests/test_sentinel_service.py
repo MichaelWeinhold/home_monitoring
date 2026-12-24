@@ -118,7 +118,7 @@ FIRING: Final = {
 
 
 def restarted(count: int) -> dict[str, Observed]:
-    return {"briefing-agent.service": Observed("loaded", "active", "running", count, None)}
+    return {"platform-notifier.service": Observed("loaded", "active", "running", count, None)}
 
 
 def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sentinel:
@@ -439,7 +439,7 @@ async def test_a_unit_restarting_on_its_own_becomes_one_notification(
     assert await drive(service, lambda: len(units.asked) > 4)
 
     assert [sent.title for sent in notifications(bus)] == [
-        "briefing-agent.service restarted on its own"
+        "platform-notifier.service restarted on its own"
     ]
     assert units.asked[0] == [*WATCHED, *TIMED]
 

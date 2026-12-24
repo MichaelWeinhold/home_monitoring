@@ -8,6 +8,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "home-briefing",
     "home-giveaways",
     "home-llm",
     "home-monitoring",
@@ -268,6 +269,27 @@ wheels = [
 ]
 
 [[package]]
+name = "home-briefing"
+version = "0.1.0"
+source = { editable = "addons/briefing" }
+dependencies = [
+    { name = "home-giveaways" },
+    { name = "home-llm" },
+    { name = "home-monitoring" },
+    { name = "httpx" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "home-giveaways", editable = "addons/giveaways" },
+    { name = "home-llm", editable = "addons/llm" },
+    { name = "home-monitoring", editable = "." },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "pydantic", specifier = ">=2.13" },
+]
+
+[[package]]
 name = "home-giveaways"
 version = "0.1.0"
 source = { editable = "addons/giveaways" }
@@ -307,8 +329,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiomqtt" },
-    { name = "home-giveaways" },
-    { name = "home-llm" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "python-dotenv" },
@@ -333,8 +353,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiomqtt", specifier = ">=2.5.1" },
-    { name = "home-giveaways", editable = "addons/giveaways" },
-    { name = "home-llm", editable = "addons/llm" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.13" },
     { name = "python-dotenv", specifier = ">=1.2" },

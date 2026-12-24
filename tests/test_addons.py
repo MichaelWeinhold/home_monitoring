@@ -4,8 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from briefing_agent.addon import ADDON as BRIEFING
-from giveaway_agent.addon import ADDON as GIVEAWAYS
 from home_platform.addons import (
     DISTRIBUTION,
     Addon,
@@ -54,15 +52,6 @@ def written(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "config.toml"
     path.write_text(text, encoding="utf-8")
     return path
-
-
-def test_the_installed_add_ons_are_the_briefing_agent_and_the_giveaway_library() -> None:
-    assert dict(installed()) == {"briefing": BRIEFING, "giveaways": GIVEAWAYS}
-
-
-def test_the_briefing_agent_declares_its_unit_and_the_library_declares_none() -> None:
-    assert [unit.name for unit in BRIEFING.units] == ["briefing-agent.service"]
-    assert GIVEAWAYS.units == ()
 
 
 def test_no_add_on_unit_is_a_core_row() -> None:
@@ -127,18 +116,8 @@ def test_an_add_on_installed_twice_raises() -> None:
         manifests([Point("one", Addon("one")), Point("one", Addon("one"))])
 
 
-def test_the_configured_registry_reads_addons_enabled(tmp_path: Path) -> None:
-    config = written(tmp_path, '[addons]\nenabled = ["briefing"]\n')
-
-    assert configured(config).units == (*CORE.units, *BRIEFING.units)
-
-
 def test_with_no_add_on_enabled_the_configured_registry_is_core_alone(tmp_path: Path) -> None:
     assert configured(written(tmp_path, "")).units == CORE.units
-
-
-def test_the_example_config_composes() -> None:
-    assert "briefing-agent.service" in configured(ROOT / "config.example.toml").by_name
 
 
 def test_an_add_on_the_config_cannot_name_fails_as_a_config_error(tmp_path: Path) -> None:
@@ -199,13 +178,14 @@ def test_an_enabled_add_on_s_broker_account_is_rendered_after_core_s() -> None:
     assert render(compose((), found).units) == render()
 
 
+def test_each_installed_add_on_ships_in_a_distribution_of_its_own() -> None:
+    assert DISTRIBUTION not in distributions().values()
+    assert distributions().keys() == installed().keys()
+
+
 def test_core_s_distribution_is_the_root_project() -> None:
     with (ROOT / "pyproject.toml").open("rb") as file:
         assert tomllib.load(file)["project"]["name"] == DISTRIBUTION
-
-
-def test_each_installed_add_on_ships_in_its_own_distribution_or_core_s_until_it_moves() -> None:
-    assert dict(distributions()) == {"briefing": DISTRIBUTION, "giveaways": "home-giveaways"}
 
 
 def test_an_add_on_s_distribution_is_read_through_its_entry_point() -> None:

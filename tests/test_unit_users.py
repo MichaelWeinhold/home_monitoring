@@ -1,11 +1,9 @@
-from pathlib import Path
-
 import pytest
 
+from deployed import unit_file
 from home_platform.addons import known
 from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, Unit
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SHIPPED_SERVICES = tuple(
     unit for unit in known().units if unit.shipped and unit.name.endswith(".service")
 )
@@ -16,7 +14,7 @@ def directives(unit: Unit, key: str) -> list[str]:
     prefix = f"{key}="
     return [
         line.removeprefix(prefix).strip()
-        for line in (DEPLOY / unit.name).read_text(encoding="utf-8").splitlines()
+        for line in unit_file(unit.name).read_text(encoding="utf-8").splitlines()
         if line.startswith(prefix)
     ]
 
@@ -61,7 +59,7 @@ def test_no_service_runs_in_the_checkout_group() -> None:
 
 @pytest.mark.parametrize("name", sorted(SHARED_USER))
 def test_a_journal_unit_holds_root_only_in_fixed_journalctl_lines(name: str) -> None:
-    lines = (DEPLOY / name).read_text(encoding="utf-8").splitlines()
+    lines = unit_file(name).read_text(encoding="utf-8").splitlines()
     privileged = [line for line in lines if "=+" in line or "=!" in line]
 
     assert privileged
@@ -75,7 +73,7 @@ def test_a_journal_unit_holds_root_only_in_fixed_journalctl_lines(name: str) -> 
 def test_the_archive_stops_by_recording_syncing_rotating_and_copying_in_that_order() -> None:
     stops = [
         line.removeprefix("ExecStop=")
-        for line in (DEPLOY / "journal-archive.service").read_text(encoding="utf-8").splitlines()
+        for line in unit_file("journal-archive.service").read_text(encoding="utf-8").splitlines()
         if line.startswith("ExecStop=")
     ]
 
@@ -88,7 +86,7 @@ def test_the_archive_stops_by_recording_syncing_rotating_and_copying_in_that_ord
 
 
 def test_the_snapshot_syncs_as_root_before_it_copies() -> None:
-    lines = (DEPLOY / "journal-snapshot.service").read_text(encoding="utf-8").splitlines()
+    lines = unit_file("journal-snapshot.service").read_text(encoding="utf-8").splitlines()
 
     assert lines.index("ExecStartPre=+/usr/bin/journalctl --sync") < lines.index(
         "ExecStart=__ROOT__/.venv/bin/journal-archive snapshot"

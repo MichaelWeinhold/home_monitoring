@@ -298,8 +298,8 @@ not symmetric: an unset variable on the Pi gives a service writing state under a
 directory — obvious and harmless. An unset variable on a laptop, if the default were
 `production`, gives a dev box writing to the real state paths and acting as the live
 system. So `production` is never inferred, only asserted:
-`deploy/systemd/briefing-agent.service` sets it, and `install.sh` refuses to install a
-unit that doesn't.
+`addons/briefing/deploy/systemd/briefing-agent.service` sets it, and `install.sh` refuses
+to install a unit that doesn't.
 
 Two guards make a wrong value loud rather than quiet. `production` on anything that
 isn't Linux exits non-zero, and an unrecognised value is an error instead of silently

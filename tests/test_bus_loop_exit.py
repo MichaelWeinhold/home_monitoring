@@ -8,7 +8,7 @@ import aiomqtt
 import pytest
 from structlog.testing import capture_logs
 
-from home_platform.addons import known
+from home_platform.addons import Addon, compose, known
 from home_platform.bus.settings import BrokerSettings
 from home_platform.config_file import ChannelName
 from home_platform.metrics.__main__ import run as run_metrics
@@ -16,7 +16,7 @@ from home_platform.notify.__main__ import run as run_notifier
 from home_platform.notify.settings import NotifierSettings, TelegramSettings
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
-from home_platform.registry import CORE
+from home_platform.registry import CORE, Control, Outbound, Unit
 from home_platform.sentinel.__main__ import run as run_sentinel
 from home_platform.sentinel.restarts import Restarts
 from home_platform.ui.__main__ import run as run_ui
@@ -26,6 +26,7 @@ from home_platform.ui.power import Power
 BROKER = BrokerSettings(identifier="platform-test", connect_timeout_seconds=1.0)
 TELEGRAM = TelegramSettings(bot_token="not-a-token", chat_id=1)
 NOTIFIER = NotifierSettings(channels=(ChannelName.TELEGRAM,), telegram=TELEGRAM)
+SAMPLE = Addon("sample", (Unit("sample.service", Control.FULL, Outbound.NONE, restarts=True),))
 
 
 class CrashingBroker:
@@ -137,10 +138,12 @@ async def test_the_sentinel_watches_the_restarts_of_the_registry_it_is_given(
 
     monkeypatch.setattr("home_platform.sentinel.__main__.Sentinel", Watching)
 
-    assert await run_sentinel(Profile.DEVELOPMENT, BROKER, CORE) == 1
-    assert watched == [CORE.watched]
-    assert "briefing-agent.service" not in CORE.watched
-    assert "briefing-agent.service" in known().watched
+    composed = compose(("sample",), {"sample": SAMPLE})
+
+    assert await run_sentinel(Profile.DEVELOPMENT, BROKER, composed) == 1
+    assert watched == [composed.watched]
+    assert "sample.service" not in CORE.watched
+    assert composed.watched == (*CORE.watched, "sample.service")
 
 
 async def test_metrics_exits_when_its_bus_loop_ends(monkeypatch: pytest.MonkeyPatch) -> None:

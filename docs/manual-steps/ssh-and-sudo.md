@@ -16,9 +16,9 @@ and does nothing.
 ## 1. The sudoers allowlist
 
 **Core's file is `deploy/sudoers/020_home-monitoring-deploy`**, and it names no add-on.
-Each add-on with a unit adds a drop-in of its own, `deploy/sudoers/030_addon-<name>`:
-today `deploy/sudoers/030_addon-briefing`, for the agent's user, unit and verbs (ADR 0040,
-D12). Each is tracked here and installed byte for byte. They and
+Each add-on with a unit adds its own, `addons/<name>/deploy/sudoers/030_addon-<name>`:
+today the briefing's, for the agent's user, unit and verbs (ADR 0040, D3 and D12). Each is
+tracked here and installed byte for byte. They and
 `deploy/systemd/install.sh` change **together** or the deploy breaks. sudoers matches the
 exact argument vector, so argument order in the script is load-bearing, every unit has to
 be spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout
@@ -84,8 +84,9 @@ which these files do not grant: **deploy nothing older than the promotion that c
 the older file stops at the first command it lacks. On the laptop, from a named revision:
 
 ```bash
+git show origin/main:deploy/sudoers/020_home-monitoring-deploy > 020_home-monitoring-deploy
+git show origin/main:addons/briefing/deploy/sudoers/030_addon-briefing > 030_addon-briefing
 for file in 020_home-monitoring-deploy 030_addon-briefing; do
-    git show origin/main:deploy/sudoers/$file > $file
     shasum -a 256 $file
     scp $file "$HOME_MONITORING_PI_HOST":~/$file
 done

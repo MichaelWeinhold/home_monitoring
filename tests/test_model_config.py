@@ -1,18 +1,24 @@
 import importlib
+import importlib.util
 import inspect
 import pkgutil
 from collections.abc import Iterator
 from pathlib import Path
 
-import pytest
 from pydantic import BaseModel
 
-from giveaway_agent import auth, graph
-from home_llm import anthropic, fence, gemini, self_hosted
+from home_platform.config_file import AddonsTable, Table
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / "src", *sorted(ROOT.glob("addons/*/src")))
-PACKAGES = tuple(sorted(path.parent.name for src in SOURCES for path in src.glob("*/__init__.py")))
+PACKAGES = tuple(
+    sorted(
+        path.parent.name
+        for src in SOURCES
+        for path in src.glob("*/__init__.py")
+        if importlib.util.find_spec(path.parent.name) is not None
+    )
+)
 
 
 def module_names() -> Iterator[str]:
@@ -52,15 +58,9 @@ def named(model: type[BaseModel]) -> str:
 
 def test_the_walk_reaches_every_package_and_its_models() -> None:
     found = models()
-    assert {"briefing_agent", "giveaway_agent", "home_llm", "home_platform"} <= set(PACKAGES)
+    assert "home_platform" in PACKAGES
     assert {model.__module__.split(".")[0] for model in found} == set(PACKAGES)
-    assert {
-        fence.Untrusted,
-        anthropic.Reply,
-        gemini.Reply,
-        self_hosted.Reply,
-        graph.Message,
-    } <= set(found)
+    assert {Table, AddonsTable} <= set(found)
 
 
 def test_every_model_states_extra() -> None:
@@ -69,11 +69,3 @@ def test_every_model_states_extra() -> None:
 
 def test_extra_is_only_ever_forbid_or_ignore() -> None:
     assert {model.model_config.get("extra") for model in models()} <= {"forbid", "ignore"}
-
-
-@pytest.mark.parametrize(
-    "envelope",
-    [anthropic.Envelope, gemini.Envelope, self_hosted.Envelope, graph.Reply, auth.Reply],
-)
-def test_an_envelope_we_do_not_own_ignores_unknown_fields(envelope: type[BaseModel]) -> None:
-    assert envelope.model_config.get("extra") == "ignore"

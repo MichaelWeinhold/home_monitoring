@@ -18,7 +18,7 @@
   displayed.
 - `config.toml` has `latitude`/`longitude` at Munich, `48.1372, 11.5756`, by the operator's
   choice (#303). Real home coordinates stay out of every tracked file.
-- The timezone is `Europe/Berlin` (`timedatectl`), matching `[general] timezone`, and the RTC
+- The timezone is `Europe/Berlin` (`timedatectl`), matching `[briefing.general] timezone`, and the RTC
   runs UTC, which is what ADR 0008 D3 writes the wake alarm against.
 
 **Reproduce**, the two things a script cannot do — put the code and a credential on the machine:
@@ -56,8 +56,8 @@ default guess at.
 
 **State.** Every secret is a file in `/etc/credstore`, `root:root 0700`, named for its store,
 `0600`, handed to a unit by its `LoadCredential=` lines. No `.env` is read in production; what
-is not secret — `[telegram]`, `[broker]`, `[notifier]` and its channel tables — is in
-`config.toml`. → ADR 0024.
+is not secret — `[briefing]` and its tables, `[broker]`, `[notifier]` and its channel
+tables — is in `config.toml`. → ADR 0024.
 `.venv/bin/python -m home_platform.secrets required` lists the stores no deploy starts without;
 a unit's `check-config` names all of its own. An optional one left absent is read as unset.
 

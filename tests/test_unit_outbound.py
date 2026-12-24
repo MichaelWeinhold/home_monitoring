@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from deployed import DEPLOYS
+from deployed import unit_file as deployed_unit
 from home_platform.addons import known
 from home_platform.registry import PRIVATE, RESOLVER, Destination, Outbound, Unit
 
@@ -14,12 +16,14 @@ IP = "AF_UNIX AF_INET AF_INET6"
 
 def unit_file(unit: Unit) -> Path:
     if unit.shipped:
-        return ROOT / "systemd" / unit.name
+        return deployed_unit(unit.name)
     return ROOT / unit.directory / "hardening.conf"
 
 
 SERVICES = tuple(unit for unit in known().units if unit.name.endswith(".service"))
-FILES = tuple(path for path in ROOT.rglob("*") if path.suffix in (".service", ".conf"))
+FILES = tuple(
+    path for deploy in DEPLOYS for path in deploy.rglob("*") if path.suffix in (".service", ".conf")
+)
 
 
 def lines(path: Path) -> list[str]:

@@ -5,13 +5,13 @@ import re
 import shlex
 from pathlib import Path
 
+from deployed import drop_ins
 from home_platform.addons import installed, known
 from home_platform.registry import CORE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
-SUDOERS_DIR = REPO_ROOT / "deploy" / "sudoers"
-SUDOERS = SUDOERS_DIR / "020_home-monitoring-deploy"
+SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_home-monitoring-deploy"
 DROPIN = "030_addon-"
 STEPS = REPO_ROOT / "docs" / "manual-steps" / "ssh-and-sudo.md"
 
@@ -54,7 +54,11 @@ def files() -> list[Path]:
 
 
 def dropins() -> dict[str, Path]:
-    return {path.name.removeprefix(DROPIN): path for path in sorted(SUDOERS_DIR.glob(f"{DROPIN}*"))}
+    return {
+        path.name.removeprefix(DROPIN): path
+        for path in drop_ins("sudoers")
+        if path.name.startswith(DROPIN)
+    }
 
 
 def read(path: Path) -> str:

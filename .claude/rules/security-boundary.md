@@ -1,6 +1,5 @@
 ---
 paths:
-  - "src/briefing_agent/**"
   - "src/home_platform/**"
   - "addons/*/src/**"
 ---

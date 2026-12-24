@@ -2,8 +2,6 @@ from pathlib import Path
 
 import pytest
 
-from briefing_agent.addon import UNIT as AGENT_UNIT
-from briefing_agent.config import Config, TelegramConfig, WeatherConfig
 from home_platform.addons import known
 from home_platform.logging import default_level
 from home_platform.profile import (
@@ -14,6 +12,7 @@ from home_platform.profile import (
     resolve,
     user_base,
 )
+from home_platform.registry import METRICS_UNIT
 
 
 @pytest.fixture(autouse=True)
@@ -23,13 +22,6 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def on(monkeypatch: pytest.MonkeyPatch, system: str) -> None:
     monkeypatch.setattr("platform.system", lambda: system)
-
-
-def config() -> Config:
-    return Config(
-        weather=WeatherConfig(latitude=48.1, longitude=11.5),
-        telegram=TelegramConfig(chat_id=4711),
-    )
 
 
 def test_an_unset_variable_means_development() -> None:
@@ -74,7 +66,7 @@ def test_development_is_allowed_on_the_pi(monkeypatch: pytest.MonkeyPatch) -> No
 def test_production_paths_are_unchanged() -> None:
     places = layout(Profile.PRODUCTION)
 
-    assert places.state(AGENT_UNIT) == Path("/var/lib/briefing-agent")
+    assert places.state(METRICS_UNIT) == Path("/var/lib/platform-metrics")
     assert places.journal == Path("/var/lib/home-platform-journal")
 
 
@@ -100,7 +92,7 @@ def test_development_never_writes_under_var(monkeypatch: pytest.MonkeyPatch) -> 
     places = layout(Profile.DEVELOPMENT)
 
     assert places.states == Path("/home/someone/.state/home_monitoring")
-    assert places.state(AGENT_UNIT) == places.states
+    assert places.state(METRICS_UNIT) == places.states
     assert "var" not in places.states.parts
     assert places.journal.parent == places.states
 
@@ -117,28 +109,6 @@ def test_xdg_state_home_is_honoured_on_linux(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("XDG_STATE_HOME", "/home/someone/.state")
 
     assert user_base() == Path("/home/someone/.state/home_monitoring")
-
-
-def test_the_state_path_comes_from_the_profile_when_config_is_silent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    on(monkeypatch, "Linux")
-    monkeypatch.setenv("XDG_STATE_HOME", "/home/someone/.state")
-
-    assert config().state_path(Profile.PRODUCTION) == Path("/var/lib/briefing-agent/state.db")
-    assert config().state_path(Profile.DEVELOPMENT) == Path(
-        "/home/someone/.state/home_monitoring/state.db"
-    )
-
-
-def test_an_explicit_state_db_overrides_both_profiles(tmp_path: Path) -> None:
-    pinned = tmp_path / "pinned.db"
-    settings = config().model_copy(
-        update={"general": config().general.model_copy(update={"state_db": pinned})}
-    )
-
-    assert settings.state_path(Profile.PRODUCTION) == pinned
-    assert settings.state_path(Profile.DEVELOPMENT) == pinned
 
 
 def test_the_log_level_default_follows_the_profile() -> None:

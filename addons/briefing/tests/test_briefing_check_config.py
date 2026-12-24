@@ -7,8 +7,8 @@ from briefing_agent.__main__ import check_config
 from briefing_agent.config import ConfigError, kept_awake, load_config
 from home_platform.profile import Profile
 
-AGENT = '[briefing]\nsend_at = "06:45"\n\n[weather]\nlatitude = 1.0\nlongitude = 2.0\n\n'
-TELEGRAM = "[telegram]\nchat_id = 1\n"
+AGENT = '[briefing]\nsend_at = "06:45"\n\n[briefing.weather]\nlatitude = 1.0\nlongitude = 2.0\n\n'
+TELEGRAM = "[briefing.telegram]\nchat_id = 1\n"
 
 
 def written(tmp_path: Path, sleep: str) -> Path:
@@ -64,7 +64,7 @@ def test_a_production_state_db_outside_the_agent_s_directory_fails_the_check(
 ) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
-        f'[general]\nstate_db = "{tmp_path / "state.db"}"\n\n{AGENT}{TELEGRAM}',
+        f'[briefing.general]\nstate_db = "{tmp_path / "state.db"}"\n\n{AGENT}{TELEGRAM}',
         encoding="utf-8",
     )
 

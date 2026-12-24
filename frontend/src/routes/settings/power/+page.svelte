@@ -116,6 +116,12 @@
 			? `Awake again ${weekly(found.next.at)}`
 			: `Asleep from ${weekly(found.next.at)}`;
 	}
+
+	function awake(times: string[] | null): string {
+		if (times === null) return "unknown";
+		if (times.length === 0) return "none — every window may sleep";
+		return `${times.map(hhmm).join(", ")} — never slept through`;
+	}
 </script>
 
 <div class="flex max-w-2xl flex-col gap-6 p-4 md:p-6">
@@ -142,16 +148,14 @@
 		<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
 			<dt class="text-muted-foreground">Next</dt>
 			<dd class="tabular-nums">{coming(current)}</dd>
-			<dt class="text-muted-foreground">Briefing</dt>
-			<dd class="tabular-nums">
-				{current.briefing === null ? "unknown" : `${hhmm(current.briefing)} — never slept through`}
-			</dd>
+			<dt class="text-muted-foreground">Awake at</dt>
+			<dd class="tabular-nums">{awake(current.awake_at)}</dd>
 		</dl>
 
 		{#if current.unreadable}
 			<Alert.Root>
 				<CircleAlertIcon />
-				<Alert.Title>The briefing time could not be read</Alert.Title>
+				<Alert.Title>The times the Pi stays awake for could not be read</Alert.Title>
 				<Alert.Description>
 					Nothing will be slept until it can: {current.unreadable}
 				</Alert.Description>
@@ -241,8 +245,9 @@
 			{/if}
 
 			<p class="text-sm text-muted-foreground">
-				While the window is in effect the Pi is off, so this page is unreachable and the briefing
-				does not run. The window may not cover the briefing, and a save that would is refused.
+				While the window is in effect the Pi is off, so this page is unreachable and nothing
+				runs. The window may not cover a time in <code translate="no">[sleep] awake_at</code>, and a save that
+				would is refused.
 			</p>
 		</form>
 	{/if}

@@ -1,9 +1,10 @@
 # 8. Scheduled sleep is a halt plus an RTC alarm, enacted by its own user and set by the UI
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
+- **Date:** 2026-12-24
 - **Issue:** #18; D10 under #289; D2's rate, D11 and the rewrite under #771; D2, D5 and
-  D9 under #791; D2, D9 and D11 as a resident loop under #797; D9 under #870
+  D9 under #791; D2, D9 and D11 as a resident loop under #797; D9 under #870; D4 and D5
+  under #820, as ADR 0040 D8 decided
 - **Supersedes:** nothing. **Amends ADR 0005 D7**, which named its own reopen condition —
   "the UI gains any privileged action" — and this is the first one.
 
@@ -226,24 +227,33 @@ measured above, after which systemd advances the clock to the mtime of
 evaluated against that value is answering "is it night?" with last night's answer. D8 is
 the rule that follows from it.
 
-### D4 — A window that would sleep through the briefing is refused, by both halves
+### D4 — A window that would sleep through a time in `[sleep] awake_at` is refused, by both halves
 
-A window that is in effect at the minute the briefing is sent makes the only thing this
-platform produces vanish with no error anywhere. So the schedule is validated against
-`send_at` plus a wake margin, and it is validated **twice**: in the panel, where it is a
-form error a person can read, and in the enactor, which refuses to halt into such a window
-whatever the file says. The enactor's copy is the one that counts — it is the half that
-cannot be reached by forging an identity.
+`[sleep] awake_at` in `config.toml` lists the times the Pi stays awake for (ADR 0040,
+D8). A window in effect at one of them makes whatever runs then vanish with no error
+anywhere; for the briefing add-on that is its briefing. So the schedule is validated
+against each of those times plus a wake margin, and it is validated **twice**: in the
+panel, where it is a form error a person can read, and in the enactor, which refuses to
+halt into such a window whatever the file says. The enactor's copy is the one that counts
+— it is the half that cannot be reached by forging an identity.
 
 The margin is **10 minutes**, against a boot measured at 14.4 s and 19.0 s on two days.
 The slack is not for systemd; it is for NTP to resynchronise — 46 s of it, measured — and
-for the agent to reach the point where it can send.
+for the add-on to reach the point where it can run.
 
-⚠️ **The send time itself is read from the configuration, never written into this
-design.** `config.example.toml` has `send_at = "06:45"` and that is the number used for
-illustration throughout, but it is the example value and not a measured one. Both halves
-of the validation read the live value, so a different one costs nothing — but an
-implementation that hard-codes `06:45` is wrong.
+**An empty or absent `awake_at` protects no time, and the Pi sleeps whenever a window says
+so.** A `config.toml` that cannot be read, or a `[sleep]` table that fails validation,
+keeps the Pi up instead: the enactor cannot tell what it would sleep through.
+
+**An add-on that runs at a time checks in its own `check-config` that the time is in
+`awake_at`**, as the briefing agent does for `[briefing] send_at`. Core reads no add-on's
+table, so the list is the one place the two meet.
+
+⚠️ **The times are read from the configuration, never written into this design.**
+`config.example.toml` has `awake_at = ["06:45"]` for its `send_at = "06:45"`, and that is
+the number used for illustration throughout, but it is the example value and not a
+measured one. Both halves of the validation read the live list, so a different one costs
+nothing — but an implementation that hard-codes `06:45` is wrong.
 
 ### D5 — ADR 0005 D7 is amended: the UI may write a future schedule, and may not halt
 
@@ -263,15 +273,16 @@ directory, which no other unit can write (ADR 0024 D5); `pi-sleep` reads it thro
 `SupplementaryGroups=platform-ui`. Any other local account reaches the schedule only the
 way a request does, through a forged header and the panel's own validation.
 
-**Why that is accepted.** The realistic forger is `briefing`, which ADR 0005 D7 already
-names as the account worth worrying about, because it runs the agent across mail, Telegram
-and LLM output. A compromised `briefing` **is** the agent: it can already stop the
-briefing from happening by simply not doing its job. The marginal gain from the schedule
-is that the outage becomes the host rather than the agent, recoverable with a button
-press, and bounded by D4 to a window that cannot swallow the briefing. Since ADR 0024 D5
-that gain comes only through the panel, so a schedule the panel would refuse is out of
-`briefing`'s reach even before the enactor refuses it. That is a real escalation and a
-small one, and it is stated here rather than bounded away.
+**Why that is accepted.** The realistic forger is an add-on's user, such as `briefing`,
+which ADR 0005 D7 names as the account worth worrying about because it runs the agent
+across mail, Telegram and LLM output. A compromised add-on user **is** that add-on: it can
+already stop the add-on's work by simply not doing it. The marginal gain from the schedule
+is that the outage becomes the host rather than the add-on, recoverable with a button
+press, and bounded by D4 to a window that cannot swallow a time in `[sleep] awake_at`.
+That list is in `config.toml`, which comes with a deploy and which no request writes.
+Since ADR 0024 D5 that gain comes only through the panel, so a schedule the panel would
+refuse is out of an add-on user's reach even before the enactor refuses it. That is a real
+escalation and a small one, and it is stated here rather than bounded away.
 
 **Reopen D5 if** the panel gains a "sleep now" action, or any action that takes effect
 without a schedule — that converts a future, validated write into an immediate privileged
@@ -327,7 +338,8 @@ blind for about a minute after every wake whatever the RTC did. The sampler shar
 same gate, `clock.synchronised` (ADR 0021 D5).
 
 So the order inside one tick is: clock synchronised, schedule parsed, window evaluated,
-briefing protected (D4), wake far enough away (D11), alarm written, alarm read back, halt.
+awake times protected (D4), wake far enough away (D11), alarm written, alarm read back,
+halt.
 Every step short-circuits to "stay up", which is the only safe default — D6 already makes
 the inert default the derivable one. ⚠️ That includes the case where NTP never comes back:
 with no reachable time source the flag stays `no` and **the board simply never sleeps**,
@@ -360,7 +372,7 @@ first:
 **`reenable` and `restart` of `pi-sleep.service` are granted to `michi`, and no other verb
 on it.** They are the two `install.sh` uses (D2). A restart inside an open window halts
 the board, but only through the enactor's own order of a tick: a synchronised clock, a
-window in the stored schedule, the briefing protected (D4), the lead ahead (D11) and an
+window in the stored schedule, the awake times protected (D4), the lead ahead (D11) and an
 alarm read back (D3). It buys no halt the schedule does not already call for, and a
 restart outside a window does nothing at all.
 
@@ -399,9 +411,9 @@ all (D6). A validation step that refused to install because the *operator* lacks
 a service user's state would be a new way to break a deploy on a healthy host, and the
 cheapest way out of it would be widening who may read platform state — the opposite of
 what `docs/SECURITY.md` asks for. What keeps the exit code is what the release can
-actually be wrong about: `[briefing] send_at` unreadable in `config.toml`, and a window
-that covers the briefing (D4). Both come out of the file the operator is installing and
-both are already `2`.
+actually be wrong about: `[sleep] awake_at` unreadable in `config.toml`, and a window
+that covers one of its times (D4). Both come out of the file the operator is installing
+and both are already `2`.
 
 **Revisit if** that validation ever runs as `platform-ui` rather than as the operator.
 Then an unreadable schedule is a broken release rather than a reader without a key, and it
@@ -488,7 +500,7 @@ opening with neither. **Revisit if** a long-running process on the board is rule
 
 **Arming the wake later instead of staying up** when it is too close — at least the lead
 from now. Rejected in D11: it wakes the board after the time the operator set, and can
-push the wake into D4's margin before the briefing. Staying up is the inert answer, as in
+push the wake into D4's margin before an awake time. Staying up is the inert answer, as in
 D8. **Revisit if** windows are routinely entered late enough that the lead skips them,
 which D11's minimum window rules out today.
 

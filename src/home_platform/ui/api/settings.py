@@ -26,7 +26,7 @@ class Next(Strict):
 class Sleep(Strict):
     schedule: Schedule
     next: Next | None
-    briefing: time | None
+    awake_at: tuple[time, ...] | None
     unreadable: str | None
     controls: bool
 
@@ -48,17 +48,17 @@ def notifying(rules: Rules, controls: bool) -> Notifying:
 
 
 def sleep(power: Power, schedule: Schedule, controls: bool) -> Sleep:
-    briefing: time | None = None
+    awake: tuple[time, ...] | None = None
     unreadable: str | None = None
     try:
-        briefing = power.briefing()
+        awake = power.awake()
     except ScheduleError as error:
         unreadable = str(error)
     coming = schedule.next_transition(now())
     return Sleep(
         schedule=schedule,
         next=None if coming is None else Next(change=coming.change, at=coming.at),
-        briefing=briefing,
+        awake_at=awake,
         unreadable=unreadable,
         controls=controls,
     )
@@ -76,7 +76,7 @@ async def power_set(request: Request) -> Response:
     schedule, login = found
     power = parts(request).power
     try:
-        complaint = refusal(schedule, power.briefing())
+        complaint = refusal(schedule, power.awake())
     except ScheduleError as error:
         return failed(str(error), 422)
     if complaint is not None:

@@ -13,11 +13,12 @@ from home_platform.sleep.schedule import (
     ScheduleMissingError,
     Weekday,
     Window,
+    awake_at,
     load,
     path,
     read,
     save,
-    send_at,
+    spoken,
     stored,
     write,
 )
@@ -151,8 +152,18 @@ def test_the_configured_send_time_is_what_is_checked() -> None:
     assert nights.covers(time(6, 30)) is True
 
 
-def test_an_empty_schedule_covers_no_briefing() -> None:
-    assert Schedule().covers(time(6, 45)) is False
+def test_an_empty_schedule_covers_no_awake_time() -> None:
+    assert Schedule().covered((time(6, 45),)) == ()
+
+
+def test_a_schedule_names_only_the_awake_times_its_window_covers() -> None:
+    awake = (time(6, 30), time(6, 45), time(23, 30))
+
+    assert Schedule(sleep=window()).covered(awake) == (time(6, 30), time(23, 30))
+
+
+def test_no_awake_time_leaves_every_window_free() -> None:
+    assert Schedule(sleep=window(start="00:00", end="23:55")).covered(()) == ()
 
 
 def test_a_schedule_round_trips_through_its_file(tmp_path: Path) -> None:
@@ -272,40 +283,77 @@ def test_a_refused_file_is_reported_without_the_values_it_held(tmp_path: Path) -
     assert SECRET not in str(error.value)
 
 
-def test_the_send_time_is_read_from_the_configuration(example_config_path: Path) -> None:
-    assert send_at(example_config_path) == time(6, 45)
+def test_the_awake_times_are_read_from_the_configuration(example_config_path: Path) -> None:
+    assert awake_at(example_config_path) == (time(6, 45),)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param('[general]\ntimezone = "Europe/Berlin"\n', id="no sleep table"),
+        pytest.param("[sleep]\n", id="no awake times"),
+        pytest.param("[sleep]\nawake_at = []\n", id="an empty list"),
+    ],
+)
+def test_a_configuration_without_awake_times_keeps_none(tmp_path: Path, content: str) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text(content, encoding="utf-8")
+
+    assert awake_at(file) == ()
 
 
 @pytest.mark.parametrize(
     ("content", "complaint"),
     [
-        pytest.param(
-            '[general]\ntimezone = "Europe/Berlin"\n', "no usable", id="no briefing section"
-        ),
-        pytest.param("[briefing]\ninclude_weather = true\n", "no usable", id="no send time"),
-        pytest.param("send_at 06:45\n", "not valid TOML", id="not toml"),
+        pytest.param("awake_at 06:45\n", "not valid TOML", id="not toml"),
+        pytest.param('sleep = "06:45"\n', "not a table", id="not a table"),
+        pytest.param('[sleep]\nawake_at = ["06:45:30"]\n', "to the minute", id="seconds"),
+        pytest.param('[sleep]\nawake_at = "06:45"\n', "awake_at", id="not a list"),
+        pytest.param('[sleep]\nawake = ["06:45"]\n', "awake", id="an unknown key"),
     ],
 )
-def test_a_configuration_without_a_usable_send_time_has_none(
-    tmp_path: Path, content: str, complaint: str
-) -> None:
+def test_an_unusable_sleep_table_is_an_error(tmp_path: Path, content: str, complaint: str) -> None:
     file = tmp_path / "config.toml"
     file.write_text(content, encoding="utf-8")
 
     with pytest.raises(ScheduleError, match=complaint):
-        send_at(file)
+        awake_at(file)
 
 
-def test_an_unusable_send_time_is_reported_without_the_value_it_held(tmp_path: Path) -> None:
+def test_an_awake_time_named_twice_is_refused_without_the_values_it_held(tmp_path: Path) -> None:
     file = tmp_path / "config.toml"
-    file.write_text(f'[briefing]\nsend_at = "{SECRET}"\n', encoding="utf-8")
+    file.write_text('[sleep]\nawake_at = ["06:45", "06:45"]\n', encoding="utf-8")
+
+    with pytest.raises(ScheduleError, match="more than once") as error:
+        awake_at(file)
+
+    assert "06:45" not in str(error.value)
+
+
+def test_an_unusable_awake_time_is_reported_without_the_value_it_held(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text(f'[sleep]\nawake_at = ["{SECRET}"]\n', encoding="utf-8")
 
     with pytest.raises(ScheduleError) as error:
-        send_at(file)
+        awake_at(file)
 
     assert SECRET not in str(error.value)
 
 
-def test_a_missing_configuration_has_no_send_time(tmp_path: Path) -> None:
-    with pytest.raises(ScheduleError, match="could not be read"):
-        send_at(tmp_path / "config.toml")
+def test_more_than_24_awake_times_are_refused(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    hours = ", ".join(f'"{hour:02}:00"' for hour in range(24))
+    file.write_text(f'[sleep]\nawake_at = [{hours}, "00:30"]\n', encoding="utf-8")
+
+    with pytest.raises(ScheduleError, match="awake_at"):
+        awake_at(file)
+
+
+def test_a_missing_configuration_has_no_awake_times(tmp_path: Path) -> None:
+    with pytest.raises(ScheduleError, match="does not exist"):
+        awake_at(tmp_path / "config.toml")
+
+
+def test_awake_times_are_spoken_to_the_minute() -> None:
+    assert spoken((time(6, 45), time(23, 5))) == "06:45, 23:05"
+    assert spoken(()) == "none"

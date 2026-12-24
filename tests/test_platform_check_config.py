@@ -12,7 +12,7 @@ def test_the_example_config_is_accepted_and_each_table_shown_with_its_owner(
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "enabled     briefing, giveaways"
-    assert lines[1] == "core        [addons], [broker], [notifier]"
+    assert lines[1] == "core        [addons], [broker], [notifier], [sleep]"
     assert lines[2].startswith("briefing    [briefing], [drafts], [general]")
     assert lines[3] == "giveaways   [giveaways]"
 

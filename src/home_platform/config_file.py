@@ -1,7 +1,9 @@
 import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -49,20 +51,6 @@ class NotifierTable(Table):
         return tables[name]
 
 
-class GiveawaysTable(Table):
-    client_id: str = Field(
-        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-    )
-    mailbox: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
-    root: str = Field(
-        default="Giveaways", min_length=1, max_length=100, pattern=r"^[^/]+(/[^/]+)*$"
-    )
-    body_max_chars: int = Field(default=6000, ge=500, le=50000)
-    grace_days: int = Field(default=14, ge=0, le=365)
-    model: str = Field(default="haiku", pattern=r"^[a-z0-9][a-z0-9.\[\]-]{0,63}$")
-    timeout_seconds: int = Field(default=300, ge=30, le=1800)
-
-
 def document(path: Path) -> dict[str, object]:
     try:
         text = path.read_bytes().decode("utf-8-sig")
@@ -88,3 +76,78 @@ def section[T: Table](path: Path, name: str, model: type[T]) -> T:
         return model.model_validate(found)
     except ValidationError as error:
         raise ConfigFileError(f"[{name}] in {path} is invalid: {complaints(error)}") from error
+
+
+type AddonName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
+
+
+class AddonsTable(Table):
+    enabled: tuple[AddonName, ...] = ()
+
+    @model_validator(mode="after")
+    def named_once_each(self) -> Self:
+        repeated = sorted({name for name in self.enabled if self.enabled.count(name) > 1})
+        if repeated:
+            raise ValueError(f"enabled names {', '.join(repeated)} more than once")
+        return self
+
+
+class CoreTables(Table):
+    addons: AddonsTable = Field(default_factory=AddonsTable)
+    broker: BrokerTable = Field(default_factory=BrokerTable)
+    notifier: NotifierTable | None = None
+
+
+CORE: Final = "core"
+CORE_TABLES: Final = frozenset(CoreTables.model_fields)
+UNMOVED: Final[Mapping[str, frozenset[str]]] = {
+    "briefing": frozenset(
+        {
+            "drafts",
+            "general",
+            "knowledge",
+            "llm",
+            "sources",
+            "tasks",
+            "telegram",
+            "triage",
+            "weather",
+        }
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Ownership:
+    core: CoreTables
+    owners: Mapping[str, str]
+
+
+def owner(name: str, enabled: tuple[str, ...]) -> str | None:
+    if name in CORE_TABLES:
+        return CORE
+    if name in enabled:
+        return name
+    return next((addon for addon in enabled if name in UNMOVED.get(addon, ())), None)
+
+
+def unowned(name: str) -> str:
+    addons = sorted(addon for addon, names in UNMOVED.items() if name in names)
+    return f"[{name}], which is {addons[0]}'s" if addons else f"[{name}]"
+
+
+def ownership(path: Path) -> Ownership:
+    found = document(path)
+    try:
+        core = CoreTables.model_validate({k: v for k, v in found.items() if k in CORE_TABLES})
+    except ValidationError as error:
+        raise ConfigFileError(f"{path} has an invalid core table: {complaints(error)}") from error
+    owners = {name: owner(name, core.addons.enabled) for name in sorted(found)}
+    orphans = [unowned(name) for name, owned in owners.items() if owned is None]
+    if orphans:
+        raise ConfigFileError(
+            f"{path} has {'; '.join(orphans)} — a table neither core nor an enabled add-on "
+            "owns. Core owns [addons], [broker] and [notifier]; an add-on owns the table "
+            "named after it once [addons] enabled names it"
+        )
+    return Ownership(core, {name: owned for name, owned in owners.items() if owned is not None})

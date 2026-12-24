@@ -297,6 +297,17 @@ def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) 
     assert script.index("python -m home_platform.bus") < script.index("systemctl reenable")
 
 
+def test_every_table_is_held_to_an_owner_before_any_part_reads_its_own(script: str) -> None:
+    owners = re.search(
+        r"HOME_PLATFORM_PROFILE=production [^\n]*python -m home_platform \\\n"
+        r'    --config "\$ROOT/config\.toml" check-config \|\| fail',
+        script,
+    )
+    assert owners is not None
+    assert script.index('"$UV" sync --project') < owners.start()
+    assert owners.start() < script.index('AGENT_CONFIG="')
+
+
 def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> None:
     present = {
         path.name for path in DEPLOY.iterdir() if path.suffix in (".service", ".target", ".timer")

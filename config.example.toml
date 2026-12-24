@@ -1,5 +1,13 @@
 # Copy to config.toml. Behaviour and routing only — no secrets.
 
+# Core owns [addons], [broker] and [notifier]. Each add-on named here owns the
+# table named after it; until the briefing add-on moves (ADR 0040, D7), it also
+# owns [general], [weather], [telegram], [[sources]], [triage], [llm], [drafts],
+# [tasks] and [knowledge]. `python -m home_platform check-config` refuses a
+# table that nobody named here owns.
+[addons]
+enabled = ["briefing", "giveaways"]
+
 [general]
 timezone = "Europe/Berlin"
 locale = "de-DE"

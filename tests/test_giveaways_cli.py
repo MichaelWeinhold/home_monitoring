@@ -12,8 +12,8 @@ from giveaway_agent import __main__ as cli
 from giveaway_agent.auth import Authenticator
 from giveaway_agent.graph import Graph
 from giveaway_agent.plan import Category, Decision
+from giveaway_agent.settings import GiveawaysTable
 from giveaway_agent.tracker import Tracker
-from home_platform.config_file import GiveawaysTable
 
 MAILBOX = "giveaways@outlook.example"
 CONFIG = f"""[giveaways]

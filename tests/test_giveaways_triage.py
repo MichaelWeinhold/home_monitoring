@@ -15,9 +15,9 @@ from giveaway_agent import triage as triage_module
 from giveaway_agent.auth import Authenticator, NotLoggedInError
 from giveaway_agent.graph import Graph, Message
 from giveaway_agent.plan import Category
+from giveaway_agent.settings import GiveawaysTable
 from giveaway_agent.tracker import Ledger, Tracker
 from giveaway_agent.triage import RefusedError, joined, prompt, schema, triage
-from home_platform.config_file import GiveawaysTable
 
 TABLE = GiveawaysTable(
     client_id="00000000-0000-0000-0000-000000000000", mailbox="giveaways@outlook.example"

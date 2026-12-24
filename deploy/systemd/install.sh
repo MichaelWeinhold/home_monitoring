@@ -405,6 +405,10 @@ may read the built files in $SERVED_UI and nothing of the toolchain. See $FRONTE
 fi
 
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
+HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform \
+    --config "$ROOT/config.toml" check-config || fail "a table in $ROOT/config.toml has no
+owner. Core owns [addons], [broker] and [notifier]; every other table belongs to an add-on
+that [addons] enabled names, per ADR 0040 D7. See $STEPS"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" check-config)" || fail "configuration rejected"
 printf '%s\n' "$AGENT_CONFIG"

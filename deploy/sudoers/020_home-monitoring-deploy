@@ -1,8 +1,6 @@
 Defaults:michi timestamp_type=tty
 
-Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
-    /usr/sbin/useradd --system --user-group --no-create-home \
-    --shell /usr/sbin/nologin --groups home-platform briefing, \
+Cmnd_Alias CORE_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform platform-ui, \
     /usr/sbin/useradd --system --user-group --no-create-home \
@@ -19,7 +17,6 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     --shell /usr/sbin/nologin --groups home-platform pi-sleep, \
     /usr/sbin/useradd --system --user-group --no-create-home \
     --shell /usr/sbin/nologin --groups home-platform journal-archive, \
-    /usr/sbin/usermod --append --groups home-platform briefing, \
     /usr/sbin/usermod --append --groups home-platform platform-ui, \
     /usr/sbin/usermod --append --groups home-platform platform-notifier, \
     /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
@@ -28,64 +25,55 @@ Cmnd_Alias BRIEFING_USER = /usr/sbin/groupadd --system home-platform, \
     /usr/sbin/usermod --append --groups home-platform pi-wifi, \
     /usr/sbin/usermod --append --groups home-platform pi-sleep, \
     /usr/sbin/usermod --append --groups home-platform journal-archive
-Cmnd_Alias BRIEFING_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
+Cmnd_Alias CORE_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
     /usr/bin/chmod 750 /srv/home_monitoring, \
     /usr/bin/chgrp home-platform /srv/home_monitoring/config.toml, \
     /usr/bin/chmod g+r /srv/home_monitoring/config.toml
-Cmnd_Alias BRIEFING_DIRS = /usr/bin/install -d -o journal-archive -g systemd-journal \
+Cmnd_Alias CORE_DIRS = /usr/bin/install -d -o journal-archive -g systemd-journal \
     -m 2750 /var/lib/home-platform-journal, \
     /usr/bin/chown -R journal-archive /var/lib/home-platform-journal
-Cmnd_Alias BRIEFING_PYTHON = /usr/bin/install -d -o michi -g home-platform -m 750 \
+Cmnd_Alias CORE_PYTHON = /usr/bin/install -d -o michi -g home-platform -m 750 \
     /opt/uv /opt/uv/python
-Cmnd_Alias BRIEFING_UNIT = /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/briefing-agent.service \
-    /etc/systemd/system/briefing-agent.service, \
-    /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-ui.service \
+Cmnd_Alias CORE_UNIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-ui.service \
     /etc/systemd/system/platform-ui.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-notifier.service \
+    /home/michi/.cache/home-monitoring-deploy/platform-notifier.service \
     /etc/systemd/system/platform-notifier.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-sentinel.service \
+    /home/michi/.cache/home-monitoring-deploy/platform-sentinel.service \
     /etc/systemd/system/platform-sentinel.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-metrics.service \
+    /home/michi/.cache/home-monitoring-deploy/platform-metrics.service \
     /etc/systemd/system/platform-metrics.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-sleep.service \
+    /home/michi/.cache/home-monitoring-deploy/pi-sleep.service \
     /etc/systemd/system/pi-sleep.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-wifi.service \
+    /home/michi/.cache/home-monitoring-deploy/pi-wifi.service \
     /etc/systemd/system/pi-wifi.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/pi-wifi.timer \
+    /home/michi/.cache/home-monitoring-deploy/pi-wifi.timer \
     /etc/systemd/system/pi-wifi.timer, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-updates.service \
+    /home/michi/.cache/home-monitoring-deploy/platform-updates.service \
     /etc/systemd/system/platform-updates.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/platform-updates.timer \
+    /home/michi/.cache/home-monitoring-deploy/platform-updates.timer \
     /etc/systemd/system/platform-updates.timer, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/journal-archive.service \
+    /home/michi/.cache/home-monitoring-deploy/journal-archive.service \
     /etc/systemd/system/journal-archive.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/journal-snapshot.service \
+    /home/michi/.cache/home-monitoring-deploy/journal-snapshot.service \
     /etc/systemd/system/journal-snapshot.service, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/journal-snapshot.timer \
+    /home/michi/.cache/home-monitoring-deploy/journal-snapshot.timer \
     /etc/systemd/system/journal-snapshot.timer, \
     /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/home-monitoring.target \
+    /home/michi/.cache/home-monitoring-deploy/home-monitoring.target \
     /etc/systemd/system/home-monitoring.target
-Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
-    /usr/bin/systemctl enable briefing-agent.service, \
-    /usr/bin/systemctl reenable briefing-agent.service, \
-    /usr/bin/systemctl disable briefing-agent.service, \
-    /usr/bin/systemctl start briefing-agent.service, \
-    /usr/bin/systemctl stop briefing-agent.service, \
-    /usr/bin/systemctl restart briefing-agent.service, \
+Cmnd_Alias CORE_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl enable platform-ui.service, \
     /usr/bin/systemctl reenable platform-ui.service, \
     /usr/bin/systemctl disable platform-ui.service, \
@@ -140,31 +128,30 @@ Cmnd_Alias BRIEFING_CTL = /usr/bin/systemctl daemon-reload, \
     /usr/bin/systemctl start home-monitoring.target, \
     /usr/bin/systemctl stop home-monitoring.target, \
     /usr/bin/systemctl restart home-monitoring.target
-Cmnd_Alias BRIEFING_POLKIT = /usr/bin/install -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/50-home-monitoring.rules \
+Cmnd_Alias CORE_POLKIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/50-home-monitoring.rules \
     /etc/polkit-1/rules.d/50-home-monitoring.rules
-Cmnd_Alias BRIEFING_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
-    /home/michi/.cache/briefing-agent-deploy/mosquitto.acl \
+Cmnd_Alias CORE_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto.acl \
     /etc/mosquitto/acl, \
     /usr/bin/install -d -o root -g root -m 755 /etc/systemd/system/mosquitto.service.d, \
     /usr/bin/install -C -v -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/mosquitto-hardening.conf \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto-hardening.conf \
     /etc/systemd/system/mosquitto.service.d/hardening.conf, \
     /usr/bin/install -C -v -o root -g root -m 644 \
-    /home/michi/.cache/briefing-agent-deploy/mosquitto-log.conf \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto-log.conf \
     /etc/mosquitto/conf.d/log.conf, \
     /usr/bin/systemctl reload mosquitto.service, \
     /usr/bin/systemctl restart mosquitto.service
-Cmnd_Alias BRIEFING_PROBE = /usr/bin/true, /usr/bin/test
+Cmnd_Alias CORE_PROBE = /usr/bin/true, /usr/bin/test
 
-michi ALL=(root) NOPASSWD: BRIEFING_USER, BRIEFING_REPAIR, BRIEFING_DIRS, \
-    BRIEFING_PYTHON, BRIEFING_UNIT, BRIEFING_POLKIT, BRIEFING_CTL, BRIEFING_BROKER
-michi ALL=(briefing) NOPASSWD: BRIEFING_PROBE
-michi ALL=(platform-ui) NOPASSWD: BRIEFING_PROBE
-michi ALL=(platform-notifier) NOPASSWD: BRIEFING_PROBE
-michi ALL=(platform-sentinel) NOPASSWD: BRIEFING_PROBE
-michi ALL=(platform-metrics) NOPASSWD: BRIEFING_PROBE
-michi ALL=(platform-updates) NOPASSWD: BRIEFING_PROBE
-michi ALL=(pi-wifi) NOPASSWD: BRIEFING_PROBE
-michi ALL=(pi-sleep) NOPASSWD: BRIEFING_PROBE
-michi ALL=(journal-archive) NOPASSWD: BRIEFING_PROBE
+michi ALL=(root) NOPASSWD: CORE_USER, CORE_REPAIR, CORE_DIRS, \
+    CORE_PYTHON, CORE_UNIT, CORE_POLKIT, CORE_CTL, CORE_BROKER
+michi ALL=(platform-ui) NOPASSWD: CORE_PROBE
+michi ALL=(platform-notifier) NOPASSWD: CORE_PROBE
+michi ALL=(platform-sentinel) NOPASSWD: CORE_PROBE
+michi ALL=(platform-metrics) NOPASSWD: CORE_PROBE
+michi ALL=(platform-updates) NOPASSWD: CORE_PROBE
+michi ALL=(pi-wifi) NOPASSWD: CORE_PROBE
+michi ALL=(pi-sleep) NOPASSWD: CORE_PROBE
+michi ALL=(journal-archive) NOPASSWD: CORE_PROBE

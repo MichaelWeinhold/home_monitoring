@@ -1,8 +1,8 @@
 # 4. Reaching the Raspberry Pi from a coding agent
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
-- **Issue:** #52; D10 rewritten under #877
+- **Date:** 2026-12-24
+- **Issue:** #52; D10 rewritten under #877; D2's probe under #822, as ADR 0040 D12 decided
 - **Supersedes:** nothing. It decides how a *developer machine* reaches the Pi. How the
   *platform* updates itself is ADR 0001 and is untouched.
 - **Amended:** 2026-10-01 under #86, after the first real install. **D3 is corrected** and
@@ -16,13 +16,13 @@
   it names commands an agent may not issue ad hoc, not work that has to stay a person's
   forever. `install.sh` now runs `useradd`, `chgrp` and `chmod` itself, which is the
   resolution D2 was always pointing at.
-- **Amended:** 2026-10-01 under #59, when D8's second item landed. **D2's observe entry reads
-  `sudo -n -u briefing true|test`**, and every privileged verb the script runs is now pinned in
-  a sudoers allowlist rather than covered by blanket passwordless root. The preflight's own gate
-  was `sudo -n true`, which asks for exactly the blanket root the allowlist removes — so it
-  would have turned every `[briefing]` check unaskable on the day the allowlist went in, with
-  nothing wrong on the Pi. The decision is unchanged: both forms ask the kernel a question as
-  the service user and print nothing.
+- **Amended:** 2026-10-01 under #59, when D8's second item landed. **D2's observe entry
+  reads `sudo -n -u <unit user> true|test`**, and every privileged verb the script runs is
+  now pinned in a sudoers allowlist rather than covered by blanket passwordless root. The
+  preflight's own gate was `sudo -n true`, which asks for exactly the blanket root the
+  allowlist removes — so it would have turned every service-user check unaskable on the
+  day the allowlist went in, with nothing wrong on the Pi. The decision is unchanged: both
+  forms ask the kernel a question as a unit user and print nothing.
 - **Amended:** 2026-10-06 under #143. **D2 gains a third set.** What falls outside Observe and
   Change is no longer a person's by definition: an agent may run it **on an explicit yes to a
   named command**, and writes what it did into `docs/MANUAL_STEPS.md` in the same change. The
@@ -139,17 +139,19 @@ systemctl show -p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,Result,E
 journalctl -u <unit> -n <n> [--since …] [-o json]
 df -h | free -h | uptime | ss -tlnp | id | ls
 git -C <checkout> status|log|rev-parse|remote -v
-sudo -n -u briefing true|test -r|-w|-x <path>
+sudo -n -u <unit user> true|test -r|-w|-x <path>
 ```
 
 The last line was added by the #86 amendment and widened from `test` to `true|test` by
 #59, and is the only entry that is not the person's own access. It asks the kernel whether
-the **service user** may use a path, which is what the corrected D3 is built from. It is in
-the observe set because it changes nothing, prints nothing and reads no contents — and
-because the alternative, inferring the answer from `stat` output and the group list, is
-reimplementing the permission check in order to get it wrong. It is also the one entry an
-allowlist could take away: D8's second item must keep `-u briefing test`, or the deployment
-checks silently become unaskable.
+a **unit user** may use a path, which is what the corrected D3 is built from. The unit
+user is any account a unit in the registry runs as. `install.sh` proves the checkout as
+`platform-ui`, a core unit's user, so a Pi with no add-on installed answers it too (ADR
+0040, D12). It is in the observe set because it changes nothing, prints nothing and reads
+no contents — and because the alternative, inferring the answer from `stat` output and the
+group list, is reimplementing the permission check in order to get it wrong. It is also
+the one entry an allowlist could take away: D8's second item must keep `test` as each unit
+user, or the deployment checks silently become unaskable.
 
 **Change — only these, and only on platform units:**
 
@@ -261,8 +263,8 @@ faithful implementation of what this ADR asked for, and the thing that noticed w
 `install.sh`'s own `sleep 3; is-active` gate, three seconds after it had enabled the unit.
 #86 carries the layout fix; this is the verification half.
 
-So checks 5 and 6 are asked with `sudo -n -u briefing test`, which is in D2's observe set
-for that reason. Two consequences worth stating:
+So checks 5 and 6 are asked with `sudo -n -u <unit user> test`, which is in D2's observe
+set for that reason. Two consequences worth stating:
 
 - **An unaskable check fails.** If `sudo -n` refuses, the preflight does not pass with a
   caveat — it exits non-zero saying the answer is unknown. Rule 8's principle again: an
@@ -526,6 +528,6 @@ to name its principal.
 **Inferring the service user's access from `stat` and the group list**, so the preflight
 needs no `sudo`. Rejected under #86: it reimplements the kernel's permission check in
 Python, where setgid bits, supplementary groups, ACLs and every parent directory in the
-path are each a way to be confidently wrong. `sudo -n -u briefing test` asks the system
+path are each a way to be confidently wrong. `sudo -n -u <unit user> test` asks the system
 that owns the answer. **Reopened by** the sudoers allowlist (D8, item 2) removing the
 verb — at which point the honest move is to add it back to the allowlist, not to guess.

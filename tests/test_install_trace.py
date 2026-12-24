@@ -12,7 +12,6 @@ from test_install_allowlist import allowlist, granted
 
 REPO = Path(__file__).resolve().parents[1]
 DEPLOY = REPO / "deploy"
-SUDOERS = DEPLOY / "sudoers" / "020_briefing-deploy"
 SYSTEMD = "/etc/systemd/system"
 PI_ROOT = "/srv/home_monitoring"
 PI_HOME = "/home/michi"

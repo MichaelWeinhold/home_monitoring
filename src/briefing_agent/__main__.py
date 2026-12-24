@@ -10,7 +10,15 @@ import httpx
 from briefing_agent import __version__
 from briefing_agent.adapters.telegram import TelegramClient, TelegramConversation, TelegramError
 from briefing_agent.app import Application
-from briefing_agent.config import UNIT, Config, ConfigError, Secrets, load_config, load_secrets
+from briefing_agent.config import (
+    UNIT,
+    Config,
+    ConfigError,
+    Secrets,
+    kept_awake,
+    load_config,
+    load_secrets,
+)
 from briefing_agent.storage import SCHEMA_VERSION
 from briefing_agent.storage.db import open_state
 from home_platform.capabilities import describe
@@ -85,11 +93,12 @@ async def run(profile: Profile, config: Config, secrets: Secrets) -> int:
     return 0
 
 
-def check_config(profile: Profile, config: Config) -> int:
+def check_config(profile: Profile, config: Config, path: Path) -> int:
+    sent = kept_awake(path, config)
     sources = ", ".join(source.name for source in config.enabled_sources()) or "none"
     print(f"profile     {profile}")
     print(f"config      {len(config.sources)} sources defined, enabled: {sources}")
-    print(f"briefing    {config.briefing.send_at.isoformat()} {config.general.timezone}")
+    print(f"briefing    {sent.isoformat()} {config.general.timezone}, in [sleep] awake_at")
     print(f"weather     {config.weather.latitude}, {config.weather.longitude}")
     print(f"state       {config.state_path(profile)} (schema {SCHEMA_VERSION})")
     print(f"telegram    chat {config.telegram.chat_id}")
@@ -107,9 +116,10 @@ def main() -> int:
         return 2
     configure_logging(profile, arguments.log_level)
     try:
-        config = load_config(Path(arguments.config))
+        path = Path(arguments.config)
+        config = load_config(path)
         if arguments.command == "check-config":
-            return check_config(profile, config)
+            return check_config(profile, config, path)
         secrets = load_secrets(profile, Path(arguments.env_file))
     except ConfigError as error:
         print(error, file=sys.stderr)

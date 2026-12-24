@@ -16,7 +16,7 @@ from home_platform.journal.markers import Marker
 from home_platform.logging import get_logger
 from home_platform.profile import Profile
 from home_platform.readiness import Keepalive
-from home_platform.sleep.schedule import LEAD, TICK, ScheduleError, loaded, send_at
+from home_platform.sleep.schedule import LEAD, TICK, ScheduleError, awake_at, loaded
 
 WAKEALARM: Final = Path("/sys/class/rtc/rtc0/wakealarm")
 CLEARED: Final = "0"
@@ -30,7 +30,7 @@ log: Final = get_logger("home_platform.sleep")
 class Decision(StrEnum):
     UNSYNCHRONISED = "the clock is not synchronised"
     AWAKE = "outside every sleep window"
-    PROTECTED = "the window would cover the briefing"
+    PROTECTED = "the window would cover a time in [sleep] awake_at"
     IMMINENT = "the wake is less than 5 minutes away"
     UNARMED = "the wake alarm did not take"
     UNAVAILABLE = "the host could not be asked"
@@ -104,7 +104,7 @@ class Enactor:
         wakes = schedule.wake_at(now)
         if wakes is None:
             return self._stay(Decision.AWAKE)
-        if schedule.covers(send_at(self.config)):
+        if schedule.covered(awake_at(self.config)):
             return self._stay(Decision.PROTECTED)
         if wakes - now < LEAD:
             return self._stay(Decision.IMMINENT)

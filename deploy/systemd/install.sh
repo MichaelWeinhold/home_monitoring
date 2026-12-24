@@ -407,7 +407,7 @@ fi
 "$UV" sync --project "$ROOT" --frozen || fail "uv sync"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen python -m home_platform \
     --config "$ROOT/config.toml" check-config || fail "a table in $ROOT/config.toml has no
-owner. Core owns [addons], [broker] and [notifier]; every other table belongs to an add-on
+owner. Core owns [addons], [broker], [notifier] and [sleep]; every other table belongs to an add-on
 that [addons] enabled names, per ADR 0040 D7. See $STEPS"
 AGENT_CONFIG="$(HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen briefing-agent \
     --config "$ROOT/config.toml" check-config)" || fail "configuration rejected"
@@ -433,8 +433,9 @@ HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen platform-n
 chat_id, are required in $ROOT/config.toml. See $STEPS"
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-sleep \
     --config "$ROOT/config.toml" check-config || fail "the sleep schedule was rejected. Both
-halves read [briefing] send_at from $ROOT/config.toml and refuse a window that would cover it,
-per ADR 0008 D4, and the enactor will not sleep at all if that key cannot be read."
+halves read [sleep] awake_at from $ROOT/config.toml and refuse a window that would cover one
+of its times, per ADR 0008 D4, and the enactor will not sleep at all if that table cannot be
+read."
 HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen pi-wifi \
     check-config || fail "the Wi-Fi recovery found nothing to recover. It needs a wifi device
 and a NetworkManager connection on it that autoconnects. See $LINK"

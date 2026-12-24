@@ -141,7 +141,7 @@ export type Next = { change: "sleep" | "wake"; at: string };
 export type Sleep = {
 	schedule: Schedule;
 	next: Next | null;
-	briefing: string | null;
+	awake_at: string[] | null;
 	unreadable: string | null;
 	controls: boolean;
 };
@@ -387,7 +387,7 @@ export function isSleep(value: unknown): value is Sleep {
 		record(value.schedule) &&
 		orNull(isSleepWindow)(value.schedule.sleep) &&
 		orNull(isNext)(value.next) &&
-		maybeText(value.briefing) &&
+		orNull(listOf(text))(value.awake_at) &&
 		maybeText(value.unreadable) &&
 		flag(value.controls)
 	);

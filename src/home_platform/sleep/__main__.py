@@ -13,8 +13,9 @@ from home_platform.sleep.schedule import (
     MARGIN,
     Schedule,
     ScheduleError,
+    awake_at,
     path,
-    send_at,
+    spoken,
     stored,
 )
 
@@ -53,17 +54,18 @@ def check_config(profile: Profile, config: Path) -> int:
     print(f"margin      {int(MARGIN.total_seconds()) // 60} min")
     print(f"tick        every {int(PERIOD)} s, on the minute")
     try:
-        briefing = send_at(config)
+        awake = awake_at(config)
     except ScheduleError as error:
-        print(f"briefing    {error}", file=sys.stderr)
+        print(f"awake at    {error}", file=sys.stderr)
         return 2
-    print(f"briefing    {briefing.isoformat(timespec='minutes')} from {config}")
+    print(f"awake at    {spoken(awake)} from [sleep] in {config}")
     if isinstance(schedule, ScheduleError):
         print("now         unknown — pi-sleep reads that file, this reader could not")
         print(f"host        {describe(profile)}")
         return 0
-    if schedule.covers(briefing):
-        print("refused     the window covers the briefing", file=sys.stderr)
+    covered = schedule.covered(awake)
+    if covered:
+        print(f"refused     the window covers {spoken(covered)}", file=sys.stderr)
         return 2
     wake = schedule.wake_at(local())
     standing = f"in a window until {wake.isoformat()}" if wake else "outside every window"

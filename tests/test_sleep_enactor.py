@@ -23,7 +23,7 @@ from home_platform.sleep.enactor import (
 from home_platform.sleep.schedule import FILENAME, Schedule, Window, write
 
 NIGHTS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-BRIEFING = '[briefing]\nsend_at = "06:45"\n'
+AWAKE = '[sleep]\nawake_at = ["06:45"]\n'
 
 
 class Fake:
@@ -61,7 +61,7 @@ def build(
     schedule: Schedule,
     now: datetime,
     host: Fake,
-    config: str = BRIEFING,
+    config: str = AWAKE,
     armed: str = "",
     clock: Callable[[], datetime] | None = None,
 ) -> Enactor:
@@ -134,7 +134,7 @@ def test_the_alarm_is_written_as_an_epoch_in_the_hosts_own_timezone(tmp_path: Pa
     assert datetime.fromtimestamp(armed) == at(8, 6, 30)
 
 
-def test_a_window_covering_the_briefing_is_refused_by_the_enactor_too(tmp_path: Path) -> None:
+def test_a_window_covering_an_awake_time_is_refused_by_the_enactor_too(tmp_path: Path) -> None:
     host = Fake()
     enactor = build(tmp_path, Schedule(sleep=window(end="06:40")), at(7, 23, 30), host)
 
@@ -143,23 +143,32 @@ def test_a_window_covering_the_briefing_is_refused_by_the_enactor_too(tmp_path: 
     assert enactor.alarm.read_text(encoding="ascii") == ""
 
 
-def test_the_send_time_is_read_from_the_configuration_and_not_assumed(tmp_path: Path) -> None:
+def test_the_awake_times_are_read_from_the_configuration_and_not_assumed(tmp_path: Path) -> None:
     host = Fake()
     enactor = build(
         tmp_path,
         Schedule(sleep=window()),
         at(7, 23, 30),
         host,
-        config='[briefing]\nsend_at = "06:35"\n',
+        config='[sleep]\nawake_at = ["18:00", "06:35"]\n',
     )
 
     assert enactor.tick() is Decision.PROTECTED
     assert host.halts == 0
 
 
-def test_a_configuration_without_a_send_time_halts_nothing(tmp_path: Path) -> None:
+def test_a_configuration_without_awake_times_still_sleeps(tmp_path: Path) -> None:
     host = Fake()
     enactor = build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host, config="[general]\n")
+
+    assert enactor.tick() is Decision.SLEEPING
+    assert host.halts == 1
+
+
+def test_an_unusable_sleep_table_halts_nothing(tmp_path: Path) -> None:
+    host = Fake()
+    config = '[sleep]\nawake_at = ["noon"]\n'
+    enactor = build(tmp_path, Schedule(sleep=window()), at(7, 23, 30), host, config=config)
 
     assert enactor.tick() is Decision.UNAVAILABLE
     assert host.halts == 0

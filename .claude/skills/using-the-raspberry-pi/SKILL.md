@@ -170,7 +170,7 @@ systemctl is-active journal-archive.service
 ls /var/lib/home-platform-journal
 ```
 
-`check-config` prints the briefing time from `config.toml`, and `window unknown — …
+`check-config` prints `[sleep] awake_at` from `config.toml`, and `window unknown — …
 Permission denied`, since the schedule is `platform-ui`'s. → ADR 0008, D10. **Keep the
 list `ls` printed.**
 
@@ -214,7 +214,7 @@ the clock is synchronised. → ADR 0008, D8.
 | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of its `wakes` value | **a pass** |
 | **Woke on time, `wlan0` did not reassociate** | the same, once anybody can read it | **also a pass.** ⚠️ A `ping` calls it a failure |
 | **Did not wake** | nothing readable until the board is powered on by hand; then the archive directory **is** there, and the boot time is the button press, well past `wakes` | the one unrecoverable state. ⚠️ The recovery is the power button, which is why `halt` is in no allowlist |
-| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing`, `the wake is less than 5 minutes away` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
+| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover a time in [sleep] awake_at`, `the wake is less than 5 minutes away` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
 
 Tell rows two and three apart by the real boot time against the archived `wakes` value.
 

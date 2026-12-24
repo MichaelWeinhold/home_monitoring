@@ -1,5 +1,4 @@
 import json
-import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
@@ -8,6 +7,7 @@ from typing import Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from home_platform.config_file import ConfigFileError, LocalMinute, SleepTable, section
 from home_platform.logging import get_logger
 from home_platform.profile import Profile, layout
 from home_platform.registry import UI_UNIT
@@ -63,8 +63,8 @@ class Window(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     days: tuple[Weekday, ...] = Field(min_length=1)
-    start: time
-    end: time
+    start: LocalMinute
+    end: LocalMinute
 
     @field_validator("days")
     @classmethod
@@ -72,13 +72,6 @@ class Window(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("names a weekday twice")
         return tuple(day for day in WEEKDAYS if day in value)
-
-    @field_validator("start", "end")
-    @classmethod
-    def local_minute(cls, value: time) -> time:
-        if value.tzinfo is not None or value.second or value.microsecond:
-            raise ValueError("is a local time of day, to the minute")
-        return value
 
     @model_validator(mode="after")
     def spans_time(self) -> Self:
@@ -105,8 +98,8 @@ class Window(BaseModel):
                 return wakes
         return None
 
-    def covers(self, send_at: time) -> bool:
-        return (minutes(send_at) - minutes(self.start)) % DAY < self.length + MARGIN
+    def covers(self, moment: time) -> bool:
+        return (minutes(moment) - minutes(self.start)) % DAY < self.length + MARGIN
 
     def next_start(self, now: datetime) -> datetime | None:
         for offset in range(len(WEEKDAYS) + 1):
@@ -127,8 +120,9 @@ class Schedule(BaseModel):
     def wake_at(self, now: datetime) -> datetime | None:
         return None if self.sleep is None else self.sleep.wake_at(now)
 
-    def covers(self, send_at: time) -> bool:
-        return self.sleep is not None and self.sleep.covers(send_at)
+    def covered(self, awake: tuple[time, ...]) -> tuple[time, ...]:
+        window = self.sleep
+        return () if window is None else tuple(moment for moment in awake if window.covers(moment))
 
     def next_transition(self, now: datetime) -> Transition | None:
         if self.sleep is None:
@@ -191,22 +185,12 @@ def save(profile: Profile, schedule: Schedule) -> None:
     write(path(profile), schedule)
 
 
-class SendTime(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    send_at: time
-
-
-def send_at(file: Path) -> time:
+def awake_at(file: Path) -> tuple[time, ...]:
     try:
-        document = tomllib.loads(file.read_bytes().decode("utf-8-sig"))
-    except (OSError, UnicodeDecodeError) as error:
-        raise ScheduleError(f"{file} could not be read for the briefing time: {error}") from error
-    except tomllib.TOMLDecodeError as error:
-        raise ScheduleError(f"{file} is not valid TOML: {error}") from error
-    section = document.get("briefing")
-    given = section.get("send_at") if isinstance(section, dict) else None
-    try:
-        return SendTime.model_validate({"send_at": given}).send_at
-    except ValidationError as error:
-        raise ScheduleError(f"{file} has no usable [briefing] send_at") from error
+        return section(file, "sleep", SleepTable).awake_at
+    except ConfigFileError as error:
+        raise ScheduleError(str(error)) from error
+
+
+def spoken(times: tuple[time, ...]) -> str:
+    return ", ".join(moment.isoformat(timespec="minutes") for moment in times) or "none"

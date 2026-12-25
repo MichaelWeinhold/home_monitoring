@@ -1,8 +1,8 @@
 # 14. What a sensor reading is on the bus — one topic per quantity, and the node emits the model's JSON
 
 - **Status:** Accepted
-- **Date:** 2026-12-21
-- **Issue:** #187; D7 under #315, which built the first consumer
+- **Date:** 2026-12-25
+- **Issue:** #187; D7 under #315, which built the first consumer; D7 rewritten under #961
 - **Supersedes:** nothing. It settles the sensor topics ADR 0002 left open, which ADR
   0002's *Consequences* now points here for, and replaces the one topic path the LAN
   listener's ACL sketch had been assuming since 2026-09-01.
@@ -64,9 +64,9 @@ picture, the shape below is what the *bridge* publishes into, and that is its ow
 ADR 0032. This ADR decides which topics a sensor account's lines name; it does not apply
 them.
 
-**How the briefing reads a reading.** That is architecture rule 6 — a new `SignalSource`
-for a new input type — and not a contract decision. What its configuration may name is,
-and that is D7.
+**Which unit turns a reading into an alert.** That is ADR 0040, D10, and an add-on that
+reads a reading as its own input is architecture rule 6; neither is a contract decision.
+What their configuration may name is, and that is D7.
 
 ## Decision
 
@@ -239,23 +239,32 @@ publish to — and it makes the naming
 convention executable instead of prose: lowercase ASCII, digits and hyphens, so
 `wohnzimmer` and `door-north`, never `Küche`.
 
-### D7 — Configuration names quantities and thresholds, never a topic, and a reading is a signal only when it crosses one
+### D7 — Configuration names quantities and thresholds, never a topic, and a reading raises an alert only when it crosses one
 
-**No topic string in configuration.** A source's configuration was the last place outside
-`contracts.py` where a topic could be written, as a free `topic: str`. The reading source's
-configuration names the input instead of the path:
+**No topic string in configuration.** A free `topic: str` in configuration was the last
+place outside `contracts.py` where a topic could be written. Core's `[readings]` table, in
+`home_platform.config_file`, names the input instead of the path:
 
 ```python
-class ReadingThreshold(Section):
+class ReadingThreshold(Table):
     quantity: NumericQuantity
     below: float | None = None
     above: float | None = None
 
 
-class ReadingSourceConfig(SourceBase):
-    type: Literal["readings"]
-    threshold: list[ReadingThreshold] = Field(default_factory=list)
+class ReadingsTable(Table):
+    threshold: tuple[ReadingThreshold, ...] = ()
 ```
+
+```toml
+[[readings.threshold]]
+quantity = "temperature"
+below = 5.0
+above = 30.0
+```
+
+A threshold needs `below`, `above` or both, with `below` under `above`, and the table
+takes one threshold per quantity.
 
 `Quantity` and `NumericQuantity` are in `contracts.py`, beside the `Pattern`s they name,
 and a test asserts each member is the last segment of exactly one topic and the `kind` its
@@ -263,47 +272,46 @@ payload carries — so a sixth quantity cannot be added to one and forgotten in 
 Validating a free `topic: str` against the module instead was the obvious alternative and is
 weaker; it is argued below.
 
-The discriminator names the input, not the transport: `type = "readings"`, not
-`type = "mqtt"`. Pi health is `ALL_SERVICE_STATUS` and not a reading, so when it
-arrives it is its own source type rather than a second meaning for this one — architecture
-rule 7, applied before there are two things to keep in step.
+**A reading raises an alert only when it crosses a threshold.** Core's `platform-readings`
+unit, `home_platform.readings`, subscribes to all five topics and keeps the last band per
+sensor and quantity — below, normal, above — and publishes a `Notification` on
+`home/notify/readings` when that band changes, the return to normal included. A quantity
+with no threshold configured produces nothing at all, so the config is the allowlist of
+what is worth waking anybody for. A contact needs no threshold: its two states **are** its
+bands, and a change of state is the event. The quiet band is the assumed prior, so a first
+reading already out of range, or a door first seen open, is reported — and a door first
+seen closed is not.
 
-**A reading is a signal only when it crosses a threshold.**
-`briefing_agent.adapters.bus.ReadingSource` subscribes to all five topics and keeps the last
-band per sensor and quantity — below, normal, above — and emits a `Signal` when that band
-changes, the return to normal included. A quantity with no threshold configured produces
-nothing at all, so the config is the allowlist of what is worth waking anybody for. A
-contact needs no threshold: its two states **are** its bands, and a change of state is the
-event. The quiet band is the assumed prior, so a first reading already out of range, or a
-door first seen open, is reported — and a door first seen closed is not.
-
-The band lives in the source, not in the pipeline, which is architecture rule 6 read
-strictly: the pipeline does not learn what a reading is, and the state a threshold needs is
-exactly what would otherwise leak into it.
+The band lives in core, not in an add-on, because of ADR 0040, D10: the house raising an
+alarm is the first thing a home-monitoring system does, and it must not depend on an
+optional agent. An add-on that wants readings as an input of its own subscribes to the
+same topics, and this unit's bands stay out of it.
 
 Four smaller things follow from decisions already made, and are recorded so the next
 consumer does not re-decide them:
 
-- **The subject carries no unit** — `kitchen/dht22 temperature 34.2 above 30.0`. D2 fixed
-  the unit to the topic and put it in no field; a unit in the prose would be a third place
-  to keep in step, and the first one a human would mistrust.
-- **`importance` and `urgency` stay at 0 and `actionable` stays false.** Triage scores
-  them (`docs/ARCHITECTURE.md`, stage 3). A source that scored its own signals would be
-  guessing in the one place the pipeline is designed to decide.
-- **`Signal.received_at` is the node's `at` when it has an offset, and our receive time
+- **The title carries no unit** — `kitchen/dht22 temperature 34.2 above 30.0`, and
+  `kitchen/dht22 temperature 24.1 back in range` on the return. D2 fixed the unit to the
+  topic and put it in no field; a unit in the prose would be a third place to keep in
+  step, and the first one a human would mistrust.
+- **A crossing is a `warning`; a return to range and a contact change are `info`.** The
+  unit says how loud the event is and nothing more. Whether it reaches anybody is the
+  notifier's rule, `sensor_threshold` or `sensor_contact`, which the operator mutes per
+  kind.
+- **`Notification.at` is the node's `at` when it has an offset, and our receive time
   when `at` is null or carries none.** D4 made an absent timestamp legitimate; a naive one
   is the same thing less honestly, and a consumer cannot place it on the timeline. The
-  model is **not** tightened to `AwareDatetime`, because that would drop an otherwise
-  valid reading over its clock — and it keeps every signal comparable against the `since`
-  the pipeline passes, which a mix of naive and aware timestamps would not be.
-- **The pending queue is bounded** at 256 signals, oldest dropped with a log line. The
-  briefing pulls once a day, and a source that buffers a push until then has to say what
-  it does when nobody comes.
+  reading model is **not** tightened to `AwareDatetime`, because that would drop an
+  otherwise valid reading over its clock — and every alert still carries an aware time,
+  as the other units' alerts do.
+- **Nothing is queued.** The unit publishes each alert as the crossing arrives, and an
+  alert the bus refuses is logged while the watch runs on. A unit that pushes has no daily
+  pull to wait for.
 
 **What would reopen it:** a consumer that wants every reading rather than the crossings —
 a chart, a UI gauge, the journal. That is a different subscriber on the same topics with no
 bands at all, not a widening of this one. And hysteresis: a value resting on a bound flaps,
-one signal per reading. Nothing in hand says how wide a dead band should be, and a guessed
+one alert per reading. Nothing in hand says how wide a dead band should be, and a guessed
 one is worse than the flap it hides, so the first node that flaps is what decides it.
 
 ## Consequences
@@ -314,11 +322,10 @@ never a `pattern`. A sensor account that gained a `read` rule would be able to s
 `home/notify/+` and learn what the Pi reports, so an actuated node — a relay, a
 valve — is a decision rather than a line to add.
 
-**A reading lives under neither `home/system/#` nor `home/notify/#`**, so no unit's
-account reads one today. The unit that consumes readings gains `topic read` on exactly the
-reading topics, declared in the registry, which holds the ACL (ADR 0032, D4). The registry
-has no reading feed yet, because no node publishes and the `readings` source ships
-disabled in `config.example.toml`.
+**A reading lives under neither `home/system/#` nor `home/notify/#`**, so only an account
+granted the reading topics reads one. `platform-readings` holds `topic read` on exactly
+those, through the registry's `Feed.READINGS`, and the registry holds the ACL (ADR 0032,
+D4).
 
 **A test asserts the sketch still names the topics that exist.**
 `tests/test_bus_readings.py` reads `docs/manual-steps/mqtt-broker.md` and fails if any of
@@ -358,7 +365,7 @@ reading.
 **Revisit if** the number of quantities grows past the point where one `Pattern` each is
 unwieldy, and a consumer genuinely wants every reading through one subscription.
 
-**Validating a source's `topic: str` against `contracts.py`.** The shape the
+**Validating a configured `topic: str` against `contracts.py`.** The shape the
 question arrived in, and the cheaper change: a `field_validator` refusing any string that
 is not one of the filters the module already defines. Rejected because what it buys is
 smaller than it looks. A string that passes still has to be matched back to a payload type
@@ -371,14 +378,14 @@ than becoming correct.
 third-party bridge publishing under a prefix someone picked. Then the string is data, and
 validating it against an allowlist is the right shape for it.
 
-**Every reading becomes a signal, and triage decides.** Rejected: a DHT22 on a
-sixty-second interval is 1,440 signals a day per quantity, of which approximately none is
-an event, and the briefing's own question is what changed. Triage's rules would have to
-learn a reading's shape to drop them, which is architecture rule 6 inverted — the special
-case inside the pipeline that the rule exists to forbid.
+**Every reading becomes an alert, and the notifier's rules decide.** Rejected: a DHT22 on
+a sixty-second interval is 1,440 alerts a day per quantity, of which approximately none is
+an event, and the question an alert answers is what changed. The notifier's rules would
+have to learn a reading's shape to drop them, which puts the special case for one input
+inside the one unit every alert passes through.
 
 **Revisit if** a consumer wants the series rather than the crossings, which is the chart
-case D7 names: a second subscriber, not a louder source.
+case D7 names: a second subscriber, not a louder unit.
 
 **One threshold per sensor rather than per quantity.** A threshold in D7 applies to every
 sensor publishing that quantity, and 5 °C is a sensible floor in a cellar and not in a

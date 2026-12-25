@@ -43,20 +43,24 @@ default guess at.
 - [ ] Fit the official RTC backup cell and set `dtparam=rtc_bbat_vchg=3000000` in
       `/boot/firmware/config.txt`. No cell today (`/sys/class/power_supply/` is empty). ADR 0008
       needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
-- [ ] Before the promotion that carries #819, add `[addons]` with
-      `enabled = ["briefing", "giveaways"]` to `config.toml`; it holds `[giveaways]` →
-      [*The giveaways add-on*](../../addons/giveaways/MANUAL_STEPS.md). `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m home_platform --config
-      config.toml check-config` names every table's owner and exits `0`. → ADR 0040, D7.
-- [ ] Before the promotion that carries #820, add `[sleep]` with `awake_at = ["<send_at>"]`
-      to `config.toml`, the value copied from `[briefing] send_at`. `install.sh` refuses
-      while the briefing's send time is not in it. Check: `uv run briefing-agent --config
-      config.toml check-config` prints `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
-- [ ] In the sitting of the promotion that carries #827, add `[readings]` and its
-      `[[readings.threshold]]` tables to `config.toml`, copied from `config.example.toml`;
-      without them the unit raises a door contact alone. ⚠️ Never before the checkout is on
-      it: `production`'s `briefing-agent` refuses a table it does not know. The broker
-      account `readings` is in place. Check: `check-broker` with `N=platform-readings`
-      passes, and `uv run platform-readings --config config.toml check-config` lists each
+
+⚠️ The next three boxes go in the deploy sitting of the promotion that carries them, once the
+checkout is on it and before `install.sh`, in #958's order: `production`'s `briefing-agent`
+refuses a table it does not know, so none of them goes in earlier.
+
+- [ ] For #819, add `[addons]` with `enabled = ["briefing", "giveaways"]` to `config.toml`;
+      it holds `[giveaways]` → [*The giveaways add-on*](../../addons/giveaways/MANUAL_STEPS.md).
+      `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m
+      home_platform --config config.toml check-config` names every table's owner and exits
+      `0`. → ADR 0040, D7.
+- [ ] For #820, add `[sleep]` with `awake_at = ["<send_at>"]` to `config.toml`, the value
+      copied from `[briefing] send_at`. `install.sh` refuses while the briefing's send time
+      is not in it. Check: `uv run briefing-agent --config config.toml check-config` prints
+      `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
+- [ ] For #827, add `[readings]` and its `[[readings.threshold]]` tables to `config.toml`,
+      copied from `config.example.toml`; without them the unit raises a door contact alone.
+      The broker account `readings` is in place. Check: `check-broker` with
+      `N=platform-readings` passes, and `uv run platform-readings --config config.toml check-config` lists each
       threshold and exits `0`. → ADR 0040, D10.
 
 ## Setting a credential

@@ -32,8 +32,10 @@ Every table the agent reads is under `[briefing]`: `[briefing.general]`,
 `[briefing.llm]`, `[briefing.drafts]`, `[briefing.tasks]` and `[briefing.knowledge]`.
 → ADR 0040, D7.
 
-- [ ] Rewrite the Pi's `config.toml` before the first promotion that carries this layout.
-  `check-config` refuses a top-level `[weather]` and the rest from then on.
+- [ ] Rewrite the Pi's `config.toml` in the deploy sitting of the first promotion that carries
+  this layout, once the checkout is on it and before `install.sh`, first in #958's order.
+  `check-config` refuses a top-level `[weather]` and the rest from then on; ⚠️ never earlier,
+  since `production`'s `briefing-agent` refuses a `[briefing.weather]` just as well.
 
 **Reproduce.** In `/srv/home_monitoring/config.toml`, keep a copy first, then prefix each
 of those table headers with `briefing.` — `[weather]` becomes `[briefing.weather]`,

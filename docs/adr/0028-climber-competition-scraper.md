@@ -3,8 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-10-27
 - **Issue:** #524
-- **Supersedes:** nothing. It is the second component beside the briefing agent (architecture
-  rule 7), the first `nonpersonal` consumer ADR 0020's #455 amendment anticipated, and the
+- **Supersedes:** nothing. It is the second service add-on beside the briefing agent (ADR
+  0040, D1), the first `nonpersonal` consumer ADR 0020's #455 amendment anticipated, and the
   first unit whose output leaves the Pi for a store this repository does not run.
 
 ## Context
@@ -65,7 +65,7 @@ The write path is **Firestore's REST API over the `httpx` client the platform al
 authenticated with a self-signed service-account JWT from `google-auth`** — one new
 dependency, typed, 6 packages. Writes go in `documents:commit` batches. The service-account key
 is a credential under ADR 0024: `LoadCredential=firestore:climbing-comps.firestore-key`,
-declared in the registry, set by the operator per *Setting a credential*.
+declared in the add-on's manifest, set by the operator per *Setting a credential*.
 
 The Firestore mapping sits behind a `CompetitionStore` port, so the pipeline names no provider
 (rule 1) and a test runs against an in-memory store. The service account's IAM role is the
@@ -73,14 +73,16 @@ narrowest that writes documents; that IAM grants Firestore data access per proje
 database and not per collection is taken from the console in follow-up 1, and if it holds, the
 key can read everything the site stores.
 
-### D2 — It is a component of its own: `src/climbing_comps/`, unit `climbing-comps`
+### D2 — It is a service add-on of its own: `addons/climbing-comps/`, unit `climbing-comps`
 
-The scraper is neither platform core nor part of the agent. It is a top-level package beside
-`briefing_agent`, imports `home_platform` and nothing of the agent, and the agent imports
-nothing of it (rule 7). It runs as `climbing-comps.service`, a `oneshot` as its own user with
-its own `StateDirectory=`, started by `climbing-comps.timer`, and is one `Unit(...)` row in
-`home_platform.registry`. Nothing in `home_platform` is edited to make room for it beyond D5
-and D6, which serve every caller.
+The scraper is not home monitoring, so it is an add-on (ADR 0040, D1): the uv workspace
+member `addons/climbing-comps/`, with its package `climbing_comps` under `src/`, and its
+tests, unit files, config example and manual steps in that folder (ADR 0040, D3). It imports
+core and the library add-on `llm`, and nothing of the briefing add-on, which imports nothing
+of it (rule 7). It runs as `climbing-comps.service`, a `oneshot` as its own user with its own
+`StateDirectory=`, started by `climbing-comps.timer`. Its `Addon` manifest declares that unit,
+and it runs only while `[addons] enabled` names `climbing-comps`. Nothing in core or in
+`home_llm` is edited to make room for it beyond D5 and D6, which serve every caller.
 
 ### D3 — The gym registry is the site's, in Firestore; the Pi reads approved gyms and proposes pending ones
 
@@ -131,9 +133,10 @@ fixture of real name pairs in the test suite, not assumed.
 
 ### D5 — The service has its own `[llm]` table, its own Gemini key on the unpaid tier, and its routes are `nonpersonal`
 
-`LLMConfig` is a shape, not a singleton: the service parses its own from `[climbing_comps.llm]`
-in `config.toml`, with its own routes, budgets and `[climbing_comps.llm.terms] "gemini" =
-"unpaid"`, while the agent's `[llm.terms]` stays `paid`. Its key is its own credential,
+`LLMConfig` is a shape, not a singleton: the service parses its own from `[climbing-comps.llm]`
+in `config.toml`, the add-on's own table (ADR 0040, D7), with its own routes, budgets and
+`[climbing-comps.llm.terms] "gemini" = "unpaid"`, while the agent's `[briefing.llm.terms]`
+stays `paid`. Its key is its own credential,
 `climbing-comps.gemini-api-key`, from a Google project other than the agent's; its ledger is
 in its own state directory. **A free tier never shares a key, a terms line or a ledger with the
 mail path.**
@@ -143,7 +146,7 @@ announcement pages of gyms and federations. They can carry an organiser's name o
 address; the extraction step strips e-mail addresses and phone numbers from the text before it
 is fenced, and the classify step sends a page's title and a bounded excerpt only.
 
-Defect 1's second half is fixed in the shared module, for every caller: the Gemini adapter
+Defect 1's second half is fixed in `home_llm`, the `llm` add-on, for every caller: the Gemini adapter
 raises **`QuotaExhaustedError`, a `ProviderError`**, when a 429 carries a daily quota failure,
 and the router marks that route entry spent until the quota resets rather than counting it on
 the breaker. Gemini's per-day quotas reset at midnight Pacific time, 09:00 in Berlin, so the
@@ -231,7 +234,7 @@ Filed under #524, which closes when the last of them closes. #558 waits for #556
    the Firestore adapter, the per-run cap and the status and alert path (D1–D8).
 4. **Feat**, #559 — the three sources: `climbercontest.de`, `kletter-event.de` and gym
    websites (D3, D6, D8).
-5. **Chore**, #560 — deploy: the unit and timer, the registry row with its user and
+5. **Chore**, #560 — deploy: the unit and timer, the manifest with its user and
    credentials, `IPAddressDeny=` measured against the Pi's resolver, `config.example.toml`
    and `.env.example`, `docs/MANUAL_STEPS.md` for both credentials, and `docs/SECURITY.md`'s
    *Data leaving the Pi* and *Fetching third-party pages* (D1, D2, D5, D6, D7).
@@ -296,7 +299,7 @@ common with `complete`.
 times and qualifiers in the poster and not in the text. **Reopens** if follow-up 4 shows the
 text carries them after all.
 
-**Calling the free tier from the agent's `[llm]` table with a `nonpersonal` route.** Possible
+**Calling the free tier from the agent's `[briefing.llm]` table with a `nonpersonal` route.** Possible
 under ADR 0020. Rejected: one family has one terms line, so the agent's Gemini would become
 `unpaid` too, and the mail path would be one route edit away from a free tier. **Reopens** if
 terms become per entry rather than per family.

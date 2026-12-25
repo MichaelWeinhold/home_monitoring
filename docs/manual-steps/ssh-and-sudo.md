@@ -63,25 +63,25 @@ in its own terminal alone until it expires. `install.sh` run over a non-interact
 proves every entry it called. Run from a terminal that typed the password, it proves
 nothing about an entry unless `sudo -k` ran first. → ADR 0018 D7.
 
-**State.** `/etc/sudoers.d/020_home-monitoring-deploy`, `sha256 65ec73da`, and
+**State.** `/etc/sudoers.d/020_home-monitoring-deploy`, `sha256 721da9f9`, and
 `/etc/sudoers.d/030_addon-briefing`, `sha256 eb7bcc6d`, hold the tracked files byte for
 byte, each `-r--r----- root root`: installed on 2026-12-24 under #822, in place of
-`020_briefing-deploy`, and `030_addon-briefing` again under #823 for `BRIEFING_POLKIT`. `sudo -n -l` lists `groupadd`, nine `useradd`, nine `usermod`,
+`020_briefing-deploy`; `030_addon-briefing` again under #823 for `BRIEFING_POLKIT`, and
+`020_home-monitoring-deploy` again on 2026-12-25 under #827 for `platform-readings`.
+`sudo -n -l` lists `groupadd`, ten `useradd`, ten `usermod`,
 `install -d -o journal-archive` and `chown -R journal-archive` on the journal archive, the
 broker's three `install -C -v` lines, its drop-in directory, `reload` and `restart`, and no
 `install -d -o root`, `pi-sleep.timer`, `tee` or `.env`. A non-interactive
 `ssh rp5 sudo -n true` is refused, and `sudo -n -u` runs `true` as `platform-ui` and as
 `briefing`.
 
-- [ ] **Re-install `020_home-monitoring-deploy`, `sha256 721da9f9`, before the promotion
-      that carries #827**, which adds `platform-readings`, by **Reproduce**. Record it above.
-
 ⚠️ `production`'s `install.sh` from before #822 stages into `~/.cache/briefing-agent-deploy`,
 which these files do not grant: **deploy nothing older than the promotion that carries #822**.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
-the older file stops at the first command it lacks. On the laptop, from a named revision:
+the older file stops at the first command it lacks. On the laptop, from a named revision,
+`origin/interim` in place of `origin/main` while changes merge there under #935:
 
 ```bash
 git show origin/main:deploy/sudoers/020_home-monitoring-deploy > 020_home-monitoring-deploy

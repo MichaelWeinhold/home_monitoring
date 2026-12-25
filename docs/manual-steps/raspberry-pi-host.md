@@ -51,14 +51,13 @@ default guess at.
       to `config.toml`, the value copied from `[briefing] send_at`. `install.sh` refuses
       while the briefing's send time is not in it. Check: `uv run briefing-agent --config
       config.toml check-config` prints `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
-- [ ] Before the promotion that carries #827, add the broker account `readings` by
-      [*One account per platform unit*](mqtt-broker.md#one-account-per-platform-unit), with
-      `U=readings` and `A=readings`, and name it in that section's lists; without it
-      `install.sh` stops at the restart of `platform-readings.service`. Add `[readings]` and
-      its `[[readings.threshold]]` tables to `config.toml`, copied from `config.example.toml`;
-      without them the unit raises a door contact alone. Check: `check-broker` with
-      `N=platform-readings` passes, and `uv run platform-readings --config config.toml
-      check-config` lists each threshold and exits `0`. → ADR 0040, D10.
+- [ ] In the sitting of the promotion that carries #827, add `[readings]` and its
+      `[[readings.threshold]]` tables to `config.toml`, copied from `config.example.toml`;
+      without them the unit raises a door contact alone. ⚠️ Never before the checkout is on
+      it: `production`'s `briefing-agent` refuses a table it does not know. The broker
+      account `readings` is in place. Check: `check-broker` with `N=platform-readings`
+      passes, and `uv run platform-readings --config config.toml check-config` lists each
+      threshold and exits `0`. → ADR 0040, D10.
 
 ## Setting a credential
 
@@ -84,8 +83,8 @@ sudo wc -c /etc/credstore/$S
 the install's restarts fail. `NRestarts=0` on each after. A store that did not reach its unit
 is named in `journalctl -u <unit>` as `Couldn't read inherited credential '<store>'`.
 
-Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
-`<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
+Nine stores are in place since 2026-12-25: three Telegram and encryption ones and the six
+`<owner>.mqtt-password`, `readings` the last under #827; there is no `[broker]`, and no `.env` on the Pi.
 `config.toml` carries `[telegram] chat_id`, `[notifier] channels`, `[notifier.telegram]
 chat_id` and `[llm.terms] "gemini" = "paid"`; `~/config.toml.before-751` is the copy for a
 rollback past #751, `~/config.toml.before-497` the one past #497.

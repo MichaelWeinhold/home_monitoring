@@ -39,10 +39,10 @@ a broker holding no statuses would make every other run pass.
 ## One account per platform unit
 
 **State.** Each broker unit authenticates as its `bus` name from `home_platform.registry`:
-`platform-ui`, `notifier`, `sentinel`, `metrics`, `updates`. The username is read from the
-registry, not a credential. The password is `<owner>.mqtt-password` in `/etc/credstore` —
-`ui`, `notifier`, `sentinel`, `metrics`, `updates` — 48 hex characters each, generated on
-the Pi. Nothing reconciles a credstore entry with its `passwd` hash: change both in the same
+`platform-ui`, `notifier`, `sentinel`, `metrics`, `updates`, `readings`. The username is read
+from the registry, not a credential. The password is `<owner>.mqtt-password` in
+`/etc/credstore` — `ui`, `notifier`, `sentinel`, `metrics`, `updates`, `readings` — 48 hex
+characters each, generated on the Pi; `readings` on 2026-12-25 under #827. Nothing reconciles a credstore entry with its `passwd` hash: change both in the same
 sitting, or that unit is locked out. `check-config` names the store and reads none of it.
 
 **Reproduce**, an account at a time, short lines only:
@@ -70,7 +70,7 @@ silently and writes a valid-looking entry that refuses every client.
 ⚠️ A rollback past #624 needs a `platform` account in `passwd` and the credstore first: the
 release before it authenticates every unit as `platform`, and it was retired under #626.
 
-**Verify.** `sudo cut -d: -f1 /etc/mosquitto/passwd` lists the five names and nothing else,
+**Verify.** `sudo cut -d: -f1 /etc/mosquitto/passwd` lists the six names and nothing else,
 then `check-broker` for each unit, as above.
 
 ## Authentication
@@ -79,7 +79,7 @@ The operator's, with a password. Authentication and the ACL are on and the liste
 which is the order ADR 0002 D8 requires: it forbids a broker that listens before it
 authenticates and confines. → ADR 0002, D8.
 
-**State.** `/etc/mosquitto/passwd` holds the five accounts, `root:mosquitto 0640`.
+**State.** `/etc/mosquitto/passwd` holds the six accounts, `root:mosquitto 0640`.
 `/etc/mosquitto/conf.d/auth.conf` holds exactly:
 
 ```

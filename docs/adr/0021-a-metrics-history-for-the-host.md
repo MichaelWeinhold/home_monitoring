@@ -224,7 +224,7 @@ board that runs all day. The samples so far come from a board that is off most d
 
 The series is local: the broker dies with the host, so a retained series could not outlive the
 boot it describes (ADR 0008 D7's argument), and the five reading topics in `bus/contracts.py` are
-for sensors in rooms, not the host (ADR 0014 D7 says Pi health is its own source). The sampler
+for sensors in rooms, not the host (ADR 0014, D1). The sampler
 announces `SystemStatus` like every service and publishes D6's alert on
 `home/notify/metrics`. `bus/contracts.py` does not change.
 

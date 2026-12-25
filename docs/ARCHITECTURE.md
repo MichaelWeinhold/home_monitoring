@@ -728,9 +728,8 @@ it to `offline` when the broker loses the connection; `MqttBus` republishes the 
 status a service announced over that Will on every reconnect. `platform-notifier` does this
 today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
-remaining work — `type = "service_status"`, which is why the discriminator names the input
-and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing
-stages as email.
+remaining work — `type = "service_status"` — those then flow through the same triage and
+briefing stages as email.
 
 There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
 journald for logs, so `home/system/{service}/status` is the only topic under that

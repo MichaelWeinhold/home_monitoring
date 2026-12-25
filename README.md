@@ -1,27 +1,38 @@
 # home_monitoring
 
-A self-hosted platform for running and watching everything on my Raspberry Pi.
+A self-hosted home-monitoring system for my Raspberry Pi, with optional add-ons beside
+it.
 
-Two kinds of things live on it today:
+- **Core is the home monitoring, and it runs alone.** It watches the house through the
+  sensor readings on the bus and raises an alert when one crosses its threshold. It
+  watches the host: its health, its journal and boots, its updates, its sleep and its
+  Wi-Fi. It tells me through one notifier, and one UI shows and controls all of it. A
+  Pi with no add-on enabled is a complete system.
+- **An add-on is anything a home-monitoring user could go without.** Each is its own
+  package under `addons/<name>/`, and it runs only when `[addons] enabled` in
+  `config.toml` names it. Turning one off leaves nothing of it behind.
 
-- **Agents** — long-running assistants that do work on my behalf. The first is the
-  daily briefing agent: it reads Gmail and Outlook, triages what matters, turns
-  actionable mail into tasks, drafts replies in my own writing style, and sends one
-  Telegram briefing with the weather, calendar, deadlines, and anything I am still
-  waiting on.
-- **Services** — everything else running on the Pi. Which ones are supposed to
-  exist, whether they are up, their logs correlated into one stream, and starting
-  and stopping them.
+Three add-ons exist:
 
-Adding a third kind of thing must not require redesigning the first two. That
-constraint is why everything external sits behind a port, and why every input to
-the briefing normalises to one `Signal` type.
+- **`briefing`** — the daily briefing agent. It reads Gmail and Outlook, triages what
+  matters, turns actionable mail into tasks, drafts replies in my own writing style,
+  and sends one Telegram briefing with the weather, calendar, deadlines, and anything
+  I am still waiting on.
+- **`giveaways`** — the giveaway-mail triage, a library add-on the briefing agent runs.
+- **`llm`** — the model router, a library add-on for the add-ons that call a model.
+
+Adding an add-on must not require redesigning core or another add-on. That constraint
+is why an add-on declares itself to core rather than core naming it, why everything
+external sits behind a port, and why every input to the briefing normalises to one
+`Signal` type. → ADR 0040.
 
 ## Status
 
 | Area | State |
 |---|---|
-| Briefing agent | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
+| Add-ons | **Built.** The uv workspace under `addons/`, the `Addon` manifest each add-on declares itself by, `[addons] enabled`, and `install.sh` installing exactly the enabled set. Decided in ADR 0040 under [#778](https://github.com/MichaelWeinhold/home_monitoring/issues/778). |
+| Briefing add-on | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
+| Sensor alerts | **Built.** `platform-readings`, a core unit that raises an alert when a sensor reading crosses a threshold in `[readings]`. Decided in ADR 0014 and ADR 0040, D10; built under [#827](https://github.com/MichaelWeinhold/home_monitoring/issues/827). |
 | Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
 | Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
 | Critical alerts | **Built.** `platform-sentinel`, which follows the whole journal and sends a Telegram message for every record at critical or above, repeats collapsed and storms capped. Decided in ADR 0015 and built under [#311](https://github.com/MichaelWeinhold/home_monitoring/issues/311); the level and the switch are the ones the settings page stores — [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313). |
@@ -33,7 +44,7 @@ The design is in `docs/`:
 
 | Document | What it covers |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Ports & adapters, the daily pipeline, storage, deployment |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core and the add-ons, the briefing add-on's ports and daily pipeline, storage, deployment |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
 | [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
@@ -219,9 +230,34 @@ notifier #21 delivered covers everything but it.
 ## One repository, many services
 
 **Every service built for this platform lives in this repository, as its own small
-unit.** Each one is an entry point in `pyproject.toml` and its own systemd unit, and agents and services never import
-one another (architecture rule 7). What they share is one checkout, one `uv.lock` and one
-language, and that is deliberate:
+unit, in core or in an add-on.** Each one is an entry point and its own systemd unit.
+Core is the root distribution, `home-monitoring`, in `src/home_platform/`. Each add-on is
+a uv workspace member under `addons/<name>/`, a distribution of its own with its own
+`pyproject.toml`.
+
+**An add-on's folder holds everything it owns**: its code, its tests, its unit files, its
+broker ACL lines, its polkit rule, its sudoers drop-in, its config example and its manual
+steps. Deleting the folder deletes the add-on, and a reviewer sees its whole footprint in
+one place (ADR 0040, D3).
+
+**Core imports no add-on.** An add-on imports core and the library add-ons it declares,
+and a service add-on never imports another (architecture rule 7). What two of them share
+moves into core, or into a library add-on both declare. `tests/test_import_direction.py`
+holds the direction, and `checks / check` runs core's tests with core alone installed, which
+proves a Pi with no add-on runs (ADR 0040, D9).
+
+**An add-on is on only while `[addons] enabled` names it.** It declares itself to core
+through an `Addon` manifest in the `home_monitoring.addons` entry point group: its units,
+their users and credentials. The registry, the UI, the sentinel and `install.sh` read it
+from there, so none of them names an add-on (D4). `install.sh` syncs core and the enabled
+add-ons alone, so an add-on that is off leaves no code, script or entry point on the Pi.
+Turning one off is its teardown, *Turning it off* in its `MANUAL_STEPS.md`, which deletes
+its units, grants and credentials and deletes its user last. `install.sh` refuses while a
+turned-off add-on's unit file or user is still there (D5, D6). Each part validates only the config tables it owns, and an add-on owns the
+table named after it, such as `[briefing]` (D7).
+
+What core and the add-ons share is one checkout, one `uv.lock` and one language, and that
+is deliberate:
 
 - **One commit is one version of the whole platform** (ADR 0001, D2). Every service moves
   together, so two components that talk to each other cannot be on different versions.
@@ -236,14 +272,17 @@ A repository per service, shipped as container images, was weighed and rejected 
 ADR 0001, *Alternatives considered*. **It reopens if a second language enters this
 repository, or if a service needs a lifecycle genuinely independent of the rest.** An
 ESPHome node's YAML is neither: it configures a device that publishes to the bus, and
-nothing of it runs on the Pi.
+nothing of it runs on the Pi. A repository per add-on was weighed in ADR 0040 and
+rejected for the same two reasons. **It reopens if someone else writes an add-on, or if
+one needs its own release cycle.**
 
 A service built in another repository, in any language, is not part of this one and
-may still run on the Pi — behind a check rather than a ban (ADR 0031, D3). Its revision
-is pinned in its registry row, `install.sh` fetches exactly that commit, it runs as its
-own unit and user with only its declared credentials, and it reaches the platform only
-over bus contracts defined here. Moving it forward is a pull request here, so the Pi is
-still the tip of `production` plus `docs/MANUAL_STEPS.md` and the files it indexes.
+may still run on the Pi as an add-on — behind a check rather than a ban (ADR 0031, D3).
+Its folder here holds its manifest, which pins its revision, and its unit files. When
+`[addons] enabled` names it, `install.sh` fetches exactly that commit. It runs as its own
+unit and user with only its declared credentials, and it reaches the platform only over
+bus contracts defined here. Moving it forward is a pull request here, so the Pi is still
+the tip of `production` plus `docs/MANUAL_STEPS.md` and the files it indexes.
 
 A package is the same trade at a smaller scale. One is added when it does something this
 repository should not write itself, and the pull request that adds it says what it

@@ -2,21 +2,42 @@
 
 ## The platform
 
-`home_monitoring` hosts two kinds of thing, and must make a third cheap to add:
+`home_monitoring` is a home-monitoring core that runs alone, and add-ons that extend it
+only when they are turned on. → ADR 0040.
 
-- **Agents** — long-running assistants. The daily briefing agent is the first, and
-  the only one with code today. Everything below describes it.
-- **Services** — the units running on the Pi. `home_platform.registry` declares
-  core's and each enabled add-on's manifest declares its own, with what may be done
-  to each (`home_platform.addons`, ADR 0040 D4). The dashboard shows each one's systemd and
-  bus state side by side, and its start, stop and restart buttons are audited and run
-  under the grant in `deploy/polkit/` (`docs/SECURITY.md`, *The polkit grant*).
-  → ADR 0010, #7.
+- **Core** — `home_platform`, in `src/`, the root distribution `home-monitoring`. It
+  holds the bus and the broker accounts, the sensor readings and their alerts, host
+  metrics, the journal and the boot ledger, update checks, sleep and Wi-Fi recovery, the
+  notifier and the UI. It also holds the plumbing every unit uses: profile,
+  capabilities, secrets, the registry and validation. It imports no add-on.
+- **Add-ons** — uv workspace members under `addons/<name>/`, each its own distribution.
+  A **service add-on** has units of its own: `briefing`, the daily briefing agent in
+  `briefing_agent`. A **library add-on** has none and runs inside the units of the
+  add-ons that declare it: `llm`, the model router in `home_llm`, and `giveaways`, the
+  giveaway-mail triage in `giveaway_agent`. An add-on imports core and the library
+  add-ons it declares, and never another service add-on.
 
-They are peers. Neither imports the other, and anything they come to share moves
-into a common module rather than into one of them. The briefing agent's ports are
-what let service health reach the briefing later without either side knowing about
-the other: a new source is an adapter, and adding one changes no stage of the pipeline.
+**The registry is core's rows plus the manifest of each enabled add-on.**
+`home_platform.registry` declares core's units. Each add-on exposes one `Addon` in the
+`home_monitoring.addons` entry point group, naming its units with their users,
+credentials and bus accounts, and `home_platform.addons` adds those of every add-on
+`[addons] enabled` names (ADR 0040, D4 and D5). The dashboard shows each unit's systemd
+and bus state side by side, and its start, stop and restart buttons are audited and run
+under the grant in `deploy/polkit/` and each enabled add-on's own rule
+(`docs/SECURITY.md`, *The polkit grant*). → ADR 0010, #7.
+
+**Each part validates only the tables it owns.** Core owns `[addons]`, `[broker]`,
+`[notifier]`, `[readings]` and `[sleep]`. An add-on owns the top-level table named after
+it and every table under it, such as `[briefing.telegram]`, and `check-config` refuses a
+table no part owns. Core reads no add-on's table: what the Pi stays awake for is core's
+`[sleep] awake_at`, which the briefing add-on checks its own `send_at` against (ADR 0040,
+D7 and D8).
+
+*The problem this shape solves* through *LLM routing* describe the briefing add-on and
+the `llm` add-on it calls. *Storage* and *Deployment* cover core and every add-on. The
+briefing agent's ports are what let service health reach the briefing later without
+core knowing about the agent: a new source is an adapter, and adding one changes no
+stage of the pipeline.
 
 ## The problem this shape solves
 
@@ -46,8 +67,8 @@ asyncio process handles the whole workload comfortably on a Pi.
 
 ## Ports
 
-Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
-`adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
+Everything external to the briefing agent sits behind a `typing.Protocol` in
+`briefing_agent/ports/`. Adapters in `briefing_agent/adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
 exception: the port, the router and every adapter are the library add-on `home_llm`
 in `addons/llm/`, beside the agents rather than inside one (ADR 0020, D1; ADR 0040,
 D2).
@@ -296,8 +317,10 @@ a `.service` file with a `__ROOT__` placeholder and an `install.sh` that substit
 real path, runs `uv sync`, and enables the unit. Every unit carries
 `Environment=HOME_PLATFORM_PROFILE=production`, and `install.sh` verifies that line is
 present and validates the configuration under that profile before installing anything — so
-the pre-install check exercises the same paths the running unit will. Six long-running
-services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
+the pre-install check exercises the same paths the running unit will. `install.sh` syncs
+core and the add-ons `[addons] enabled` names, and stages each enabled add-on's unit files
+from its `deploy/systemd/` beside core's (ADR 0040, D5). With the briefing add-on enabled,
+six long-running services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
 `platform-sentinel.service`, `platform-metrics.service` and `platform-readings.service`, all
 `After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once
 Telegram answers, the UI once it listens, the notifier once the broker has accepted it and
@@ -399,13 +422,15 @@ is the RTC alarm, which `ProtectKernelTunables=` would otherwise make read-only,
 `ExecStartPre=+` lines make that alarm group `pi-sleep`, mode `0664`, on every start.
 
 **Every long-running unit and every timer-fired unit but the journal's runs as its own
-`nologin` system user, and that user's own group is its primary group.** The users are
-`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
-`platform-readings`, `platform-updates`, `pi-wifi` and `pi-sleep`. A process
+`nologin` system user, and that user's own group is its primary group.** Core's users are
+`platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
+`platform-readings`, `platform-updates`, `pi-wifi` and `pi-sleep`, and the briefing add-on's
+is `briefing`. A process
 can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
 directory can be entered only by its owner and its group, so a compromised UI no longer reads
-the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` declares each
-unit's `user`, whether it has `state`, and the `groups` it joins.
+the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` for core, and
+each add-on's manifest for its own, declares each unit's `user`, whether it has `state`, and
+the `groups` it joins.
 `tests/test_unit_users.py` holds every unit file equal to that declaration.
 
 **The checkout belongs to group `home-platform`, and every unit user is a member of it.**
@@ -562,7 +587,7 @@ settings sections under `settings/`, and a path with no file of its own is serve
 `<path>.html`, so `/logs` is `logs.html` and `/settings/power` is `settings/power.html`. The
 CSP hashes the boot script of every one of them. → ADR 41, D1; #837, #838, #839.
 
-**`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
+**`uv` is a build-time tool, and `ExecStart` is the entry point in `__ROOT__/.venv/bin/`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so no unit user needs `uv`, a `$HOME` or a
 package cache. **The deployment checkout therefore has to be readable by every unit
@@ -578,8 +603,7 @@ D3; `docs/manual-steps/platform-ui.md`.
 `install.sh` **provisions** rather than instructs: it creates the `home-platform` group and
 every unit user that is absent, puts the checkout's group and mode where they can read it, and
 creates the journal archive directory. systemd creates each state directory from the unit's
-`StateDirectory=`. `install.sh` stops if a file that has moved to another unit's directory is
-still in `/var/lib/briefing-agent`. It never touches `/etc/credstore`, which only the
+`StateDirectory=`. It never touches `/etc/credstore`, which only the
 operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore

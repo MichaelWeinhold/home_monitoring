@@ -40,39 +40,42 @@
 
 ## Decision
 
-### D3 — Another repository's service may run on the Pi, behind a pin held in this repository
+### D3 — Another repository's service may run on the Pi as an add-on, behind a pin held in its manifest
 
-A service built in another repository — in any language — runs on the Pi only when all of
-these hold, so the Pi stays derivable from the tip of `production` plus
-`docs/MANUAL_STEPS.md` (ADR 0004, D2):
+A service built in another repository — in any language — runs on the Pi only as an add-on
+of this one (ADR 0040), and only when all of these hold, so the Pi stays derivable from the
+tip of `production` plus `docs/MANUAL_STEPS.md` (ADR 0004, D2):
 
-1. **Its revision is pinned here.** The service's registry row names the repository URL and a
+1. **It is an add-on, turned on by name.** Its folder here, `addons/<name>/`, holds its
+   `Addon` manifest, its unit files and its manual steps, and none of its code. It runs only
+   while `[addons] enabled` names it, and turning it off is its teardown, like any add-on's.
+2. **Its revision is pinned in its manifest.** The manifest names the repository URL and a
    full commit SHA. A branch or a tag is not a pin. Moving the pin is a pull request here.
-2. **`install.sh` fetches exactly that commit** into a root-owned directory the unit user can
+3. **`install.sh` fetches exactly that commit** into a root-owned directory the unit user can
    read and not write, and refuses to install when the checked-out `HEAD` is not the pin.
    Nothing on the Pi pulls the other repository on its own.
-3. **It is a unit like any other.** Its unit file is under `deploy/systemd/`, it runs as its
-   own system user, and it gets only the credentials its registry row declares (ADR 0024,
-   D5, D6).
-4. **It talks to the platform through the bus.** Every topic it publishes or subscribes to is
-   defined in `src/home_platform/bus/contracts.py`; it imports no platform module, and no
-   platform module imports it (rule 7).
-5. **Its toolchain is installed by `install.sh`** or recorded in `docs/MANUAL_STEPS.md`, and
-   a private repository's read credential is a manual step recorded there.
-6. **A test holds the registry to the unit files**: every unit whose `ExecStart` lies outside
-   this checkout has a pinned source row, as `tests/test_unit_credentials.py` holds the
-   credentials.
+4. **It is a unit like any other.** Its unit file is under its folder's `deploy/systemd/`, it
+   runs as its own system user, and it gets only the credentials its manifest declares (ADR
+   0024, D5, D6).
+5. **It talks to the platform through the bus.** Every topic it publishes or subscribes to is
+   defined in `src/home_platform/bus/contracts.py` (ADR 0040, D11); it imports no module of
+   core or of another add-on, and none imports it (rule 7).
+6. **Its toolchain is installed by `install.sh`** or recorded in its `MANUAL_STEPS.md`, and a
+   private repository's read credential is a manual step recorded there.
+7. **A test holds the manifest to the unit files**: every unit whose `ExecStart` lies outside
+   this checkout has a pin in its add-on's manifest, as `tests/test_unit_credentials.py` holds
+   the credentials.
 
 None of this is built before the first such service exists. That service's own issue carries
-the registry field, the `install.sh` step and the test, and the service does not run on the
-Pi until they merge.
+the manifest's pin field, the `install.sh` step and the test, and the service does not run
+on the Pi until they merge.
 
-### D4 — *Write Python, in this repository* governs the platform and the services built here
+### D4 — *Write Python, in this repository* governs core and the add-ons built here
 
-The platform's own code, and every agent and service built in this repository, is Python in
-this repository — one language, one `uv.lock`, one commit per version (README, *One
-repository, many services*). A service admitted under D3 is not part of this repository and
-may be written in anything.
+Core, and every add-on whose code is in this repository, is Python in this repository — one
+language, one `uv.lock`, one commit per version (README, *One repository, many services*).
+The code of a service admitted under D3 is not part of this repository and may be written in
+anything.
 
 ADR 0001's repository-per-service alternative reopens when a second language enters **this
 repository**, not when a D3 service runs on the Pi.
@@ -90,7 +93,7 @@ D3's implementation is the first outside service's own issue, as D3 says.
 ## Consequences
 
 - A service the operator builds elsewhere can reach the Pi without this repository growing a
-  second language, at the cost of a registry row, an `install.sh` step and a test the first
+  second language, at the cost of an add-on folder, an `install.sh` step and a test the first
   time.
 - Moving a D3 service forward is a pull request here, so a deploy of `production` and the
   services it pins are one version of what runs on the Pi.

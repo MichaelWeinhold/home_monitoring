@@ -7,13 +7,15 @@ What is true of this repository alone. The two files above are agent-kit's.
 
 ## What this is
 
-A self-hosted platform on a Raspberry Pi carrying **agents** (the daily briefing agent is
-the first) and **services** (the units on the Pi, ADR 0010; the UI, ADR 0005). → README.
+A self-hosted home-monitoring system on a Raspberry Pi: a **core** that watches the house
+and the host and runs alone, and **add-ons** under `addons/<name>/`, each run only when
+`[addons] enabled` names it. → README; ADR 0040.
 
-- **Put platform code beside the agent, never inside it**, in Python, in this repository.
-  → README, *One repository, many services*.
-- **Run another repository's service on the Pi only at a commit pinned here**, under ADR
-  0031, D3. The Pi is derivable from the tip of `production` plus `docs/MANUAL_STEPS.md`.
+- **Put home monitoring in core and anything a home-monitoring user could go without in an
+  add-on**, in Python, in this repository. → README, *One repository, many services*.
+- **Run another repository's service on the Pi only as an add-on pinned to a commit
+  here**, under ADR 0031, D3. The Pi is derivable from the tip of `production` plus
+  `docs/MANUAL_STEPS.md`.
 - **`RasperyPi` and `home-utils` are deprecated — do not read, import, call or re-clone
   them.** → ADR 0004, D2.
 - **Define every MQTT topic and its pydantic payload together in
@@ -42,10 +44,10 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    path. Read `/proc`, `/sys`, `/run` or `/var/lib/systemd` only behind a `Capability`;
    no state under `/var/log`; `platform.system()`, never `sys.platform`. → README.
 6. **Add a new `SignalSource` for a new input type**, never a special case in a stage.
-7. **Make a new kind of thing additive.** Agents and services never import each other;
-   what they share moves into a common module. **Import no add-on from core**;
+7. **Make a new kind of thing additive.** **Import no add-on from core**;
    `tests/test_import_direction.py` fails on one. Import into an add-on only core and the
-   library add-ons it declares. → ADR 0040, D1 and D9.
+   library add-ons it declares, never another service add-on; what two share moves into
+   core or into a library add-on. → ADR 0040, D1 and D9.
 8. **Put anything only the Pi can do behind a `Capability`**, called by `require(...)`.
    **Raise when it is absent**, never return a plausible default. Telegram and MQTT are
    not capabilities. → README, *Capabilities*.

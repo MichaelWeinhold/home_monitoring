@@ -159,7 +159,7 @@ existing tasks, flagged as degraded.
 
 One process, one asyncio event loop, two concurrent tasks:
 
-- **Scheduler** (APScheduler) fires the pipeline at the configured time.
+- **A scheduler** fires the pipeline at the configured time.
 - **Telegram long-poll** consumes updates continuously.
 
 Long-polling matters beyond convenience: it means no inbound port, no webhook, no
@@ -301,7 +301,7 @@ favour of it. Without it `journalctl -p` and the UI's level filter see nothing b
 at all.
 
 Tables in `state.db`: `signals` (metadata and dedup keys, not full bodies), `tasks`,
-`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`,
+`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens`, `llm_usage`,
 `audit_log`.
 
 Write volume is measured, not guessed (ADR 0021, *Context*). `state.db` takes a few hundred

@@ -109,9 +109,13 @@ uses it rather than IMAP.
   → ADR 0024, D8; `docs/manual-steps/raspberry-pi-host.md`, *Setting a credential*.
 - `.env` is a development file only, read for `<OWNER>_<NAME>` keys. Never committed;
   `.gitignore` covers `.env`, `config.toml`, `*.age`, and the Google client JSON.
-- OAuth **refresh tokens** are encrypted at rest in SQLite with the
-  `agent.token-encryption-key` credential (AES-GCM). A database file lifted off the SD card
-  is not a working mailbox credential without the key from `/etc/credstore`.
+- OAuth **refresh tokens are not encrypted at rest.** The giveaway mailbox's token is a
+  0600 `token.json` in `briefing-agent`'s state directory, which only the unit user
+  `briefing` can read, inside the unit's sandbox (`ProtectHome=`, `PrivateUsers=`).
+  → ADR 0039, D5.
+- **Whether to encrypt them is an open question.** The `agent.token-encryption-key`
+  credential exists, and nothing reads it. It sits on the same SD card as the token, so it
+  would protect a copied token alone, in a backup say, not a stolen card.
 
 ## systemd sandboxing
 

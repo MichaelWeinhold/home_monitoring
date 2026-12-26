@@ -13,7 +13,7 @@ from home_platform.wifi.recover import (
     fields,
 )
 
-HOME = Connection("2672d949-40ba-48e8-b7c7-974fc6603d3b", "Burli-Antenne", 0)
+HOME = Connection("2672d949-40ba-48e8-b7c7-974fc6603d3b", "Home", 0)
 SPARE = Connection("5b1f0c3e-0000-4000-8000-000000000001", "Spare", 5)
 LISTED = (
     "wlan0:wifi:connected\n"
@@ -22,7 +22,7 @@ LISTED = (
     "eth0:ethernet:unavailable\n"
 )
 PROFILES = (
-    "2672d949-40ba-48e8-b7c7-974fc6603d3b:802-11-wireless:yes:0:Burli-Antenne\n"
+    "2672d949-40ba-48e8-b7c7-974fc6603d3b:802-11-wireless:yes:0:Home\n"
     "8a3f7ebb-5b7d-4bab-be5d-de49210c344e:tun:no:0:tailscale0\n"
     "5b1f0c3e-0000-4000-8000-000000000001:802-11-wireless:yes:5:Spare\n"
     "5b1f0c3e-0000-4000-8000-000000000002:802-11-wireless:no:9:Manual\n"

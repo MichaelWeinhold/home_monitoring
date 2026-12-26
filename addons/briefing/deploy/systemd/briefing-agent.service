@@ -14,13 +14,7 @@ Group=briefing
 WorkingDirectory=__ROOT__
 Environment=HOME_PLATFORM_PROFILE=production
 LoadCredential=telegram-bot-token:agent.telegram-bot-token
-LoadCredential=anthropic-api-key:agent.anthropic-api-key
 LoadCredential=claude-oauth-token:agent.claude-oauth-token
-LoadCredential=gemini-api-key:agent.gemini-api-key
-LoadCredential=google-client-id:agent.google-client-id
-LoadCredential=google-client-secret:agent.google-client-secret
-LoadCredential=ms-client-id:agent.ms-client-id
-LoadCredential=token-encryption-key:agent.token-encryption-key
 ExecStart=__ROOT__/.venv/bin/briefing-agent --config __ROOT__/config.toml run
 Restart=on-failure
 RestartSec=10

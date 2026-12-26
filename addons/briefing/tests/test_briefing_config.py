@@ -98,13 +98,13 @@ def test_byte_order_mark_is_tolerated(tmp_path: Path) -> None:
 def test_secrets_are_read_from_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nAGENT_ANTHROPIC_API_KEY=\n", encoding="utf-8"
+        "AGENT_TELEGRAM_BOT_TOKEN=123:abc\nAGENT_CLAUDE_OAUTH_TOKEN=\n", encoding="utf-8"
     )
 
     secrets = load_secrets(Profile.DEVELOPMENT, env_file)
 
     assert secrets.telegram_bot_token == "123:abc"
-    assert secrets.anthropic_api_key is None
+    assert secrets.claude_oauth_token is None
 
 
 def test_a_chat_id_left_in_the_env_file_is_not_read(tmp_path: Path) -> None:

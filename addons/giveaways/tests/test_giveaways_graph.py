@@ -132,3 +132,30 @@ def test_the_mailbox_address_falls_back_to_the_principal_name() -> None:
         return httpx.Response(200, json=body)
 
     assert graph(handler).me().address == "michi.w.post@outlook.com"
+
+
+def test_a_network_drop_is_retried_then_named_as_a_graph_error() -> None:
+    attempts: list[httpx.Request] = []
+    slept: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        raise httpx.ConnectError("network is unreachable", request=request)
+
+    with pytest.raises(GraphError, match="ConnectError: network is unreachable"):
+        graph(handler, slept).move("m", "deleteditems")
+
+    assert len(attempts) == 5
+    assert slept == [1.0, 2.0, 4.0, 8.0]
+
+
+def test_a_network_drop_that_heals_is_not_noticed() -> None:
+    answers = iter([None, httpx.Response(200, json={"id": "moved"})])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = next(answers)
+        if answer is None:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return answer
+
+    assert graph(handler).move("m", "deleteditems") == "moved"

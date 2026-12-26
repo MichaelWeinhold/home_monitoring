@@ -48,6 +48,19 @@ class SilentlyBrokenConversation(FakeConversation):
         raise RuntimeError
 
 
+class ScriptedConversation(FakeConversation):
+    def __init__(self, outcomes: list[bool]) -> None:
+        super().__init__([])
+        self.outcomes = outcomes
+
+    async def poll(self) -> list[Command]:
+        await asyncio.sleep(0)
+        self.polls += 1
+        if self.outcomes and not self.outcomes.pop(0):
+            raise RuntimeError("telegram unreachable")
+        return []
+
+
 class RefusingConversation(FakeConversation):
     async def answer(self, command: Command, text: str) -> None:
         raise RuntimeError("Bad Request: message is too long")
@@ -336,6 +349,47 @@ async def test_a_stop_ends_the_backoff_after_a_failed_poll(
     await asyncio.wait_for(running, 1.0)
 
     assert conversation.polls == 1
+
+
+async def test_an_outage_backs_off_doubling_to_the_cap_beating_while_it_waits(
+    config: Config, connection: sqlite3.Connection
+) -> None:
+    conversation = ScriptedConversation([False] * 5 + [True, False, True])
+    events: list[str | float] = []
+
+    async def sleep(seconds: float) -> None:
+        events.append(seconds)
+        await asyncio.sleep(0)
+
+    application = Application(
+        config, conversation, connection, error_backoff=1.0, backoff_cap=8.0, beat=3.0, sleep=sleep
+    )
+    stop = asyncio.Event()
+
+    def alive() -> None:
+        events.append("beat")
+        if conversation.polls == 8:
+            stop.set()
+
+    with capture_logs() as entries:
+        await application.run(stop, alive)
+
+    pauses = [event for event in events if isinstance(event, float)]
+    assert pauses == [1.0, 2.0, 3.0, 1.0, 3.0, 3.0, 2.0, 3.0, 3.0, 2.0, 1.0]
+    assert all(
+        events[index + 1] == "beat"
+        for index, event in enumerate(events)
+        if isinstance(event, float)
+    )
+    told = [
+        (entry["event"], entry.get("failures")) for entry in entries if "poll" in entry["event"]
+    ]
+    assert told == [
+        ("poll failed", None),
+        ("poll recovered", 5),
+        ("poll failed", None),
+        ("poll recovered", 1),
+    ]
 
 
 async def test_an_acknowledgement_that_hangs_does_not_hold_the_stop(

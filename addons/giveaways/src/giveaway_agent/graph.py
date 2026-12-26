@@ -21,7 +21,9 @@ FOLDER_FIELDS: Final = "id,displayName,totalItemCount,unreadItemCount,childFolde
 
 class GraphError(RuntimeError):
     def __init__(self, status: int, code: str) -> None:
-        super().__init__(f"Microsoft Graph answered {status} {code}")
+        super().__init__(
+            f"Microsoft Graph answered {status} {code}" if status else f"Microsoft Graph: {code}"
+        )
         self.status = status
 
 
@@ -210,14 +212,23 @@ class Graph:
         prefer: str,
     ) -> httpx.Response:
         for attempt in range(RETRIES):
-            response = self._client.request(
-                method,
-                target,
-                params=params,
-                json=json,
-                headers={"Authorization": f"Bearer {self._token()}", "Prefer": prefer},
-            )
-            if response.status_code not in TRANSIENT or attempt == RETRIES - 1:
+            last = attempt == RETRIES - 1
+            try:
+                response = self._client.request(
+                    method,
+                    target,
+                    params=params,
+                    json=json,
+                    headers={"Authorization": f"Bearer {self._token()}", "Prefer": prefer},
+                )
+            except httpx.TransportError as error:
+                if last:
+                    raise GraphError(
+                        0, f"no answer after {RETRIES} attempts ({type(error).__name__}: {error})"
+                    ) from None
+                self._sleep(float(2**attempt))
+                continue
+            if response.status_code not in TRANSIENT or last:
                 return response
             self._sleep(waited(response, attempt))
         raise GraphError(0, "no attempt was made")

@@ -15,9 +15,10 @@ rule, sudoers drop-in and example config are in this folder. → ADR 0040, D3, D
 
 - `/etc/sudoers.d/030_addon-briefing`, from `deploy/sudoers/` here, by
   [*The sudoers allowlist*](../../docs/manual-steps/ssh-and-sudo.md#1-the-sudoers-allowlist).
-- `/etc/credstore/agent.telegram-bot-token` and the optional `agent.*` credentials the
-  unit's `LoadCredential=` lines name, by
-  [*Setting a credential*](../../docs/manual-steps/raspberry-pi-host.md#setting-a-credential).
+- `/etc/credstore/agent.telegram-bot-token`, by
+  [*Setting a credential*](../../docs/manual-steps/raspberry-pi-host.md#setting-a-credential),
+  and the optional `agent.claude-oauth-token`, by the giveaways add-on's
+  [*The token*](../giveaways/MANUAL_STEPS.md#the-token).
 - `[briefing]` and every table under it in `config.toml`, from `config.example.toml` here.
 
 **Verify.** `uv run python -m home_platform --config config.toml install-plan` prints

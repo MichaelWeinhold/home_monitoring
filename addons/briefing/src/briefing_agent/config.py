@@ -138,13 +138,7 @@ TABLE: Final = "briefing"
 
 class Secrets(Section):
     telegram_bot_token: str = Field(min_length=1)
-    anthropic_api_key: str | None = None
     claude_oauth_token: str | None = None
-    gemini_api_key: str | None = None
-    google_client_id: str | None = None
-    google_client_secret: str | None = None
-    ms_client_id: str | None = None
-    token_encryption_key: str | None = None
 
     @field_validator("*", mode="before")
     @classmethod

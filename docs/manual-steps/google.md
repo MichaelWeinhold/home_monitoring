@@ -10,6 +10,7 @@
       Note: `gmail.compose` also grants send — see `docs/SECURITY.md`, there is no
       draft-only scope on Google.
 - [ ] Create an OAuth client ID of type **Desktop app**.
-- [ ] Store client ID and secret as `agent.google-client-id` / `agent.google-client-secret`.
+- [ ] Store the client ID and secret as credentials of the unit that reads Gmail, once one
+      does; `briefing-agent` loads none (#964).
 - [ ] Run the one-time consent flow on the Pi; the refresh token is stored
       encrypted in the state DB, not in `/etc/credstore`.

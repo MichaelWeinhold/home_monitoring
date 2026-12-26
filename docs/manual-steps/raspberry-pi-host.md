@@ -14,8 +14,8 @@
   directory: given a checkout it cannot let the service account into, it names the directory
   and stops.
 - `uv` 0.10.8 for `michi`, at `/home/michi/.local/bin/uv`.
-- `agent.token-encryption-key` was generated on the Pi with `openssl rand -base64 32` and never
-  displayed.
+- `/etc/credstore` still holds `agent.token-encryption-key`, generated with `openssl rand
+  -base64 32` and never displayed. No unit loads it since #964, and a rebuild skips it.
 - `config.toml` has `latitude`/`longitude` at Munich, `48.1372, 11.5756`, by the operator's
   choice (#303). Real home coordinates stay out of every tracked file.
 - The timezone is `Europe/Berlin` (`timedatectl`), matching `[briefing.general] timezone`, and the RTC

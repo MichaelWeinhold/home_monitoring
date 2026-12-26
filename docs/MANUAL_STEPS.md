@@ -36,7 +36,7 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 11 | [journald.md](manual-steps/journald.md) | The journal settings and the archive at shutdown |
 | 12 | [sentinel.md](manual-steps/sentinel.md) | The sentinel's alert path and the watchdog |
 | 13 | [platform-ui.md](manual-steps/platform-ui.md) | The UI's loopback bind, the frontend build and the Tailscale tunnel |
-| 14 | [addons/briefing/MANUAL_STEPS.md](../addons/briefing/MANUAL_STEPS.md) | The briefing add-on: turning it on, its tables under `[briefing]`, the teardown |
+| 14 | [addons/briefing/MANUAL_STEPS.md](../addons/briefing/MANUAL_STEPS.md) | The briefing add-on: turning it on, its tables under `[briefing]`, what the MVP does not read, the teardown |
 | 15 | [addons/giveaways/MANUAL_STEPS.md](../addons/giveaways/MANUAL_STEPS.md) | The giveaways add-on: the app registration, the pinned `claude` binary, its token, the training setting, the mailbox login, the teardown |
 | 16 | [security-updates.md](manual-steps/security-updates.md) | `unattended-upgrades` and its policy |
 | 17 | [bootloader-eeprom.md](manual-steps/bootloader-eeprom.md) | The bootloader EEPROM release |

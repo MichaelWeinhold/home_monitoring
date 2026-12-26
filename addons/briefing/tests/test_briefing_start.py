@@ -8,7 +8,7 @@ from structlog.testing import capture_logs
 
 from briefing_agent import __main__ as agent
 from briefing_agent.adapters.telegram import TelegramClient
-from briefing_agent.config import Config, GeneralConfig, Secrets, TelegramConfig, WeatherConfig
+from briefing_agent.config import Config, Secrets, TelegramConfig, WeatherConfig
 from home_platform import readiness
 from home_platform.profile import Profile
 
@@ -62,26 +62,25 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> Started:
     return started
 
 
-def config(tmp_path: Path) -> Config:
+def config() -> Config:
     return Config(
-        general=GeneralConfig(state_db=tmp_path / "state.db"),
         weather=WeatherConfig(latitude=48.1372, longitude=11.5756),
         telegram=TelegramConfig(chat_id=4711),
     )
 
 
-async def started(tmp_path: Path) -> int:
-    return await agent.run(Profile.DEVELOPMENT, config(tmp_path), Secrets(telegram_bot_token=TOKEN))
+async def started() -> int:
+    return await agent.run(Profile.DEVELOPMENT, config(), Secrets(telegram_bot_token=TOKEN))
 
 
 async def test_the_agent_becomes_ready_once_get_me_answers_after_a_failure(
-    monkeypatch: pytest.MonkeyPatch, quick: Started, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, quick: Started
 ) -> None:
     telegram = Telegram(failures=1)
     monkeypatch.setattr("briefing_agent.__main__.TelegramClient", telegram)
 
     with capture_logs() as logs:
-        assert await started(tmp_path) == 0
+        assert await started() == 0
 
     assert telegram.probes == 2
     assert quick.ready == 1
@@ -90,13 +89,13 @@ async def test_the_agent_becomes_ready_once_get_me_answers_after_a_failure(
 
 
 async def test_a_telegram_that_never_answers_inside_the_window_ends_the_start_with_one_error(
-    monkeypatch: pytest.MonkeyPatch, quick: Started, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, quick: Started
 ) -> None:
     telegram = Telegram(failures=None)
     monkeypatch.setattr("briefing_agent.__main__.TelegramClient", telegram)
 
     with capture_logs() as logs:
-        assert await started(tmp_path) == 1
+        assert await started() == 1
 
     errors = [line for line in logs if line["log_level"] == "error"]
     assert [line["event"] for line in errors] == [
@@ -110,12 +109,12 @@ async def test_a_telegram_that_never_answers_inside_the_window_ends_the_start_wi
 
 @pytest.mark.parametrize(("status", "asked_again"), [(401, False), (429, True), (502, True)])
 async def test_only_a_refusal_that_will_not_pass_is_not_asked_again(
-    monkeypatch: pytest.MonkeyPatch, quick: Started, tmp_path: Path, status: int, asked_again: bool
+    monkeypatch: pytest.MonkeyPatch, quick: Started, status: int, asked_again: bool
 ) -> None:
     telegram = Telegram(failures=None, status=status)
     monkeypatch.setattr("briefing_agent.__main__.TelegramClient", telegram)
 
-    assert await started(tmp_path) == 1
+    assert await started() == 1
     assert (telegram.probes > 1) is asked_again
     assert quick.ready == 0
 

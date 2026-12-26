@@ -5,9 +5,10 @@ goes, and this is the shape the code is holding open for it.
 
 ## Interim model
 
-What exists today is the `TaskStore` port, the `Task` domain model and the `tasks`
-table in the state database. No adapter implements the port yet: `SqliteTaskStore`
-is P2 in `docs/ROADMAP.md`. The fields are deliberately generic — enough to be
+None of it is in the code today. The `TaskStore` port, the `Task` model and the `tasks`
+table are the design in `docs/ARCHITECTURE.md`, and `SqliteTaskStore` is P2 in
+`docs/ROADMAP.md`; git keeps the P0 port and table, deleted while the MVP is all that
+runs (#965). The fields are deliberately generic — enough to be
 useful, loose enough not to constrain the real system.
 
 | Field | Type | Notes |

@@ -29,9 +29,7 @@ rule, sudoers drop-in and example config are in this folder. → ADR 0040, D3, D
 ## Its tables under `[briefing]`
 
 Every table the agent reads is under `[briefing]`: `[briefing.general]`,
-`[briefing.weather]`, `[briefing.telegram]`, `[[briefing.sources]]`, `[briefing.triage]`,
-`[briefing.llm]`, `[briefing.drafts]`, `[briefing.tasks]` and `[briefing.knowledge]`.
-→ ADR 0040, D7.
+`[briefing.weather]`, `[briefing.telegram]` and `[briefing.llm]`. → ADR 0040, D7.
 
 - [ ] Rewrite the Pi's `config.toml` in the deploy sitting of the first promotion that carries
   this layout, once the checkout is on it and before `install.sh`, first in #958's order.
@@ -55,6 +53,38 @@ cp config.toml ~/config.toml.before-826
 
 **Undo.** `cp ~/config.toml.before-826 config.toml`, together with the checkout it came
 from.
+
+## What the MVP does not read
+
+The agent reads only what the MVP runs (#965). It refuses a table or key it does not read,
+and it no longer opens `state.db`.
+
+- [ ] Delete the tables and keys below from the Pi's `config.toml`, and `state.db` from
+  its state directory, in the deploy sitting of the first promotion that carries #965,
+  after the `[briefing]` rewrite above and before `install.sh`.
+
+**Reproduce.** In `/srv/home_monitoring/config.toml`, keep a copy first, then delete each
+of these with its lines, under its old or its `briefing.` name:
+
+- the keys `include_calendar`, `include_waiting_on` and `max_tasks_shown` in `[briefing]`;
+- the key `state_db` in `[briefing.general]`;
+- the tables `[[briefing.sources]]`, `[briefing.triage]`, `[briefing.drafts]`,
+  `[[briefing.drafts.style_rule]]`, `[briefing.drafts.sending]`, `[briefing.tasks]`,
+  `[briefing.tasks.waiting_on]` and `[briefing.knowledge]`.
+
+```bash
+cp config.toml ~/config.toml.before-965
+sudo systemctl stop briefing-agent.service
+sudo sh -c 'rm -f /var/lib/briefing-agent/state.db*'
+```
+
+No row was ever written to `state.db`, so nothing is lost; `install.sh` starts the unit again.
+
+**Verify.** `.venv/bin/briefing-agent check-config`, run as `briefing`, exits 0, and
+`ls /var/lib/briefing-agent` lists no `state.db`.
+
+**Undo.** `cp ~/config.toml.before-965 config.toml`, together with the checkout it came
+from. The old checkout creates an empty `state.db` again at its start.
 
 ## Turning it off
 
@@ -82,7 +112,7 @@ refuses while the user `briefing` or `/etc/systemd/system/briefing-agent.service
    sudo userdel briefing
    ```
 
-⚠️ The state directory holds the agent's database; copy it first when the add-on may
+⚠️ The state directory holds the agent's state; copy it first when the add-on may
 come back.
 
 **Verify.** `id briefing` fails, `systemctl cat briefing-agent.service` finds no unit, and

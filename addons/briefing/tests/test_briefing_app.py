@@ -1,7 +1,5 @@
 import asyncio
 import json
-import sqlite3
-from pathlib import Path
 
 import httpx
 import pytest
@@ -12,7 +10,6 @@ from briefing_agent.adapters.telegram import TelegramClient, TelegramConversatio
 from briefing_agent.app import Application
 from briefing_agent.config import Config, TelegramConfig, WeatherConfig
 from briefing_agent.domain import Command
-from briefing_agent.storage.db import open_state
 
 
 class FakeConversation:
@@ -108,14 +105,10 @@ class FakeTelegram:
         return httpx.Response(200, json={"ok": True, "result": {}})
 
 
-async def run_against(
-    telegram: FakeTelegram, config: Config, connection: sqlite3.Connection
-) -> list[str]:
+async def run_against(telegram: FakeTelegram, config: Config) -> list[str]:
     http = httpx.AsyncClient(transport=httpx.MockTransport(telegram))
     client = TelegramClient("token", client=http, api_base="https://telegram.test")
-    application = Application(
-        config, TelegramConversation(client, 4711), connection, error_backoff=0.0
-    )
+    application = Application(config, TelegramConversation(client, 4711), error_backoff=0.0)
     stop = asyncio.Event()
 
     def alive() -> None:
@@ -140,14 +133,9 @@ def config() -> Config:
     )
 
 
-@pytest.fixture
-def connection(tmp_path: Path) -> sqlite3.Connection:
-    return open_state(tmp_path / "state.db")
-
-
-async def test_ping_is_answered(config: Config, connection: sqlite3.Connection) -> None:
+async def test_ping_is_answered(config: Config) -> None:
     conversation = FakeConversation([])
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
 
     await application.dispatch(command("ping"))
 
@@ -156,10 +144,9 @@ async def test_ping_is_answered(config: Config, connection: sqlite3.Connection) 
 
 async def test_unknown_command_is_answered(
     config: Config,
-    connection: sqlite3.Connection,
 ) -> None:
     conversation = FakeConversation([])
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
 
     await application.dispatch(command("deploy"))
 
@@ -168,10 +155,9 @@ async def test_unknown_command_is_answered(
 
 async def test_run_dispatches_until_stopped(
     config: Config,
-    connection: sqlite3.Connection,
 ) -> None:
     conversation = FakeConversation([[command("ping")]])
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
     stop = asyncio.Event()
 
     async def stopper() -> None:
@@ -186,10 +172,9 @@ async def test_run_dispatches_until_stopped(
 
 async def test_run_survives_a_failing_poll(
     config: Config,
-    connection: sqlite3.Connection,
 ) -> None:
     conversation = BrokenConversation([])
-    application = Application(config, conversation, connection, error_backoff=0.0)
+    application = Application(config, conversation, error_backoff=0.0)
     stop = asyncio.Event()
 
     async def stopper() -> None:
@@ -205,9 +190,8 @@ async def test_run_survives_a_failing_poll(
 async def poll_failures(
     conversation: FakeConversation,
     config: Config,
-    connection: sqlite3.Connection,
 ) -> list[str]:
-    application = Application(config, conversation, connection, error_backoff=0.0)
+    application = Application(config, conversation, error_backoff=0.0)
     stop = asyncio.Event()
 
     async def stopper() -> None:
@@ -223,9 +207,8 @@ async def poll_failures(
 
 async def test_a_failing_poll_names_the_exception_class(
     config: Config,
-    connection: sqlite3.Connection,
 ) -> None:
-    errors = await poll_failures(SilentlyBrokenConversation([]), config, connection)
+    errors = await poll_failures(SilentlyBrokenConversation([]), config)
 
     assert errors
     assert all(error.startswith("RuntimeError") for error in errors)
@@ -233,20 +216,17 @@ async def test_a_failing_poll_names_the_exception_class(
 
 async def test_a_failing_poll_keeps_the_exception_message(
     config: Config,
-    connection: sqlite3.Connection,
 ) -> None:
-    errors = await poll_failures(BrokenConversation([]), config, connection)
+    errors = await poll_failures(BrokenConversation([]), config)
 
     assert errors
     assert all("telegram unreachable" in error for error in errors)
 
 
 @pytest.mark.parametrize("broken", [False, True])
-async def test_every_finished_poll_proves_the_agent_alive(
-    config: Config, connection: sqlite3.Connection, broken: bool
-) -> None:
+async def test_every_finished_poll_proves_the_agent_alive(config: Config, broken: bool) -> None:
     conversation = BrokenConversation([]) if broken else FakeConversation([])
-    application = Application(config, conversation, connection, error_backoff=0.0)
+    application = Application(config, conversation, error_backoff=0.0)
     stop = asyncio.Event()
     beats: list[int] = []
 
@@ -260,11 +240,9 @@ async def test_every_finished_poll_proves_the_agent_alive(
     assert beats == [1, 2, 3]
 
 
-async def test_a_refused_answer_is_logged_and_the_loop_polls_on(
-    config: Config, connection: sqlite3.Connection
-) -> None:
+async def test_a_refused_answer_is_logged_and_the_loop_polls_on(config: Config) -> None:
     conversation = RefusingConversation([[command("ping")]])
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
     stop = asyncio.Event()
 
     def alive() -> None:
@@ -281,35 +259,29 @@ async def test_a_refused_answer_is_logged_and_the_loop_polls_on(
     assert "message is too long" in str(failures[0]["error"])
 
 
-async def test_an_answer_lost_on_the_network_is_confirmed_and_not_replayed(
-    config: Config, connection: sqlite3.Connection
-) -> None:
+async def test_an_answer_lost_on_the_network_is_confirmed_and_not_replayed(config: Config) -> None:
     telegram = FakeTelegram(["/ping"], failures=1)
 
-    errors = await run_against(telegram, config, connection)
+    errors = await run_against(telegram, config)
 
     assert telegram.attempts == 1
     assert telegram.sent == []
     assert [error.split(":")[0] for error in errors] == ["ConnectError"]
 
 
-async def test_an_unknown_command_too_long_to_echo_is_still_answered(
-    config: Config, connection: sqlite3.Connection
-) -> None:
+async def test_an_unknown_command_too_long_to_echo_is_still_answered(config: Config) -> None:
     telegram = FakeTelegram(["/" + "x" * 4090])
 
-    errors = await run_against(telegram, config, connection)
+    errors = await run_against(telegram, config)
 
     assert errors == []
     assert len(telegram.sent) == 1
     assert telegram.sent[0].startswith("unknown command: /xxx")
 
 
-async def test_a_stop_cancels_the_poll_in_progress(
-    config: Config, connection: sqlite3.Connection
-) -> None:
+async def test_a_stop_cancels_the_poll_in_progress(config: Config) -> None:
     conversation = HangingConversation()
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
     stop = asyncio.Event()
     running = asyncio.create_task(application.run(stop))
     while conversation.polls < 1:
@@ -322,11 +294,9 @@ async def test_a_stop_cancels_the_poll_in_progress(
     assert conversation.acknowledged == 1
 
 
-async def test_a_stop_ends_the_backoff_after_a_failed_poll(
-    config: Config, connection: sqlite3.Connection
-) -> None:
+async def test_a_stop_ends_the_backoff_after_a_failed_poll(config: Config) -> None:
     conversation = BrokenConversation([])
-    application = Application(config, conversation, connection, error_backoff=3600.0)
+    application = Application(config, conversation, error_backoff=3600.0)
     stop = asyncio.Event()
     running = asyncio.create_task(application.run(stop))
     while conversation.polls < 1:
@@ -339,11 +309,11 @@ async def test_a_stop_ends_the_backoff_after_a_failed_poll(
 
 
 async def test_an_acknowledgement_that_hangs_does_not_hold_the_stop(
-    config: Config, connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+    config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("briefing_agent.app.ACKNOWLEDGE_TIMEOUT", 0.01)
     conversation = StuckAcknowledgement([])
-    application = Application(config, conversation, connection)
+    application = Application(config, conversation)
     stop = asyncio.Event()
     stop.set()
 
@@ -354,7 +324,7 @@ async def test_an_acknowledgement_that_hangs_does_not_hold_the_stop(
 
 
 async def test_a_command_handled_before_a_stop_is_not_answered_again_after_a_restart(
-    config: Config, connection: sqlite3.Connection
+    config: Config,
 ) -> None:
     telegram = FakeTelegram(["/ping"])
     http = httpx.AsyncClient(transport=httpx.MockTransport(telegram))
@@ -362,7 +332,7 @@ async def test_a_command_handled_before_a_stop_is_not_answered_again_after_a_res
 
     for _ in range(2):
         conversation = TelegramConversation(client, 4711)
-        application = Application(config, conversation, connection)
+        application = Application(config, conversation)
         stop = asyncio.Event()
 
         def alive(stop: asyncio.Event = stop) -> None:

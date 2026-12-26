@@ -85,6 +85,10 @@ D2).
 | `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
 
+In code today are `Conversation` and `WeatherProvider` alone, the two the MVP runs. Every
+other port here is the design its phase in `docs/ROADMAP.md` builds; git keeps P0's
+(#965).
+
 `Notifier` and `Conversation` are separate on purpose, and the split has already paid
 off: `platform-notifier` is an outbound-only notifier that owns the credentials and
 destination of every channel `[notifier] channels` chooses, and `BusNotifier` publishes to
@@ -255,7 +259,7 @@ unwritable. See the profile section of the README.
 
 | File | Directory | Read as well by | What |
 |---|---|---|---|
-| `state.db` | `briefing-agent` | — | the tables below; an explicit `state_db` in `config.toml` overrides its path |
+| `state.db` | `briefing-agent` | — | the tables below, from P1 on; the MVP opens no database (#965) |
 | `platform-audit.db` | `platform-ui` | — | `home_platform.audit`, the append-only record of UI requests and their outcomes |
 | `notification-rules.json` | `platform-ui` | `platform-sentinel` | the alert rules the dashboard edits |
 | `sleep-schedule.json` | `platform-ui` | `pi-sleep` | the sleep window the dashboard edits |
@@ -428,7 +432,7 @@ is the RTC alarm, which `ProtectKernelTunables=` would otherwise make read-only,
 is `briefing`. A process
 can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
 directory can be entered only by its owner and its group, so a compromised UI no longer reads
-the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` for core, and
+the agent's environment or its state directory (ADR 0024, D5). `home_platform.registry` for core, and
 each add-on's manifest for its own, declares each unit's `user`, whether it has `state`, and
 the `groups` it joins.
 `tests/test_unit_users.py` holds every unit file equal to that declaration.

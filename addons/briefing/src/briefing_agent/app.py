@@ -1,5 +1,4 @@
 import asyncio
-import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Final
 
@@ -19,12 +18,10 @@ class Application:
         self,
         config: Config,
         conversation: Conversation,
-        connection: sqlite3.Connection,
         error_backoff: float = 5.0,
     ) -> None:
         self._config = config
         self._conversation = conversation
-        self._connection = connection
         self._error_backoff = error_backoff
         self._log = get_logger("app")
         self._handlers: dict[str, Handler] = {"ping": self._ping}

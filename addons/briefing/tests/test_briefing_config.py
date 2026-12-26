@@ -15,7 +15,6 @@ from home_platform.profile import Profile
 TELEGRAM = "[briefing.telegram]\nchat_id = 4711\n\n"
 WEATHER = "[briefing.weather]\nlatitude = 48.1\nlongitude = 11.5\n"
 MINIMAL = TELEGRAM + WEATHER
-READINGS = MINIMAL + "\n[[briefing.sources]]\nname = 'readings'\ntype = 'readings'\n"
 
 
 def test_example_config_is_valid(example_config_path: Path) -> None:
@@ -24,10 +23,7 @@ def test_example_config_is_valid(example_config_path: Path) -> None:
     assert config.general.timezone == "Europe/Berlin"
     assert config.send_at.hour == 6
     assert config.send_at.minute == 45
-    assert {source.name for source in config.enabled_sources()} == {"gmail", "outlook", "gcal"}
     assert config.llm.providers_for("draft")[0] == "anthropic:claude-sonnet-5"
-    assert config.drafts.sending.require_confirm_tap is True
-    assert config.knowledge.backend == "null"
 
 
 def test_missing_file_is_reported(tmp_path: Path) -> None:
@@ -51,11 +47,6 @@ def test_unknown_key_is_rejected(tmp_path: Path) -> None:
     [
         pytest.param(
             "[briefing.general]\ntimezone = 'Europe/Berlin'\n", "weather", id="weather is required"
-        ),
-        pytest.param(
-            MINIMAL + "\n[[briefing.sources]]\nname = 'imap'\ntype = 'imap'\n",
-            "sources",
-            id="an unknown source type",
         ),
         pytest.param("this is not toml", "not valid TOML", id="malformed toml"),
         pytest.param(
@@ -151,9 +142,35 @@ def test_blank_token_is_rejected(tmp_path: Path) -> None:
         load_secrets(Profile.DEVELOPMENT, env_file)
 
 
-def test_a_readings_source_is_refused_since_core_raises_the_crossings(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("table", "name"),
+    [
+        pytest.param("[[briefing.sources]]\nname = 'gmail'\ntype = 'gmail'\n", "sources"),
+        pytest.param("[briefing.triage]\n", "triage"),
+        pytest.param("[briefing.drafts.sending]\nrequire_confirm_tap = true\n", "drafts"),
+        pytest.param("[briefing.tasks.waiting_on]\n", "tasks"),
+        pytest.param("[briefing.knowledge]\nbackend = 'null'\n", "knowledge"),
+        pytest.param("[briefing.general]\nstate_db = 'state.db'\n", r"general\.state_db"),
+        pytest.param("[briefing]\nmax_tasks_shown = 7\n", "max_tasks_shown"),
+    ],
+)
+def test_a_table_the_mvp_does_not_read_is_refused_by_name(
+    tmp_path: Path, table: str, name: str
+) -> None:
     path = tmp_path / "config.toml"
-    path.write_text(READINGS, encoding="utf-8")
+    path.write_text(table + "\n" + MINIMAL, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="readings"):
+    with pytest.raises(ConfigError, match=rf"{name}: Extra inputs are not permitted"):
         load_config(path)
+
+
+def test_a_missing_field_is_worded_without_its_table_s_values(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(TELEGRAM + "[briefing.weather]\nlatitude = 12.3456789\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as refused:
+        load_config(path)
+
+    assert (
+        str(refused.value) == f"[briefing] in {path} is invalid: weather.longitude: Field required"
+    )

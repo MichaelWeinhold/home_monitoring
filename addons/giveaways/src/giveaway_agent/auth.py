@@ -117,7 +117,7 @@ class Authenticator:
         self._sleep = sleep
 
     def login(self, show: Callable[[str], None]) -> None:
-        started = self._client.post(
+        started = self._post(
             f"{AUTHORITY}/devicecode",
             data={"client_id": self._client_id, "scope": " ".join(SCOPES)},
         )
@@ -129,7 +129,7 @@ class Authenticator:
         interval = code.interval
         while self._now() < deadline:
             self._sleep(interval)
-            answer = self._client.post(
+            answer = self._post(
                 f"{AUTHORITY}/token",
                 data={
                     "grant_type": DEVICE_GRANT,
@@ -158,7 +158,7 @@ class Authenticator:
             raise NotLoggedInError("not signed in — run: uv run giveaways login")
         if token.expires_at - EARLY > self._now():
             return token.access_token
-        answer = self._client.post(
+        answer = self._post(
             f"{AUTHORITY}/token",
             data={
                 "grant_type": "refresh_token",
@@ -175,6 +175,14 @@ class Authenticator:
                 )
             raise AuthError(f"the token could not be refreshed: {error}")
         return self._keep(parsed(answer, Granted)).access_token
+
+    def _post(self, url: str, data: dict[str, str]) -> httpx.Response:
+        try:
+            return self._client.post(url, data=data)
+        except httpx.TransportError as error:
+            raise AuthError(
+                f"the sign-in service could not be reached: {type(error).__name__}: {error}"
+            ) from None
 
     def _keep(self, granted: Granted) -> Token:
         token = Token(

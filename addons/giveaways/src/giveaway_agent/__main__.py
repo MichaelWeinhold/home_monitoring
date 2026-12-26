@@ -10,7 +10,7 @@ from typing import Final
 import httpx
 
 from giveaway_agent import claude
-from giveaway_agent.auth import Authenticator, AuthError, TokenStore, private
+from giveaway_agent.auth import Authenticator, AuthError, NotLoggedInError, TokenStore, private
 from giveaway_agent.claude import ClaudeError
 from giveaway_agent.dashboard import render
 from giveaway_agent.graph import Graph, GraphError
@@ -18,7 +18,16 @@ from giveaway_agent.plan import PlanError, plan
 from giveaway_agent.report import lines, report
 from giveaway_agent.settings import HOST, GiveawaysError, GiveawaysTable, settings, state
 from giveaway_agent.tracker import Tracker, TrackerError
-from giveaway_agent.triage import EMPTIED, SUBFOLDERS, SYSTEM, record, schema, target, triage
+from giveaway_agent.triage import (
+    EMPTIED,
+    LAPSED,
+    SUBFOLDERS,
+    SYSTEM,
+    record,
+    schema,
+    target,
+    triage,
+)
 from home_platform.config_file import ConfigFileError
 from home_platform.logging import configure_logging, get_logger
 from home_platform.profile import Profile, ProfileError, resolve
@@ -176,10 +185,10 @@ def triaged(
     try:
         checked(graph, table)
         ask = asker(profile, table, signed_in(profile, env_file))
-    except AuthError:
-        print("The giveaway sign-in lapsed — run: giveaways login")
+    except NotLoggedInError:
+        print(LAPSED)
         return 1
-    except (ClaudeError, GraphError, WrongMailboxError) as error:
+    except (AuthError, ClaudeError, GraphError, WrongMailboxError) as error:
         print(error)
         return 1
     run = triage(graph, table, tracker, ask)

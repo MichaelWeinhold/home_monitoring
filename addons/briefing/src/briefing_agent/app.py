@@ -21,11 +21,19 @@ class Application:
         conversation: Conversation,
         connection: sqlite3.Connection,
         error_backoff: float = 5.0,
+        backoff_cap: float = 300.0,
+        beat: float = 30.0,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._config = config
         self._conversation = conversation
         self._connection = connection
         self._error_backoff = error_backoff
+        self._backoff_cap = backoff_cap
+        self._beat = beat
+        self._sleep = sleep
+        self._failures = 0
+        self._retry = min(error_backoff, backoff_cap)
         self._log = get_logger("app")
         self._handlers: dict[str, Handler] = {"ping": self._ping}
 
@@ -34,7 +42,7 @@ class Application:
         stopping = asyncio.create_task(stop.wait())
         try:
             while not stop.is_set():
-                commands = await self._polled(stopping)
+                commands = await self._polled(stopping, alive)
                 if commands is None:
                     break
                 alive()
@@ -52,7 +60,9 @@ class Application:
         await self._acknowledged()
         self._log.info("stopped")
 
-    async def _polled(self, stopping: asyncio.Task[bool]) -> list[Command] | None:
+    async def _polled(
+        self, stopping: asyncio.Task[bool], alive: Callable[[], object]
+    ) -> list[Command] | None:
         polling = asyncio.create_task(self._conversation.poll())
         await asyncio.wait({polling, stopping}, return_when=asyncio.FIRST_COMPLETED)
         if not polling.done():
@@ -60,11 +70,34 @@ class Application:
             await asyncio.wait({polling})
             return None
         try:
-            return polling.result()
+            commands = polling.result()
         except Exception as error:
-            self._log.warning("poll failed", error=f"{type(error).__name__}: {error}")
-        await asyncio.wait({stopping}, timeout=self._error_backoff)
-        return []
+            if not self._failures:
+                self._log.warning("poll failed", error=f"{type(error).__name__}: {error}")
+            self._failures += 1
+            delay, self._retry = self._retry, min(self._retry * 2, self._backoff_cap)
+            await self._rested(stopping, delay, alive)
+            return []
+        if self._failures:
+            self._log.info("poll recovered", failures=self._failures)
+            self._failures = 0
+            self._retry = min(self._error_backoff, self._backoff_cap)
+        return commands
+
+    async def _rested(
+        self, stopping: asyncio.Task[bool], delay: float, alive: Callable[[], object]
+    ) -> None:
+        left = delay
+        while left > 0 and not stopping.done():
+            step = min(left, self._beat)
+            resting = asyncio.ensure_future(self._sleep(step))
+            await asyncio.wait({resting, stopping}, return_when=asyncio.FIRST_COMPLETED)
+            if not resting.done():
+                resting.cancel()
+                await asyncio.wait({resting})
+                return
+            left -= step
+            alive()
 
     async def _acknowledged(self) -> None:
         try:

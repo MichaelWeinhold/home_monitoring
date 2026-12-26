@@ -160,3 +160,16 @@ def test_a_corrupt_token_file_names_no_secret(tmp_path: Path) -> None:
         store.load()
 
     assert "leaked-secret" not in str(raised.value)
+
+
+def test_a_network_drop_during_a_refresh_is_an_auth_error(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network is unreachable", request=request)
+
+    store = TokenStore(tmp_path / "giveaways" / "token.json")
+    store.save(Token(access_token="a", refresh_token="r", expires_at=START))
+
+    with pytest.raises(AuthError, match="could not be reached") as raised:
+        authenticator(handler, tmp_path, Clock()).access_token()
+
+    assert not isinstance(raised.value, NotLoggedInError)

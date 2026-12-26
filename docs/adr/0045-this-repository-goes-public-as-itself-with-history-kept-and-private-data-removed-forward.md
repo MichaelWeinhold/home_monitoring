@@ -1,6 +1,6 @@
 # 45. This repository goes public as itself, its history kept, private data removed forward and Pi monitoring shown first
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-12-26
 - **Issue:** #971
 
@@ -36,6 +36,10 @@ readable in commit metadata.
   scan of every title, body and comment on 2026-12-26. #545's body quotes the home
   router's BSSID. #137's body quotes two retired work addresses, the job address and the
   private address. #674's body and PR 832's body name the giveaway mailbox.
+- **The home Wi-Fi network name is in the tree, #545's body and three commits.** The scan
+  above did not look for it. A later read found it twice in `tests/test_wifi_recover.py`
+  and once in #545, and a search of every issue, PR and comment found nothing else. An
+  unusual name can be looked up in public Wi-Fi maps such as WiGLE [W1].
 - **The tree names the giveaway mailbox in three files** under `addons/giveaways/`:
   `config.example.toml`, `tests/test_giveaways_graph.py` and
   `tests/test_giveaways_settings.py`. Every other address in the tree is
@@ -93,6 +97,8 @@ the issue can read its history.
 | Item | Where | Decision | Why |
 |---|---|---|---|
 | Home router BSSID | #545 body | remove | public Wi-Fi databases map a BSSID to a street address |
+| Home Wi-Fi network name | `tests/test_wifi_recover.py`, #545 body | replace with an example name | an unusual name locates the home in public Wi-Fi maps as the BSSID does [W1] |
+| Home Wi-Fi network name | history | keep | a rewrite costs D1 |
 | Retired work addresses, job and private address | #137 body | rewrite as "two retired work addresses" | they are the request's subject, not its content |
 | Giveaway mailbox | three tree files, #674 body, PR 832 body | replace with an example address | a published address invites mail aimed at the triage |
 | Giveaway mailbox | history | keep | a rewrite costs D1 |
@@ -186,6 +192,8 @@ values. The steps are a file in `docs/manual-steps/`. The flip is the operator's
   commit metadata, and a crawler of public commits can harvest them.
 - **Bad:** the giveaway mailbox stays readable in history, so mail aimed at the triage
   can still arrive.
+- **Bad:** the home Wi-Fi network name stays readable in three commits, so someone who
+  searches the history can still look it up in a Wi-Fi map.
 - **Bad:** the layout of the Pi is public, so an attacker who gains a foothold on the LAN
   or the tailnet starts with a map.
 - **Bad:** someone has to triage outside issues and pull requests by hand.
@@ -221,6 +229,8 @@ values. The steps are a file in `docs/manual-steps/`. The flip is the operator's
 8. Add `.github/SECURITY.md` and reword `docs/SECURITY.md` for a public reader (D6), #980.
 9. Write the going-public steps: re-scan, turn on scanning and reporting, flip (D7,
    D8), #981.
+10. Replace the home Wi-Fi network name in the tree and in #545, with its old revisions
+    (D2), #982.
 
 ## Sources
 
@@ -236,5 +246,6 @@ Read on 2026-12-26.
   comment](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment).
 - [G5] GitHub, [Customizing your repository's social media
   preview](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).
+- [W1] WiGLE, [WiGLE: Wireless Network Mapping](https://wigle.net/).
 - [T1] Tailscale, [Enabling HTTPS](https://tailscale.com/kb/1153/enabling-https).
 - gitleaks, [gitleaks](https://github.com/gitleaks/gitleaks), v8.30.1.

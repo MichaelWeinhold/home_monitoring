@@ -322,7 +322,7 @@ async def test_a_stop_ends_the_backoff_after_a_failed_poll(config: Config) -> No
 
 
 async def test_an_outage_backs_off_doubling_to_the_cap_beating_while_it_waits(
-    config: Config, connection: sqlite3.Connection
+    config: Config,
 ) -> None:
     conversation = ScriptedConversation([False] * 5 + [True, False, True])
     events: list[str | float] = []
@@ -332,7 +332,7 @@ async def test_an_outage_backs_off_doubling_to_the_cap_beating_while_it_waits(
         await asyncio.sleep(0)
 
     application = Application(
-        config, conversation, connection, error_backoff=1.0, backoff_cap=8.0, beat=3.0, sleep=sleep
+        config, conversation, error_backoff=1.0, backoff_cap=8.0, beat=3.0, sleep=sleep
     )
     stop = asyncio.Event()
 

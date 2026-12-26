@@ -128,10 +128,10 @@ def test_a_refused_request_names_the_graph_error_code() -> None:
 
 def test_the_mailbox_address_falls_back_to_the_principal_name() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        body = {"displayName": "M", "mail": None, "userPrincipalName": "Michi.W.Post@outlook.com"}
+        body = {"displayName": "M", "mail": None, "userPrincipalName": "Giveaways@Outlook.example"}
         return httpx.Response(200, json=body)
 
-    assert graph(handler).me().address == "michi.w.post@outlook.com"
+    assert graph(handler).me().address == "giveaways@outlook.example"
 
 
 def test_a_network_drop_is_retried_then_named_as_a_graph_error() -> None:

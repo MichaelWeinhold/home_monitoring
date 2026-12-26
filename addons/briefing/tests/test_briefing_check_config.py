@@ -32,7 +32,16 @@ def test_a_send_time_among_the_awake_times_passes_the_check(
 
     assert check_config(Profile.DEVELOPMENT, load_config(path), path) == 0
 
-    assert "briefing    06:45:00 Europe/Berlin, in [sleep] awake_at" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "briefing    06:45:00 Europe/Berlin, in [sleep] awake_at" in printed
+    assert [line.split()[0] for line in printed.splitlines()] == [
+        "profile",
+        "briefing",
+        "weather",
+        "telegram",
+        "credentials",
+        "host",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -57,19 +66,3 @@ def test_an_unusable_sleep_table_fails_the_check_without_echoing_it(tmp_path: Pa
         kept_awake(path, load_config(path))
 
     assert "hunter2" not in str(refused.value)
-
-
-def test_a_production_state_db_outside_the_agent_s_directory_fails_the_check(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        f'[briefing.general]\nstate_db = "{tmp_path / "state.db"}"\n\n{AGENT}{TELEGRAM}',
-        encoding="utf-8",
-    )
-
-    assert check_config(Profile.PRODUCTION, load_config(path), path) == 2
-
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "outside /var/lib/briefing-agent" in captured.err

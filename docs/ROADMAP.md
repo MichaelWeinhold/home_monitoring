@@ -39,6 +39,8 @@ costs a giveaway, not a relationship.
 - Package layout, all `ports/` protocols defined, `NullKnowledgeStore`
 - Config loader (`config.toml` + `.env`), Pydantic-validated, fails loudly
 - SQLite schema and migrations
+- Every port but `Conversation` and `WeatherProvider`, `NullKnowledgeStore` and the schema
+  deleted again while the MVP is all that runs (#965); git keeps them
 - systemd unit + `install.sh` with `__ROOT__` substitution
 - Telegram bot: responds to `/ping` from your chat ID only
 
@@ -141,7 +143,7 @@ config, or become code that only a reviewed PR can change (#581, Stage 2).
 - **Redaction.** Local scrubber in the router before cloud calls.
 
 Neither of the first two requires touching the pipeline — that is the point of the
-`SignalSource` and `KnowledgeStore` ports existing from P0.
+`SignalSource` and `KnowledgeStore` ports in the design (`docs/ARCHITECTURE.md`, *Ports*).
 
 ## Rough effort
 

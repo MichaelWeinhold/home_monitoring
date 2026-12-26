@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from briefing_agent.storage.db import open_state
 from home_llm import (
     DegradedModeError,
     LLMConfig,
@@ -26,7 +25,7 @@ from home_llm import (
     Untrusted,
     UsageLedger,
 )
-from home_llm.ledger import Spent, Usage
+from home_llm.ledger import Spent
 
 ZONE = ZoneInfo("Europe/Berlin")
 EVENING = datetime(2026, 10, 26, 21, 0, tzinfo=UTC)
@@ -114,17 +113,6 @@ def router(ledger: UsageLedger) -> Router:
         return LLMRouter(settings, dict(providers), ledger, ZONE, clock or Clock())
 
     return build
-
-
-def test_the_ledger_shares_the_agents_state_db(tmp_path: Path) -> None:
-    connection = open_state(tmp_path / "state.db")
-    usage = Usage("first", "m", "triage", 1, 1, Decimal("0.25"))
-
-    ledger = UsageLedger(connection)
-    ledger.record(EVENING.date(), usage)
-    ledger.record(EVENING.date(), usage)
-
-    assert ledger.spent(EVENING.date(), "first") == Spent(requests=2, eur=Decimal("0.5"))
 
 
 async def test_the_first_provider_in_route_order_answers(

@@ -113,9 +113,9 @@ uses it rather than IMAP.
   0600 `token.json` in `briefing-agent`'s state directory, which only the unit user
   `briefing` can read, inside the unit's sandbox (`ProtectHome=`, `PrivateUsers=`).
   → ADR 0039, D5.
-- **Whether to encrypt them is an open question.** The `agent.token-encryption-key`
-  credential exists, and nothing reads it. It sits on the same SD card as the token, so it
-  would protect a copied token alone, in a backup say, not a stolen card.
+- **Whether to encrypt them is an open question.** No unit loads an encryption key
+  (#964). One would sit on the same SD card as the token, so it would protect a copied
+  token alone, in a backup say, not a stolen card.
 
 ## systemd sandboxing
 

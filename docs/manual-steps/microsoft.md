@@ -9,5 +9,6 @@ only path.
       device-code flow; a headless Pi has no browser).
 - [ ] API permissions → Microsoft Graph → **Delegated**: `Mail.Read`,
       `Mail.ReadWrite`, `Mail.Send`, `Calendars.Read`, `offline_access`.
-- [ ] No client secret — this is a public client. Only `agent.ms-client-id` is stored.
+- [ ] No client secret — this is a public client. Store the client ID alone, for the unit
+      that reads Graph once one does; `briefing-agent` loads none (#964).
 - [ ] Run the device-code login once and grant consent.

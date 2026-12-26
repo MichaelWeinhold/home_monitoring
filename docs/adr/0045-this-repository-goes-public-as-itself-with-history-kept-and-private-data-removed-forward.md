@@ -207,19 +207,20 @@ values. The steps are a file in `docs/manual-steps/`. The flip is the operator's
 ## Follow-ups
 
 1. Remove the router BSSID and the addresses from #545, #137, #674 and PR 832, with their
-   old revisions (D2).
-2. Replace the giveaway mailbox in the tree with an example address (D2).
+   old revisions (D2), #973.
+2. Replace the giveaway mailbox in the tree with an example address (D2), #974.
 3. Commit as the GitHub noreply address from now on, with "Block command line pushes that
-   expose my email" turned on (D2).
+   expose my email" turned on (D2), #975.
 4. Let an agent act only on issues and pull requests the operator wrote, in the kit and in
-   `CLAUDE.md` (D3).
+   `CLAUDE.md` (D3), #976.
 5. Rewrite the README to lead with Pi monitoring, and retire `docs/TASK_MODEL.md`'s
-   placeholder (D4).
+   placeholder (D4), #977.
 6. Set the description and topics, upload the social preview, and turn off Wiki and
-   Projects (D4).
-7. Add the MIT license (D5).
-8. Add `.github/SECURITY.md` and reword `docs/SECURITY.md` for a public reader (D6).
-9. Write the going-public steps: re-scan, turn on scanning and reporting, flip (D7, D8).
+   Projects (D4), #978.
+7. Add the MIT license (D5), #979.
+8. Add `.github/SECURITY.md` and reword `docs/SECURITY.md` for a public reader (D6), #980.
+9. Write the going-public steps: re-scan, turn on scanning and reporting, flip (D7,
+   D8), #981.
 
 ## Sources
 

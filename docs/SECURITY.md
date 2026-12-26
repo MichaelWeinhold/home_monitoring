@@ -147,7 +147,7 @@ naming the writer's group, and it grants read access only. The UI reads `platfor
 the sentinel, the readings watch and `pi-sleep` read `platform-ui`, and `journal-archive` reads `pi-sleep`'s
 halt intent. The UI, the sentinel and both journal units join `systemd-journal` to read the
 journal. Nothing joins `briefing`, so no other unit can
-reach `state.db` or the mail tokens. The shared group `home-platform` owns the checkout,
+reach its state directory or the mail tokens. The shared group `home-platform` owns the checkout,
 `config.toml` and the interpreter, and gives every unit read access to the code and nothing
 more. `tests/test_unit_users.py` holds the unit files to `home_platform.registry`, and the
 preflight asks the kernel on the Pi whether each user can enter each directory.

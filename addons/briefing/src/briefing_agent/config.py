@@ -1,6 +1,6 @@
 from datetime import time
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Final, Literal
 
 from pydantic import (
     BaseModel,
@@ -13,8 +13,9 @@ from pydantic import (
 from briefing_agent.addon import UNIT as AGENT_UNIT
 from home_llm.settings import LLMConfig
 from home_platform.config_file import ConfigFileError, SleepTable, document, section
-from home_platform.profile import Profile, layout
+from home_platform.profile import Profile
 from home_platform.secrets import SecretsError, credentials
+from home_platform.validation import complaints
 
 UNIT: Final = AGENT_UNIT.name
 CREDENTIALS: Final = tuple(credential.name for credential in AGENT_UNIT.credentials)
@@ -31,7 +32,6 @@ class Section(BaseModel):
 class GeneralConfig(Section):
     timezone: str = "Europe/Berlin"
     locale: str = "de-DE"
-    state_db: Path | None = None
 
 
 class WeatherConfig(Section):
@@ -44,93 +44,13 @@ class TelegramConfig(Section):
     chat_id: int
 
 
-class SourceBase(Section):
-    name: str
-    enabled: bool = True
-
-
-class GmailSourceConfig(SourceBase):
-    type: Literal["gmail"]
-    include_labels: list[str] = Field(default_factory=lambda: ["INBOX"])
-    exclude_labels: list[str] = Field(default_factory=list)
-    lookback_hours: int = Field(default=24, ge=1)
-
-
-class GraphSourceConfig(SourceBase):
-    type: Literal["microsoft_graph"]
-    folders: list[str] = Field(default_factory=lambda: ["Inbox"])
-    lookback_hours: int = Field(default=24, ge=1)
-
-
-class GoogleCalendarSourceConfig(SourceBase):
-    type: Literal["google_calendar"]
-    horizon_days: int = Field(default=2, ge=1)
-
-
-SourceConfig = Annotated[
-    GmailSourceConfig | GraphSourceConfig | GoogleCalendarSourceConfig,
-    Field(discriminator="type"),
-]
-
-
-class TriageConfig(Section):
-    always_important_senders: list[str] = Field(default_factory=list)
-    never_important_senders: list[str] = Field(default_factory=list)
-    drop_if_list_unsubscribe: bool = True
-
-
-class StyleRule(Section):
-    match_domain: str
-    style: str
-
-
-class SendingConfig(Section):
-    allow_send_from_telegram: bool = True
-    recipients_must_be_thread_participants: bool = True
-    require_confirm_tap: bool = True
-
-
-class DraftsConfig(Section):
-    default_style: str = "styles/neutral-de.md"
-    style_rule: list[StyleRule] = Field(default_factory=list)
-    sending: SendingConfig = Field(default_factory=SendingConfig)
-
-
-class WaitingOnConfig(Section):
-    enabled: bool = True
-    nudge_after_days: int = Field(default=4, ge=1)
-
-
-class TasksConfig(Section):
-    backend: Literal["sqlite"] = "sqlite"
-    waiting_on: WaitingOnConfig = Field(default_factory=WaitingOnConfig)
-
-
-class KnowledgeConfig(Section):
-    backend: Literal["null"] = "null"
-
-
 class Config(Section):
     send_at: time = time(hour=6, minute=45)
     include_weather: bool = True
-    include_calendar: bool = True
-    include_waiting_on: bool = True
-    max_tasks_shown: int = Field(default=7, ge=1, le=50)
     general: GeneralConfig = Field(default_factory=GeneralConfig)
     weather: WeatherConfig
     telegram: TelegramConfig
-    sources: list[SourceConfig] = Field(default_factory=list)
-    triage: TriageConfig = Field(default_factory=TriageConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
-    drafts: DraftsConfig = Field(default_factory=DraftsConfig)
-    tasks: TasksConfig = Field(default_factory=TasksConfig)
-    knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
-
-    def enabled_sources(self) -> list[SourceConfig]:
-        return [source for source in self.sources if source.enabled]
-
-    def state_path(self, profile: Profile) -> Path:
-        return self.general.state_db or layout(profile).state(AGENT_UNIT) / "state.db"
 
 
 TABLE: Final = "briefing"
@@ -148,14 +68,6 @@ class Secrets(Section):
         return value
 
 
-def _describe(error: ValidationError, origin: str, within: tuple[str, ...] = ()) -> str:
-    lines = [f"{origin} is invalid:"]
-    for detail in error.errors(include_url=False, include_input=False):
-        location = ".".join((*within, *(str(part) for part in detail["loc"]))) or "<root>"
-        lines.append(f"  {location}: {detail['msg']}")
-    return "\n".join(lines)
-
-
 def load_config(path: Path) -> Config:
     try:
         found = document(path)
@@ -167,7 +79,7 @@ def load_config(path: Path) -> Config:
     try:
         return Config.model_validate(table)
     except ValidationError as error:
-        raise ConfigError(_describe(error, str(path), (TABLE,))) from error
+        raise ConfigError(f"[{TABLE}] in {path} is invalid: {complaints(error)}") from None
 
 
 def kept_awake(path: Path, config: Config) -> time:
@@ -193,4 +105,4 @@ def load_secrets(profile: Profile, env_file: Path | None = None) -> Secrets:
     try:
         return Secrets.model_validate(values)
     except ValidationError as error:
-        raise ConfigError(_describe(error, "the agent's secrets")) from error
+        raise ConfigError(f"the agent's secrets are invalid: {complaints(error)}") from None

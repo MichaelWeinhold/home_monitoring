@@ -1,5 +1,4 @@
 import asyncio
-import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Final
 
@@ -19,7 +18,6 @@ class Application:
         self,
         config: Config,
         conversation: Conversation,
-        connection: sqlite3.Connection,
         error_backoff: float = 5.0,
         backoff_cap: float = 300.0,
         beat: float = 30.0,
@@ -27,7 +25,6 @@ class Application:
     ) -> None:
         self._config = config
         self._conversation = conversation
-        self._connection = connection
         self._error_backoff = error_backoff
         self._backoff_cap = backoff_cap
         self._beat = beat

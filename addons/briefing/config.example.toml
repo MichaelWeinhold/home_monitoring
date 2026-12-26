@@ -6,18 +6,10 @@
 send_at = "06:45"
 # Also re-runnable on demand via /briefing in Telegram.
 include_weather = true
-include_calendar = true
-include_waiting_on = true
-max_tasks_shown = 7
 
 [briefing.general]
 timezone = "Europe/Berlin"
 locale = "de-DE"
-# Left unset on purpose. The profile decides where state goes:
-# production -> /var/lib/briefing-agent/state.db, development -> your own user
-# directory. Setting it here pins one path for every machine, which is how a dev
-# box ends up creating C:\var\. Set it only to override both profiles.
-# state_db = "/var/lib/briefing-agent/state.db"
 
 [briefing.weather]
 # Open-Meteo: free, no API key, gives current temp, daily min/max and
@@ -30,52 +22,10 @@ longitude = 11.5756
 # Your numeric chat ID. Updates from any other chat are dropped.
 chat_id = 0
 
-# ── Signal sources ──────────────────────────────────────────
-# Every input is a SignalSource. Adding server monitoring later means
-# adding one block here plus one adapter class.
-
-[[briefing.sources]]
-name = "gmail"
-type = "gmail"
-enabled = true
-# Only these labels are read. Everything else is invisible to the agent.
-include_labels = ["INBOX"]
-exclude_labels = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL"]
-lookback_hours = 24
-
-[[briefing.sources]]
-name = "outlook"
-type = "microsoft_graph"
-enabled = true
-folders = ["Inbox"]
-lookback_hours = 24
-
-[[briefing.sources]]
-name = "gcal"
-type = "google_calendar"
-enabled = true
-horizon_days = 2
-
-# Future — no change to the pipeline, only a block like the one above plus an
-# adapter. A sensor reading is no source: core's platform-readings raises the
-# crossings as alerts (ADR 0040, D10).
-# [[briefing.sources]]
-# name = "pi-health"
-# type = "service_status"
-# enabled = false
-
-# ── Triage ──────────────────────────────────────────────────
-# Rules run before the LLM and are free. They cut LLM volume by ~70%.
-
-[briefing.triage]
-always_important_senders = ["chef@example.com"]
-never_important_senders = ["newsletter@", "noreply@", "no-reply@"]
-drop_if_list_unsubscribe = true
-
 # ── LLM routing ─────────────────────────────────────────────
 # Providers are tried in order. A provider is skipped when its daily budget
 # is spent, when it errors, or while its circuit breaker is open.
-# Usage counters live in the state DB and reset at local midnight.
+# Usage counters reset at local midnight.
 #
 # A route declares the payload it carries: "personal" (the default) or
 # "nonpersonal". A personal route may name only providers whose terms are
@@ -137,45 +87,3 @@ providers = ["anthropic:claude-haiku-4-5"]
 # [briefing.llm.endpoint.pi]
 # base_url = "http://localhost:8080/v1"
 # timeout_seconds = 120
-
-# ── Reply drafting ──────────────────────────────────────────
-
-[briefing.drafts]
-# Style cards are plain Markdown in styles/. Add a file, reference it here.
-# No code change, hot-reloaded per run.
-default_style = "styles/neutral-de.md"
-
-[[briefing.drafts.style_rule]]
-match_domain = "example-gmbh.de"
-style = "styles/formal-de.md"
-
-[[briefing.drafts.style_rule]]
-match_domain = "*"
-style = "styles/neutral-de.md"
-
-[briefing.drafts.sending]
-# Drafts are always written to the mailbox. Sending additionally requires
-# a tap in Telegram AND passing every check below.
-allow_send_from_telegram = true
-# The agent may only address people already on the thread. A recipient the
-# model invented is a hard failure, not a warning.
-recipients_must_be_thread_participants = true
-require_confirm_tap = true
-
-# ── Tasks ───────────────────────────────────────────────────
-
-[briefing.tasks]
-# Local SQLite store behind the TaskStore port. Swap the backend here once
-# your task system is defined — see docs/TASK_MODEL.md.
-backend = "sqlite"
-
-[briefing.tasks.waiting_on]
-enabled = true
-# A thread where your message was last and nobody replied within N days.
-nudge_after_days = 4
-
-# ── Knowledge (future) ──────────────────────────────────────
-# Port exists from P0; implementation deferred. Planned: sqlite-vec.
-
-[briefing.knowledge]
-backend = "null"

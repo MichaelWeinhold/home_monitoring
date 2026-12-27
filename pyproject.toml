@@ -3,6 +3,8 @@ name = "home-monitoring"
 version = "0.1.0"
 description = "A self-hosted home-monitoring system for a Raspberry Pi, the core its add-ons extend"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "aiomqtt>=2.5.1",
     "httpx>=0.28.1",

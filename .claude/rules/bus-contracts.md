@@ -44,7 +44,7 @@ invariant.
 - **A long-running service connects with a Last Will; only the notifier holds a
   persistent session.** → ADR 0002, D6 and D7.
 - **A Last Will carries no timestamp: `at` is `null`.** Never add one. Statuses a service
-  publishes itself are always stamped. → README, *The bus*.
+  publishes itself are always stamped. → `docs/README.md`, *The bus*.
 - **Payloads are pydantic models serialised as JSON**, validated on receive.
 
 ## Before changing the shape of any of this

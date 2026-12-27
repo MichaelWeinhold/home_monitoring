@@ -27,8 +27,8 @@ and `21996108`). Nobody bypasses either, the owner included.
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
 - Commits here carry the account's noreply address,
   `104927463+MichaelWeinhold@users.noreply.github.com`, set in this repository's
-  `.git/config`, which every worktree shares. `~/.gitconfig` still holds the private
-  address for other repositories. Older commits keep theirs. → ADR 0045, D1 and D2; #975.
+  `.git/config`, which every worktree shares, and in `~/.gitconfig` for every other
+  repository on this laptop. Older commits keep theirs. → ADR 0045, D1 and D2; #975.
 - *Settings → Emails* has *Keep my email addresses private* and *Block command line pushes
   that expose my email* on. A push of a commit authored by the private address is refused
   with `GH007`, checked on 2026-12-27. → #975.

@@ -255,7 +255,7 @@ SQLite, WAL mode, `synchronous=NORMAL`. Each file sits in `layout(profile).state
 the unit that writes it. In production that is `/var/lib/<unit>/`, the unit's own
 `StateDirectory=` (ADR 0024, D5). In development every unit shares one directory under your own
 user account, since on a macOS or Linux development machine `/var` is either wrong or
-unwritable. See the profile section of the README.
+unwritable. See *Profiles* in [README.md](README.md).
 
 | File | Directory | Read as well by | What |
 |---|---|---|---|

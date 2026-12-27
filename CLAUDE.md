@@ -12,7 +12,8 @@ and the host and runs alone, and **add-ons** under `addons/<name>/`, each run on
 `[addons] enabled` names it. → README; ADR 0040.
 
 - **Put home monitoring in core and anything a home-monitoring user could go without in an
-  add-on**, in Python, in this repository. → README, *One repository, many services*.
+  add-on**, in Python, in this repository.
+  → `docs/README.md`, *One repository, many services*.
 - **Run another repository's service on the Pi only as an add-on pinned to a commit
   here**, under ADR 0031, D3. The Pi is derivable from the tip of `production` plus
   `docs/MANUAL_STEPS.md`.
@@ -38,11 +39,12 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 4. **Listen on no network socket beyond the platform UI**, which binds loopback behind a
    tunnel. **Take a request only on a Unix socket** under `/run/home-platform/`.
    Telegram long-polls; an MQTT subscriber opens no port; a notifier channel only sends.
-   → README; ADR 0005, D6; 0033; 0035, D7.
+   → `docs/README.md`, *Design commitments*; ADR 0005, D6; 0033; 0035, D7.
 5. **Take every environment difference from the profile, never a literal path.** Only
    `home_platform.profile` reads `HOME_PLATFORM_PROFILE` or writes a state or config
    path. Read `/proc`, `/sys`, `/run` or `/var/lib/systemd` only behind a `Capability`;
-   no state under `/var/log`; `platform.system()`, never `sys.platform`. → README.
+   no state under `/var/log`; `platform.system()`, never `sys.platform`.
+   → `docs/README.md`, *Profiles*.
 6. **Add a new `SignalSource` for a new input type**, never a special case in a stage.
 7. **Make a new kind of thing additive.** **Import no add-on from core**;
    `tests/test_import_direction.py` fails on one. Import into an add-on only core and the
@@ -50,7 +52,7 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
    core or into a library add-on. → ADR 0040, D1 and D9.
 8. **Put anything only the Pi can do behind a `Capability`**, called by `require(...)`.
    **Raise when it is absent**, never return a plausible default. Telegram and MQTT are
-   not capabilities. → README, *Capabilities*.
+   not capabilities. → `docs/README.md`, *Capabilities*.
 
 ## Tooling
 

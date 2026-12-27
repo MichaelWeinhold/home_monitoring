@@ -39,7 +39,7 @@ and `21996108`). Nobody bypasses either, the owner included.
   there. It catches a committed file, not a key pasted into a source line. → #16.
 
 ⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
-access. → `README.md`, *The branch rulesets*; #137.
+access. → `docs/README.md`, *The branch rulesets*; #137.
 
 **Reproduce the commit address** in a fresh clone:
 

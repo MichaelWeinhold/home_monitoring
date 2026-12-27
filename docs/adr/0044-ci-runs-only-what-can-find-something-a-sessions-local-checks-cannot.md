@@ -1,6 +1,6 @@
 # 44. CI runs only what can find something a session's local checks cannot
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Issue:** #935
 
@@ -146,15 +146,16 @@ gate also requires green (kit ADR 0021, D4). `outbound-ranges.yml` and
 
 ## Follow-ups
 
-Filed as sub-issues of issue 935 once this ADR is accepted.
+Filed as sub-issues of issue 935.
 
-1. Take the kit tag that carries kit issues 142–145 (D1, D4).
-2. `main-gate = "local"`, `required-checks` and both rulesets match D1 and D4, recorded in
-   `docs/MANUAL_STEPS.md`, with `interim` merged into `main` (D1, D4).
-3. The frontend's checks move into the `## Tooling` block and the `check` job (D2).
-4. The sudoers allowlist is parsed in `host-files`, and the `sudoers` job is gone (D3).
-5. `pr.yml` runs only into `production` and for Dependabot, `main.yml` is removed, and
-   ADR 0025, D4 is brought up to that (D4).
+1. #998: take the kit tag that carries kit issues 142–145 (D1, D4).
+2. #999: `main-gate = "local"`, `required-checks` and both rulesets match D1 and D4,
+   recorded in `docs/MANUAL_STEPS.md`, with `interim` merged into `main` (D1, D4).
+3. #1000: the frontend's checks move into the `## Tooling` block and the `check` job (D2).
+4. #1001: the sudoers allowlist is parsed in `host-files`, and the `sudoers` job is gone
+   (D3).
+5. #1002: `pr.yml` runs only into `production` and for Dependabot, `main.yml` is removed,
+   and ADR 0025, D4 is brought up to that (D4).
 
 ## Sources
 

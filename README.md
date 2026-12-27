@@ -53,7 +53,7 @@ The design is in `docs/`:
 | Document | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core and the add-ons, the briefing add-on's ports and pipeline, storage, deployment |
-| [docs/SECURITY.md](docs/SECURITY.md) | The threat model: systemd sandboxing, outbound classes, the polkit grant, network posture, prompt injection |
+| [docs/SECURITY.md](docs/SECURITY.md) | The threat model: network posture, systemd sandboxing, outbound classes, the polkit grant, secrets, and prompt injection in the add-ons |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The briefing add-on's phases, and what the platform has built |
 | [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | The console steps that cannot be scripted, one file per subsystem under `docs/manual-steps/` |
 | [docs/adr/](docs/adr/) | Every decision, what was rejected, and what would reopen it |
@@ -605,5 +605,5 @@ original thread participants.
 
 ## License
 
-Not licensed yet: ADR 0045, D5 decides MIT, and issue 979 adds it. The repository takes no
-outside contributions.
+MIT, in [LICENSE](LICENSE). The repository takes no outside contributions. To report a
+vulnerability, follow [.github/SECURITY.md](.github/SECURITY.md).

@@ -25,6 +25,10 @@ and `21996108`). Nobody bypasses either, the owner included.
   (#551, #924).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
+- Commits here carry the account's noreply address,
+  `104927463+MichaelWeinhold@users.noreply.github.com`, set in this repository's
+  `.git/config`, which every worktree shares. `~/.gitconfig` still holds the private
+  address for other repositories. Older commits keep theirs. → ADR 0045, D1 and D2; #975.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
   rewrite published history both rulesets protect.
 - **Secret scanning and push protection are not available on this plan.** The `secrets` job
@@ -34,7 +38,16 @@ and `21996108`). Nobody bypasses either, the owner included.
 ⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
 access. → `README.md`, *The branch rulesets*; #137.
 
-**Reproduce.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
+**Reproduce the commit address** in a fresh clone:
+
+```bash
+git config --local user.email 104927463+MichaelWeinhold@users.noreply.github.com
+git config --show-origin --show-scope user.email
+```
+
+The readback is `local`, `.git/config` and the noreply address.
+
+**Reproduce a ruleset.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
 in the body, and diff the readback against the state before:
 
 ```bash
@@ -55,6 +68,9 @@ gh api repos/:owner/:repo/rulesets/<id> \
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 
+- [ ] Turn on *Keep my email addresses private* and *Block command line pushes that expose
+      my email* in *Settings → Emails*. Check: a push of a commit authored by the private
+      address is refused. → #975.
 - [ ] Confirm in *Settings → Emails* that neither retired work address is still on the account
       in any role, and in *Settings → SSH and GPG keys* that no GPG key carries one. Taken as
       stated so far: the token in use lacked the `user` and `admin:gpg_key` scopes. → #137.

@@ -25,6 +25,13 @@ and `21996108`). Nobody bypasses either, the owner included.
   (#551, #924).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
+- Commits here carry the account's noreply address,
+  `104927463+MichaelWeinhold@users.noreply.github.com`, set in this repository's
+  `.git/config`, which every worktree shares. `~/.gitconfig` still holds the private
+  address for other repositories. Older commits keep theirs. → ADR 0045, D1 and D2; #975.
+- *Settings → Emails* has *Keep my email addresses private* and *Block command line pushes
+  that expose my email* on. A push of a commit authored by the private address is refused
+  with `GH007`, checked on 2026-12-27. → #975.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
   rewrite published history both rulesets protect.
 - **Secret scanning and push protection are not available on this plan.** The `secrets` job
@@ -34,7 +41,16 @@ and `21996108`). Nobody bypasses either, the owner included.
 ⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
 access. → `README.md`, *The branch rulesets*; #137.
 
-**Reproduce.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
+**Reproduce the commit address** in a fresh clone:
+
+```bash
+git config --local user.email 104927463+MichaelWeinhold@users.noreply.github.com
+git config --show-origin --show-scope user.email
+```
+
+The readback is `local`, `.git/config` and the noreply address.
+
+**Reproduce a ruleset.** ⚠️ A ruleset PUT replaces the whole ruleset, so read it first, change one rule
 in the body, and diff the readback against the state before:
 
 ```bash

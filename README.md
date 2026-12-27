@@ -1,83 +1,128 @@
 # home_monitoring
 
-A self-hosted home-monitoring system for my Raspberry Pi, with optional add-ons beside
-it.
+Self-hosted monitoring for a Raspberry Pi. It turns sensor readings on an MQTT bus into
+alerts, follows the Pi's journal and boots, says when the host has updates due, puts the
+Pi to sleep on a schedule and brings its Wi-Fi back, and shows all of it in one SvelteKit
+UI. Each part is a small sandboxed systemd unit with a typed bus contract, and every
+decision behind it is an ADR. Optional add-ons sit beside the core, and a Pi with none
+enabled is a complete system.
 
-- **Core is the home monitoring, and it runs alone.** It watches the house through the
-  sensor readings on the bus and raises an alert when one crosses its threshold. It
-  watches the host: its health, its journal and boots, its updates, its sleep and its
-  Wi-Fi. It tells me through one notifier, and one UI shows and controls all of it. A
-  Pi with no add-on enabled is a complete system.
-- **An add-on is anything a home-monitoring user could go without.** Each is its own
-  package under `addons/<name>/`, and it runs only when `[addons] enabled` in
-  `config.toml` names it. Turning one off leaves nothing of it behind.
+![The platform UI's dashboard: six services online, each with its systemd and bus state, above the table of units](docs/images/dashboard.png)
 
-Three add-ons exist:
+*The dashboard, rendered with sample data.*
 
-- **`briefing`** — the daily briefing agent. It reads Gmail and Outlook, triages what
-  matters, turns actionable mail into tasks, drafts replies in my own writing style,
-  and sends one Telegram briefing with the weather, calendar, deadlines, and anything
-  I am still waiting on.
-- **`giveaways`** — the giveaway-mail triage, a library add-on the briefing agent runs.
-- **`llm`** — the model router, a library add-on for the add-ons that call a model.
+## What core watches
 
-Adding an add-on must not require redesigning core or another add-on. That constraint
-is why an add-on declares itself to core rather than core naming it, why everything
-external sits behind a port, and why every input to the briefing normalises to one
-`Signal` type. → ADR 0040.
+- **The house.** `platform-readings` turns a sensor reading that crosses a threshold in
+  `[readings]` into an alert, and again when it comes back, never on every reading.
+- **The journal.** `platform-sentinel` follows the whole journal and alerts on every
+  record at critical or above, repeats collapsed and storms capped.
+- **The host's health.** `platform-metrics` samples temperature, storage, memory, load and
+  the fan once a minute, and the UI's Monitor page draws the history.
+- **Boots.** `journal-archive` keeps the journal across shutdowns, and the boot ledger
+  says how each run ended and how long the Pi was off.
+- **Updates.** `platform-updates` reads what the Pi still has to install, daily, and says
+  so when it changes and once a week while it stays due.
+- **Sleep and Wi-Fi.** `pi-sleep` halts the Pi on the schedule the UI sets, with a wake
+  alarm armed, and `pi-wifi` reactivates a Wi-Fi connection that dropped.
+- **The platform itself.** Every unit announces its state on the bus, with a Last Will
+  for when it dies, and the dashboard shows each unit's systemd and bus state side by side.
+
+One notifier delivers every alert, and one UI shows and controls all of it.
 
 ## Status
 
+What runs on the Pi today.
+
 | Area | State |
 |---|---|
-| Add-ons | **Built.** The uv workspace under `addons/`, the `Addon` manifest each add-on declares itself by, `[addons] enabled`, and `install.sh` installing exactly the enabled set. Decided in ADR 0040 under [#778](https://github.com/MichaelWeinhold/home_monitoring/issues/778). |
-| Briefing add-on | **P0 — skeleton.** Config, storage, ports, systemd unit, Telegram bot answering `/ping`. Mail, weather, tasks and drafts land in P1–P4. |
-| Sensor alerts | **Built.** `platform-readings`, a core unit that raises an alert when a sensor reading crosses a threshold in `[readings]`. Decided in ADR 0014 and ADR 0040, D10; built under [#827](https://github.com/MichaelWeinhold/home_monitoring/issues/827). |
-| Service bus | **Built.** Typed MQTT topics and payloads shared by everything on the platform — see below. |
-| Platform alerting | **Built.** `platform-notifier`, outbound Telegram on its own bot token. |
-| Critical alerts | **Built.** `platform-sentinel`, which follows the whole journal and sends a Telegram message for every record at critical or above, repeats collapsed and storms capped. Decided in ADR 0015 and built under [#311](https://github.com/MichaelWeinhold/home_monitoring/issues/311); the level and the switch are the ones the settings page stores — [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313). |
-| Service management | **Built.** Decided in ADR 0010 under [#7](https://github.com/MichaelWeinhold/home_monitoring/issues/7): the registry, its dashboard rows, and start, stop and restart from the UI, each audited before it runs and granted by polkit — [#250](https://github.com/MichaelWeinhold/home_monitoring/issues/250). |
-| Host updates | **Built.** `platform-updates`, a daily oneshot that reads what the Pi still has to install and says so — a retained status every run, a Telegram message when what is due changes and once a week while it stays due (ADR 0013 D1, #774). Decided in ADR 0013 under [#298](https://github.com/MichaelWeinhold/home_monitoring/issues/298), built under [#302](https://github.com/MichaelWeinhold/home_monitoring/issues/302). |
-| Platform UI | **Built.** `platform-ui` on loopback, reached through a tunnel, with every page SvelteKit over a JSON API since [#839](https://github.com/MichaelWeinhold/home_monitoring/issues/839): the dashboard, the correlated live log view — [#61](https://github.com/MichaelWeinhold/home_monitoring/issues/61) — the boot history, the Pi's own health — [#276](https://github.com/MichaelWeinhold/home_monitoring/issues/276) — and the settings, whose sections hold the sleep schedule — [#210](https://github.com/MichaelWeinhold/home_monitoring/issues/210) — and the notification rules — [#313](https://github.com/MichaelWeinhold/home_monitoring/issues/313). Stack decided in ADR 41 under [#810](https://github.com/MichaelWeinhold/home_monitoring/issues/810); the tunnel and the log view in ADR 0005 under [#8](https://github.com/MichaelWeinhold/home_monitoring/issues/8). |
+| Sensor alerts | **Running.** `platform-readings` and the reading contracts. No sensor node publishes yet. → ADR 0014; ADR 0040, D10. |
+| Critical alerts | **Running.** `platform-sentinel`, at the level the notifications page sets. → ADR 0015. |
+| Host health | **Running.** `platform-metrics` and its history. → ADR 0021. |
+| Boots and the journal archive | **Running.** `journal-archive` at shutdown and on a timer, and the boot ledger. → ADR 0011, ADR 0022. |
+| Host updates | **Running.** `platform-updates`, a daily oneshot. → ADR 0013. |
+| Sleep and Wi-Fi recovery | **Running.** `pi-sleep` and `pi-wifi` on a five-minute timer. → ADR 0008, ADR 0036. |
+| Service bus | **Running.** mosquitto with one account per unit and an ACL. → ADR 0002, ADR 0032. |
+| Alerting | **Running.** `platform-notifier`, outbound Telegram on its own bot token. → ADR 0035. |
+| Platform UI | **Running.** `platform-ui` on loopback behind `tailscale serve`: dashboard, logs, boots, monitor, power and notification settings, and audited start, stop and restart. → ADR 0005, ADR 0010, ADR 0041. |
+| Add-ons | **Running.** The uv workspace under `addons/`, the `Addon` manifest, and `install.sh` installing exactly the enabled set. → ADR 0040. |
+| Briefing add-on | **Answers `/ping`.** Its next step, a morning message with the weather and the giveaway triage, is [#780](https://github.com/MichaelWeinhold/home_monitoring/issues/780). |
 
 The design is in `docs/`:
 
 | Document | What it covers |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core and the add-ons, the briefing add-on's ports and daily pipeline, storage, deployment |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phased build order, P0 through P6 |
-| [docs/SECURITY.md](docs/SECURITY.md) | Threat model — prompt injection, secrets, OAuth scopes, systemd hardening |
-| [docs/TASK_MODEL.md](docs/TASK_MODEL.md) | Placeholder for your task organisation system |
-| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | The index of the console steps that cannot be scripted, one file per subsystem under `docs/manual-steps/` — Google, Azure, Telegram, broker, host |
-| [docs/adr/](docs/adr/) | Accepted decisions, what was rejected, and what would reopen it |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Core and the add-ons, the briefing add-on's ports and pipeline, storage, deployment |
+| [docs/SECURITY.md](docs/SECURITY.md) | The threat model: systemd sandboxing, outbound classes, the polkit grant, network posture, prompt injection |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | The briefing add-on's phases, and what the platform has built |
+| [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md) | The console steps that cannot be scripted, one file per subsystem under `docs/manual-steps/` |
+| [docs/adr/](docs/adr/) | Every decision, what was rejected, and what would reopen it |
 
-The **rules** are in [AGENTS.md](AGENTS.md), and the split between the two files
-is deliberate: this README carries the rationale, the narrative and the *why*;
-`AGENTS.md` carries the invariants, the commands and anything that constrains a
-change. Where both need a fact, `AGENTS.md` states the rule in one line and
-points back here for the argument. Nothing is written out in full twice.
-`AGENTS.md` opens with the table that says where a new rule belongs.
+## Architecture
 
-## Design commitments
+```mermaid
+flowchart LR
+  nodes["sensor nodes"] -->|readings| broker
+  subgraph pi["Raspberry Pi"]
+    broker[("mosquitto<br/>one account per unit")]
+    watchers["platform-readings<br/>platform-sentinel<br/>platform-metrics<br/>platform-updates"]
+    addons["add-ons, when enabled"]
+    notifier["platform-notifier"]
+    ui["platform-ui<br/>on loopback"]
+    host["journal-archive<br/>pi-sleep · pi-wifi"]
+    state[("journal · boot ledger<br/>metrics · sleep schedule")]
+    broker -->|readings| watchers
+    watchers -->|alerts, status| broker
+    addons -->|status| broker
+    broker -->|alerts| notifier
+    broker -->|status| ui
+    watchers --> state
+    host --> state
+    state --> ui
+  end
+  notifier --> telegram["Telegram"]
+  browser["browser on the tailnet"] -->|tailscale serve| ui
+```
 
-These are the decisions the rest of the system is built around — the arguments,
-not the rules. The rules they produce are numbered in
-[AGENTS.md](AGENTS.md#architecture-rules).
+Every platform service is a systemd unit of its own, as its own user, with only the
+credentials and the outbound reach its registry row declares. The services talk through
+the broker, and each account may write only its own topics. No platform unit listens on
+the LAN or the WAN; the UI is reached through a tunnel.
 
-**Everything that can feed the briefing is a `Signal`.** Email, calendar events,
-weather, and service health all normalise to one type behind one
-`SignalSource` port. Service monitoring reaching the briefing is a new adapter
-class plus a config entry, not a redesign.
+## How it is built
 
-**The LLM is swappable and never holds a tool.** A provider-agnostic `LLMProvider`
-port fronts Anthropic, Gemini, and a self-hosted model on any host. A router picks per task
-class, tracks daily usage, and falls through to the next provider on quota
-exhaustion or error. The model only ever returns structured JSON; the code decides
-what to do with it.
+- **Every decision is an ADR.** `docs/adr/` records the context, the decision, every
+  alternative rejected and the condition that would reopen it.
+- **Every bus topic carries its payload type**, so a mismatch between two services is a
+  `mypy --strict` error. → *The bus*, below.
+- **Every unit is sandboxed.** Its own user, `ProtectSystem=strict`, an outbound class
+  that bounds what it may reach, a polkit grant for exactly the verbs the UI runs, and an
+  nftables policy on the host. → `docs/SECURITY.md`.
+- **Anything only the Pi can do is a capability**, which raises when absent rather than
+  returning a plausible zero. → *Capabilities*, below.
+- **Agents write most of the code, behind gates.** Every issue is groomed, worked in its
+  own worktree and merged as one squashed pull request. Hooks refuse a commit on the wrong
+  branch, a malformed message, or a push before ruff, mypy strict and pytest pass.
+  → [AGENTS.md](AGENTS.md).
 
-**The agent can never send mail on its own.** Drafts land in your mailbox. Sending
-requires you to tap a button in Telegram, and the recipient set is locked to the
-original thread participants.
+The **rules** are in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md), and the split
+is deliberate: this README carries the rationale, the narrative and the *why*; those
+files carry the invariants, the commands and anything that constrains a change. Where
+both need a fact, the rule is one line that points back here for the argument.
+
+### Design commitments
+
+These are the decisions the rest of the system is built around — the arguments, not the
+rules. The rules they produce are numbered in [CLAUDE.md](CLAUDE.md#architecture-rules).
+
+**Nothing listens on a port that anything else can reach.** Telegram runs on
+long-polling; every other connection is outbound, including the MQTT subscribers,
+which dial the broker. The platform UI is the one exception, and #8 decided how far
+the exception goes: it binds loopback and is reached through a tunnel, so nothing on
+the LAN or the WAN can reach this platform unasked. A request from one service to
+another goes over a Unix socket under `/run`, which has no network address at all, and
+only the units in the callee's callers group can open it.
+→ `docs/adr/0005-platform-ui-frontend.md`, D6; `docs/adr/0033-requests-over-unix-sockets.md`.
 
 **A validation error never reaches a human unformatted.** pydantic attaches the
 input it rejected to the error it raises, and for two of the three failure shapes
@@ -92,16 +137,7 @@ whenever `PLATFORM_CHAT_ID` was absent, the state a first run is in.
 trap worth knowing: a field-level failure prints only that field, so a test built
 on a bad value passes whether or not the leak is fixed. → #116.
 
-**Nothing listens on a port that anything else can reach.** Telegram runs on
-long-polling; every other connection is outbound, including the MQTT subscribers,
-which dial the broker. The platform UI is the one exception, and #8 decided how far
-the exception goes: it binds loopback and is reached through a tunnel, so nothing on
-the LAN or the WAN can reach this platform unasked. A request from one service to
-another goes over a Unix socket under `/run`, which has no network address at all, and
-only the units in the callee's callers group can open it.
-→ `docs/adr/0005-platform-ui-frontend.md`, D6; `docs/adr/0033-requests-over-unix-sockets.md`.
-
-## The bus
+### The bus
 
 Services announce events to each other over MQTT, and **every topic carries its payload
 type**. A request that needs an answer from one service is not an event; it goes over that
@@ -207,7 +243,7 @@ ACL had to come before the LAN listener the sensor nodes need, since that listen
 `home/notify/{service}` reachable from anywhere on the LAN. → ADR 0032; ADR 0002
 D8; `docs/manual-steps/mqtt-broker.md`.
 
-## Alerting
+### Alerting
 
 `platform-notifier` is a service of its own: it subscribes to `home/notify/+`,
 owns the platform bot token, and performs the HTTP. The sender is the topic segment, never a
@@ -227,7 +263,7 @@ needs reporting and an alert on the bus has no subscriber. That case needs a pat
 depending on neither the broker nor any Python here, and none is built yet: the
 notifier #21 delivered covers everything but it.
 
-## One repository, many services
+### One repository, many services
 
 **Every service built for this platform lives in this repository, as its own small
 unit, in core or in an add-on.** Each one is an entry point and its own systemd unit.
@@ -253,8 +289,9 @@ from there, so none of them names an add-on (D4). `install.sh` syncs core and th
 add-ons alone, so an add-on that is off leaves no code, script or entry point on the Pi.
 Turning one off is its teardown, *Turning it off* in its `MANUAL_STEPS.md`, which deletes
 its units, grants and credentials and deletes its user last. `install.sh` refuses while a
-turned-off add-on's unit file or user is still there (D5, D6). Each part validates only the config tables it owns, and an add-on owns the
-table named after it, such as `[briefing]` (D7).
+turned-off add-on's unit file or user is still there (D5, D6). Each part validates only
+the config tables it owns, and an add-on owns the table named after it, such as
+`[briefing]` (D7).
 
 What core and the add-ons share is one checkout, one `uv.lock` and one language, and that
 is deliberate:
@@ -289,25 +326,7 @@ repository should not write itself, and the pull request that adds it says what 
 replaces, who publishes it, whether it is maintained, its licence, what it pulls in and
 whether it runs on the Pi (kit ADR 0009, D1).
 
-## Relationship to the other repos
-
-**`RasperyPi` and `home-utils` are deprecated, and this repository replaces them.**
-They were read once, as prior art: the `home/system/{service}/*` topic layout was
-worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
-the shape of the Go `telegram/` service is written into #21. That reading is
-finished. Every service this platform needed from them is rebuilt here, in Python, and
-neither repository is read, imported, run or admitted as an outside service — the
-check ADR 0031 puts on other repositories is not a way back for these two (D5).
-
-Which is why the agent rule says *do not read them* rather than *read them carefully*.
-A second stack on the Pi is not prevented by the card being full — it has 44 GB free —
-but by ADR 0004 D2: what runs there has to be derivable from the tip of `production`
-plus `docs/MANUAL_STEPS.md` and the files it indexes, and a checkout nobody deploys
-from is not. Both checkouts
-were moved out of the development directory for the same reason: the cheapest way to
-stop an agent reaching for prior art is for there to be none within reach.
-
-## Profiles
+### Profiles
 
 The Pi is Linux and I develop on macOS and Linux, so anything that differs between the
 deployed system and a development machine is derived from one profile rather than
@@ -329,22 +348,19 @@ so it is written where it is read, behind a capability (see *Capabilities* below
 There is no log *directory* in either profile, and `Layout` carries no `logs` field.
 `configure_logging` writes to `sys.stderr` and opens no file, so in production systemd
 files those lines in the journal (ADR 0001, D9) and in development they land in the
-terminal. `/var/log/briefing-agent` was created on every deploy and written by nothing
-once #158 removed the unit's redirect; it is gone, and so is the sudoers entry that
-pinned it. → issue 162.
+terminal.
 
 **Unset means `development`, and that direction is deliberate.** The two mistakes are
 not symmetric: an unset variable on the Pi gives a service writing state under a home
 directory — obvious and harmless. An unset variable on a laptop, if the default were
 `production`, gives a dev box writing to the real state paths and acting as the live
-system. So `production` is never inferred, only asserted:
-`addons/briefing/deploy/systemd/briefing-agent.service` sets it, and `install.sh` refuses
-to install a unit that doesn't.
+system. So `production` is never inferred, only asserted: each unit file sets it, and
+`install.sh` refuses to install a unit that doesn't.
 
 Two guards make a wrong value loud rather than quiet. `production` on anything that
 isn't Linux exits non-zero, and an unrecognised value is an error instead of silently
-meaning `development`. Both CLIs print the resolved profile as the first line of
-`check-config`, so which one a process is in is never something you have to work out.
+meaning `development`. Every `check-config` prints the resolved profile, so which one a
+process is in is never something you have to work out.
 
 Branching on it looks like this — and note that the paths come from `layout`, so
 neither profile has a literal path in it:
@@ -403,49 +419,35 @@ made.
 Telegram and MQTT are **not** capabilities. A development run talks to the real bot and a
 real broker — that is the point of testing in development.
 
-## Running it locally
+### Relationship to the other repos
 
-systemd starts the platform's processes on the Pi. A development machine has no systemd
-on macOS, and on Linux its systemd is not the deployed system, so Docker stands in for it:
+**`RasperyPi` and `home-utils` are deprecated, and this repository replaces them.**
+They were read once, as prior art: the `home/system/{service}/*` topic layout was
+worth keeping and is, the protobuf contracts were not and ADR 0002 records why, and
+the shape of the Go `telegram/` service is written into #21. That reading is
+finished. Every service this platform needed from them is rebuilt here, in Python, and
+neither repository is read, imported, run or admitted as an outside service — the
+check ADR 0031 puts on other repositories is not a way back for these two (D5).
 
-```bash
-cp .env.example .env          # fill in both bot tokens
-cp config.example.toml config.toml   # and both chat IDs
-cat addons/giveaways/config.example.toml >> config.toml
-docker compose -f deploy/local/docker-compose.yml up
-```
+Which is why the agent rule says *do not read them* rather than *read them carefully*.
+What runs on the Pi has to be derivable from the tip of `production` plus
+`docs/MANUAL_STEPS.md` and the files it indexes (ADR 0004, D2), and a checkout nobody
+deploys from is not. Both checkouts were moved out of the development directory for the
+same reason: the cheapest way to stop an agent reaching for prior art is for there to be
+none within reach.
 
-That brings up mosquitto, `platform-notifier` and `briefing-agent`, started by compose
-instead of systemd, against your real Telegram bots. `platform-ui` is not among them: it
-binds loopback inside its own container, where nothing could open it, so run it on the
-host with `uv run platform-ui run` against the composed broker. The sleep timer and the
-journal archive are systemd's alone and have no compose counterpart.
+## How it runs
 
-**What it proves:** the bus is a real broker, so topic filters, retain, QoS 1 and the
-Last Will all behave as they will on the Pi. Killing the notifier leaves `offline`
-retained on `home/system/notifier/status`, which no unit test can demonstrate.
-
-**What it does not prove:** it never touches systemd, `install.sh`, or the production
-paths — reaching the Pi is `docs/adr/0004-pi-access.md`, and installing on it is
-`.claude/skills/promoting-to-production/SKILL.md`.
-The profile stays `development` inside the containers, so `pi_hardware` is unavailable
-there too; a container is not a Raspberry Pi. And the local broker allows anonymous
-connections while the Pi's requires the `platform` credential — committing a password file
-to make them match would buy less than saying so here.
-
-One thing to watch: the agent long-polls Telegram, and two pollers on one bot token
-steal each other's updates. Stop the Pi's agent, or use a different bot, before running
-this against the same token.
-
-## Prerequisites
+### Prerequisites
 
 - Raspberry Pi 4/5, 64-bit Raspberry Pi OS
 - Python 3.12 + [uv](https://docs.astral.sh/uv/)
 - An MQTT broker on the Pi (mosquitto), with an account for each platform unit, named by its bus name
-- **Two** Telegram bots and your chat ID — one for the agent, one for platform alerts
-- Google Cloud project (Gmail + Calendar APIs) and an Azure app registration (Microsoft Graph)
+- A Telegram bot and your chat ID for platform alerts
 
-## Setup
+An enabled add-on may need more; each says so in its own `MANUAL_STEPS.md`.
+
+### Setup
 
 ```bash
 cp .env.example .env          # development secrets, then chmod 600 .env
@@ -453,7 +455,7 @@ cp config.example.toml config.toml
 cat addons/giveaways/config.example.toml >> config.toml   # each enabled add-on's table
 uv sync --all-packages                 # core and every add-on, for development
 uv run briefing-agent check-config     # validates config.toml, exits 2 on a problem
-./deploy/systemd/install.sh            # installs and starts the systemd unit
+./deploy/systemd/install.sh            # installs and starts the systemd units
 ```
 
 `check-config` is the fast way to find a typo before systemd does. `install.sh`
@@ -494,22 +496,53 @@ when the account is refused and `2` when the broker cannot be reached. With `--c
 also subscribes to `home/system/+/status` and exits `3` unless the ACL sends retained statuses
 to `platform-ui` and none to any other account, because a refusal is otherwise silent. It
 exists because the install-time check cannot tell a credential that is *present* from one
-that is *right*. Configuring it on the Pi was safe long before mosquitto knew
-the account, while the broker was anonymous and ignored every credential offered to it. That
-stopped on 2026-10-07: a credential the broker does not know is refused, and so is a service
-that offers none, so the account has to exist in mosquitto *before* `allow_anonymous false`
-reaches `conf.d` — `platform-ui` restarted six times in the gap where it did not.
+that is *right*, and a credential the broker does not know is refused, so the account has
+to exist in mosquitto *before* `allow_anonymous false` reaches `conf.d`.
 → `docs/manual-steps/mqtt-broker.md`, *One account per platform unit*; #103, #205 and ADR 0032.
 
-## Development
+### Running it locally
+
+systemd starts the platform's processes on the Pi. A development machine has no systemd
+on macOS, and on Linux its systemd is not the deployed system, so Docker stands in for it:
+
+```bash
+cp .env.example .env          # fill in both bot tokens
+cp config.example.toml config.toml   # and both chat IDs
+cat addons/giveaways/config.example.toml >> config.toml
+docker compose -f deploy/local/docker-compose.yml up
+```
+
+That brings up mosquitto, `platform-notifier` and `briefing-agent`, started by compose
+instead of systemd, against your real Telegram bots. `platform-ui` is not among them: it
+binds loopback inside its own container, where nothing could open it, so run it on the
+host with `uv run platform-ui run` against the composed broker. The sleep timer and the
+journal archive are systemd's alone and have no compose counterpart.
+
+**What it proves:** the bus is a real broker, so topic filters, retain, QoS 1 and the
+Last Will all behave as they will on the Pi. Killing the notifier leaves `offline`
+retained on `home/system/notifier/status`, which no unit test can demonstrate.
+
+**What it does not prove:** it never touches systemd, `install.sh`, or the production
+paths — reaching the Pi is `docs/adr/0004-pi-access.md`, and installing on it is
+`.claude/skills/promoting-to-production/SKILL.md`.
+The profile stays `development` inside the containers, so `pi_hardware` is unavailable
+there too; a container is not a Raspberry Pi. And the local broker allows anonymous
+connections while the Pi's requires the `platform` credential — committing a password file
+to make them match would buy less than saying so here.
+
+One thing to watch: the agent long-polls Telegram, and two pollers on one bot token
+steal each other's updates. Stop the Pi's agent, or use a different bot, before running
+this against the same token.
+
+### Development
 
 Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
 `development`, which keeps state inside your own user directory and logs on the console.
 
-Five checks — lint, format, types, tests, and the instruction files themselves —
-must pass before a PR, and the branch ruleset will not let one merge until they
-are green. The commands are in [AGENTS.md](AGENTS.md#tooling), in one place, so
-that adding a sixth cannot leave a stale list behind here.
+Lint, format, types, tests and the instruction files themselves must pass before a PR,
+and the branch ruleset will not let one merge until they are green. The commands are in
+[CLAUDE.md](CLAUDE.md#tooling), in one place, so that adding one cannot leave a stale list
+behind here.
 
 `mypy` narrows `sys.platform` according to the machine it runs on, so a
 `sys.platform` branch can pass on macOS and fail on the Linux runner. Environment
@@ -533,3 +566,44 @@ Two of their settings look wrong and are not:
   one-person repository any higher number is a lock with no key. The ruleset and the
   required checks are the gate. The same reasoning keeps the unattributed-changes rule off;
   reopen both if a second person gets push access. → #137.
+
+## Add-ons
+
+**An add-on is anything a home-monitoring user could go without.** Each is its own
+package under `addons/<name>/`, and it runs only when `[addons] enabled` in `config.toml`
+names it. Turning one off leaves nothing of it behind. Three exist:
+
+- **`briefing`** — the daily briefing agent. It is to read mail and the calendar, turn
+  actionable mail into tasks, draft replies, and send one Telegram briefing each morning.
+  Today it answers `/ping`; its phases are in [docs/ROADMAP.md](docs/ROADMAP.md).
+- **`giveaways`** — the giveaway-mail triage, a library add-on the briefing agent runs.
+- **`llm`** — the model router, a library add-on for the add-ons that call a model.
+
+The briefing add-on reads a Google Cloud project's Gmail and Calendar APIs, an Azure app
+registration's Microsoft Graph, and a second Telegram bot of its own; its
+`MANUAL_STEPS.md` sets them up.
+
+Adding an add-on must not require redesigning core or another add-on. That constraint
+is why an add-on declares itself to core rather than core naming it, why everything
+external sits behind a port, and why every input to the briefing normalises to one
+`Signal` type. → ADR 0040.
+
+**Everything that can feed the briefing is a `Signal`.** Email, calendar events,
+weather, and service health all normalise to one type behind one
+`SignalSource` port. Service monitoring reaching the briefing is a new adapter
+class plus a config entry, not a redesign.
+
+**The LLM is swappable and never holds a tool.** A provider-agnostic `LLMProvider`
+port fronts Anthropic, Gemini, and a self-hosted model on any host. A router picks per task
+class, tracks daily usage, and falls through to the next provider on quota
+exhaustion or error. The model only ever returns structured JSON; the code decides
+what to do with it.
+
+**The agent can never send mail on its own.** Drafts land in your mailbox. Sending
+requires you to tap a button in Telegram, and the recipient set is locked to the
+original thread participants.
+
+## License
+
+Not licensed yet: ADR 0045, D5 decides MIT, and issue 979 adds it. The repository takes no
+outside contributions.

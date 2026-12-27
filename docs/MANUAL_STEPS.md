@@ -19,7 +19,7 @@ and a new row. A reference to another file's heading is a relative link. → kit
 
 An add-on's steps are `MANUAL_STEPS.md` in its own folder, with a row here. → ADR 0040, D3.
 
-The rows are in the order a new card is rebuilt; the last three are not part of a rebuild.
+The rows are in the order a new card is rebuilt; the last four are not part of a rebuild.
 
 | # | File | What it covers |
 |---|---|---|
@@ -50,3 +50,4 @@ The rows are in the order a new card is rebuilt; the last three are not part of 
 | 25 | [retired-from-the-pi.md](manual-steps/retired-from-the-pi.md) | What the deprecated stack left, and that it is gone |
 | 26 | [github.md](manual-steps/github.md) | The repository rulesets and the account |
 | 27 | [before-every-promotion-to-production.md](manual-steps/before-every-promotion-to-production.md) | The checklist that repeats on every promotion |
+| 28 | [going-public.md](manual-steps/going-public.md) | The re-scan before the repository goes public, the operator's flip, and the settings after it |

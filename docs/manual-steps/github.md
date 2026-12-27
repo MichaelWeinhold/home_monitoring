@@ -29,6 +29,9 @@ and `21996108`). Nobody bypasses either, the owner included.
   `104927463+MichaelWeinhold@users.noreply.github.com`, set in this repository's
   `.git/config`, which every worktree shares. `~/.gitconfig` still holds the private
   address for other repositories. Older commits keep theirs. → ADR 0045, D1 and D2; #975.
+- *Settings → Emails* has *Keep my email addresses private* and *Block command line pushes
+  that expose my email* on. A push of a commit authored by the private address is refused
+  with `GH007`, checked on 2026-12-27. → #975.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
   rewrite published history both rulesets protect.
 - **Secret scanning and push protection are not available on this plan.** The `secrets` job
@@ -68,9 +71,6 @@ gh api repos/:owner/:repo/rulesets/<id> \
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 
-- [ ] Turn on *Keep my email addresses private* and *Block command line pushes that expose
-      my email* in *Settings → Emails*. Check: a push of a commit authored by the private
-      address is refused. → #975.
 - [ ] Confirm in *Settings → Emails* that neither retired work address is still on the account
       in any role, and in *Settings → SSH and GPG keys* that no GPG key carries one. Taken as
       stated so far: the token in use lacked the `user` and `admin:gpg_key` scopes. → #137.

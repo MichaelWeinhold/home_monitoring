@@ -14,24 +14,19 @@ sandboxed systemd unit, and every decision behind it is written down.
   <img alt="The dashboard: six services online, each with its systemd and bus state" src="docs/images/dashboard-light.png">
 </picture>
 
-<sub>Screenshots use sample data.</sub>
+<sub>The screenshot uses sample data.</sub>
 
 ## What it watches
 
 | | Watches | You get |
 |---|---|---|
-| 🌡️ **Sensors** | temperature, humidity, power, door contacts over MQTT (no node built yet) | an alert when a reading crosses a threshold, and when it is back |
-| 🚨 **Journal** | every record at critical or worse | an alert at once, repeats collapsed |
-| 📈 **Host health** | temperature, storage, memory, load, fan, once a minute | charts, and how many days the storage lasts at this rate |
-| 🔁 **Boots** | how each run ended, and how long the Pi was off | a boot history |
-| 📦 **Updates** | what apt still has to install | an alert when it changes, and weekly while due |
-| 😴 **Sleep & Wi-Fi** | a sleep schedule, and a dropped Wi-Fi link | a Pi that halts and wakes on time, and reconnects |
-| 🩺 **Itself** | every unit's systemd and bus state, with a Last Will | the dashboard above |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/monitor-dark.png">
-  <img alt="The Monitor page: live gauges with their last 24 hours, a gap where the Pi slept" src="docs/images/monitor-light.png">
-</picture>
+| **Sensors** | temperature, humidity, power, door contacts over MQTT (no node built yet) | an alert when a reading crosses a threshold, and when it is back |
+| **Journal** | every record at critical or worse | an alert at once, repeats collapsed |
+| **Host health** | temperature, storage, memory, load, fan, once a minute | charts, and how many days the storage lasts at this rate |
+| **Boots** | how each run ended, and how long the Pi was off | a boot history |
+| **Updates** | what apt still has to install | an alert when it changes, and weekly while due |
+| **Sleep & Wi-Fi** | a sleep schedule, and a dropped Wi-Fi link | a Pi that halts and wakes on time, and reconnects |
+| **Itself** | every unit's systemd and bus state, with a Last Will | the dashboard above |
 
 ## How it fits together
 
@@ -59,12 +54,12 @@ flowchart LR
   browser["browser on the tailnet"] -->|tailscale serve| ui
 ```
 
-- 🔒 **Nothing listens on the network.** The UI binds loopback and is reached through a
+- **Nothing listens on the network.** The UI binds loopback and is reached through a
   tunnel; everything else dials out.
-- 🧾 **Every bus topic is typed.** A payload on the wrong topic fails `mypy --strict`.
-- 🧱 **Every unit is sandboxed**: its own user, `ProtectSystem=strict`, an outbound class.
+- **Every bus topic is typed.** A payload on the wrong topic fails `mypy --strict`.
+- **Every unit is sandboxed**: its own user, `ProtectSystem=strict`, an outbound class.
   → [docs/SECURITY.md](docs/SECURITY.md)
-- 📜 **Every decision is an ADR**, with what was rejected and what would reopen it.
+- **Every decision is an ADR**, with what was rejected and what would reopen it.
 
 ## How it is built
 

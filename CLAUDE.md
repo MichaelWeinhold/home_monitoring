@@ -80,8 +80,6 @@ uv run python scripts/agent_kit.py check
 
 - The `production` ruleset requires the same checks as `main`, and `production` takes a
   **merge commit** only. → `.claude/rules/deployment.md`.
-- **The operator does not look at a PR here: merge it on green by itself**, except a PR
-  that takes a kit tag. → kit ADR 0015, D3.
 - **The runtime send gate guards the mailbox** — `require_confirm_tap`, recipients from
   the thread, no send without a tap in Telegram. **Weakening it is the one change worth
   stopping to think about.** → `docs/SECURITY.md`, *The send gate*.

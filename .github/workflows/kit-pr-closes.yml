@@ -23,4 +23,4 @@ permissions:
 
 jobs:
   kit:
-    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-closes.yml@035bb7ff42c9f618e91211753c80cf6bcedace8b # v0.3.2
+    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-closes.yml@44c1b5cccfd0474d4c2aaec6218d822b8520026f # v0.3.4

@@ -78,8 +78,10 @@ uv run python scripts/agent_kit.py check
 | `.claude/skills/using-the-raspberry-pi/SKILL.md` | before the first command on the Pi |
 | `.claude/skills/upgrading-the-pi/SKILL.md` | before the first `apt` command of the monthly upgrade |
 
-- The `production` ruleset requires the same checks as `main`, and `production` takes a
-  **merge commit** only. → `.claude/rules/deployment.md`.
+- **`main` is gated by `scripts/merge_gate.py`**, whose `local / merge-gate` status its
+  ruleset requires; the `production` ruleset requires the CI checks `required-checks`
+  names, and `production` takes a **merge commit** only. → ADR 0044, D1 and D4;
+  `.claude/rules/deployment.md`.
 - **The runtime send gate guards the mailbox** — `require_confirm_tap`, recipients from
   the thread, no send without a tap in Telegram. **Weakening it is the one change worth
   stopping to think about.** → `docs/SECURITY.md`, *The send gate*.

@@ -80,8 +80,7 @@ which these files do not grant: **deploy nothing older than the promotion that c
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
-the older file stops at the first command it lacks. On the laptop, from a named revision,
-`origin/interim` in place of `origin/main` while changes merge there under #935:
+the older file stops at the first command it lacks. On the laptop, from a named revision:
 
 ```bash
 git show origin/main:deploy/sudoers/020_home-monitoring-deploy > 020_home-monitoring-deploy

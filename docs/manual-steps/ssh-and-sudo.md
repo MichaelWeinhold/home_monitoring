@@ -28,7 +28,7 @@ each file to the `sha256` recorded below. It cannot see the Pi, so that hash is 
 what ties this repository to the host. → `deploy/sudoers/README.md`, *What the test holds*,
 and why each entry is there and which properties are deliberate: read it before changing a file.
 
-CI runs `visudo -c -f` on each file as the `checks / sudoers` job. A file in
+CI runs `visudo -c -f` on each file in the `checks / host-files` job. A file in
 `/etc/sudoers.d` that does not parse takes `sudo` down with it, on a host whose recovery
 path is a physical console.
 

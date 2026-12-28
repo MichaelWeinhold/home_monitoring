@@ -24,7 +24,8 @@ paths:
 
 ## Code style
 
-`CLAUDE.md`'s *Code style* holds for TypeScript and Svelte as for Python.
+`CLAUDE.md`'s raw-code rule under *Tooling* and its `object` payload rule hold for
+TypeScript and Svelte as for Python.
 
 - **Write raw code: no comments**, and strip them from what `shadcn-svelte add` writes.
 - **Type every value concretely, never `any`**; take a JSON response in as `unknown` and

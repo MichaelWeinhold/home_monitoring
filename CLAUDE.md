@@ -56,8 +56,6 @@ The numbers are stable: cite them, and keep them consecutive when one is added.
 
 ## Tooling
 
-Python 3.12 and `uv`. `ruff`, `mypy` strict, `pytest`; `structlog` with JSON output.
-
 ```bash
 uv sync
 uv run pytest tests
@@ -73,6 +71,9 @@ uv --directory frontend run npm run check
 uv --directory frontend run npm run build
 ```
 
+**Write raw code**: no comments or docstrings; log by `structlog` as JSON. `mypy` strict
+with `warn_unreachable`; **type every value concretely**, never `Any` (`ANN401`).
+
 ## How work happens here
 
 | Procedure | Read it |
@@ -81,28 +82,18 @@ uv --directory frontend run npm run build
 | `.claude/skills/using-the-raspberry-pi/SKILL.md` | before the first command on the Pi |
 | `.claude/skills/upgrading-the-pi/SKILL.md` | before the first `apt` command of the monthly upgrade |
 
-- **`main` is gated by `scripts/merge_gate.py`**, whose `local / merge-gate` status its
-  ruleset requires; the `production` ruleset requires the CI checks `required-checks`
-  names, and `production` takes a **merge commit** only. → ADR 0044, D1 and D4;
-  `.claude/rules/deployment.md`.
+- **`main-gate` is `"local"`, and `production` takes a merge commit only.**
+  → ADR 0044, D1 and D4; `.claude/rules/deployment.md`.
 - **The runtime send gate guards the mailbox** — `require_confirm_tap`, recipients from
   the thread, no send without a tap in Telegram. **Weakening it is the one change worth
   stopping to think about.** → `docs/SECURITY.md`, *The send gate*.
-- **`uv run python scripts/prompt_audit.py`** runs before a promotion, with no session to
-  type into. → `.claude/skills/promoting-to-production/SKILL.md`, step 4.
-
-## Code style
-
-- **Write raw code**: no comments or docstrings. `mypy` strict with `warn_unreachable`;
-  **type every value concretely**, never `Any` (`ANN401`).
-- **Take external payloads in as `object`** — mail APIs, Telegram, LLM responses — and
-  narrow with `isinstance` or a pydantic model at the adapter. Nothing untyped reaches
-  the pipeline.
 
 ## Validation at the security boundary
 
-**Make every schema we define on a trust boundary an explicit allowlist** — names, types,
-enums, size limits, `extra="forbid"`. **Read an envelope we do not own with
+**Take external payloads in as `object`** — mail APIs, Telegram, LLM responses — and
+narrow with `isinstance` or a pydantic model at the adapter; nothing untyped reaches the
+pipeline. **Make every schema we define on a trust boundary an explicit allowlist** —
+names, types, enums, size limits, `extra="forbid"`. **Read an envelope we do not own with
 `extra="ignore"` stated**, and bound its content where it becomes ours. **Fail hard on an
 unexpected field in LLM output.** **Check the Telegram chat ID before parsing an update.**
 **Extend a domain type and its boundary schema in the same commit.** → ADR 0034.

@@ -51,6 +51,7 @@ dev = [
 
 [tool.agent-kit]
 manifests = ["pyproject.toml", "package.json"]
+main-gate = "local"
 required-checks = [
   "checks / check",
   "checks / secrets",

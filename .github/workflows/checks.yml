@@ -89,21 +89,6 @@ jobs:
       - name: Build the UI
         run: uv --directory frontend run npm run build
 
-  # Out of `check`, whose run steps must equal CLAUDE.md's Tooling block.
-  # → .claude/rules/deployment.md; ADR 0018, D5.
-  sudoers:
-    if: ${{ !inputs.check-only }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      # A file in /etc/sudoers.d that does not parse takes sudo down with it, on a
-      # host whose recovery path is a physical console. visudo does not need the
-      # users to exist, so the runner can answer this.
-      - name: Validate the Pi's sudoers allowlist
-        run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
-
   host-files:
     if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
@@ -112,8 +97,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Each of these is installed by hand on the Pi, where one that does not parse
-      # breaks apt, the firewall or sshd. The runner is thrown away, so its sudo
-      # can parse them.
+      # breaks apt, the firewall, sshd or sudo, whose recovery path is a physical
+      # console. The runner is thrown away, so its sudo can parse them. → ADR 0044, D3.
       - name: Install the parsers
         run: |
           sudo apt-get update
@@ -126,6 +111,8 @@ jobs:
           sudo sshd -t -f deploy/ssh/10-hardening.conf
       - name: Parse the Pi's apt policy
         run: apt-config --config-file deploy/apt/52home-monitoring dump Unattended-Upgrade
+      - name: Parse the Pi's sudoers allowlist
+        run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
 
   secrets:
     if: ${{ !inputs.check-only }}

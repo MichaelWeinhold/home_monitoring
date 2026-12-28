@@ -1,7 +1,7 @@
 # 25. The suite runs in parallel from now on, and sharding is a configuration change waiting for its threshold
 
 - **Status:** Accepted
-- **Date:** 2026-12-16
+- **Date:** 2026-12-28
 - **Issue:** #522
 
 ## Context
@@ -86,12 +86,14 @@ test with its traceback instead of running out the job's 10-minute `timeout-minu
 
 `checks.yml`'s `check` job restores and saves `.mypy_cache` with `actions/cache`, keyed on
 `uv.lock` and the mypy configuration, and falls back to the last cache for the branch and then for
-`main`. That is a step outside the run steps, so the parity check does not see it. It takes 5–11 s
-off every run, and mypy's own cache invalidation keeps the result correct.
+its base branch: a push to `production` saves what a pull request into `production` restores, and
+Dependabot's pull requests start cold. That is a step outside the run steps, so the parity check
+does not see it. It takes 5–11 s off every run, and mypy's own cache invalidation keeps the result
+correct.
 
 ### D5 — Shard the tests across CI jobs when the Test step passes 60 s
 
-When the `Test` step of `checks / check` takes more than 60 s on a green run on `main`, the tests
+When the `Test` step of `checks / check` takes more than 60 s on a green run on `production`, the tests
 move into their own job: a matrix of N shards split by `pytest-split` from a committed
 `.test_durations` file, each shard still on D1's workers. The `check` job keeps the other four
 checks and `checks / check` keeps its name; the ruleset gains one required status, the

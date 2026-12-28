@@ -2,13 +2,6 @@ name: Checks
 
 on:
   workflow_call:
-    # A push to main carries the tree its PR already passed, so it runs only `check`,
-    # which saves the main-scoped mypy, uv and npm caches a PR restores.
-    # → issues 925, 931.
-    inputs:
-      check-only:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -57,8 +50,9 @@ jobs:
 
       # The key ends in the commit so every run saves, and the restore key finds the
       # newest cache for the same lock and config. Caches are scoped by ref, so a PR
-      # falls back to its own branch's and then to main's. mypy's own invalidation
-      # keeps a stale cache correct. → ADR 0025, D4.
+      # falls back to its own branch's and then to its base's, which only a push to
+      # production saves. mypy's own invalidation keeps a stale cache correct.
+      # → ADR 0025, D4.
       - name: Restore mypy cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -90,7 +84,6 @@ jobs:
         run: uv --directory frontend run npm run build
 
   host-files:
-    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -115,7 +108,6 @@ jobs:
         run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
 
   secrets:
-    if: ${{ !inputs.check-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -13,4 +13,5 @@ permissions:
 
 jobs:
   checks:
+    if: github.event.pull_request.base.ref != 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
     uses: ./.github/workflows/checks.yml

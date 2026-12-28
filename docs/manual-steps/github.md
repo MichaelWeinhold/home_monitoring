@@ -7,7 +7,8 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Rule | `main` | `production` |
 |---|---|---|
 | Direct push blocked (PR required) | yes | yes |
-| Required checks: `checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`, `checks / host-files`, `closing-references`, `dependencies`, `bug-test` | yes | yes |
+| Required status `local / merge-gate`, from any source | yes | no |
+| Required checks: every name in `required-checks` in `pyproject.toml` | no | yes |
 | Branch must be up to date before merge | yes | yes |
 | Force-push blocked | yes | yes |
 | Branch deletion blocked | yes | yes |
@@ -18,8 +19,11 @@ and `21996108`). Nobody bypasses either, the owner included.
 | Required approvals | 0 | 0 |
 | `require_extra_approval_for_unattributed_changes` | `false` | `false` |
 
-- All eight required checks are reported by the GitHub Actions app (`integration_id`
-  15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
+- `main` requires the status `scripts/merge_gate.py` posts on the head it ran on, with no
+  `integration_id`, since a user's token posts it from no app. → ADR 0044, D1; kit ADR
+  0021, D3.
+- `production`'s eight required checks are reported by the GitHub Actions app
+  (`integration_id` 15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
   job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and `checks / sudoers` is a job of its
   own in `checks.yml` rather than a step in `check` (ADR 0018 D5), as is `checks / host-files`
   (#551, #924).
@@ -66,8 +70,10 @@ gh api repos/:owner/:repo/rulesets/<id> \
         | .parameters.required_status_checks[].context'
 ```
 
-`checks / check`, `checks / secrets`, `checks / sudoers`, `checks / frontend`,
-`checks / host-files`, `kit / closing-references`, `kit / dependencies`, `kit / bug-test`, on both ids.
+`local / merge-gate` alone on `21996072`. On `21996108`, `checks / check`,
+`checks / secrets`, `checks / sudoers`, `checks / frontend`, `checks / host-files`,
+`kit / closing-references`, `kit / dependencies`, `kit / bug-test`: the names in
+`required-checks`.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own
 is a visible red.
 

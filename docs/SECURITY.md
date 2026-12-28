@@ -408,8 +408,8 @@ Every condition must hold, checked in Python at the moment of sending:
 → otherwise: refuse, log, notify
 ```
 
-**Why this gate and not the merge gate.** The branch ruleset and the five checks
-guard `main`: they delay code, and neither of them has ever stopped a send. This
+**Why this gate and not the merge gate.** The branch rulesets and their checks
+guard `main` and `production`: they delay code, and neither of them has ever stopped a send. This
 is the only thing standing between a drafted message and somebody's inbox, and
 condition 3 is the load-bearing one — a recipient a model chose is a recipient
 nothing downstream re-checks. → `CLAUDE.md`, *How work happens here*, for the

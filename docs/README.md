@@ -457,7 +457,8 @@ Nothing needs setting for a local run: no `HOME_PLATFORM_PROFILE` means
 `development`, which keeps state inside your own user directory and logs on the console.
 
 Lint, format, types, tests and the instruction files themselves must pass before a PR,
-and the branch ruleset will not let one merge until they are green. The commands are in
+and `main`'s ruleset will not let one merge until `scripts/merge_gate.py` has run them
+green on its head. The commands are in
 [CLAUDE.md](../CLAUDE.md#tooling), in one place, so that adding one cannot leave a stale list
 behind here.
 

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -7,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 
 from deployed import addon_deploy, unit_file
 from home_platform.addons import DISTRIBUTION, distributions, installed, known
@@ -33,57 +37,100 @@ PEOPLED = tuple(
     (name, unit.user) for name in ADDONS for unit in installed()[name].units if unit.user
 )
 
-SUDO = """#!/bin/bash
-[ "$1" = "-n" ] || { echo "sudo without -n: $*" >&2; exit 99; }
-shift
-if [ "$1" = "-u" ]; then
-    printf '%s\\n' "${*:2}" >>"$TRACE_DIR/probes"
-    case "$3 $4 $5" in
-        "test -e "*) exit 1 ;;
-        "test -r "*/config.toml) [ "$SCENARIO" = steady ] || [ -e "$TRACE_DIR/repaired" ] ;;
-        *) exit 0 ;;
+STUBS = """
+sudo() {
+    if [ "${1-}" != -n ]; then
+        echo "sudo without -n: $*" >&2
+        return 99
+    fi
+    shift
+    if [ "${1-}" = -u ]; then
+        printf '%s\\n' "${*:2}" >>"$TRACE_DIR/probes"
+        case "${3-} ${4-} ${5-}" in
+            "test -e "*) return 1 ;;
+            "test -r "*/config.toml)
+                if [ "$SCENARIO" = steady ] || [ -e "$TRACE_DIR/repaired" ]; then
+                    return 0
+                fi
+                return 1 ;;
+        esac
+        return 0
+    fi
+    printf '%s\\n' "$*" >>"$TRACE_DIR/root"
+    case "$1 ${2-} ${3-}" in
+        "chmod g+r "*) touch "$TRACE_DIR/repaired" ;;
+        "install -C -v")
+            if [ "$SCENARIO" = fresh ]; then
+                printf "'%s' -> '%s'\\n" "${@: -2:1}" "${@: -1}"
+            fi ;;
     esac
-    exit
-fi
-printf '%s\\n' "$*" >>"$TRACE_DIR/root"
-case "$1 $2 $3" in
-    "chmod g+r "*) touch "$TRACE_DIR/repaired" ;;
-    "install -C -v") [ "$SCENARIO" = fresh ] && printf "'%s' -> '%s'\\n" "${@: -2:1}" "${@: -1}" ;;
-esac
-exit 0
-"""
-
-STUBS = {
-    "sudo": SUDO,
-    "id": """#!/bin/bash
-if [ "$1" = "-nG" ]; then
-    [ "$SCENARIO" = steady ] && echo "$2" || echo "$2 home-platform"
-    exit 0
-fi
-[ "$SCENARIO" = steady ]
-""",
-    "getent": """#!/bin/bash
-case "$1 $2" in
-    "group home-platform") [ "$SCENARIO" = steady ] ;;
-    "group "*) exit 0 ;;
-    passwd*) echo "michi:x:1000:1000::$PI_HOME:/bin/bash" ;;
-esac
-""",
-    "stat": "#!/bin/bash\necho michi\n",
-    "readlink": "#!/bin/bash\necho /opt/uv/python/cpython-3.12/bin/python3.12\n",
-    "git": f"#!/bin/bash\necho {TREE}\n",
-    "systemctl": "#!/bin/bash\nexit 0\n",
-    "uv": """#!/bin/bash
-[ "$1" = sync ] && printf '%s\\n' "$*" >>"$TRACE_DIR/uv"
-case " $* " in
-    *" install-plan "* | *" acl "*)
-        while [ "$1" != python ]; do shift; done
-        shift
-        exec "$PYTHON" "$@" ;;
-esac
-exit 0
-""",
+    return 0
 }
+
+id() {
+    if [ "${1-}" = -nG ]; then
+        if [ "$SCENARIO" = steady ]; then
+            echo "$2"
+        else
+            echo "$2 home-platform"
+        fi
+        return 0
+    fi
+    if [ "$SCENARIO" = steady ]; then
+        return 0
+    fi
+    return 1
+}
+
+getent() {
+    case "$1 ${2-}" in
+        "group home-platform")
+            if [ "$SCENARIO" = steady ]; then
+                return 0
+            fi
+            return 1 ;;
+        passwd*) echo "michi:x:1000:1000::$PI_HOME:/bin/bash" ;;
+    esac
+    return 0
+}
+
+stat() {
+    echo michi
+}
+
+readlink() {
+    echo /opt/uv/python/cpython-3.12/bin/python3.12
+}
+
+git() {
+    echo __TREE__
+}
+
+systemctl() {
+    return 0
+}
+
+uv() {
+    if [ "$1" = sync ]; then
+        printf '%s\\n' "$*" >>"$TRACE_DIR/uv"
+    fi
+    case " $* " in
+        *" install-plan "* | *" acl "*)
+            while [ "$1" != python ]; do
+                shift
+            done
+            shift
+            "$PYTHON" "$@"
+            return ;;
+    esac
+    return 0
+}
+""".replace("__TREE__", TREE)
+STUBBED = ("sudo", "id", "getent", "stat", "readlink", "git", "systemctl", "uv")
+GUARD = """#!/bin/sh
+echo "$0 ran as a process, not as the function BASH_ENV defines" >&2
+exit 97
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +141,9 @@ class Trace:
     syncs: list[list[str]]
     output: str
     returncode: int
+
+
+TRACES = TypeAdapter(Trace)
 
 
 def lay_out(base: Path, enabled: str) -> tuple[Path, Path, Path]:
@@ -115,8 +165,9 @@ def lay_out(base: Path, enabled: str) -> tuple[Path, Path, Path]:
     toolchain.mkdir(parents=True)
     (toolchain / "built-from").write_text(f"{TREE}\n", encoding="utf-8")
     stubs.mkdir()
-    for name, body in STUBS.items():
-        (stubs / name).write_text(body, encoding="utf-8")
+    (stubs / "stubs.bash").write_text(STUBS, encoding="utf-8")
+    for name in STUBBED:
+        (stubs / name).write_text(GUARD, encoding="utf-8")
         (stubs / name).chmod(0o755)
     return checkout, home, stubs
 
@@ -133,6 +184,7 @@ def run(base: Path, scenario: str, enabled: str = ENABLED) -> Trace:
     assert " " not in str(base)
     environment = {
         "PATH": f"{stubs}:/usr/bin:/bin",
+        "BASH_ENV": str(stubs / "stubs.bash"),
         "HOME": str(home),
         "SCENARIO": scenario,
         "TRACE_DIR": str(base),
@@ -162,10 +214,24 @@ def run(base: Path, scenario: str, enabled: str = ENABLED) -> Trace:
     )
 
 
+def traced(factory: pytest.TempPathFactory, scenario: str, enabled: str = ENABLED) -> Trace:
+    key = f"{scenario}-{hashlib.sha256(enabled.encode()).hexdigest()[:12]}"
+    if "PYTEST_XDIST_WORKER" not in os.environ:
+        return run(factory.mktemp(key), scenario, enabled)
+    shared = factory.getbasetemp().parent
+    stored = shared / f"{key}.json"
+    with (shared / f"{key}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if stored.exists():
+            return TRACES.validate_json(stored.read_bytes())
+        done = run(factory.mktemp(key), scenario, enabled)
+        stored.write_bytes(TRACES.dump_json(done))
+        return done
+
+
 @pytest.fixture(scope="module", params=SCENARIOS)
 def trace(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Trace:
-    scenario = str(request.param)
-    done = run(tmp_path_factory.mktemp(scenario), scenario)
+    done = traced(tmp_path_factory, str(request.param))
     assert done.returncode == 0, done.output
     return done
 
@@ -283,9 +349,9 @@ def installed_units(trace: Trace) -> set[str]:
 
 
 def test_a_core_install_on_a_pi_that_never_saw_an_add_on_installs_core_alone(
-    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    done = run(tmp_path, "fresh", enabled="")
+    done = traced(tmp_path_factory, "fresh", enabled="")
 
     assert done.returncode == 0, done.output
     assert installed_units(done) == {unit.name for unit in CORE.units if unit.shipped} | {TARGET}
@@ -305,9 +371,9 @@ def test_an_enabled_add_on_s_polkit_rule_is_installed_from_its_folder(
 
 @pytest.mark.parametrize(("addon", "user"), PEOPLED)
 def test_a_turned_off_add_on_whose_user_remains_stops_the_install_before_any_unit(
-    tmp_path: Path, addon: str, user: str
+    tmp_path_factory: pytest.TempPathFactory, addon: str, user: str
 ) -> None:
-    done = run(tmp_path, "steady", enabled="")
+    done = traced(tmp_path_factory, "steady", enabled="")
 
     assert done.returncode == 1
     assert f"the add-on {addon} is turned off, and its user {user} still exists" in done.output

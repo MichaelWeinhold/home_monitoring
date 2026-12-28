@@ -24,4 +24,4 @@ permissions:
 jobs:
   kit:
     if: github.event.pull_request.base.ref != 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
-    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-closes.yml@355f574cf25c907fdb5368ed001f4914ef40ce87 # v0.4.2
+    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-closes.yml@83751c4c02572881eba642ecdf4a9ee5eca34fad # v0.4.3

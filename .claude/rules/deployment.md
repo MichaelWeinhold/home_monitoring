@@ -18,10 +18,11 @@ repository adds to them.
 `pr.yml` triggers on PRs into `main` or `production` only, so stacked work targets `main`.
 The kit's gates run on a PR into either.
 
-The `sudoers` job runs `visudo -c -f` on each file in `deploy/sudoers/` and
-`addons/*/deploy/sudoers/` that starts `0`. **Keep it out of the `check` job**: that
-job's steps are compared to the `## Tooling` block of `CLAUDE.md` for equality.
-→ ADR 0018, D5.
+The `host-files` job parses every file the Pi installs by hand on Debian's userland: the
+firewall, the sshd hardening, the apt policy, and with `visudo -c -f` each file in
+`deploy/sudoers/` and `addons/*/deploy/sudoers/` that starts `0`. **Add a new host file's
+parser there**, never in a job of its own or in the `check` job, whose steps are compared
+to the `## Tooling` block of `CLAUDE.md` for equality. → ADR 0044, D3; ADR 0018, D5.
 
 The `check` job installs, type-checks and builds `frontend/` with the last three Tooling
 lines, after a setup step that installs Node from `frontend/.node-version`.

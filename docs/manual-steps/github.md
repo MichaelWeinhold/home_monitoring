@@ -22,11 +22,11 @@ and `21996108`). Nobody bypasses either, the owner included.
 - `main` requires the status `scripts/merge_gate.py` posts on the head it ran on, with no
   `integration_id`, since a user's token posts it from no app. → ADR 0044, D1; kit ADR
   0021, D3.
-- `production`'s eight required checks are reported by the GitHub Actions app
-  (`integration_id` 15368); `closing-references` is the job id in `pr-closes.yml` (#304), `dependencies` the
-  job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and `checks / sudoers` is a job of its
-  own in `checks.yml` rather than a step in `check` (ADR 0018 D5), as is `checks / host-files`
-  (#551, #924).
+- `production`'s six required checks are reported by the GitHub Actions app
+  (`integration_id` 15368); `closing-references` is the job id in `pr-closes.yml` (#304),
+  `dependencies` the job id in `pr-dependencies.yml` (kit ADR 0009, D1, #609), and
+  `checks / host-files` is a job of its own in `checks.yml` rather than a step in `check`
+  (ADR 0018 D5; #551, #924), which parses the sudoers allowlist too (ADR 0044, D3; #1001).
 - Two account SSH keys remain, `macbook pro ssh` (this laptop's `~/.ssh/id_ed25519`) and
   `Linux_Arch_SSh` (the operator's). The key from a wiped work machine was deleted. → #137.
 - Commits here carry the account's noreply address,
@@ -71,7 +71,7 @@ gh api repos/:owner/:repo/rulesets/<id> \
 ```
 
 `local / merge-gate` alone on `21996072`. On `21996108`, `checks / check`,
-`checks / secrets`, `checks / sudoers`, `checks / host-files`,
+`checks / secrets`, `checks / host-files`,
 `kit / closing-references`, `kit / dependencies`, `kit / bug-test`: the names in
 `required-checks`.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own

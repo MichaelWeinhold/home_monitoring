@@ -55,7 +55,6 @@ main-gate = "local"
 required-checks = [
   "checks / check",
   "checks / secrets",
-  "checks / sudoers",
   "checks / host-files",
   "kit / closing-references",
   "kit / dependencies",

@@ -71,7 +71,7 @@ gh api repos/:owner/:repo/rulesets/<id> \
 ```
 
 `local / merge-gate` alone on `21996072`. On `21996108`, `checks / check`,
-`checks / secrets`, `checks / sudoers`, `checks / frontend`, `checks / host-files`,
+`checks / secrets`, `checks / sudoers`, `checks / host-files`,
 `kit / closing-references`, `kit / dependencies`, `kit / bug-test`: the names in
 `required-checks`.
 ⚠️ A ruleset edit is the only thing that makes a check **block** a merge; a workflow on its own

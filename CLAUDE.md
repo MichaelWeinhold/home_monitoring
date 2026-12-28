@@ -68,6 +68,9 @@ uv run mypy conftest.py src addons tests scripts .claude/hooks
 uv run pytest
 uv run python scripts/check_instructions.py
 uv run python scripts/agent_kit.py check
+uv --directory frontend run npm ci --ignore-scripts
+uv --directory frontend run npm run check
+uv --directory frontend run npm run build
 ```
 
 ## How work happens here

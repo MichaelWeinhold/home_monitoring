@@ -33,14 +33,9 @@ paths:
 
 ## The checks
 
-Run these in `frontend/` before pushing a frontend change; `checks / frontend` runs the
-same, and the pre-push hook does not.
-
-```bash
-npm ci --ignore-scripts
-npm run check
-npm run build
-```
+The `## Tooling` block in `CLAUDE.md` installs, type-checks and builds `frontend/` with
+its last three lines, so the pre-push hook, the merge gate and the `check` job run them.
+→ ADR 0044, D2.
 
 `frontend/.node-version` holds the Node version CI and the Pi build with, and
 `frontend/.node-sha256` the SHA-256 of its `linux-arm64.tar.xz`, which `install.sh`

@@ -3,14 +3,10 @@ name: Checks
 on:
   workflow_call:
     # A push to main carries the tree its PR already passed, so it runs only `check`,
-    # which saves the main-scoped mypy and uv caches a PR restores, and `frontend` when
-    # the push changes the npm lockfile, whose exact-match cache a PR restores too.
+    # which saves the main-scoped mypy, uv and npm caches a PR restores.
     # → issues 925, 931.
     inputs:
       check-only:
-        type: boolean
-        default: false
-      frontend:
         type: boolean
         default: false
 
@@ -31,6 +27,14 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+
+      # The platform UI's lines at the end of the Tooling block need it. → ADR 0044, D2.
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       # --locked, because deploy/systemd/install.sh runs `uv sync --frozen` on the
       # Pi: a stale lock has to redden a PR here rather than fail a promotion there.
@@ -74,6 +78,17 @@ jobs:
       - name: Kit files
         run: uv run python scripts/agent_kit.py check
 
+      # --ignore-scripts as install.sh runs it on the Pi, so a build that needs an
+      # install script fails here first. → ADR 41, D6.
+      - name: Install the UI's packages
+        run: uv --directory frontend run npm ci --ignore-scripts
+
+      - name: Type check the UI
+        run: uv --directory frontend run npm run check
+
+      - name: Build the UI
+        run: uv --directory frontend run npm run build
+
   # Out of `check`, whose run steps must equal CLAUDE.md's Tooling block.
   # → .claude/rules/deployment.md; ADR 0018, D5.
   sudoers:
@@ -88,34 +103,6 @@ jobs:
       # users to exist, so the runner can answer this.
       - name: Validate the Pi's sudoers allowlist
         run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
-
-  # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
-  # Pi, so a build that needs an install script fails here first.
-  frontend:
-    if: ${{ !inputs.check-only || inputs.frontend }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Install Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: frontend/.node-version
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install packages
-        run: npm ci --ignore-scripts
-
-      - name: Type check
-        run: npm run check
-
-      - name: Build
-        run: npm run build
 
   host-files:
     if: ${{ !inputs.check-only }}

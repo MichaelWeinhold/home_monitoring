@@ -23,8 +23,9 @@ The `sudoers` job runs `visudo -c -f` on each file in `deploy/sudoers/` and
 job's steps are compared to the `## Tooling` block of `CLAUDE.md` for equality.
 → ADR 0018, D5.
 
-The `frontend` job installs, type-checks and builds `frontend/`. **Keep it out of the
-`check` job** too, since `scripts/run_checks.py` runs only `uv`. → ADR 41, D6.
+The `check` job installs, type-checks and builds `frontend/` with the last three Tooling
+lines, after a setup step that installs Node from `frontend/.node-version`.
+→ ADR 0044, D2.
 
 ## Deployment
 

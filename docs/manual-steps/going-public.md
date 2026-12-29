@@ -67,7 +67,8 @@ operator's act; an agent may run every other step. → ADR 0045, D8.
       ```
 
       `tree` and `revisions` are empty for every pattern. `history` may list commits for
-      the Wi-Fi name and the giveaway mailbox, which D2 keeps there. Any other location
+      the Wi-Fi name and the giveaway mailbox, and `b15ac9b`, `432c104`, `c955338` and
+      `7e588c4` for the retired work address, which D2 keeps there. Any other location
       stops the flip and goes to the operator. ⚠️ `-G` reads an extended regular
       expression with or without `-E`.
 

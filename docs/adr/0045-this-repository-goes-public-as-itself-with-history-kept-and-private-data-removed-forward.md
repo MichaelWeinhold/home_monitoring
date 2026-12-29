@@ -1,7 +1,7 @@
 # 45. This repository goes public as itself, its history kept, private data removed forward and Pi monitoring shown first
 
-- **Status:** Accepted
-- **Date:** 2026-12-26
+- **Status:** Proposed
+- **Date:** 2026-12-29
 - **Issue:** #971
 
 In the context of a private repository the operator wants to show to people hiring, with
@@ -14,7 +14,7 @@ monitoring, and against a history rewrite, a fresh or cut repository, a filtered
 mirror and publishing as it stands, to achieve a public repository that a reviewer reads
 as Pi monitoring within a minute and that locates no one and hands no outsider an agent,
 accepting that the operator's private mail address and a former employer's address stay
-readable in commit metadata.
+readable in commit metadata, and that address also in the content of four commits.
 
 ## Context
 
@@ -28,6 +28,10 @@ readable in commit metadata.
   mail address is author or committer of 566 commits, 10 of them on `main`. A former
   employer's address authored the 24 commits of 2026-08-31 to 2026-09-02, 8 of them on
   `main`. Every other commit is the GitHub noreply address or a bot. Read from the mirror.
+- **One retired work address is also in the content of four commits.** The re-scan of D8
+  on 2026-12-28 found `docs/MANUAL_STEPS.md` gaining a line that links it to the GitHub
+  account in `b15ac9b` / `432c104` (#15, PR 17) and losing it in `c955338` / `7e588c4`
+  (#137, PR 147). It is the former employer's address that commit metadata already shows.
 - **Most of those commits are reachable only through pull refs.** `refs/pull/*` is
   read-only. After a rewrite, GitHub Support "may remove only the internal references",
   and then "the affected old commits and diffs will no longer be viewable through those
@@ -103,6 +107,7 @@ the issue can read its history.
 | Giveaway mailbox | three tree files, #674 body, PR 832 body | replace with an example address | a published address invites mail aimed at the triage |
 | Giveaway mailbox | history | keep | a rewrite costs D1 |
 | Private address, former employer's address | commit metadata | keep, and commit as the noreply address from now on | a rewrite costs D1 |
+| Retired work address | history of four commits | keep | a rewrite costs D1, and metadata already shows the address |
 | Operator's name, GitHub login | tree, history, text | keep | they are the profile the repository is shown from |
 | Pi hostname, login user, LAN and tailnet addresses | tree, history, 66 issues and PRs | keep | reachable only from the LAN or the tailnet, and the tailnet name is already public [T1] |
 | Cloud project ID and service account of the scraper | #524, #556 | keep | an identifier guarded by IAM, not a credential |
@@ -189,7 +194,8 @@ values. The steps are a file in `docs/manual-steps/`. The flip is the operator's
 - **Good:** CI minutes stop being a cost, which reopens the premise of ADR 0044.
 - **Good:** an issue from a stranger cannot become an agent's task.
 - **Bad:** the private mail address and a former employer's address stay readable in
-  commit metadata, and a crawler of public commits can harvest them.
+  commit metadata, and a crawler of public commits can harvest them. The former employer's
+  address is also readable in four commits' content.
 - **Bad:** the giveaway mailbox stays readable in history, so mail aimed at the triage
   can still arrive.
 - **Bad:** the home Wi-Fi network name stays readable in three commits, so someone who

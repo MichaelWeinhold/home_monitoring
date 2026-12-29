@@ -46,22 +46,20 @@ checks. **Change both in one commit**, the hash taken from that release's
 
 ## The guides to read
 
-Read the pinned copy for the task before writing a page. → ADR 42, D1–D5.
+Read the pinned copy for the task before writing a page. → ADR 42, D1–D3.
 
 | Task | Read under `docs/reference/ui/` | Pin |
 |---|---|---|
 | components, styling, the CLI | `huntabyte-shadcn-svelte/skills/shadcn-svelte/`: `SKILL.md`, `rules/`, `customization.md`, `cli.md` | `bca34ee` |
 | runes, props, effects, snippets | `sveltejs-ai-tools/tools/skills/svelte-core-bestpractices/`: `SKILL.md`, `references/` | `32e081d` |
-| HTML, CSS, accessibility, colour, type, dark mode, layout, tables | `GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/` | `f86bda7` |
-| the review before a pull request | `vercel-labs-web-interface-guidelines/command.md` | `434b7f9` |
 
-- **Run `command.md` over every changed page before opening its pull request**, report
-  each finding as `file:line`, and fix it before the push. Write sentence case where it
-  asks for Title Case, and skip its React-only items. → ADR 42, D5.
+- **Follow the `building-a-web-page` skill for HTML, CSS, accessibility, colour, type,
+  dark mode, layout and tables, and for the review before a pull request.** Write
+  sentence case where its review asks for Title Case. → kit ADR 0024.
 - Read the Svelte copies over the user-level React `shadcn-ui` skill. → ADR 42, D6.
 
 **Settle a conflict in this order**: this repository's rules and ADRs, then
-shadcn-svelte, then Svelte, then `modern-web-guidance`, then Vercel. → ADR 42, D6.
+shadcn-svelte, then Svelte, then the skill's guides in its own order. → ADR 42, D6.
 
 ## Where a copy says otherwise
 
@@ -70,8 +68,5 @@ These override the copies:
 - Run the CLI as `npx shadcn-svelte` in `frontend/`, at the version
   `package-lock.json` holds, never `@latest`. → ADR 42, D2.
 - Read only the pinned copies, never `shadcn-svelte.com/docs/components/<name>.md`.
-- Add a guide the copies lack by a pull request under ADR 42, D1, never by
-  `npx modern-web-guidance retrieve`. → ADR 42, D4.
-- Use the shadcn-svelte component where one exists, checked against the guide's
-  requirements, rather than the native element a guide prescribes. → ADR 42, D4.
+- Add a stack guide the copies lack by a pull request under ADR 42, D1.
 - Leave out Lighthouse and the Chrome DevTools MCP server, which ADR 42 rejected.

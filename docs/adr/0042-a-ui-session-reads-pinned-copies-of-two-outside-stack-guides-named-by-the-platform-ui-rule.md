@@ -1,19 +1,19 @@
-# 42. A UI session reads pinned copies of four outside guides, named by the platform-ui rule
+# 42. A UI session reads pinned copies of two outside stack guides, named by the platform-ui rule
 
 - **Status:** Accepted
-- **Date:** 2026-12-23
+- **Date:** 2026-12-29
 - **Issue:** #833
 
 In the context of agents about to build the platform UI that ADR 41 chose, facing models
 that learned mostly from older and average web code and outside skills that deliver
-themselves through `npx …@latest`, we decided for byte-identical copies of four sources,
-each pinned to a full commit SHA under `docs/reference/ui/` and named by
-`.claude/rules/platform-ui.md`, and against installing those skills, plugins and MCP
-servers as they ship, against Anthropic's `frontend-design`, `web-quality-skills` and
-community Tailwind skills, and against the model alone, to achieve current guidance that
-a session reads offline and a reviewer can diff, accepting about 200 KB of copied
-Markdown that goes stale until a pull request moves its pin, and guides that disagree
-with each other in places.
+themselves through `npx …@latest`, we decided for byte-identical copies of the two stack
+guides, shadcn-svelte's and Svelte's, each pinned to a full commit SHA under
+`docs/reference/ui/`, and for agent-kit's `web-ui` module for the stack-neutral guides,
+all named by `.claude/rules/platform-ui.md`, and against installing those skills, plugins
+and MCP servers as they ship, against Anthropic's `frontend-design` and community Tailwind
+skills, and against the model alone, to achieve current guidance that a session reads
+offline and a reviewer can diff, accepting about 140 KB of copied Markdown that goes stale
+until a pull request moves its pin, and guides that disagree with each other in places.
 
 ## Context
 
@@ -33,10 +33,6 @@ with each other in places.
   on `origin/main` at `915f3f9`. The repository's own skills and scoped rules are 610
   lines of a 1,000-line ceiling. The shadcn-svelte and Svelte skills add 427 more, and
   their prose is not wrapped at 90.
-- **`modern-web-guidance`'s guides are about 300,000 words in 17 categories**, from the
-  repository at `f86bda7`. They cover plain HTML, CSS and JavaScript at Baseline Widely
-  available, and point at each other with `npx … retrieve "<id>"`. Too much to read in
-  full, so only a subset can meet the issue's assumption.
 - **The operator's user-level skills include a React `shadcn-ui` skill**, read in
   `~/.claude/skills/` on 2026-12-23. A session working on the Svelte UI can load it by
   its description.
@@ -54,9 +50,6 @@ with each other in places.
 | `anthropics/skills`, `frontend-design` | `719bc4d770751e89b8937629f83a2f87bcdef070` | 2026-12-22 | Apache-2.0 | static skill on distinctive visual design |
 | `addyosmani/web-quality-skills` | `afa8da942115f2961fdbfa80807ea0b232ff6c00` | 2026-08-24 | MIT | six skills on Lighthouse audits, SEO included |
 | Tailwind CSS | none | — | — | no official skill; community ones only |
-
-The copy of `command.md` in `vercel-labs/agent-skills` at `18e8440` is byte-identical to
-the pin above, SHA-256 `d246b026…0e234`.
 
 ### The trial: the status page of ADR 41's prototype C
 
@@ -118,42 +111,22 @@ LSP or file-editing agent comes in; `svelte-check` under ADR 41 D6 holds what th
 server's autofixer would. It is written by the Svelte team for Svelte 5 and the copy is
 38 KB.
 
-### D4 — Eight `modern-web-guidance` guides at `f86bda7` are the guide for HTML, CSS and accessibility
-
-The copy is `accessibility/accessibility.md`, `accessibility/respect-os-text-scale.md`,
-`visual-design/color.md`, `visual-design/typography.md`, `visual-design/dark-mode.md`,
-`visual-design/browser-ui-theming.md`, `css/responsive-design.md` and
-`ui-atoms/responsive-table.md`, 96 KB. A guide the copy lacks is added by a pull request,
-never fetched with `npx`. Where a guide prescribes a native element and a shadcn-svelte
-component exists, the component is used and checked against the guide's requirements.
-It is the browsers' and MDN's guidance, and it caught five of the trial's twelve changes.
-
-### D5 — Vercel's `command.md` at `434b7f9` is the review run over a page before its pull request
-
-The review reports `file:line` findings and fixes them before the push. Sentence case
-replaces its Title Case, and its React-only items are skipped. It is one short checklist
-and caught what the others missed: number alignment, `Intl` dates, the failure path.
-
 ### D6 — `.claude/rules/platform-ui.md` names which copy to read for what, and which wins
 
 The rule is scoped to the frontend's directory, so it loads when a page is read. It
-names D2–D4's copies by task, D5's review before a pull request, and this order on a
-conflict: this repository's rules and ADRs, then shadcn-svelte, then Svelte, then
-`modern-web-guidance`, then Vercel. It names the Svelte copy over the React `shadcn-ui`
-skill. A rule file is the place an agent rule goes, and ADR 41 D1 already puts the stack
-there.
+names D2 and D3's copies by task, agent-kit's `building-a-web-page` skill for HTML, CSS,
+accessibility and the review before a pull request, and this order on a conflict: this
+repository's rules and ADRs, then shadcn-svelte, then Svelte, then the module's guides in
+the order of kit ADR 0024, D5. It names the Svelte copy over the React `shadcn-ui` skill.
+A rule file is the place an agent rule goes, and ADR 41 D1 already puts the stack there.
 
 ## Rejected alternatives
 
 | Option | Why not | Reopens if |
 |---|---|---|
-| `modern-web-guidance` as its skill or plugin ships | it runs `npx -y modern-web-guidance@latest`, unpinned and unread, on every HTML or CSS task | it ships an offline mode pinned by version, or its guides become an npm package under kit ADR 0009 |
-| `modern-web-guidance-src` | the authoring and eval source of the same guides; nothing in it reaches a session | never |
-| The whole `modern-web-guidance` corpus copied | about 300,000 words, far beyond what can be read in full, and mostly not about this UI | a page needs a category the eight guides lack, which is then added alone |
 | Svelte's Claude plugin with `@sveltejs/mcp` | an unpinned `npx` server of 40 MB and an agent that edits without asking | `svelte-check` misses errors the autofixer catches; the server then comes in pinned under kit ADR 0009 |
 | The copied skills under `.claude/skills/` | they fail the 90-column check, push the on-demand total to 1,037 of 1,000, and bring `allowed-tools` | the instruction check exempts vendored skills by a list in the repository |
 | Anthropic's `frontend-design` | it aims at distinctive, presentation-first pages, against an operator's dashboard on shadcn tokens | a page is meant to be shown rather than used |
-| `addyosmani/web-quality-skills` | four months without a change, overlapping D4, and SEO, which a tailnet UI does not need | it resumes and `modern-web-guidance` stops |
 | A community Tailwind 4 skill | none is from Tailwind Labs, and shadcn-svelte's styling rules cover the classes this UI uses | Tailwind Labs publishes one |
 | Vercel's `react-best-practices` | React only | never |
 | `svelte.dev/llms-small.txt` and `bits-ui.com/llms.txt` copied | whole documentation sets, where D3 holds the practices a session gets wrong | a session misuses a Svelte or Bits UI API that D2 and D3 do not cover |
@@ -163,17 +136,17 @@ there.
 
 ## Consequences
 
-- **Good:** a session reads current guidance from the Svelte, shadcn-svelte, browser and
-  MDN teams without running a line of outside code.
+- **Good:** a session reads current guidance from the Svelte and shadcn-svelte teams
+  without running a line of outside code.
 - **Good:** every copy is diffable and held by its hash, so an outside change reaches a
   session only through a pull request that shows it.
 - **Good:** the trial found a missing page title, fake headings, ambiguous button names,
   a misleading zero while loading and a success toast on failure.
-- **Bad:** about 200 KB of Markdown to own, and it goes stale until someone moves a pin;
+- **Bad:** about 140 KB of Markdown to own, and it goes stale until someone moves a pin;
   nothing bumps it as Dependabot bumps a package.
 - **Bad:** the guides disagree in places, and D6's order has to settle each case.
-- **Bad:** a session reads more before a page: D6's rule names up to three copies for one
-  task.
+- **Bad:** a session reads more before a page: D6's rule names a stack copy and the
+  module's guides for one task.
 - **Bad:** the copies carry instructions to run `npx …@latest`, which only D6's rule
   overrides.
 
@@ -181,14 +154,14 @@ there.
 
 - D1: a test holds each file under `docs/reference/ui/` to its SHA-256 in
   `sources.toml`, and fails on a file there that the manifest does not name.
-- D2–D5: `.claude/rules/platform-ui.md` names each copy, its pin and what it is read for.
+- D2, D3: `.claude/rules/platform-ui.md` names each copy, its pin and what it is read for.
 - D6: `.claude/rules/platform-ui.md` states the conflict order and the review before a
   pull request.
 
 ## Follow-ups
 
-1. Copy D2–D5's files at their pins with their licences, `sources.toml` and the test
-   that holds them (D1–D5).
+1. Copy D2 and D3's files at their pins with their licences, `sources.toml` and the test
+   that holds them (D1–D3).
 2. Add the reading order, the conflict order and the review to
    `.claude/rules/platform-ui.md`, which #835 creates (D6).
 

@@ -1,9 +1,9 @@
 tag = "v0.4.3"
 commit = "83751c4c02572881eba642ecdf4a9ee5eca34fad"
-directories = ["docs/agent-kit/adr", ".claude/skills/feature-lifecycle", ".claude/skills/grooming-an-issue", ".claude/skills/picking-the-next-issue", ".claude/skills/writing-an-adr"]
+directories = ["docs/agent-kit/adr", ".claude/skills/feature-lifecycle", ".claude/skills/grooming-an-issue", ".claude/skills/picking-the-next-issue", ".claude/skills/writing-an-adr", "docs/agent-kit/web-ui", ".claude/skills/building-a-web-page"]
 repository = "MichaelWeinhold/agent-kit"
 callers = [".github/workflows/kit-close-finished-parent.yml", ".github/workflows/kit-pr-bug-test.yml", ".github/workflows/kit-pr-closes.yml", ".github/workflows/kit-pr-dependencies.yml"]
-modules = []
+modules = ["web-ui"]
 
 [files]
 "AGENTS.md" = "1ee2cd5802dce8752abd428407d06b007cd4ee1d5d4358f0d341d9d20c931cf1"
@@ -62,3 +62,16 @@ modules = []
 "scripts/merge_gate.py" = "9e1237fa9274e80235afaafcba7c8f8d9bbce1892062381bca2c8380f8fdbe03"
 "scripts/next_issue.py" = "5adf58e166048f48cccee8003f6c5cb9e319732255143359e218ca3c53e6a06e"
 "scripts/run_checks.py" = "3876547f111d3a4c32f2607fad7134618b360a08486a46be24896fb15d67944b"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/LICENSE" = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/accessibility/accessibility.md" = "752d3998044bbcdd2736262906ba0951fd6e334efeb52ebf1f8f54cbb6e21217"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/accessibility/respect-os-text-scale.md" = "c6bc60d7b68cb2723dee1ac1cc6b5801bf2fec1b1957c7751a36e05030e38904"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/css/responsive-design.md" = "4bd7f40d677cbaeaebddac90aa2b23a81701ef6c2215b689148906f8d4d2da8f"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/ui-atoms/responsive-table.md" = "b1b1c84034398b83cda29a04fbd152c94aced38b11151791b3eb1c9d05af7666"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/browser-ui-theming.md" = "1276ba601bb6c69f2197bb0d50e645017f6cd5825ac63bd579a528944eebd845"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/color.md" = "4a6051491fddc3c9b7c2f88affb3a9b15ac4ff815bf8b271aa1b6f4757965b67"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/dark-mode.md" = "c57fdef7a64529c61a2579969fc8d8a2053f80ae874b09174b00167b3a25d124"
+"docs/agent-kit/web-ui/GoogleChrome-modern-web-guidance/skills/modern-web-guidance/guides/visual-design/typography.md" = "f72047c1af0828ba0def676c58900bdc8ba3f9f3205507852172af00eadfc828"
+"docs/agent-kit/web-ui/sources.toml" = "15477e596e9f6f60805582145e24d036efc032e238e07e985f1832ed0ee5449b"
+"docs/agent-kit/web-ui/vercel-labs-web-interface-guidelines/LICENSE" = "6cd1609c9c12233507cdd2ce0d32e9a721e3c27494951be06b90090deeeb7af2"
+"docs/agent-kit/web-ui/vercel-labs-web-interface-guidelines/command.md" = "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234"
+".claude/skills/building-a-web-page/SKILL.md" = "c37df5a504e5cd4be2ead5342db7e14ee72875c5228106417aa68fa053dfa31b"

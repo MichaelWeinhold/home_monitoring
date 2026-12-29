@@ -50,6 +50,7 @@ dev = [
 ]
 
 [tool.agent-kit]
+modules = ["web-ui"]
 manifests = ["pyproject.toml", "package.json"]
 main-gate = "local"
 required-checks = [

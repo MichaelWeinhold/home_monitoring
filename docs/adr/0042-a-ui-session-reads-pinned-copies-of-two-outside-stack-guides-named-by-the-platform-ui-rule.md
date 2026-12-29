@@ -1,6 +1,6 @@
 # 42. A UI session reads pinned copies of two outside stack guides, named by the platform-ui rule
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-29
 - **Issue:** #833
 

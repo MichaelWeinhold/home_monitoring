@@ -1,6 +1,6 @@
 # 45. This repository goes public as itself, its history kept, private data removed forward and Pi monitoring shown first
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-29
 - **Issue:** #971
 

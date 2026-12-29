@@ -1,5 +1,5 @@
-tag = "v0.4.3"
-commit = "83751c4c02572881eba642ecdf4a9ee5eca34fad"
+tag = "v0.4.4"
+commit = "4aa23e4d2c4356209175295d78fd6777ef444b6d"
 directories = ["docs/agent-kit/adr", ".claude/skills/feature-lifecycle", ".claude/skills/grooming-an-issue", ".claude/skills/picking-the-next-issue", ".claude/skills/writing-an-adr", "docs/agent-kit/web-ui", ".claude/skills/building-a-web-page"]
 repository = "MichaelWeinhold/agent-kit"
 callers = [".github/workflows/kit-close-finished-parent.yml", ".github/workflows/kit-pr-bug-test.yml", ".github/workflows/kit-pr-closes.yml", ".github/workflows/kit-pr-dependencies.yml"]
@@ -34,7 +34,8 @@ modules = ["web-ui"]
 "docs/agent-kit/adr/0024-the-kit-ships-the-two-stack-neutral-ui-guides-as-a-web-ui-module-of-pinned-copies-a-skill-names.md" = "d3863dc5a59f9c19e8034cc79bfdbafdfbf0d995f571c44f8b58b8b89dd003a9"
 "docs/agent-kit/adr/0025-the-kit-ships-firebase-as-a-module-of-pinned-upstream-copies-and-three-skills-the-kit-writes.md" = "db09564c0321709216ae85f0a95426da545dde2ec9ffb1dd8465cdd07d76a10e"
 "docs/agent-kit/adr/0026-a-check-of-another-toolchain-is-a-uv-run-line-in-the-tooling-block.md" = "f80d7b4dda7be2c2c458ed3c50a7e259e47d0cc76e51892beb3344db65e10be8"
-"docs/agent-kit/adr/README.md" = "c03080331af6e4cd784ef13b447918ddb2e4202596d4c245aef8e2beeb51f373"
+"docs/agent-kit/adr/0027-the-kit-ships-ui-design-as-its-own-module-of-pinned-copies-and-a-skill-that-keeps-a-design-md.md" = "c71be41c78d1aeebb342dd18249da4dd338b8f59bdf413c4707455e6e7d4be19"
+"docs/agent-kit/adr/README.md" = "a616ebb12be9e69b27d7e6e0844758f90bb6e843ab8c3a7032bec29b54b06791"
 "docs/agent-kit/adr/template.md" = "d576f376a452eb0603b6d8289a7a125e16cb8b589fbff87b9031d5f0e833a79e"
 ".claude/hooks/edit_guard.py" = "ee22b8872aa39222ad4cde1198b22d8f969deee439fef8e0b4142e052a87622d"
 ".claude/hooks/format_python.py" = "3a507be3c09c431eb6f0c96a5d797f7084af4ba3231a368d7b1bb20727836af7"

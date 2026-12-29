@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   kit:
-    uses: MichaelWeinhold/agent-kit/.github/workflows/close-finished-parent.yml@83751c4c02572881eba642ecdf4a9ee5eca34fad # v0.4.3
+    uses: MichaelWeinhold/agent-kit/.github/workflows/close-finished-parent.yml@4aa23e4d2c4356209175295d78fd6777ef444b6d # v0.4.4

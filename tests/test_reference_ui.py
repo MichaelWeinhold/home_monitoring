@@ -105,12 +105,10 @@ def test_an_edited_copy_is_caught(copies: Path) -> None:
 
 
 def test_a_file_the_manifest_does_not_name_is_caught(copies: Path) -> None:
-    extra = copies / "vercel-labs-web-interface-guidelines" / "extra.md"
+    extra = copies / "sveltejs-ai-tools" / "extra.md"
     extra.write_text("x", encoding="utf-8")
 
-    assert problems(copies) == [
-        "vercel-labs-web-interface-guidelines/extra.md is not in sources.toml"
-    ]
+    assert problems(copies) == ["sveltejs-ai-tools/extra.md is not in sources.toml"]
 
 
 def test_a_removed_copy_is_caught(copies: Path) -> None:

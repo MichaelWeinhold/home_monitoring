@@ -1,12 +1,12 @@
-tag = "v0.4.2"
-commit = "355f574cf25c907fdb5368ed001f4914ef40ce87"
+tag = "v0.4.3"
+commit = "83751c4c02572881eba642ecdf4a9ee5eca34fad"
 directories = ["docs/agent-kit/adr", ".claude/skills/feature-lifecycle", ".claude/skills/grooming-an-issue", ".claude/skills/picking-the-next-issue", ".claude/skills/writing-an-adr"]
 repository = "MichaelWeinhold/agent-kit"
 callers = [".github/workflows/kit-close-finished-parent.yml", ".github/workflows/kit-pr-bug-test.yml", ".github/workflows/kit-pr-closes.yml", ".github/workflows/kit-pr-dependencies.yml"]
 modules = []
 
 [files]
-"AGENTS.md" = "7e413086f7cbaac9619ab7b1c12b5db3638dc0367caaf449ca123f31d4f86d52"
+"AGENTS.md" = "1ee2cd5802dce8752abd428407d06b007cd4ee1d5d4358f0d341d9d20c931cf1"
 "docs/agent-kit/CLAUDE.md" = "02fa27fe9a75e2ec6ec2a3919ec5d60018549229e732df937571793a55b181d6"
 "docs/agent-kit/adr/0001-every-change-reaches-main-through-its-own-issue-branch-and-green-pull-request.md" = "a54704122dc171728a8d45f8611433a7ecd7da4e19aaa7dd9646b105b13dca52"
 "docs/agent-kit/adr/0002-a-repository-takes-the-kit-as-a-pinned-copy-and-a-check-fails-on-drift.md" = "25852c0ee40b075f1aa52f6110797c4e19f308f08314d98eedc4c5d1e8402f71"
@@ -19,7 +19,7 @@ modules = []
 "docs/agent-kit/adr/0009-a-package-comes-in-with-six-questions-answered-in-its-pull-request.md" = "bb60df3c52d9d2ca83d3c8889f2f80fe5a1b988f22ec0a5f14b16bb495077629"
 "docs/agent-kit/adr/0010-hand-made-state-outside-the-repository-is-written-down-in-docs-manual-steps.md" = "faf8d299257453bcc682724e2964926311c7abfec8045776575f78d11c29dc20"
 "docs/agent-kit/adr/0011-the-clients-settings-are-asserted-value-and-type-by-a-check.md" = "bd5a53637d0b996b362f392522d33b261c973e7675379adf76d2edc555634633"
-"docs/agent-kit/adr/0012-a-script-shells-out-to-git-gh-and-uv.md" = "00f66c4641d8e9b1de07718dfd0740e525e22871fa0ac387fd5a2c8e1d844311"
+"docs/agent-kit/adr/0012-a-script-shells-out-to-git-gh-and-uv.md" = "919c9a36a36c6ea474d1a2c25a77a042b28822671910e5671f90eafd4a724793"
 "docs/agent-kit/adr/0013-the-shared-workflows-are-reusable-and-called-at-the-pinned-commit.md" = "7e4d7e2064b37a1c12f8377146b447580a081ec9f61698386b20bf79de735356"
 "docs/agent-kit/adr/0014-the-kits-adrs-travel-with-the-copy-and-are-cited-as-kit-adrs.md" = "f448e15f87f6b8d4f61d68338e2e18c7b4f8a197c31af7eaafde7d0aa8aefb9e"
 "docs/agent-kit/adr/0015-a-release-reaches-each-taking-repository-as-one-pull-request.md" = "dbe31d4af688337984454556026517b490d3135fda46cb70ae336f9763e2db76"

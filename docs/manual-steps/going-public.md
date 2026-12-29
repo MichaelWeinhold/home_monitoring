@@ -18,8 +18,7 @@ operator's act; an agent may run every other step. → ADR 0045, D8.
       ```
 
       The first prints #978 alone, whose social preview needs a public repository. The
-      second prints `mit`, which is true only once `interim` is on `main` (#958).
-      ⚠️ The public sees the default branch; a flip before #958 shows the old README.
+      second prints `mit`.
 
 - [ ] Clone a fresh mirror, which carries every ref, `refs/pull/*` included, and run
       gitleaks over it:

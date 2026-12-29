@@ -1,7 +1,8 @@
 # Going public
 
-**State.** The repository is private. It goes public as itself, its history kept and its
-private data removed forward, by the steps below in their order. → ADR 0045; #971.
+**State.** The repository is public since 2026-12-29. It went public as itself, its history
+kept and its private data removed forward, by the steps below in their order.
+→ ADR 0045; #971.
 
 Each box runs once. The scans print counts and locations, never a value. The flip is the
 operator's act; an agent may run every other step. → ADR 0045, D8.

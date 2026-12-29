@@ -38,9 +38,10 @@ and `21996108`). Nobody bypasses either, the owner included.
   with `GH007`, checked on 2026-12-27. → #975.
 - Eight early commits on `main` read back as `"author": null` and stay: repairing them would
   rewrite published history both rulesets protect.
-- **Secret scanning and push protection are not available on this plan.** The `secrets` job
-  in `checks.yml` is the substitute: it asks `.gitignore` which tracked files should not be
-  there. It catches a committed file, not a key pasted into a source line. → #16.
+- **Secret scanning, push protection, Dependabot alerts and private vulnerability
+  reporting are on**, free since the repository went public on 2026-12-29. The `secrets`
+  job in `checks.yml` stays: it asks `.gitignore` which tracked files should not be there,
+  a committed file secret scanning does not look for. → ADR 0045, D6 and D7; #16; #1024.
 
 ⚠️ Approvals `0` and the unattributed-changes rule off hold only while one person has push
 access. → `docs/README.md`, *The branch rulesets*; #137.

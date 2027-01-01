@@ -44,25 +44,6 @@ default guess at.
       `/boot/firmware/config.txt`. No cell today (`/sys/class/power_supply/` is empty). ADR 0008
       needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
 
-⚠️ The next three boxes go in the deploy sitting of the promotion that carries them, once the
-checkout is on it and before `install.sh`, in #958's order: `production`'s `briefing-agent`
-refuses a table it does not know, so none of them goes in earlier.
-
-- [ ] For #819, add `[addons]` with `enabled = ["briefing", "giveaways"]` to `config.toml`;
-      it holds `[giveaways]` → [*The giveaways add-on*](../../addons/giveaways/MANUAL_STEPS.md).
-      `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m
-      home_platform --config config.toml check-config` names every table's owner and exits
-      `0`. → ADR 0040, D7.
-- [ ] For #820, add `[sleep]` with `awake_at = ["<send_at>"]` to `config.toml`, the value
-      copied from `[briefing] send_at`. `install.sh` refuses while the briefing's send time
-      is not in it. Check: `uv run briefing-agent --config config.toml check-config` prints
-      `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
-- [ ] For #827, add `[readings]` and its `[[readings.threshold]]` tables to `config.toml`,
-      copied from `config.example.toml`; without them the unit raises a door contact alone.
-      The broker account `readings` is in place. Check: `check-broker` with
-      `N=platform-readings` passes, and `uv run platform-readings --config config.toml check-config` lists each
-      threshold and exits `0`. → ADR 0040, D10.
-
 ## Setting a credential
 
 **State.** Every secret is a file in `/etc/credstore`, `root:root 0700`, named for its store,
@@ -89,10 +70,14 @@ is named in `journalctl -u <unit>` as `Couldn't read inherited credential '<stor
 
 Nine stores are in place since 2026-12-25: three Telegram and encryption ones and the six
 `<owner>.mqtt-password`, `readings` the last under #827; there is no `[broker]`, and no `.env` on the Pi.
-`config.toml` carries `[telegram] chat_id`, `[notifier] channels`, `[notifier.telegram]
-chat_id` and `[llm.terms] "gemini" = "paid"`; `~/config.toml.before-751` is the copy for a
-rollback past #751, `~/config.toml.before-497` the one past #497.
-→ #544, the promotion of `556d773` on 2026-10-27; the promotion of `09462b3` on 2026-12-21.
+`config.toml` carries `[addons] enabled = ["briefing", "giveaways"]`, `[sleep] awake_at`
+with the briefing's send time, `[readings]` with a temperature and a humidity threshold,
+`[briefing.telegram] chat_id`, `[notifier] channels`, `[notifier.telegram] chat_id` and
+`[briefing.llm.terms] "gemini" = "paid"`. `~/config.toml.before-826` is the copy for a
+rollback past #819, #820, #826, #827 and #965, `~/config.toml.before-751` the one past #751,
+`~/config.toml.before-497` the one past #497.
+→ #544, the promotion of `556d773` on 2026-10-27; the promotion of `09462b3` on 2026-12-21;
+#958, the promotion of `d8db2d3` on 2027-01-01.
 
 ## Halt and RTC wake
 

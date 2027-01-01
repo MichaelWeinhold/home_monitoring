@@ -28,63 +28,18 @@ rule, sudoers drop-in and example config are in this folder. → ADR 0040, D3, D
 
 ## Its tables under `[briefing]`
 
-Every table the agent reads is under `[briefing]`: `[briefing.general]`,
-`[briefing.weather]`, `[briefing.telegram]` and `[briefing.llm]`. → ADR 0040, D7.
+**State.** Every table the agent reads is under `[briefing]`: `[briefing.general]`,
+`[briefing.weather]`, `[briefing.telegram]` and `[briefing.llm]`. → ADR 0040, D7. It reads
+only what the MVP runs, refuses any other table or key, and keeps no `state.db` (#965).
+The Pi's `config.toml` has this layout since the promotion of `d8db2d3` on 2027-01-01.
+→ #958.
 
-- [ ] Rewrite the Pi's `config.toml` in the deploy sitting of the first promotion that carries
-  this layout, once the checkout is on it and before `install.sh`, first in #958's order.
-  `check-config` refuses a top-level `[weather]` and the rest from then on; ⚠️ never earlier,
-  since `production`'s `briefing-agent` refuses a `[briefing.weather]` just as well.
+**Verify.** `.venv/bin/briefing-agent --config config.toml check-config`, run as
+`briefing`, prints `in [sleep] awake_at` and exits 0, and `ls /var/lib/briefing-agent`
+lists no `state.db`.
 
-**Reproduce.** In `/srv/home_monitoring/config.toml`, keep a copy first, then prefix each
-of those table headers with `briefing.` — `[weather]` becomes `[briefing.weather]`,
-`[[sources]]` becomes `[[briefing.sources]]`, `[drafts.sending]` becomes
-`[briefing.drafts.sending]`. Move `[briefing]` itself above them. Change no value.
-
-```bash
-cp config.toml ~/config.toml.before-826
-```
-
-⚠️ `[briefing.drafts.sending]` is the send gate; it keeps all three `true`.
-
-**Verify.** `uv run python -m home_platform --config config.toml check-config` prints
-`briefing    [briefing]` and exits 0, and `.venv/bin/briefing-agent check-config`, run as
-`briefing`, exits 0.
-
-**Undo.** `cp ~/config.toml.before-826 config.toml`, together with the checkout it came
-from.
-
-## What the MVP does not read
-
-The agent reads only what the MVP runs (#965). It refuses a table or key it does not read,
-and it no longer opens `state.db`.
-
-- [ ] Delete the tables and keys below from the Pi's `config.toml`, and `state.db` from
-  its state directory, in the deploy sitting of the first promotion that carries #965,
-  after the `[briefing]` rewrite above and before `install.sh`.
-
-**Reproduce.** In `/srv/home_monitoring/config.toml`, keep a copy first, then delete each
-of these with its lines, under its old or its `briefing.` name:
-
-- the keys `include_calendar`, `include_waiting_on` and `max_tasks_shown` in `[briefing]`;
-- the key `state_db` in `[briefing.general]`;
-- the tables `[[briefing.sources]]`, `[briefing.triage]`, `[briefing.drafts]`,
-  `[[briefing.drafts.style_rule]]`, `[briefing.drafts.sending]`, `[briefing.tasks]`,
-  `[briefing.tasks.waiting_on]` and `[briefing.knowledge]`.
-
-```bash
-cp config.toml ~/config.toml.before-965
-sudo systemctl stop briefing-agent.service
-sudo sh -c 'rm -f /var/lib/briefing-agent/state.db*'
-```
-
-No row was ever written to `state.db`, so nothing is lost; `install.sh` starts the unit again.
-
-**Verify.** `.venv/bin/briefing-agent check-config`, run as `briefing`, exits 0, and
-`ls /var/lib/briefing-agent` lists no `state.db`.
-
-**Undo.** `cp ~/config.toml.before-965 config.toml`, together with the checkout it came
-from. The old checkout creates an empty `state.db` again at its start.
+**Undo.** `cp ~/config.toml.before-826 config.toml`, together with `production` at
+`6a50257`, the checkout before it. That checkout creates an empty `state.db` at its start.
 
 ## Turning it off
 

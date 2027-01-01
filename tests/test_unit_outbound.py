@@ -3,7 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import PRIVATE, RESOLVER, UNITS, Destination, Outbound, Unit
+from deployed import DEPLOYS
+from deployed import unit_file as deployed_unit
+from home_platform.addons import known
+from home_platform.registry import PRIVATE, RESOLVER, Destination, Outbound, Unit
 
 ROOT = Path(__file__).resolve().parents[1] / "deploy"
 KEYS = ("PrivateNetwork", "RestrictAddressFamilies", "IPAddressDeny", "IPAddressAllow")
@@ -13,12 +16,14 @@ IP = "AF_UNIX AF_INET AF_INET6"
 
 def unit_file(unit: Unit) -> Path:
     if unit.shipped:
-        return ROOT / "systemd" / unit.name
+        return deployed_unit(unit.name)
     return ROOT / unit.directory / "hardening.conf"
 
 
-SERVICES = tuple(unit for unit in UNITS if unit.name.endswith(".service"))
-FILES = tuple(path for path in ROOT.rglob("*") if path.suffix in (".service", ".conf"))
+SERVICES = tuple(unit for unit in known().units if unit.name.endswith(".service"))
+FILES = tuple(
+    path for deploy in DEPLOYS for path in deploy.rglob("*") if path.suffix in (".service", ".conf")
+)
 
 
 def lines(path: Path) -> list[str]:
@@ -110,18 +115,18 @@ def test_the_keyword_check_finds_localhost_beside_an_address(tmp_path: Path) -> 
 
 
 def test_only_a_named_unit_names_destinations() -> None:
-    for unit in UNITS:
+    for unit in known().units:
         assert bool(unit.destinations) == (unit.outbound is Outbound.NAMED), unit.name
 
 
 def test_a_timer_reaches_nothing() -> None:
-    for unit in UNITS:
+    for unit in known().units:
         if unit.name.endswith(".timer"):
             assert unit.outbound is Outbound.NONE, unit.name
 
 
 def test_every_pinned_prefix_and_resolver_is_an_address() -> None:
-    destinations = {destination for unit in UNITS for destination in unit.destinations}
+    destinations = {destination for unit in known().units for destination in unit.destinations}
     prefixes = [prefix for destination in destinations for prefix in destination.prefixes]
 
     for prefix in (*prefixes, *RESOLVER, *PRIVATE):

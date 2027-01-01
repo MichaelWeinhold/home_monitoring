@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.bus.__main__ import BROKER_UNITS, main
+from home_platform.bus.__main__ import broker_units, main
 from home_platform.bus.contracts import service_status
 from home_platform.bus.mqtt import Attempt, Delivery, Reach
 from home_platform.bus.settings import BrokerSettings
@@ -142,11 +142,12 @@ def test_check_broker_names_each_unit_by_its_own_account(
 
 
 def test_every_broker_unit_can_be_checked() -> None:
-    assert BROKER_UNITS == (
+    assert broker_units() == (
         "platform-ui.service",
         "platform-notifier.service",
         "platform-sentinel.service",
         "platform-metrics.service",
+        "platform-readings.service",
         "platform-updates.service",
     )
 

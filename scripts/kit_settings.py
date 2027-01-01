@@ -3,7 +3,7 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 PROJECT: Final = "pyproject.toml"
 TABLE: Final = "[tool.agent-kit]"
@@ -18,7 +18,11 @@ KIT_CHECKS: Final = (
     "kit / dependencies",
     "kit / bug-test",
 )
-KEYS: Final = ("manifests", "required-checks")
+KEYS: Final = ("manifests", "required-checks", "modules", "main-gate")
+CI: Final = "ci"
+LOCAL: Final = "local"
+
+type MainGate = Literal["ci", "local"]
 
 
 class SettingsError(Exception):
@@ -29,6 +33,8 @@ class SettingsError(Exception):
 class Settings:
     manifests: tuple[str, ...] = (PYTHON,)
     required_checks: tuple[str, ...] = KIT_CHECKS
+    modules: tuple[str, ...] = ()
+    main_gate: MainGate = CI
 
 
 def strings(value: object, key: str) -> tuple[str, ...]:
@@ -86,6 +92,28 @@ def required_checks_from(found: dict[str, object]) -> tuple[str, ...]:
     return required
 
 
+def modules_from(found: dict[str, object]) -> tuple[str, ...]:
+    if "modules" not in found:
+        return ()
+    modules = strings(found["modules"], "modules")
+    twice = sorted({name for name in modules if modules.count(name) > 1})
+    if twice:
+        raise SettingsError(f"{TABLE} modules in {PROJECT} names {', '.join(twice)} twice")
+    return modules
+
+
+def main_gate_from(found: dict[str, object]) -> MainGate:
+    value = found.get("main-gate", CI)
+    if value == CI:
+        return CI
+    if value == LOCAL:
+        return LOCAL
+    raise SettingsError(
+        f"{TABLE} main-gate in {PROJECT} is {value!r}, and takes only {CI!r} or {LOCAL!r}. "
+        "→ kit ADR 0021, D1."
+    )
+
+
 def settings(root: Path) -> Settings:
     found = table(root)
     unknown = sorted(set(found) - set(KEYS))
@@ -96,4 +124,6 @@ def settings(root: Path) -> Settings:
     return Settings(
         manifests=manifests_from(found),
         required_checks=required_checks_from(found),
+        modules=modules_from(found),
+        main_gate=main_gate_from(found),
     )

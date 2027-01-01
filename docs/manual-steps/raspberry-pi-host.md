@@ -14,11 +14,11 @@
   directory: given a checkout it cannot let the service account into, it names the directory
   and stops.
 - `uv` 0.10.8 for `michi`, at `/home/michi/.local/bin/uv`.
-- `agent.token-encryption-key` was generated on the Pi with `openssl rand -base64 32` and never
-  displayed.
+- `/etc/credstore` still holds `agent.token-encryption-key`, generated with `openssl rand
+  -base64 32` and never displayed. No unit loads it since #964, and a rebuild skips it.
 - `config.toml` has `latitude`/`longitude` at Munich, `48.1372, 11.5756`, by the operator's
   choice (#303). Real home coordinates stay out of every tracked file.
-- The timezone is `Europe/Berlin` (`timedatectl`), matching `[general] timezone`, and the RTC
+- The timezone is `Europe/Berlin` (`timedatectl`), matching `[briefing.general] timezone`, and the RTC
   runs UTC, which is what ADR 0008 D3 writes the wake alarm against.
 
 **Reproduce**, the two things a script cannot do — put the code and a credential on the machine:
@@ -44,12 +44,31 @@ default guess at.
       `/boot/firmware/config.txt`. No cell today (`/sys/class/power_supply/` is empty). ADR 0008
       needs it only for a schedule to survive a **mains cut**, not the wake. → *Halt and RTC wake*.
 
+⚠️ The next three boxes go in the deploy sitting of the promotion that carries them, once the
+checkout is on it and before `install.sh`, in #958's order: `production`'s `briefing-agent`
+refuses a table it does not know, so none of them goes in earlier.
+
+- [ ] For #819, add `[addons]` with `enabled = ["briefing", "giveaways"]` to `config.toml`;
+      it holds `[giveaways]` → [*The giveaways add-on*](../../addons/giveaways/MANUAL_STEPS.md).
+      `install.sh` refuses a table no enabled add-on owns. Check: `uv run python -m
+      home_platform --config config.toml check-config` names every table's owner and exits
+      `0`. → ADR 0040, D7.
+- [ ] For #820, add `[sleep]` with `awake_at = ["<send_at>"]` to `config.toml`, the value
+      copied from `[briefing] send_at`. `install.sh` refuses while the briefing's send time
+      is not in it. Check: `uv run briefing-agent --config config.toml check-config` prints
+      `in [sleep] awake_at` and exits `0`. → ADR 0040, D8.
+- [ ] For #827, add `[readings]` and its `[[readings.threshold]]` tables to `config.toml`,
+      copied from `config.example.toml`; without them the unit raises a door contact alone.
+      The broker account `readings` is in place. Check: `check-broker` with
+      `N=platform-readings` passes, and `uv run platform-readings --config config.toml check-config` lists each
+      threshold and exits `0`. → ADR 0040, D10.
+
 ## Setting a credential
 
 **State.** Every secret is a file in `/etc/credstore`, `root:root 0700`, named for its store,
 `0600`, handed to a unit by its `LoadCredential=` lines. No `.env` is read in production; what
-is not secret — `[telegram]`, `[broker]`, `[notifier]` and its channel tables — is in
-`config.toml`. → ADR 0024.
+is not secret — `[briefing]` and its tables, `[broker]`, `[notifier]` and its channel
+tables — is in `config.toml`. → ADR 0024.
 `.venv/bin/python -m home_platform.secrets required` lists the stores no deploy starts without;
 a unit's `check-config` names all of its own. An optional one left absent is read as unset.
 
@@ -64,11 +83,12 @@ sudo chmod 600 /etc/credstore/$S
 sudo wc -c /etc/credstore/$S
 ```
 
-**Verify.** `sudo ls -l /etc/credstore`, then `install.sh`: a unit missing a required store
-exits before it reports ready, so the install's restarts fail. `NRestarts=0` on each after.
+**Verify.** `install.sh`: a unit missing a required store exits before it reports ready, so
+the install's restarts fail. `NRestarts=0` on each after. A store that did not reach its unit
+is named in `journalctl -u <unit>` as `Couldn't read inherited credential '<store>'`.
 
-Eight stores are in place since 2026-10-31: three Telegram and encryption ones and the five
-`<owner>.mqtt-password`; there is no `[broker]`, and no `.env` on the Pi.
+Nine stores are in place since 2026-12-25: three Telegram and encryption ones and the six
+`<owner>.mqtt-password`, `readings` the last under #827; there is no `[broker]`, and no `.env` on the Pi.
 `config.toml` carries `[telegram] chat_id`, `[notifier] channels`, `[notifier.telegram]
 chat_id` and `[llm.terms] "gemini" = "paid"`; `~/config.toml.before-751` is the copy for a
 rollback past #751, `~/config.toml.before-497` the one past #497.
@@ -116,9 +136,10 @@ file's mode or put the operator in group `platform-ui` to quiet it. To see the w
   and it drops its own association. Anything that has to know whether the board is alive
   reads the disk, not the network.
 - **The Wi-Fi firmware does not roam on its own.** `/etc/modprobe.d/brcmfmac.conf` holds
-  `options brcmfmac roamoff=1`, written by hand on 2026-12-21, and
-  `sudo cat /sys/module/brcmfmac/parameters/roamoff` reads `1` after a boot. Delete the file
-  and reboot to revert it. → ADR 0037, #764.
+  `options brcmfmac roamoff=1`, written by hand on 2026-12-21. After a boot the operator
+  types `sudo cat /sys/module/brcmfmac/parameters/roamoff` and reads `1`; an agent does not,
+  since the parameter is `0400` root and no allowlist entry reads it. Delete the file and
+  reboot to revert it. → ADR 0037, #764.
 
   ```bash
   echo 'options brcmfmac roamoff=1' | sudo tee /etc/modprobe.d/brcmfmac.conf

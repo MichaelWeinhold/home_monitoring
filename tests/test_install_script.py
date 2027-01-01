@@ -3,19 +3,22 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from home_platform.sentinel.restarts import WATCHED
+from deployed import DEPLOYS, scripts, unit_file, unit_files
+from home_platform.addons import installed, known, plan
+from home_platform.registry import CORE
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 SCRIPT = DEPLOY / "install.sh"
-UNIT = DEPLOY / "briefing-agent.service"
 UI_UNIT = DEPLOY / "platform-ui.service"
 NOTIFIER_UNIT = DEPLOY / "platform-notifier.service"
 SENTINEL_UNIT = DEPLOY / "platform-sentinel.service"
 METRICS_UNIT = DEPLOY / "platform-metrics.service"
+READINGS_UNIT = DEPLOY / "platform-readings.service"
 SLEEP_UNIT = DEPLOY / "pi-sleep.service"
 WIFI_UNIT = DEPLOY / "pi-wifi.service"
 WIFI_TIMER = DEPLOY / "pi-wifi.timer"
@@ -26,27 +29,23 @@ SNAPSHOT_UNIT = DEPLOY / "journal-snapshot.service"
 SNAPSHOT_TIMER = DEPLOY / "journal-snapshot.timer"
 TARGET = DEPLOY / "home-monitoring.target"
 BROKER_LOG = DEPLOY.parent / "mosquitto" / "log.conf"
-SERVICES = tuple(sorted(DEPLOY.glob("*.service")))
-TIMERS = tuple(sorted(DEPLOY.glob("*.timer")))
+SERVICES = tuple(unit_files("*.service"))
+TIMERS = tuple(unit_files("*.timer"))
 TRIGGERED = (WIFI_UNIT.name, UPDATES_UNIT.name, SNAPSHOT_UNIT.name)
 STOPPED = (ARCHIVE_UNIT.name,)
-INSTALLED = (
-    UNIT,
+INSTALLED = (*(unit_file(unit.name) for unit in known().units if unit.shipped), TARGET)
+ADDON_RUNNING = tuple(
+    unit_file(unit.name) for addon in installed().values() for unit in addon.units if unit.restarts
+)
+LONG_RUNNING = (
     UI_UNIT,
     NOTIFIER_UNIT,
     SENTINEL_UNIT,
     METRICS_UNIT,
+    READINGS_UNIT,
     SLEEP_UNIT,
-    WIFI_UNIT,
-    WIFI_TIMER,
-    UPDATES_UNIT,
-    UPDATES_TIMER,
-    ARCHIVE_UNIT,
-    SNAPSHOT_UNIT,
-    SNAPSHOT_TIMER,
-    TARGET,
+    *ADDON_RUNNING,
 )
-LONG_RUNNING = (UNIT, UI_UNIT, NOTIFIER_UNIT, SENTINEL_UNIT, METRICS_UNIT, SLEEP_UNIT)
 PAIRS = (
     (WIFI_UNIT, WIFI_TIMER),
     (UPDATES_UNIT, UPDATES_TIMER),
@@ -55,7 +54,15 @@ PAIRS = (
 PLACEHOLDER = re.compile(r"__[A-Z_]+__")
 STAGED = re.compile(r'^\s*sed .*>"(\$\w+)"$', re.MULTILINE)
 CONSTANT = re.compile(r'^([A-Z_]+)="([^"$]*)"$', re.MULTILINE)
-DESTINATION = re.compile(r'"/etc/systemd/system/\$(\w+)"')
+LOOP = re.compile(r"^for name in \$\(units([\w -]*)\); do\n(.*?)^done$", re.MULTILINE | re.DOTALL)
+KINDS = ("restart", "restart-last", "start", "start-once", "triggered")
+SCRIPTS = scripts()
+SWAP = (
+    '    if [ "$name" = "$UI_UNIT" ] && [ "$UI_NEXT" != "$SERVED_UI" ]; then\n'
+    "        swap_frontend\n"
+    "    fi\n"
+    '    sudo -n systemctl restart "$name" || not_ready "$name"\n'
+)
 CONFINEMENT = (
     "NoNewPrivileges=yes",
     "ProtectSystem=strict",
@@ -84,6 +91,94 @@ def named(script: str, variable: str) -> str:
     return constants[variable]
 
 
+@dataclass(frozen=True, slots=True)
+class Listed:
+    name: str
+    user: str | None
+    directive: str | None
+    entry: str | None
+    kind: str
+
+
+def listed() -> list[Listed]:
+    rows: list[Listed] = []
+    for line in plan(tuple(installed())).lines:
+        if not line.startswith("unit "):
+            continue
+        _, name, user, start, kind, _ = line.split()
+        directive, _, entry = start.partition("=")
+        rows.append(
+            Listed(
+                name,
+                None if user == "-" else user,
+                None if start == "-" else directive,
+                None if start == "-" else entry,
+                kind,
+            )
+        )
+    return rows
+
+
+def kind_of(path: Path) -> str:
+    [kind] = [row.kind for row in listed() if row.name == path.name]
+    return kind
+
+
+def selected(script: str, line: str) -> set[str]:
+    kinds: set[str] = set()
+    for chosen, body in LOOP.findall(script):
+        if line in body:
+            kinds |= set(chosen.split()) or set(KINDS)
+    return kinds
+
+
+def test_the_units_come_from_the_plan_and_not_from_a_list_in_the_script(script: str) -> None:
+    planned = script.index('--config "$ROOT/config.toml" install-plan)"')
+
+    assert "UNITS=(\n" not in script
+    assert (
+        '"$UV" run --project "$ROOT" --frozen --isolated --no-dev --all-packages python -m '
+        "home_platform" in script
+    )
+    assert script.index('export UV_PYTHON_INSTALL_DIR="$PYTHON_DIR"') < planned
+    assert planned < script.index("for user in $(unit_users); do")
+    assert planned < script.index("build_frontend\n")
+
+
+def test_the_plan_lists_the_registrys_shipped_units_with_their_users() -> None:
+    rows = listed()
+    shipped = {unit.name: unit.user for unit in known().units if unit.shipped}
+
+    assert len(rows) == len({row.name for row in rows})
+    assert {row.name: row.user for row in rows} == shipped
+    for row in rows:
+        assert row.kind in KINDS, row.name
+        assert (row.entry is None) is (row.user is None), row.name
+        if row.entry is not None:
+            assert row.entry in SCRIPTS, row.name
+
+
+def test_every_unit_constant_the_script_keeps_names_a_listed_unit_and_user(script: str) -> None:
+    rows = listed()
+    units = {name for name in dict(CONSTANT.findall(script)) if name.endswith(("_UNIT", "_TIMER"))}
+    users = {name for name in dict(CONSTANT.findall(script)) if name.endswith("_USER")}
+
+    assert units
+    for variable in units - {"BROKER_UNIT", "SYSTEMD_DIR"}:
+        assert named(script, variable) in {row.name for row in rows}, variable
+    for variable in users:
+        assert named(script, variable) in {row.user for row in rows}, variable
+
+
+def test_what_the_list_enables_is_what_carries_an_install_section(script: str) -> None:
+    enabled = named(script, "ENABLED_KINDS").split()
+
+    assert sorted(enabled) == sorted(set(KINDS) - {"triggered"})
+    for row in listed():
+        body = unit_file(row.name).read_text(encoding="utf-8")
+        assert ("[Install]" in body.splitlines()) is (row.kind in enabled), row.name
+
+
 def test_the_script_parses() -> None:
     bash = shutil.which("bash")
     assert bash is not None
@@ -110,12 +205,14 @@ def test_nothing_is_staged_in_tmp(script: str) -> None:
 
 
 def test_the_entry_point_it_demands_is_the_one_that_unit_starts(script: str) -> None:
-    demanded = re.findall(r'grep -q "\^(Exec(?:Start|Stop)=\S+) " "\$HERE/(\$\w+)"', script)
+    demanded = [row for row in listed() if row.entry is not None]
 
-    assert len(demanded) == len(SERVICES)
-    for line, variable in demanded:
-        body = (DEPLOY / named(script, variable.removeprefix("$"))).read_text(encoding="utf-8")
-        assert f"{line} " in body, variable
+    assert 'grep -q "^${exec%%=*}=__ROOT__/.venv/bin/${exec#*=} " "$file"' in script
+    assert {row.name for row in demanded} == {path.name for path in SERVICES}
+    for row in demanded:
+        body = unit_file(row.name).read_text(encoding="utf-8").splitlines()
+        line = f"{row.directive}=__ROOT__/.venv/bin/{row.entry} "
+        assert any(setting.startswith(line) for setting in body), row.name
 
 
 def test_the_profile_line_it_demands_is_the_one_every_unit_sets(
@@ -131,7 +228,7 @@ def test_nothing_outside_the_checkout_is_chmodded_or_chowned_but_the_archive_onc
     script: str,
 ) -> None:
     for command in re.findall(r"sudo -n (?:chmod|chown|chgrp) [^\n]*?(\S+)(?: \\)?$", script, re.M):
-        assert command.startswith(('"$ROOT', '"$STATE_DIR', '"$JOURNAL_DIR"')), command
+        assert command.startswith(('"$ROOT', '"$JOURNAL_DIR"')), command
     walks = re.findall(r"sudo -n chown -R [^\n]*", script)
     assert walks == ['sudo -n chown -R "$ARCHIVE_USER" "$JOURNAL_DIR" \\']
 
@@ -151,12 +248,18 @@ def test_a_login_home_is_refused_before_any_mode_is_changed(script: str) -> None
 
 
 def test_the_checkout_group_and_mode_are_set_before_they_are_tested(script: str) -> None:
-    assert script.index('sudo -n chmod 750 "$ROOT"') < script.index(
-        'if ! as_service test -x "$ROOT"'
-    )
+    assert script.index('sudo -n chmod 750 "$ROOT"') < script.index('if ! as_probe test -x "$ROOT"')
     assert script.index('sudo -n chgrp "$CHECKOUT_GROUP" "$ROOT"') < script.index(
-        'if ! as_service test -x "$ROOT"'
+        'if ! as_probe test -x "$ROOT"'
     )
+
+
+def test_the_checkout_is_proven_readable_as_a_core_unit_user(script: str) -> None:
+    probe = named(script, "PROBE_USER")
+
+    assert probe in {unit.user for unit in CORE.units}
+    assert 'sudo -n -u "$PROBE_USER" "$@"' in script
+    assert 'if ! as_probe test -r "$ROOT/config.toml"' in script
 
 
 def test_a_parent_it_cannot_repair_is_named_rather_than_opened(script: str) -> None:
@@ -221,32 +324,45 @@ def test_the_configuration_is_checked_before_any_unit_is_installed(script: str) 
     assert script.index("python -m home_platform.bus") < script.index("systemctl reenable")
 
 
+def test_every_table_is_held_to_an_owner_before_any_part_reads_its_own(script: str) -> None:
+    owners = re.search(
+        r"HOME_PLATFORM_PROFILE=production [^\n]*python -m home_platform \\\n"
+        r'    --config "\$ROOT/config\.toml" check-config \|\| fail',
+        script,
+    )
+    assert owners is not None
+    assert script.index('"$UV" sync --project') < owners.start()
+    assert owners.start() < script.index('CHECKED=" "')
+
+
 def test_every_unit_file_in_the_deploy_directory_is_installed(script: str) -> None:
     present = {
-        path.name for path in DEPLOY.iterdir() if path.suffix in (".service", ".target", ".timer")
+        path.name
+        for deploy in DEPLOYS
+        for path in (deploy / "systemd").iterdir()
+        if path.suffix in (".service", ".target", ".timer")
     }
-    installed = {named(script, variable) for variable in DESTINATION.findall(script)}
+    installed = {row.name for row in listed()} | {named(script, "TARGET")}
 
     assert present == {path.name for path in INSTALLED}
     assert installed == present
+    assert selected(
+        script,
+        'sudo -n install -o root -g root -m 644 "$STAGE_DIR/$name" "$SYSTEMD_DIR/$name"',
+    ) == set(KINDS)
+    assert (
+        'sudo -n install -o root -g root -m 644 "$STAGED_TARGET" "$SYSTEMD_DIR/$TARGET"' in script
+    )
+    assert named(script, "SYSTEMD_DIR") == "/etc/systemd/system"
 
 
 def test_the_units_are_reenabled_so_a_moved_unit_drops_its_old_symlink(script: str) -> None:
-    reenabled = set(re.findall(r'sudo -n systemctl reenable "\$(\w+)"', script))
+    reenabled = re.findall(r'sudo -n systemctl reenable "\$(\w+)"', script)
 
-    assert reenabled == {
-        "UNIT",
-        "UI_UNIT",
-        "NOTIFIER_UNIT",
-        "SENTINEL_UNIT",
-        "METRICS_UNIT",
-        "SLEEP_UNIT",
-        "WIFI_TIMER",
-        "UPDATES_TIMER",
-        "ARCHIVE_UNIT",
-        "SNAPSHOT_TIMER",
-        "TARGET",
-    }
+    assert reenabled == ["TARGET", "name"]
+    assert 'ENABLED_UNITS=($(units $ENABLED_KINDS))\nfor name in "${ENABLED_UNITS[@]}"; do\n' in (
+        script
+    )
     assert not re.search(r'sudo -n systemctl enable "', script)
 
 
@@ -281,18 +397,18 @@ def test_the_sleep_tick_and_the_update_check_each_run_as_their_own_user(script: 
     assert 'grep -qx "User=$UPDATES_USER" "$HERE/$UPDATES_UNIT"' in script
 
 
-def test_the_sleep_tick_entry_point_is_tested_as_its_own_user(script: str) -> None:
-    loop = re.search(r"for pair in (.*?); do", script, re.DOTALL)
+def test_every_entry_point_is_tested_as_the_user_its_unit_runs_as(script: str) -> None:
+    loop = script[script.index('PROBED=" "') : script.index('if [ -d "$JOURNAL_DIR" ]')]
 
-    assert loop is not None
-    assert '"$SLEEP_USER:$SLEEP_ENTRY_POINT"' in loop.group(1)
-
-
-def test_the_update_check_entry_point_is_tested_as_the_service_user(script: str) -> None:
-    loop = re.search(r"for pair in (.*?); do", script, re.DOTALL)
-
-    assert loop is not None
-    assert '"$UPDATES_USER:$UPDATES_ENTRY_POINT"' in loop.group(1)
+    assert 'for record in "${UNITS[@]}"; do\n    read -r _ user exec _ _ <<<"$record"' in loop
+    assert 'entry="$BIN/${exec#*=}"' in loop
+    assert 'as_user "$user" test -x "$entry"' in loop
+    assert 'as_user "$user" test -x "$INTERPRETER"' in loop
+    assert '\nBIN="$ROOT/.venv/bin"\n' in script
+    for row in listed():
+        if row.entry is not None:
+            body = unit_file(row.name).read_text(encoding="utf-8").splitlines()
+            assert f"User={row.user}" in body, row.name
 
 
 def test_the_update_check_declares_nothing_writable() -> None:
@@ -305,35 +421,39 @@ def test_the_update_check_declares_nothing_writable() -> None:
     assert writable == [""]
 
 
-def test_the_agent_may_write_exactly_the_directory_systemd_makes_for_it(script: str) -> None:
-    lines = UNIT.read_text(encoding="utf-8").splitlines()
-
-    assert "ReadWritePaths=" in lines
-    assert f"StateDirectory={named(script, 'STATE_DIR').removeprefix('/var/lib/')}" in lines
-    assert "__STATE_DIR__" not in script
-
-
-def test_state_moved_out_of_the_agents_directory_stops_the_install(script: str) -> None:
-    moved = named(script, "MOVED_STATE").split()
-
-    assert {"metrics.db", "notification-rules.json", "sleep-schedule.json"} <= set(moved)
-    assert 'as_service test -e "$STATE_DIR/$name"' in script
-    assert script.index("for name in $MOVED_STATE") < script.index('"$UV" sync')
-    assert "$SPLIT" in script
-
-
-def test_a_state_db_the_unit_cannot_write_fails_before_any_unit_is_installed(
+def test_a_turned_off_add_on_s_user_or_unit_file_stops_the_install_before_any_change(
     script: str,
 ) -> None:
-    printed = re.search(
-        r'AGENT_CONFIG="\$\(HOME_PLATFORM_PROFILE=production [^\n]*briefing-agent', script
-    )
-    derived = re.search(r'STATE_PATH="\$\(printf [^\n]*"\$AGENT_CONFIG"[^\n]*\)"', script)
+    loop = script[script.index('for record in ${OFF[@]+"${OFF[@]}"}; do') :]
+    loop = loop[: loop.index("\ndone\n")]
 
-    assert printed is not None
-    assert derived is not None
-    assert '"$STATE_DIR"/*) ;;' in script
-    assert script.index("STATE_PATH=") < script.index("systemctl reenable")
+    assert 'read -r addon name user <<<"$record"' in loop
+    assert 'id "$user" >/dev/null 2>&1' in loop
+    assert '[ -e "$SYSTEMD_DIR/$name" ]' in loop
+    assert loop.count("fail ") == 2
+    assert script.index('for record in ${OFF[@]+"${OFF[@]}"}; do') < script.index("sudo -n useradd")
+    assert script.index('for record in ${OFF[@]+"${OFF[@]}"}; do') < script.index("systemctl")
+    assert '"Turning it off"' in named_raw(script, "TEARDOWN")
+
+
+def test_each_enabled_add_on_s_entry_point_checks_its_own_tables_before_any_unit(
+    script: str,
+) -> None:
+    loop = script[script.index('CHECKED=" "') :]
+    loop = loop[: loop.index("\ndone\n")]
+
+    assert '"core "* | *" - "* | *" ${exec#*=} "*) continue ;;' in loop
+    assert (
+        'HOME_PLATFORM_PROFILE=production "$UV" run --project "$ROOT" --frozen "${exec#*=}"' in loop
+    )
+    assert '--config "$ROOT/config.toml" check-config || fail' in loop
+    assert script.index('CHECKED=" "') < script.index("systemctl reenable")
+
+
+def named_raw(script: str, variable: str) -> str:
+    found = re.search(rf"^{variable}='([^']*)'$", script, re.MULTILINE)
+    assert found is not None
+    return found.group(1)
 
 
 @pytest.mark.parametrize("unit", SERVICES, ids=unit_name)
@@ -378,7 +498,9 @@ def test_the_archive_works_on_the_way_down_and_never_on_a_restart(script: str) -
     assert "After=systemd-journald.service local-fs.target" in lines
     assert not any(line.startswith("PartOf=") for line in lines)
     assert "User=journal-archive" in lines
-    assert 'sudo -n systemctl start "$ARCHIVE_UNIT"' in script
+    assert kind_of(ARCHIVE_UNIT) == "start-once"
+    assert "start-once" in selected(script, 'sudo -n systemctl start "$name"')
+    assert "start-once" not in selected(script, 'sudo -n systemctl restart "$name"')
     assert 'systemctl restart "$ARCHIVE_UNIT"' not in script
 
 
@@ -390,7 +512,9 @@ def test_the_snapshot_runs_every_four_hours_and_stops_before_the_archive(script:
     assert "After=journal-archive.service systemd-journald.service local-fs.target" in unit
     assert "User=journal-archive" in unit
     assert {"OnBootSec=4h", "OnUnitActiveSec=4h"} <= set(timer)
-    assert 'sudo -n systemctl start "$SNAPSHOT_TIMER"' in script
+    assert kind_of(SNAPSHOT_TIMER) == "start"
+    assert kind_of(SNAPSHOT_UNIT) == "triggered"
+    assert "start" in selected(script, 'sudo -n systemctl start "$name"')
 
 
 @pytest.mark.parametrize("unit", (ARCHIVE_UNIT, SNAPSHOT_UNIT), ids=unit_name)
@@ -448,7 +572,7 @@ def test_every_unit_user_joins_the_checkout_group(script: str) -> None:
     )
 
 
-@pytest.mark.parametrize("unit", [UNIT, UI_UNIT, NOTIFIER_UNIT], ids=unit_name)
+@pytest.mark.parametrize("unit", [UI_UNIT, NOTIFIER_UNIT, *ADDON_RUNNING], ids=unit_name)
 def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
     lines = unit.read_text(encoding="utf-8").splitlines()
     settings = dict(line.split("=", 1) for line in lines if "=" in line)
@@ -459,11 +583,14 @@ def test_a_long_running_unit_is_ready_only_when_it_says_so(unit: Path) -> None:
 
 
 def test_the_deploy_waits_on_readiness_and_not_on_a_moment_of_liveness(script: str) -> None:
-    assert 'sudo -n systemctl restart "$UNIT" || not_ready "$UNIT"' in script
-    assert 'sudo -n systemctl restart "$UI_UNIT" || not_ready "$UI_UNIT"' in script
-    assert 'sudo -n systemctl restart "$NOTIFIER_UNIT" || not_ready "$NOTIFIER_UNIT"' in script
-    assert 'sudo -n systemctl restart "$SENTINEL_UNIT" || not_ready "$SENTINEL_UNIT"' in script
-    assert 'sudo -n systemctl restart "$METRICS_UNIT" || not_ready "$METRICS_UNIT"' in script
+    restarting = {row.name for row in listed() if row.kind.startswith("restart")}
+
+    assert restarting == {path.name for path in LONG_RUNNING}
+    assert selected(script, 'sudo -n systemctl restart "$name" || not_ready "$name"') == {
+        "restart",
+        "restart-last",
+    }
+    assert script.count('sudo -n systemctl restart "$name"') == 2
     assert not re.search(r"^\s*sleep \d", script, re.MULTILINE)
 
 
@@ -492,7 +619,7 @@ def test_a_restart_loop_ends_in_failed_rather_than_running_forever(unit: Path) -
 def test_the_sentinel_counts_the_restarts_of_exactly_the_units_that_restart() -> None:
     restarting = {unit.name for unit in SERVICES if settings_of(unit).get("Restart")}
 
-    assert restarting == set(WATCHED) == {unit.name for unit in LONG_RUNNING}
+    assert restarting == set(known().watched) == {unit.name for unit in LONG_RUNNING}
 
 
 def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(script: str) -> None:
@@ -502,7 +629,8 @@ def test_the_broker_is_reloaded_only_when_the_acl_install_copied_something(scrip
 
     assert installed < guard < reload
     assert script.count("sudo -n systemctl reload") == 1
-    assert 'install -m 600 "$ROOT/deploy/mosquitto/acl" "$STAGED_ACL"' in script
+    assert 'acl >"$STAGED_ACL" || fail' in script
+    assert 'chmod 600 "$STAGED_ACL"' in script
     assert named(script, "BROKER_ACL") == "/etc/mosquitto/acl"
 
 
@@ -514,7 +642,7 @@ def test_the_broker_restarts_only_when_its_drop_in_or_log_changed_and_before_the
     reloaded = script.index("sudo -n systemctl daemon-reload")
     guard = script.index('if [ -n "$DROPIN_INSTALLED$LOG_INSTALLED" ]; then')
     restart = script.index('sudo -n systemctl restart "$BROKER_UNIT"')
-    units = script.index('sudo -n systemctl restart "$UNIT"')
+    units = script.index('sudo -n systemctl restart "$name"')
 
     assert installed < logged < reloaded < guard < restart < units
     assert script.count('systemctl restart "$BROKER_UNIT"') == 1
@@ -608,13 +736,14 @@ def called(script: str, line: str) -> int:
 
 
 def test_the_new_build_is_swapped_in_only_as_platform_ui_restarts(script: str) -> None:
-    swapped = called(script, 'mv "$SERVED_UI.new" "$SERVED_UI"')
-    agent = script.index('sudo -n systemctl restart "$UNIT"')
-    ui = script.index('sudo -n systemctl restart "$UI_UNIT"')
+    restarted = [row.name for row in listed() if row.kind == "restart"]
+    swapped = script.index(SWAP)
 
     assert script.index('"$UV" sync') < swapped
-    assert agent < swapped < ui
-    assert "systemctl" not in script[swapped:ui]
+    assert selected(script, SWAP) == {"restart"}
+    assert named(script, "UI_UNIT") == UI_UNIT.name
+    assert UI_UNIT.name in restarted
+    assert script.count("swap_frontend\n") == 1
 
 
 def test_only_a_build_this_install_made_is_swapped_in(script: str) -> None:
@@ -622,7 +751,7 @@ def test_only_a_build_this_install_made_is_swapped_in(script: str) -> None:
 
     assert staged == ["$SERVED_UI.new", "$SERVED_UI"]
     assert called(script, 'UI_NEXT="$SERVED_UI.new"') == script.index("\n    build_frontend\n")
-    assert 'if [ "$UI_NEXT" != "$SERVED_UI" ]; then\n    swap_frontend\nfi' in script
+    assert SWAP in script
 
 
 def test_the_frontend_is_built_before_anything_is_synced_or_restarted(script: str) -> None:
@@ -630,4 +759,15 @@ def test_the_frontend_is_built_before_anything_is_synced_or_restarted(script: st
 
     assert called < script.index('"$UV" sync')
     assert called < script.index("systemctl daemon-reload")
-    assert called < script.index('sudo -n systemctl restart "$UI_UNIT"')
+    assert called < script.index(SWAP)
+
+
+def test_each_add_on_with_a_unit_has_the_teardown_install_sh_names() -> None:
+    teardown = named_raw(SCRIPT.read_text(encoding="utf-8"), "TEARDOWN")
+    file, section = teardown.split(", ")
+    for name, addon in installed().items():
+        if not addon.units:
+            continue
+        text = (DEPLOY.parents[1] / file.replace("<name>", name)).read_text(encoding="utf-8")
+
+        assert f"## {section.strip(chr(34))}" in text.splitlines(), name

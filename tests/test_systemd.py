@@ -4,9 +4,9 @@ from datetime import timedelta
 import pytest
 
 from home_platform import systemd
+from home_platform.addons import known
 from home_platform.capabilities import Capability
 from home_platform.profile import Profile
-from home_platform.registry import UNITS
 from home_platform.systemd import (
     PROPERTIES,
     REASON_BYTES,
@@ -50,11 +50,11 @@ SubState=auto-restart
 
 
 def test_systemctl_is_asked_for_the_named_properties_of_every_registered_unit() -> None:
-    argv = arguments(unit.name for unit in UNITS)
+    argv = arguments(unit.name for unit in known().units)
 
     assert argv[:3] == ["systemctl", "show", "--no-pager"]
     assert argv[3] == f"--property={','.join(PROPERTIES)}"
-    assert argv[4:] == [unit.name for unit in UNITS]
+    assert argv[4:] == [unit.name for unit in known().units]
 
 
 def test_only_state_is_asked_for_and_never_the_wall_clock_start() -> None:

@@ -5,11 +5,14 @@ import re
 import shlex
 from pathlib import Path
 
-from home_platform.registry import UNITS
+from deployed import drop_ins
+from home_platform.addons import installed, known
+from home_platform.registry import CORE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "deploy" / "systemd" / "install.sh"
-SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_briefing-deploy"
+SUDOERS = REPO_ROOT / "deploy" / "sudoers" / "020_home-monitoring-deploy"
+DROPIN = "030_addon-"
 STEPS = REPO_ROOT / "docs" / "manual-steps" / "ssh-and-sudo.md"
 
 CONTINUATION = re.compile(r"\\\n\s*")
@@ -24,24 +27,11 @@ STAGE_DIR = re.compile(r'^STAGE_DIR="(.+)"$', re.MULTILINE)
 RECORDED_SHA = re.compile(r"`sha256 ([0-9a-f]{8,64})`")
 UNIT = "briefing-agent.service"
 ENACTOR = "pi-sleep.service"
-INSTALLED = (
-    "briefing-agent.service",
-    "platform-ui.service",
-    "platform-notifier.service",
-    "platform-sentinel.service",
-    "platform-metrics.service",
-    "pi-sleep.service",
-    "pi-wifi.service",
-    "pi-wifi.timer",
-    "platform-updates.service",
-    "platform-updates.timer",
-    "journal-archive.service",
-    "journal-snapshot.service",
-    "journal-snapshot.timer",
-    "home-monitoring.target",
-)
+INSTALLED = (*(unit.name for unit in known().units if unit.shipped), "home-monitoring.target")
+UNIT_FILE = re.compile(r"[\w-]+\.(?:service|timer|target)")
+CREATES = frozenset({"useradd", "usermod"})
 UNRESOLVED = "$"
-ACCOUNTS = sorted({unit.user for unit in UNITS if unit.user})
+ACCOUNTS = sorted({unit.user for unit in known().units if unit.user})
 WAKEALARM = "/sys/class/rtc/rtc0/wakealarm"
 RETIRED_ENV = "/srv/home_monitoring/.env"
 POWER = frozenset(
@@ -59,12 +49,34 @@ POWER = frozenset(
 )
 
 
-def block() -> str:
-    return CONTINUATION.sub(" ", SUDOERS.read_text(encoding="utf-8"))
+def files() -> list[Path]:
+    return [SUDOERS, *dropins().values()]
+
+
+def dropins() -> dict[str, Path]:
+    return {
+        path.name.removeprefix(DROPIN): path
+        for path in drop_ins("sudoers")
+        if path.name.startswith(DROPIN)
+    }
+
+
+def read(path: Path) -> str:
+    return ESCAPE.sub("", CONTINUATION.sub(" ", path.read_text(encoding="utf-8")))
 
 
 def allowlist() -> str:
-    return ESCAPE.sub("", block())
+    return "\n".join(read(path) for path in files())
+
+
+def footprint(text: str) -> tuple[set[str], set[str]]:
+    units: set[str] = set()
+    users = {principal for principal, _ in SPEC.findall(text)} - {"root"}
+    for command in (command for entries in commands(text).values() for command in entries):
+        units |= {Path(token).name for token in command if UNIT_FILE.fullmatch(Path(token).name)}
+        if Path(command[0]).name in CREATES:
+            users.add(command[-1])
+    return units, users
 
 
 def commands(text: str) -> dict[str, list[list[str]]]:
@@ -173,7 +185,15 @@ def test_install_sh_asks_for_no_password_it_cannot_answer() -> None:
 
 
 def test_the_allowlist_pins_every_systemctl_verb_by_name() -> None:
-    for command in commands(allowlist())["BRIEFING_CTL"]:
+    controls = [
+        command
+        for name, entries in commands(allowlist()).items()
+        if name.endswith("_CTL")
+        for command in entries
+    ]
+
+    assert controls
+    for command in controls:
         assert not any("*" in token or "?" in token for token in command), command
         assert len(command) >= 2
 
@@ -181,7 +201,12 @@ def test_the_allowlist_pins_every_systemctl_verb_by_name() -> None:
 def test_every_staged_file_is_the_path_the_allowlist_pins() -> None:
     directory = STAGE_DIR.search(script())
     assert directory is not None
-    pinned = commands(allowlist())["BRIEFING_UNIT"]
+    pinned = [
+        command
+        for name, entries in commands(allowlist()).items()
+        if name.endswith("_UNIT")
+        for command in entries
+    ]
 
     assert len(pinned) == len(INSTALLED)
     for name in INSTALLED:
@@ -231,23 +256,51 @@ def test_no_power_off_verb_is_in_the_allowlist() -> None:
             assert not offending, f"granted to {runas}: {shlex.join(command)}"
 
 
-def test_manual_steps_records_the_sha256_of_the_tracked_file() -> None:
-    recorded = RECORDED_SHA.search(STEPS.read_text(encoding="utf-8"))
-    digest = hashlib.sha256(SUDOERS.read_bytes()).hexdigest()
+def test_manual_steps_records_the_sha256_of_each_tracked_file() -> None:
+    recorded = RECORDED_SHA.findall(STEPS.read_text(encoding="utf-8"))
 
-    assert recorded is not None, f"{STEPS.name} records no sha256 for {SUDOERS.name}"
-    assert digest.startswith(recorded.group(1)), (
-        f"{SUDOERS.name} hashes to {digest} and {STEPS.name} records "
-        f"{recorded.group(1)} as installed — re-install it on the Pi, or the file here "
-        "is not the file the host runs"
-    )
+    for path in files():
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert any(digest.startswith(prefix) for prefix in recorded), (
+            f"{path.name} hashes to {digest} and {STEPS.name} records none of it as "
+            "installed — re-install it on the Pi, or the file here is not the file the host runs"
+        )
 
 
-def test_manual_steps_points_at_the_file_and_does_not_carry_it() -> None:
+def test_manual_steps_points_at_each_file_and_does_not_carry_one() -> None:
     text = STEPS.read_text(encoding="utf-8")
 
-    assert "Cmnd_Alias BRIEFING_" not in text
-    assert SUDOERS.relative_to(REPO_ROOT).as_posix() in text
+    assert "Cmnd_Alias" not in text
+    for path in files():
+        assert path.relative_to(REPO_ROOT).as_posix() in text
+
+
+def test_the_core_file_grants_for_core_units_and_users_alone() -> None:
+    units, users = footprint(read(SUDOERS))
+    core_units = {unit.name for unit in CORE.units} | {"home-monitoring.target"}
+    core_users = {unit.user for unit in CORE.units if unit.user}
+
+    assert units <= core_units, sorted(units - core_units)
+    assert users == core_users
+
+
+def test_each_add_on_with_units_has_a_drop_in_and_no_other_does() -> None:
+    assert set(dropins()) == {name for name, addon in installed().items() if addon.units}
+
+
+def test_each_drop_in_grants_for_its_own_add_on_alone() -> None:
+    for name, path in dropins().items():
+        addon = installed()[name]
+        units, users = footprint(read(path))
+
+        assert units == {unit.name for unit in addon.units if unit.shipped}, name
+        assert users == {unit.user for unit in addon.units if unit.user}, name
+
+
+def test_only_the_core_file_sets_a_default() -> None:
+    assert "Defaults" in SUDOERS.read_text(encoding="utf-8")
+    for path in dropins().values():
+        assert "Defaults" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_the_broker_files_are_installed_from_the_stage_directory() -> None:
@@ -256,7 +309,7 @@ def test_the_broker_files_are_installed_from_the_stage_directory() -> None:
     stage = directory.group(1).removeprefix("$HOME/")
     copies = [
         command
-        for command in commands(allowlist())["BRIEFING_BROKER"]
+        for command in commands(read(SUDOERS))["CORE_BROKER"]
         if "install" in command[0] and "-C" in command
     ]
 

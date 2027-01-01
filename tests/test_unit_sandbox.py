@@ -2,11 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from home_platform.registry import UNITS, Unit
+from deployed import unit_file
+from home_platform.addons import known
+from home_platform.registry import Unit
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 BROKER = DEPLOY / "mosquitto" / "hardening.conf"
-SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
+SERVICES = tuple(unit for unit in known().units if unit.shipped and unit.name.endswith(".service"))
 KEYS = (
     "ProtectKernelTunables",
     "ProtectKernelModules",
@@ -78,7 +80,7 @@ def test_the_broker_sets_every_directive_the_units_are_held_to() -> None:
 
 @pytest.mark.parametrize("unit", SERVICES, ids=lambda unit: unit.name)
 def test_a_unit_file_carries_the_brokers_sandbox_but_what_it_refuses(unit: Unit) -> None:
-    assert directives(DEPLOY / "systemd" / unit.name) == expected(unit)
+    assert directives(unit_file(unit.name)) == expected(unit)
 
 
 def test_every_refusal_names_a_shipped_service_a_held_directive_and_a_reason() -> None:
@@ -92,7 +94,7 @@ def test_every_refusal_names_a_shipped_service_a_held_directive_and_a_reason() -
 
 
 def test_a_unit_read_through_its_group_keeps_its_files_group_readable() -> None:
-    readers = {group for unit in UNITS for group in unit.groups}
+    readers = {group for unit in known().units for group in unit.groups}
     read = {unit.name for unit in SERVICES if unit.user in readers}
 
     assert read | {"journal-archive.service", "journal-snapshot.service"} == READ_BY_GROUP

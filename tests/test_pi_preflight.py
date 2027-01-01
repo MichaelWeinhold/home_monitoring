@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from home_platform.addons import installed
 from pi_preflight import (
     CHECKS,
     DEPLOYED_FILES,
@@ -38,11 +39,19 @@ UI_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-ui"
 NOTIFIER_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-notifier"
 SENTINEL_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-sentinel"
 METRICS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-metrics"
+READINGS_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-readings"
 UPDATES_ENTRY_POINT = f"{ROOT}/.venv/bin/platform-updates"
 WIFI_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-wifi"
 SLEEP_ENTRY_POINT = f"{ROOT}/.venv/bin/pi-sleep"
 ARCHIVE_ENTRY_POINT = f"{ROOT}/.venv/bin/journal-archive"
 ADDRESS = "192.168.178.42"
+ADDON_UNITS = tuple(unit.name for addon in installed().values() for unit in addon.units)
+ADDON_STARTED = [
+    (unit.user, f"{ROOT}/.venv/bin/{unit.entry}")
+    for addon in installed().values()
+    for unit in addon.units
+    if unit.user and unit.entry
+]
 SHOW_PROPERTIES = {"ActiveState", "SubState", "NRestarts", "ExecMainStartTimestamp"}
 CONNECTION, UV, CHECKOUT, ACCOUNT, DEPLOYMENT, UNITS, DRIFT = range(7)
 SERVICE_USER = "briefing"
@@ -340,13 +349,18 @@ def test_a_unit_user_inside_another_units_state_fails(
 
 
 def test_every_state_directory_is_written_by_its_own_user() -> None:
-    assert owned() == [
-        ("briefing", "/var/lib/briefing-agent"),
+    assert owned()[:5] == [
         ("platform-ui", "/var/lib/platform-ui"),
         ("platform-sentinel", "/var/lib/platform-sentinel"),
         ("platform-metrics", "/var/lib/platform-metrics"),
         ("pi-sleep", "/var/lib/pi-sleep"),
         ("platform-updates", "/var/lib/platform-updates"),
+    ]
+    assert owned()[5:] == [
+        (unit.user, f"/var/lib/{unit.directory}")
+        for addon in installed().values()
+        for unit in addon.units
+        if unit.state and unit.user
     ]
 
 
@@ -374,7 +388,7 @@ def test_only_the_shared_edges_are_left_out_of_the_isolation_probe() -> None:
     assert ("platform-sentinel", "/var/lib/platform-ui") not in probed
     assert ("pi-sleep", "/var/lib/platform-ui") not in probed
     assert ("platform-ui", "/var/lib/pi-sleep") in probed
-    assert ("platform-ui", "/var/lib/briefing-agent") in probed
+    assert ("platform-sentinel", "/var/lib/pi-sleep") in probed
     assert ("platform-updates", "/var/lib/platform-ui") in probed
     for owner, directory in owned():
         assert (owner, directory) not in probed
@@ -385,7 +399,7 @@ def test_the_isolation_probe_is_in_the_account_script() -> None:
 
     run(ssh)
 
-    assert "platform-ui:/var/lib/briefing-agent" in ssh.scripts[ACCOUNT]
+    assert "platform-ui:/var/lib/pi-sleep" in ssh.scripts[ACCOUNT]
     assert "exposed" in ssh.scripts[ACCOUNT]
 
 
@@ -509,17 +523,18 @@ def test_the_entry_point_checked_is_the_one_the_unit_starts() -> None:
     run(ssh)
 
     started = [
-        (SERVICE_USER, ENTRY_POINT),
+        *ADDON_STARTED,
         ("journal-archive", ARCHIVE_ENTRY_POINT),
         ("pi-sleep", SLEEP_ENTRY_POINT),
         ("pi-wifi", WIFI_ENTRY_POINT),
         ("platform-metrics", METRICS_ENTRY_POINT),
         ("platform-notifier", NOTIFIER_ENTRY_POINT),
+        ("platform-readings", READINGS_ENTRY_POINT),
         ("platform-sentinel", SENTINEL_ENTRY_POINT),
         ("platform-ui", UI_ENTRY_POINT),
         ("platform-updates", UPDATES_ENTRY_POINT),
     ]
-    assert entry_points(PurePosixPath(ROOT)) == started
+    assert sorted(entry_points(PurePosixPath(ROOT))) == sorted(started)
     for user, entry in started:
         assert f"{user}:{entry}" in ssh.scripts[DEPLOYMENT]
 
@@ -579,8 +594,7 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
     run(ssh)
 
     units = platform_units()
-    assert units == [
-        "briefing-agent.service",
+    assert [unit for unit in units if unit not in ADDON_UNITS] == [
         "journal-archive.service",
         "journal-snapshot.service",
         "journal-snapshot.timer",
@@ -589,11 +603,13 @@ def test_the_units_reported_are_the_ones_this_repository_ships() -> None:
         "pi-wifi.timer",
         "platform-metrics.service",
         "platform-notifier.service",
+        "platform-readings.service",
         "platform-sentinel.service",
         "platform-ui.service",
         "platform-updates.service",
         "platform-updates.timer",
     ]
+    assert set(ADDON_UNITS) <= set(units)
     assert all(unit in ssh.scripts[UNITS] for unit in units)
 
 

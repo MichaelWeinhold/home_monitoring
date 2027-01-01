@@ -10,8 +10,9 @@ from home_platform.bus.contracts import Notification, Severity
 from home_platform.config_file import ChannelName
 from home_platform.logging import get_logger
 from home_platform.notify.format import raised
-from home_platform.notify.port import NotifyError, Unanswered
+from home_platform.notify.port import NotifyError
 from home_platform.notify.settings import TelegramSettings
+from home_platform.readiness import Unanswered
 
 RETRYABLE = frozenset({429})
 LIMIT: Final = 4096

@@ -21,10 +21,26 @@ jobs:
         with:
           enable-cache: true
 
+      # The platform UI's lines at the end of the Tooling block need it. → ADR 0044, D2.
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
       # --locked, because deploy/systemd/install.sh runs `uv sync --frozen` on the
       # Pi: a stale lock has to redden a PR here rather than fail a promotion there.
       - name: Sync dependencies
         run: uv sync --locked
+
+      # Core's tests, synced with core alone, prove it runs with no add-on installed.
+      # → ADR 0040, D9.
+      - name: Core alone
+        run: uv run pytest tests
+
+      - name: Sync every add-on
+        run: uv sync --all-packages
 
       - name: Lint
         run: uv run ruff check .
@@ -34,8 +50,9 @@ jobs:
 
       # The key ends in the commit so every run saves, and the restore key finds the
       # newest cache for the same lock and config. Caches are scoped by ref, so a PR
-      # falls back to its own branch's and then to main's. mypy's own invalidation
-      # keeps a stale cache correct. → ADR 0025, D4.
+      # falls back to its own branch's and then to its base's, which only a push to
+      # production saves. mypy's own invalidation keeps a stale cache correct.
+      # → ADR 0025, D4.
       - name: Restore mypy cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -44,7 +61,7 @@ jobs:
           restore-keys: mypy-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
 
       - name: Type check
-        run: uv run mypy src tests scripts .claude/hooks
+        run: uv run mypy conftest.py src addons tests scripts .claude/hooks
 
       - name: Test
         run: uv run pytest
@@ -55,47 +72,16 @@ jobs:
       - name: Kit files
         run: uv run python scripts/agent_kit.py check
 
-  # Its own job rather than a sixth step in `check`: scripts/check_instructions.py
-  # compares that job's run steps to CLAUDE.md's Tooling block for equality, and
-  # this is not one of the checks a session runs locally.
-  sudoers:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # --ignore-scripts as install.sh runs it on the Pi, so a build that needs an
+      # install script fails here first. → ADR 41, D6.
+      - name: Install the UI's packages
+        run: uv --directory frontend run npm ci --ignore-scripts
 
-      # A file in /etc/sudoers.d that does not parse takes sudo down with it, on a
-      # host whose recovery path is a physical console. visudo does not need the
-      # users to exist, so the runner can answer this.
-      - name: Validate the Pi's sudoers allowlist
-        run: visudo -c -f deploy/sudoers/020_briefing-deploy
+      - name: Type check the UI
+        run: uv --directory frontend run npm run check
 
-  # The platform UI's pages, ADR 41 D6. --ignore-scripts as install.sh runs it on the
-  # Pi, so a build that needs an install script fails here first.
-  frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Install Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: frontend/.node-version
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install packages
-        run: npm ci --ignore-scripts
-
-      - name: Type check
-        run: npm run check
-
-      - name: Build
-        run: npm run build
+      - name: Build the UI
+        run: uv --directory frontend run npm run build
 
   host-files:
     runs-on: ubuntu-24.04
@@ -104,8 +90,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Each of these is installed by hand on the Pi, where one that does not parse
-      # breaks apt, the firewall or sshd. The runner is thrown away, so its sudo
-      # can parse them.
+      # breaks apt, the firewall, sshd or sudo, whose recovery path is a physical
+      # console. The runner is thrown away, so its sudo can parse them. → ADR 0044, D3.
       - name: Install the parsers
         run: |
           sudo apt-get update
@@ -118,6 +104,8 @@ jobs:
           sudo sshd -t -f deploy/ssh/10-hardening.conf
       - name: Parse the Pi's apt policy
         run: apt-config --config-file deploy/apt/52home-monitoring dump Unattended-Upgrade
+      - name: Parse the Pi's sudoers allowlist
+        run: for file in deploy/sudoers/0* addons/*/deploy/sudoers/0*; do visudo -c -f "$file"; done
 
   secrets:
     runs-on: ubuntu-24.04

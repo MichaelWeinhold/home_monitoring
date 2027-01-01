@@ -2,8 +2,8 @@
 
 Two tracks run in this repo. They are independent — neither blocks the other.
 
-**Agent track (P0–P6 below).** The daily briefing agent, phased so that it holds
-read-only credentials until P4.
+**Agent track (below).** The daily briefing agent. P0 is done, the MVP (#780) is next,
+and P1–P6 are `future`. It holds read-only credentials to the personal mailboxes until P4.
 
 **Platform track.** Managing the services on the Pi, and the UI that fronts it. It
 is not phased here: each piece starts as a research issue, gets code only once its
@@ -23,9 +23,13 @@ Ordered so that every phase ends with something running on the Pi that you can
 judge. Each phase is one branch, one PR, per
 `.claude/skills/feature-lifecycle/SKILL.md`.
 
-The ordering has one deliberate property: **the agent gets read-only credentials
-until P4.** By the time it can write to a mailbox, you have already watched its
-triage judgement for a couple of weeks and know whether to trust it.
+The ordering has one deliberate property: **the agent gets read-only credentials to the
+personal mailboxes until P4.** By the time it can write to one, you have already watched
+its triage judgement for a couple of weeks and know whether to trust it.
+
+The giveaway mailbox is read-write from the MVP on: the run moves its mail (ADR 0039, D4)
+with a `Mail.ReadWrite` token (D5). It holds giveaway mail only, so a wrong move there
+costs a giveaway, not a relationship.
 
 ## P0 — Skeleton
 
@@ -35,12 +39,27 @@ triage judgement for a couple of weeks and know whether to trust it.
 - Package layout, all `ports/` protocols defined, `NullKnowledgeStore`
 - Config loader (`config.toml` + `.env`), Pydantic-validated, fails loudly
 - SQLite schema and migrations
+- Every port but `Conversation` and `WeatherProvider`, `NullKnowledgeStore` and the schema
+  deleted again while the MVP is all that runs (#965); git keeps them
 - systemd unit + `install.sh` with `__ROOT__` substitution
 - Telegram bot: responds to `/ping` from your chat ID only
 
 **Done when:** `systemctl status briefing-agent` is green and `/ping` answers.
 
+## MVP — Weather and the giveaway triage
+
+**Next** — #780. One short briefing in Telegram each morning, with no LLM router.
+
+- The day's weather
+- The giveaway triage through `claude -p` (ADR 0039), with its report
+- A failed part reported as failed, and the other part still run
+
+**Done when:** each morning one Telegram message gives the weather and the giveaway run.
+The add-on may be set inactive soon after; it counts as built either way.
+
 ## P1 — Read-only briefing
+
+`future`.
 
 The daily message, no writes anywhere.
 
@@ -53,9 +72,11 @@ The daily message, no writes anywhere.
 - Compose and deliver the 06:45 Telegram briefing
 
 **Done when:** you get a useful morning message. Scopes so far are read-only.
-Run it for a week and tune `[triage]` before moving on.
+Run it for a week and tune `[briefing.triage]` before moving on.
 
 ## P2 — Tasks
+
+`future`.
 
 - Extraction stage: signal → task candidate, structured output
 - `SqliteTaskStore`, reconciliation against existing tasks
@@ -66,6 +87,8 @@ Run it for a week and tune `[triage]` before moving on.
 
 ## P3 — Outlook and waiting-on
 
+`future`.
+
 - Azure app registration, device-code flow, `GraphMailSource`
 - Cross-account thread dedup
 - Waiting-on tracker: sent threads with no reply after `nudge_after_days`
@@ -75,6 +98,8 @@ Run it for a week and tune `[triage]` before moving on.
 
 ## P4 — Drafts
 
+`future`.
+
 The first phase with write access.
 
 - `styles/` cards, per-domain style selection
@@ -83,13 +108,19 @@ The first phase with write access.
 - Telegram review: Edit / Send / Discard
 - The full send gate from SECURITY.md
 
+**Open question:** whether the send gate's three `[briefing.drafts.sending]` switches stay
+config, or become code that only a reviewed PR can change (#581, Stage 2).
+
 **Done when:** you review a draft in Telegram, tap Send, and it goes.
 
 ## P5 — Hardening
 
+`future`.
+
 - The rest of the systemd sandboxing directives. The base set is on every unit
   already (#158); `docs/SECURITY.md`, *systemd sandboxing*, has what P5 adds
-- `TOKEN_ENCRYPTION_KEY` encryption of refresh tokens at rest
+- Whether to encrypt refresh tokens at rest, an open question (`docs/SECURITY.md`,
+  *Secrets*)
 - `audit_log` and `/audit` — the platform's own audit exists (`home_platform.audit`),
   and the agent's moves into it
 - Degraded-mode paths: LLM down, provider budget exhausted, mail API 5xx
@@ -100,17 +131,19 @@ The first phase with write access.
 
 ## P6+ — Deferred, ports already in place
 
+`future`.
+
 - **Server monitoring in the briefing.** The platform already watches itself: every
   service announces `SystemStatus` on `home/system/{service}/status`,
   `platform-notifier` sends alerts, and the UI's Monitoring page reads the host. What
   is left is a `service_status` source subscribing to `ALL_SERVICE_STATUS`, so those
-  alerts join the briefing — `ReadingSource` is the worked example. Optional `IssueSink`
+  alerts join the briefing. Optional `IssueSink`
   to open GitHub issues.
 - **Knowledge.** `sqlite-vec` behind `KnowledgeStore`, wired into drafting.
 - **Redaction.** Local scrubber in the router before cloud calls.
 
 Neither of the first two requires touching the pipeline — that is the point of the
-`SignalSource` and `KnowledgeStore` ports existing from P0.
+`SignalSource` and `KnowledgeStore` ports in the design (`docs/ARCHITECTURE.md`, *Ports*).
 
 ## Rough effort
 

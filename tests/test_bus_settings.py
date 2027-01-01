@@ -51,7 +51,7 @@ def test_the_broker_table_overrides_the_defaults(
 
 
 def test_a_config_without_a_broker_table_takes_the_defaults(tmp_path: Path) -> None:
-    path = config(tmp_path, "[briefing]\nsend_at = '06:45'\n")
+    path = config(tmp_path, "[sleep]\nawake_at = ['06:45']\n")
     settings = broker_settings("notifier", Profile.DEVELOPMENT, UNIT, config=path)
     assert (settings.host, settings.port) == ("localhost", 1883)
 

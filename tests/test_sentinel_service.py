@@ -11,6 +11,7 @@ from typing import Final
 import pytest
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.boots import ledger
 from home_platform.boots.ledger import FILENAME as LEDGER
 from home_platform.boots.ledger import Clock, Evidence, Ledger, Reason, Row
@@ -34,7 +35,7 @@ from home_platform.readiness import Keepalive
 from home_platform.sentinel import service as sentinel
 from home_platform.sentinel.boots import FILENAME as BOOTS
 from home_platform.sentinel.boots import Boots
-from home_platform.sentinel.restarts import WATCHED
+from home_platform.sentinel.restarts import Restarts
 from home_platform.sentinel.service import Sentinel
 from home_platform.sentinel.state import FILENAME as CURSOR
 from home_platform.sentinel.state import resumed, write
@@ -45,6 +46,7 @@ SEQNUM = "a468490dd4e24a368a4e1319b6c4fa25"
 BOOT = "4bfd46c972254952940e0caecfefcba2"
 EARLIER = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 NOON = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+WATCHED = known().watched
 
 
 def make_cursor(index: int, boot: str = BOOT) -> str:
@@ -116,7 +118,7 @@ FIRING: Final = {
 
 
 def restarted(count: int) -> dict[str, Observed]:
-    return {"briefing-agent.service": Observed("loaded", "active", "running", count, None)}
+    return {"platform-notifier.service": Observed("loaded", "active", "running", count, None)}
 
 
 def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sentinel:
@@ -126,6 +128,7 @@ def build(tmp_path: Path, bus: MemoryBus, units: FakeUnits | None = None) -> Sen
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
         boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS, Clocked()),
+        restarts=Restarts(WATCHED),
         units=FakeUnits({}) if units is None else units,
         clock=lambda: NOON,
         interval=0.05,
@@ -403,6 +406,7 @@ async def test_without_systemd_the_sentinel_raises_rather_than_watching_nothing(
         rules=tmp_path / RULES,
         resume=tmp_path / CURSOR,
         boots=Boots(tmp_path / LEDGER, tmp_path / BOOTS, Clocked()),
+        restarts=Restarts(WATCHED),
     )
 
     with pytest.raises(Exception, match="systemd"):
@@ -435,7 +439,7 @@ async def test_a_unit_restarting_on_its_own_becomes_one_notification(
     assert await drive(service, lambda: len(units.asked) > 4)
 
     assert [sent.title for sent in notifications(bus)] == [
-        "briefing-agent.service restarted on its own"
+        "platform-notifier.service restarted on its own"
     ]
     assert units.asked[0] == [*WATCHED, *TIMED]
 

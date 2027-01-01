@@ -5,12 +5,9 @@ from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from typing import Final
 
-from home_platform import registry
+from home_platform.addons import known
 from home_platform.journal.markers import Kind, classify
 
-UNITS: Final = tuple(
-    unit.name for unit in registry.UNITS if unit.shipped and unit.name.endswith(".service")
-)
 FIELDS: Final = ("MESSAGE", "PRIORITY", "UNIT", "_SYSTEMD_UNIT")
 MESSAGE_LIMIT: Final = 4096
 CURRENT: Final = ("--boot",)
@@ -23,6 +20,10 @@ CURSOR: Final = re.compile(
 
 class JournalError(RuntimeError):
     pass
+
+
+def units() -> tuple[str, ...]:
+    return known().services
 
 
 class Priority(IntEnum):

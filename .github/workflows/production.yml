@@ -16,14 +16,5 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-# There is no installation job and none is planned: ADR 0001 D1 rejects anything
-# whose purpose is to execute code on the Pi from the pipeline. `production` is
-# deployed by hand:
-#
-#     git pull && ./deploy/systemd/install.sh
-#
-# No install job is sketched here any more. The one removed under #58 assumed a
-# self-hosted runner, which ADR 0001 D1 rejected, and a repository variable
-# PI_DEPLOY_ROOT naming the same directory as HOME_MONITORING_PI_ROOT under a
-# second name. Installing by hand is .claude/skills/promoting-to-production;
-# reaching the Pi at all is docs/adr/0004-pi-access.md and scripts/pi_preflight.py.
+# The checks only. `production` is deployed by hand, never from the pipeline.
+# → ADR 0001, D1; .claude/skills/promoting-to-production/SKILL.md.

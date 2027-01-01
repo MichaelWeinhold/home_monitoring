@@ -4,12 +4,17 @@ from dataclasses import dataclass
 from typing import Final
 
 from home_platform.bus.contracts import (
+    ALL_CONTACT,
+    ALL_ENERGY,
+    ALL_HUMIDITY,
+    ALL_POWER,
     ALL_SERVICE_STATUS,
+    ALL_TEMPERATURE,
     NOTIFICATIONS,
     notification,
     service_status,
 )
-from home_platform.registry import UNITS, Feed, Unit
+from home_platform.registry import CORE, Feed, Unit
 
 
 class Access(enum.StrEnum):
@@ -27,11 +32,19 @@ class Grant:
         return f"topic {self.access} {self.filter}"
 
 
-FEEDS: Final[dict[Feed, str]] = {
-    Feed.STATUS: ALL_SERVICE_STATUS.filter,
-    Feed.ALERTS: NOTIFICATIONS.filter,
+FEEDS: Final[dict[Feed, tuple[str, ...]]] = {
+    Feed.STATUS: (ALL_SERVICE_STATUS.filter,),
+    Feed.ALERTS: (NOTIFICATIONS.filter,),
+    Feed.READINGS: (
+        ALL_TEMPERATURE.filter,
+        ALL_HUMIDITY.filter,
+        ALL_POWER.filter,
+        ALL_ENERGY.filter,
+        ALL_CONTACT.filter,
+    ),
 }
 PROBE: Final = Feed.STATUS
+PROBED: Final = ALL_SERVICE_STATUS.filter
 
 
 def grants(unit: Unit) -> tuple[Grant, ...]:
@@ -42,11 +55,11 @@ def grants(unit: Unit) -> tuple[Grant, ...]:
         writes.append(notification(unit.bus).path)
     return (
         *(Grant(Access.WRITE, path) for path in writes),
-        *(Grant(Access.READ, FEEDS[feed]) for feed in unit.reads),
+        *(Grant(Access.READ, path) for feed in unit.reads for path in FEEDS[feed]),
     )
 
 
-def render(units: Iterable[Unit] = UNITS) -> str:
+def render(units: Iterable[Unit] = CORE.units) -> str:
     blocks = [
         "\n".join((f"user {unit.bus}", *(grant.line for grant in grants(unit))))
         for unit in units

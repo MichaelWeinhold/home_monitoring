@@ -7,12 +7,14 @@ from typing import Protocol
 import pytest
 from starlette.testclient import TestClient
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
 from home_platform.journal.records import Entry, JournalError
 from home_platform.notify.rules import FILENAME as RULES
 from home_platform.profile import Profile
+from home_platform.registry import Unit
 from home_platform.sleep.enactor import Decision, Enactor
 from home_platform.sleep.schedule import FILENAME, Change, Schedule, Weekday, Window, loaded
 from home_platform.systemd import Observed
@@ -53,6 +55,8 @@ class NoJournal:
 
 
 class NoUnits:
+    registered: tuple[Unit, ...] = known().units
+
     async def observe(self) -> dict[str, Observed]:
         return {}
 
@@ -79,10 +83,10 @@ class Halts:
         self.stayed = True
 
 
-def power(tmp_path: Path, send_at: str = "06:45") -> Power:
+def power(tmp_path: Path, awake: str = '"06:45"') -> Power:
     tmp_path.mkdir(parents=True, exist_ok=True)
     config = tmp_path / "config.toml"
-    config.write_text(f'[briefing]\nsend_at = "{send_at}"\n', encoding="utf-8")
+    config.write_text(f"[sleep]\nawake_at = [{awake}]\n", encoding="utf-8")
     return Power(tmp_path / FILENAME, config)
 
 
@@ -136,8 +140,10 @@ def test_the_page_starts_with_no_window(tmp_path: Path) -> None:
     assert found.next is None
 
 
-def test_the_page_names_the_configured_briefing_time(tmp_path: Path) -> None:
-    assert shown(client(power(tmp_path, send_at="07:15"))).briefing == time(7, 15)
+def test_the_page_names_the_configured_awake_times(tmp_path: Path) -> None:
+    found = shown(client(power(tmp_path, awake='"07:15", "18:00"')))
+
+    assert found.awake_at == (time(7, 15), time(18, 0))
 
 
 def test_a_saved_window_is_written_where_the_enactor_reads_it(tmp_path: Path) -> None:
@@ -189,19 +195,19 @@ def test_switching_it_off_writes_a_schedule_that_never_sleeps(tmp_path: Path) ->
     assert shown(opened).next is None
 
 
-def test_a_window_covering_the_briefing_is_refused_with_a_readable_message(
+def test_a_window_covering_an_awake_time_is_refused_with_a_readable_message(
     tmp_path: Path,
 ) -> None:
     place = power(tmp_path)
 
     reason = refused(client(place).post(POWER, json=nights(end="06:40"), headers=ME))
 
-    assert "the briefing is sent at 06:45" in reason
-    assert "10 minutes before it" in reason
+    assert "in effect at 06:45, when [sleep] awake_at keeps the Pi awake" in reason
+    assert "10 minutes before" in reason
     assert loaded(place.state) == Schedule()
 
 
-def test_a_window_clear_of_the_briefing_by_the_whole_margin_is_accepted(tmp_path: Path) -> None:
+def test_a_window_clear_of_the_awake_time_by_the_whole_margin_is_accepted(tmp_path: Path) -> None:
     place = power(tmp_path)
 
     response = client(place).post(POWER, json=nights(end="06:35"), headers=ME)
@@ -210,32 +216,43 @@ def test_a_window_clear_of_the_briefing_by_the_whole_margin_is_accepted(tmp_path
     assert loaded(place.state) != Schedule()
 
 
-def test_the_refusal_follows_the_configured_send_time_and_not_a_fixed_one(
+def test_the_refusal_follows_the_configured_awake_times_and_not_a_fixed_one(
     tmp_path: Path,
 ) -> None:
     late = client(power(tmp_path / "late")).post(POWER, json=nights(), headers=ME)
-    early = client(power(tmp_path / "early", send_at="06:35")).post(
+    early = client(power(tmp_path / "early", awake='"18:00", "06:35"')).post(
         POWER, json=nights(), headers=ME
     )
 
     assert late.status_code == 200
-    assert "06:35" in refused(early)
+    assert "in effect at 06:35," in refused(early)
 
 
-def test_a_configuration_with_no_send_time_refuses_the_write(tmp_path: Path) -> None:
+def test_a_configuration_with_no_awake_times_accepts_any_window(tmp_path: Path) -> None:
     place = Power(tmp_path / FILENAME, tmp_path / "config.toml")
     (tmp_path / "config.toml").write_text("[general]\n", encoding="utf-8")
+    opened = client(place)
+
+    response = opened.post(POWER, json=nights(start="00:00", end="23:55"), headers=ME)
+
+    assert response.status_code == 200
+    assert shown(opened).awake_at == ()
+
+
+def test_an_unusable_sleep_table_refuses_the_write(tmp_path: Path) -> None:
+    place = Power(tmp_path / FILENAME, tmp_path / "config.toml")
+    (tmp_path / "config.toml").write_text('[sleep]\nawake_at = ["noon"]\n', encoding="utf-8")
 
     reason = refused(client(place).post(POWER, json=nights(), headers=ME))
 
-    assert "no usable" in reason
+    assert "[sleep]" in reason
     assert not place.state.exists()
 
 
-def test_a_configuration_with_no_send_time_says_so(tmp_path: Path) -> None:
+def test_a_configuration_that_cannot_be_read_says_so(tmp_path: Path) -> None:
     found = shown(client(Power(tmp_path / FILENAME, tmp_path / "config.toml")))
 
-    assert found.briefing is None
+    assert found.awake_at is None
     assert found.unreadable is not None
 
 

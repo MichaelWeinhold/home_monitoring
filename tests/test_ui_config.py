@@ -7,6 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
+from home_platform.addons import known
 from home_platform.audit import FILENAME as AUDIT
 from home_platform.audit import Audit
 from home_platform.bus.contracts import Notification
@@ -16,6 +17,7 @@ from home_platform.notify.rules import FILENAME as RULES
 from home_platform.notify.rules import RULES as SWITCHES
 from home_platform.notify.rules import Rule, Rules, loaded, read
 from home_platform.profile import Profile
+from home_platform.registry import Unit
 from home_platform.sleep.schedule import FILENAME as SCHEDULE
 from home_platform.systemd import Observed
 from home_platform.ui.api.common import Failure
@@ -52,6 +54,8 @@ class NoJournal:
 
 
 class NoUnits:
+    registered: tuple[Unit, ...] = known().units
+
     async def observe(self) -> dict[str, Observed]:
         return {}
 
@@ -72,7 +76,7 @@ def client(settings: Notifications) -> TestClient:
     state = settings.state.parent
     state.mkdir(parents=True, exist_ok=True)
     config = state / "config.toml"
-    config.write_text('[briefing]\nsend_at = "06:45"\n', encoding="utf-8")
+    config.write_text('[sleep]\nawake_at = ["06:45"]\n', encoding="utf-8")
     power = Power(state / SCHEDULE, config)
     return TestClient(
         build_app(
@@ -341,4 +345,4 @@ def test_a_rules_file_written_before_the_power_loss_switch_reads_with_it_off(
 
     assert stored.permits(Rule.BOOT_UNEXPECTED)
     assert not stored.permits(Rule.BOOT_POWER_LOSS)
-    assert stored == Rules()
+    assert not stored.permits(Rule.SENSOR_THRESHOLD)

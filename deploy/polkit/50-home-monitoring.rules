@@ -3,7 +3,6 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.NOT_HANDLED;
     }
     var allowed = {
-        "briefing-agent.service": ["start", "stop", "restart"],
         "platform-ui.service": ["restart"]
     };
     var unit = action.lookup("unit");

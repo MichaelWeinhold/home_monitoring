@@ -1,9 +1,9 @@
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
 from home_platform.bus.contracts import Notification
 from home_platform.config_file import ChannelName
+from home_platform.readiness import Unanswered
 
 
 class NotifyError(RuntimeError):
@@ -12,12 +12,6 @@ class NotifyError(RuntimeError):
 
 class Notifier(Protocol):
     async def notify(self, notification: Notification) -> None: ...
-
-
-@dataclass(frozen=True, slots=True)
-class Unanswered:
-    reason: str
-    lasting: bool
 
 
 class Channel(Protocol):

@@ -15,25 +15,22 @@ and does nothing.
 
 ## 1. The sudoers allowlist
 
-**The file is `deploy/sudoers/020_briefing-deploy`**, tracked here and installed byte for byte.
-It and `deploy/systemd/install.sh` change **together** or the deploy breaks. sudoers matches the
-exact argument vector, so argument order in the script is load-bearing, every unit has to be
-spelled in full — `briefing-agent.service`, never `briefing-agent` — and the checkout path has
-to be the real one.
+**Core's file is `deploy/sudoers/020_home-monitoring-deploy`**, and it names no add-on.
+Each add-on with a unit adds its own, `addons/<name>/deploy/sudoers/030_addon-<name>`:
+today the briefing's, for the agent's user, unit and verbs (ADR 0040, D3 and D12). Each is
+tracked here and installed byte for byte. They and `deploy/systemd/install.sh` change
+**together** or the deploy breaks. sudoers matches the exact argument vector, so argument
+order in the script is load-bearing, every unit has to be spelled in full —
+`briefing-agent.service`, never `briefing-agent` — and the checkout path has to be the real one.
 
-`tests/test_install_allowlist.py` reads both and compares them argument for argument: every
-literal token in a `sudo -n` call has to match an entry in the same position, and only a token
-the script cannot resolve — `$ROOT`, `$OWNER`, the staged unit — matches freely. It strips
-sudoers escapes before comparing, because sudoers syntax is not content, and it checks the
-`sha256` below against the tracked file. It cannot see the Pi, so that hash is the whole of
-what ties this repository to the host, and it cannot check a target *under* `$ROOT`.
+`tests/test_install_allowlist.py` holds the script to the files argument for argument, and
+each file to the `sha256` recorded below. It cannot see the Pi, so that hash is the whole of
+what ties this repository to the host. → `deploy/sudoers/README.md`, *What the test holds*,
+and why each entry is there and which properties are deliberate: read it before changing a file.
 
-CI runs `visudo -c -f` on the file as the `checks / sudoers` job. A file in `/etc/sudoers.d`
-that does not parse takes `sudo` down with it, on a host whose recovery path is a physical
-console.
-
-→ `deploy/sudoers/README.md` for why each entry is there and which properties are
-deliberate. Read it before changing the file.
+CI runs `visudo -c -f` on each file in the `checks / host-files` job. A file in
+`/etc/sudoers.d` that does not parse takes `sudo` down with it, on a host whose recovery
+path is a physical console.
 
 ⚠️ An entry needs a tracked non-interactive caller, the Pi skill's **Change** set, or an
 ADR's open measurement, and **an attended command is not a reason**: a password prompt at
@@ -66,31 +63,41 @@ in its own terminal alone until it expires. `install.sh` run over a non-interact
 proves every entry it called. Run from a terminal that typed the password, it proves
 nothing about an entry unless `sudo -k` ran first. → ADR 0018 D7.
 
-**State.** `/etc/sudoers.d/020_briefing-deploy` holds `deploy/sudoers/020_briefing-deploy`
-byte for byte, `-r--r----- root root`, `sha256 f383bce7`: re-installed under #906, which
-added `Defaults:michi timestamp_type=tty`. `sudo -n -l` lists `timestamp_type=tty` after
-`timestamp_type=global` among its Defaults, and a non-interactive `ssh rp5 sudo -n true`
-right after a password typed in another terminal is refused. It also lists
-`groupadd`, nine `useradd`, nine `usermod`, `install -d -o journal-archive` and `chown -R
-journal-archive` on the journal archive, the broker's three `install -C -v` lines, its
-drop-in directory, `reload` and `restart`, and no `install -d -o root`, `pi-sleep.timer`,
-`tee` or `.env`. A deploy from before #888 stops at the archive's `install -d` against it.
+**State.** `/etc/sudoers.d/020_home-monitoring-deploy`, `sha256 721da9f9`, and
+`/etc/sudoers.d/030_addon-briefing`, `sha256 eb7bcc6d`, hold the tracked files byte for
+byte, each `-r--r----- root root`: installed on 2026-12-24 under #822, in place of
+`020_briefing-deploy`; `030_addon-briefing` again under #823 for `BRIEFING_POLKIT`, and
+`020_home-monitoring-deploy` again on 2026-12-25 under #827 for `platform-readings`.
+`sudo -n -l` lists `groupadd`, ten `useradd`, ten `usermod`,
+`install -d -o journal-archive` and `chown -R journal-archive` on the journal archive, the
+broker's three `install -C -v` lines, its drop-in directory, `reload` and `restart`, and no
+`install -d -o root`, `pi-sleep.timer`, `tee` or `.env`. A non-interactive
+`ssh rp5 sudo -n true` is refused, and `sudo -n -u` runs `true` as `platform-ui` and as
+`briefing`.
+
+⚠️ `production`'s `install.sh` from before #822 stages into `~/.cache/briefing-agent-deploy`,
+which these files do not grant: **deploy nothing older than the promotion that carries #822**.
 
 **Reproduce.** The operator's: it is outside the allowlist and takes a password. Re-install
 **before** the promotion whose `install.sh` needs a changed entry, because a deploy against
 the older file stops at the first command it lacks. On the laptop, from a named revision:
 
 ```bash
-git show origin/main:deploy/sudoers/020_briefing-deploy > 020_briefing-deploy
-shasum -a 256 020_briefing-deploy
-scp 020_briefing-deploy "$HOME_MONITORING_PI_HOST":~/020_briefing-deploy
+git show origin/main:deploy/sudoers/020_home-monitoring-deploy > 020_home-monitoring-deploy
+git show origin/main:addons/briefing/deploy/sudoers/030_addon-briefing > 030_addon-briefing
+for file in 020_home-monitoring-deploy 030_addon-briefing; do
+    shasum -a 256 $file
+    scp $file "$HOME_MONITORING_PI_HOST":~/$file
+done
 ```
 
-Then on the Pi:
+Then on the Pi, core's file first:
 
 ```bash
-sudo visudo -c -f ~/020_briefing-deploy
-sudo install -o root -g root -m 440 ~/020_briefing-deploy /etc/sudoers.d/020_briefing-deploy
+sudo visudo -c -f ~/020_home-monitoring-deploy
+sudo install -o root -g root -m 440 ~/020_home-monitoring-deploy /etc/sudoers.d/020_home-monitoring-deploy
+sudo visudo -c -f ~/030_addon-briefing
+sudo install -o root -g root -m 440 ~/030_addon-briefing /etc/sudoers.d/030_addon-briefing
 sudo visudo -c
 sudo -k
 sudo -n -l
@@ -98,7 +105,8 @@ sudo -n -l
 
 ⚠️ Name a revision, and never reuse a draft already in `$HOME`: on 2026-10-06 a stale one
 parsed, was installed twice, and lacked three entries. Compare the `sha256` at both ends
-before installing and `rm ~/020_briefing-deploy` after. → #165.
+before installing and `rm ~/020_home-monitoring-deploy ~/030_addon-briefing` after. →
+#165.
 
 ⚠️ Validate before installing. A file in `/etc/sudoers.d` that does not parse takes `sudo`
 down with it. Draft under `$HOME`, never in `/tmp`.
@@ -118,8 +126,8 @@ non-interactive `ssh`, `sudo -n true` refused, then the command itself under `su
 `pi-sleep.service` takes `reenable` and `restart` and no other verb, no `systemctl` verb
 names `platform-updates.service` or `journal-snapshot.service`, and there is no
 `halt`, `poweroff`, `reboot` or `shutdown`. `visudo -c -f` checks syntax only, never
-staleness. After a change to the polkit rule, ask the matrix ADR 0010 D4 measured, for
-`platform-ui.service`'s own process:
+staleness. After a change to a polkit rule, core's or an add-on's, ask the matrix ADR 0010
+D4 measured, for `platform-ui.service`'s own process:
 
 ```bash
 PID=$(systemctl show -p MainPID --value platform-ui.service)
@@ -145,8 +153,9 @@ cd / && sudo -u platform-ui nmcli general permissions | grep network-control
 
 `yes` for `pi-wifi` and `auth` for `platform-ui` is the pass. → ADR 0038 D1.
 
-**Undo.** `sudo rm /etc/sudoers.d/020_briefing-deploy`. `install.sh` then stops at its first
-`sudo -n`.
+**Undo.** `sudo rm /etc/sudoers.d/030_addon-briefing
+/etc/sudoers.d/020_home-monitoring-deploy`. `install.sh` then stops at its first `sudo
+-n`.
 
 ## 2. Removing blanket passwordless root
 
@@ -224,8 +233,8 @@ installed file with the checkout.
   names. No allowlist entry for it.
 - Every other console step in `docs/manual-steps/` needs the password. None is **denied**: `michi` is in
   `%sudo`, so `(ALL:ALL) ALL` survives behind it, and only the deploy path is passwordless.
-- **A new platform unit needs new lines in `BRIEFING_UNIT` and `BRIEFING_CTL`**, or the deploy
-  path cannot install or start it.
+- **A new core unit needs new lines in `CORE_UNIT` and `CORE_CTL`**, and an add-on's unit
+  lines in its own drop-in, or the deploy path cannot install or start it.
 
 ## The other five files in `/etc/sudoers.d`
 
@@ -236,5 +245,5 @@ arrive as a conffile prompt. → `.claude/skills/upgrading-the-pi/SKILL.md`.
 ⚠️ **`secure_path`** decides the binaries the allowlist spells, `/usr/bin/install` and
 `/usr/bin/systemctl`, so a changed `secure_path` breaks every entry at once.
 
-⚠️ **`timestamp_type=global`** stays in `010_global-tty`, and `020_briefing-deploy`
+⚠️ **`timestamp_type=global`** stays in `010_global-tty`, and `020_home-monitoring-deploy`
 overrides it for `michi` with `timestamp_type=tty`. → section 1, ADR 0018 D7.

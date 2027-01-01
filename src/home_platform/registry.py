@@ -17,9 +17,23 @@ VERBS: Final[dict[Control, tuple[str, ...]]] = {
 }
 
 
+class Start(StrEnum):
+    RESTART = "restart"
+    RESTART_LAST = "restart-last"
+    START = "start"
+    START_ONCE = "start-once"
+    TRIGGERED = "triggered"
+
+
+class Directive(StrEnum):
+    START = "ExecStart"
+    STOP = "ExecStop"
+
+
 class Feed(StrEnum):
     STATUS = "status"
     ALERTS = "alerts"
+    READINGS = "readings"
 
 
 class Outbound(StrEnum):
@@ -100,23 +114,6 @@ def broker(owner: str) -> Credential:
     return Credential("mqtt-password", f"{owner}.mqtt-password")
 
 
-AGENT: Final = (
-    Credential("telegram-bot-token", "agent.telegram-bot-token"),
-    *(
-        Credential(name, f"agent.{name}", required=False)
-        for name in (
-            "anthropic-api-key",
-            "claude-oauth-token",
-            "gemini-api-key",
-            "google-client-id",
-            "google-client-secret",
-            "ms-client-id",
-            "token-encryption-key",
-        )
-    ),
-)
-
-
 @dataclass(frozen=True, slots=True)
 class Unit:
     name: str
@@ -131,6 +128,10 @@ class Unit:
     user: str | None = None
     state: bool = False
     groups: tuple[str, ...] = ()
+    restarts: bool = False
+    start: Start = Start.START
+    entry: str | None = None
+    directive: Directive = Directive.START
 
     @property
     def verbs(self) -> tuple[str, ...]:
@@ -144,16 +145,11 @@ class Unit:
     def directory(self) -> str:
         return self.name.removesuffix(".service")
 
+    @property
+    def wanted(self) -> bool:
+        return self.start is not Start.TRIGGERED
 
-AGENT_UNIT: Final = Unit(
-    "briefing-agent.service",
-    Control.FULL,
-    Outbound.NAMED,
-    destinations=(TELEGRAM,),
-    credentials=AGENT,
-    user="briefing",
-    state=True,
-)
+
 UI_UNIT: Final = Unit(
     "platform-ui.service",
     Control.RESTART,
@@ -163,8 +159,11 @@ UI_UNIT: Final = Unit(
     reads=(Feed.STATUS,),
     credentials=(broker("ui"),),
     user="platform-ui",
+    restarts=True,
     state=True,
     groups=(JOURNAL, "platform-metrics"),
+    start=Start.RESTART,
+    entry="platform-ui",
 )
 SENTINEL_UNIT: Final = Unit(
     "platform-sentinel.service",
@@ -174,8 +173,11 @@ SENTINEL_UNIT: Final = Unit(
     alerts=True,
     credentials=(broker("sentinel"),),
     user="platform-sentinel",
+    restarts=True,
     state=True,
     groups=(JOURNAL, "platform-ui"),
+    start=Start.RESTART,
+    entry="platform-sentinel",
 )
 METRICS_UNIT: Final = Unit(
     "platform-metrics.service",
@@ -185,7 +187,24 @@ METRICS_UNIT: Final = Unit(
     alerts=True,
     credentials=(broker("metrics"),),
     user="platform-metrics",
+    restarts=True,
     state=True,
+    start=Start.RESTART,
+    entry="platform-metrics",
+)
+READINGS_UNIT: Final = Unit(
+    "platform-readings.service",
+    Control.WATCH,
+    Outbound.LOOPBACK,
+    bus="readings",
+    alerts=True,
+    reads=(Feed.READINGS,),
+    credentials=(broker("readings"),),
+    user="platform-readings",
+    restarts=True,
+    groups=("platform-ui",),
+    start=Start.RESTART,
+    entry="platform-readings",
 )
 UPDATES_UNIT: Final = Unit(
     "platform-updates.service",
@@ -196,18 +215,22 @@ UPDATES_UNIT: Final = Unit(
     credentials=(broker("updates"),),
     user="platform-updates",
     state=True,
+    start=Start.TRIGGERED,
+    entry="platform-updates",
 )
 SLEEP_UNIT: Final = Unit(
     "pi-sleep.service",
     Control.WATCH,
     Outbound.NONE,
     user="pi-sleep",
+    restarts=True,
     state=True,
     groups=("platform-ui",),
+    start=Start.RESTART_LAST,
+    entry="pi-sleep",
 )
 
-UNITS: Final = (
-    AGENT_UNIT,
+CORE_UNITS: Final = (
     UI_UNIT,
     Unit(
         "platform-notifier.service",
@@ -221,27 +244,80 @@ UNITS: Final = (
             broker("notifier"),
         ),
         user="platform-notifier",
+        restarts=True,
+        start=Start.RESTART,
+        entry="platform-notifier",
     ),
     SENTINEL_UNIT,
     METRICS_UNIT,
+    READINGS_UNIT,
     Unit(
         "journal-archive.service",
         Control.WATCH,
         Outbound.NONE,
         user=ARCHIVIST,
         groups=(JOURNAL, "pi-sleep"),
+        start=Start.START_ONCE,
+        entry="journal-archive",
+        directive=Directive.STOP,
     ),
     Unit("journal-snapshot.timer", Control.WATCH, Outbound.NONE),
     Unit(
-        "journal-snapshot.service", Control.WATCH, Outbound.NONE, user=ARCHIVIST, groups=(JOURNAL,)
+        "journal-snapshot.service",
+        Control.WATCH,
+        Outbound.NONE,
+        user=ARCHIVIST,
+        groups=(JOURNAL,),
+        start=Start.TRIGGERED,
+        entry="journal-archive",
     ),
     SLEEP_UNIT,
     Unit("pi-wifi.timer", Control.WATCH, Outbound.NONE),
-    Unit("pi-wifi.service", Control.WATCH, Outbound.NONE, user="pi-wifi"),
+    Unit(
+        "pi-wifi.service",
+        Control.WATCH,
+        Outbound.NONE,
+        user="pi-wifi",
+        start=Start.TRIGGERED,
+        entry="pi-wifi",
+    ),
     Unit("platform-updates.timer", Control.WATCH, Outbound.NONE),
     UPDATES_UNIT,
     Unit("mosquitto.service", Control.WATCH, Outbound.LOOPBACK, shipped=False),
 )
 
-BY_NAME: Final = {unit.name: unit for unit in UNITS}
-ALERTERS: Final = frozenset(unit.bus for unit in UNITS if unit.alerts and unit.bus is not None)
+
+class RegistryError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Registry:
+    units: tuple[Unit, ...]
+
+    def __post_init__(self) -> None:
+        names = [unit.name for unit in self.units]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise RegistryError(f"{', '.join(repeated)} is registered more than once")
+
+    @property
+    def by_name(self) -> dict[str, Unit]:
+        return {unit.name: unit for unit in self.units}
+
+    @property
+    def watched(self) -> tuple[str, ...]:
+        return tuple(unit.name for unit in self.units if unit.restarts)
+
+    @property
+    def alerters(self) -> frozenset[str]:
+        return frozenset(unit.bus for unit in self.units if unit.alerts and unit.bus is not None)
+
+    @property
+    def services(self) -> tuple[str, ...]:
+        return tuple(
+            unit.name for unit in self.units if unit.shipped and unit.name.endswith(".service")
+        )
+
+
+CORE: Final = Registry(CORE_UNITS)

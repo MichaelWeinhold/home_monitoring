@@ -14,7 +14,6 @@ from home_platform.capabilities import Capability, require
 from home_platform.journal.archive import earlier, sources
 from home_platform.journal.follow import following, spawn
 from home_platform.journal.records import (
-    UNITS,
     Entry,
     JournalError,
     Priority,
@@ -22,6 +21,7 @@ from home_platform.journal.records import (
     cursor,
     entry,
     severity,
+    units,
 )
 from home_platform.profile import Profile, layout
 
@@ -92,10 +92,10 @@ class Filter(BaseModel):
     @field_validator("unit")
     @classmethod
     def known_units(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        unknown = set(value) - set(UNITS)
+        unknown = set(value) - set(units())
         if unknown or len(set(value)) != len(value):
             raise ValueError("not a set of platform units")
-        return tuple(unit for unit in UNITS if unit in value)
+        return tuple(unit for unit in units() if unit in value)
 
     @field_validator("level", mode="before")
     @classmethod
@@ -158,7 +158,7 @@ class Filter(BaseModel):
         return tuple(level for level in Priority if level >= self.level)
 
     def flags(self) -> list[str]:
-        units = matches(self.unit or UNITS)
+        named = matches(self.unit or units())
         chosen = self.levels()
         levels = ["-p", f"{min(chosen)}..{max(chosen)}"] if self.level is not None else []
         window = [
@@ -166,7 +166,7 @@ class Filter(BaseModel):
             f"--until=@{int(self.until.timestamp())}",
         ]
         text = [f"--grep={re.escape(self.search)}", "--case-sensitive=false"] if self.search else []
-        return [*units, *levels, *window, *text]
+        return [*named, *levels, *window, *text]
 
     def query(self) -> str:
         pairs = [("unit", unit) for unit in self.unit]

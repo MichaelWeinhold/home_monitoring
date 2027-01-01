@@ -3,20 +3,22 @@ from pathlib import Path
 import pytest
 from structlog.testing import capture_logs
 
+from home_platform.addons import Addon, compose
 from home_platform.audit import FILENAME, NOBODY, Audit, Result
 from home_platform.bus.contracts import Notification, Severity
 from home_platform.bus.topics import BusError
 from home_platform.capabilities import CapabilityError
 from home_platform.journal.markers import Marker
-from home_platform.registry import UNITS, Unit
+from home_platform.registry import Control, Outbound, Unit
 from home_platform.systemd import Observed
 from home_platform.ui.control import Controller, Outcome
 from home_platform.ui.units import SELF, command
 
 ME = "michi@example.com"
-AGENT = next(unit for unit in UNITS if unit.name == "briefing-agent.service")
-UI = next(unit for unit in UNITS if unit.name == "platform-ui.service")
-BROKER = next(unit for unit in UNITS if unit.name == "mosquitto.service")
+AGENT = Unit("sample.service", Control.FULL, Outbound.NONE)
+REGISTERED = compose(("sample",), {"sample": Addon("sample", (AGENT,))}).units
+UI = next(unit for unit in REGISTERED if unit.name == "platform-ui.service")
+BROKER = next(unit for unit in REGISTERED if unit.name == "mosquitto.service")
 
 
 POLKIT = (
@@ -26,6 +28,8 @@ POLKIT = (
 
 
 class Units:
+    registered: tuple[Unit, ...] = REGISTERED
+
     def __init__(self, status: int = 0, present: bool = True, reason: str = "") -> None:
         self.status = status
         self.present = present
@@ -93,7 +97,7 @@ async def test_a_stop_is_recorded_run_read_back_and_announced(tmp_path: Path) ->
         "inactive",
     )
     assert announcer.sent[0].severity is Severity.WARNING
-    assert announcer.sent[0].title == "stop briefing-agent.service: done"
+    assert announcer.sent[0].title == "stop sample.service: done"
     assert ME in announcer.sent[0].body
 
 

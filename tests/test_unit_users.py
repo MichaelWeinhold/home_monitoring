@@ -1,11 +1,12 @@
-from pathlib import Path
-
 import pytest
 
-from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, UNITS, Unit
+from deployed import unit_file
+from home_platform.addons import known
+from home_platform.registry import ARCHIVIST, CHECKOUT, JOURNAL, Unit
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
-SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
+SHIPPED_SERVICES = tuple(
+    unit for unit in known().units if unit.shipped and unit.name.endswith(".service")
+)
 SHARED_USER = {"journal-archive.service", "journal-snapshot.service"}
 
 
@@ -13,7 +14,7 @@ def directives(unit: Unit, key: str) -> list[str]:
     prefix = f"{key}="
     return [
         line.removeprefix(prefix).strip()
-        for line in (DEPLOY / unit.name).read_text(encoding="utf-8").splitlines()
+        for line in unit_file(unit.name).read_text(encoding="utf-8").splitlines()
         if line.startswith(prefix)
     ]
 
@@ -40,10 +41,10 @@ def test_a_unit_file_joins_exactly_the_groups_the_registry_declares(unit: Unit) 
 
 
 def test_every_unit_user_is_its_own_but_the_two_journal_units_share_one() -> None:
-    users = [unit.user for unit in UNITS if unit.user and unit.name not in SHARED_USER]
+    users = [unit.user for unit in known().units if unit.user and unit.name not in SHARED_USER]
 
     assert len(users) == len(set(users))
-    assert {unit.user for unit in UNITS if unit.name in SHARED_USER} == {ARCHIVIST}
+    assert {unit.user for unit in known().units if unit.name in SHARED_USER} == {ARCHIVIST}
     assert ARCHIVIST not in users
 
 
@@ -58,7 +59,7 @@ def test_no_service_runs_in_the_checkout_group() -> None:
 
 @pytest.mark.parametrize("name", sorted(SHARED_USER))
 def test_a_journal_unit_holds_root_only_in_fixed_journalctl_lines(name: str) -> None:
-    lines = (DEPLOY / name).read_text(encoding="utf-8").splitlines()
+    lines = unit_file(name).read_text(encoding="utf-8").splitlines()
     privileged = [line for line in lines if "=+" in line or "=!" in line]
 
     assert privileged
@@ -72,7 +73,7 @@ def test_a_journal_unit_holds_root_only_in_fixed_journalctl_lines(name: str) -> 
 def test_the_archive_stops_by_recording_syncing_rotating_and_copying_in_that_order() -> None:
     stops = [
         line.removeprefix("ExecStop=")
-        for line in (DEPLOY / "journal-archive.service").read_text(encoding="utf-8").splitlines()
+        for line in unit_file("journal-archive.service").read_text(encoding="utf-8").splitlines()
         if line.startswith("ExecStop=")
     ]
 
@@ -85,7 +86,7 @@ def test_the_archive_stops_by_recording_syncing_rotating_and_copying_in_that_ord
 
 
 def test_the_snapshot_syncs_as_root_before_it_copies() -> None:
-    lines = (DEPLOY / "journal-snapshot.service").read_text(encoding="utf-8").splitlines()
+    lines = unit_file("journal-snapshot.service").read_text(encoding="utf-8").splitlines()
 
     assert lines.index("ExecStartPre=+/usr/bin/journalctl --sync") < lines.index(
         "ExecStart=__ROOT__/.venv/bin/journal-archive snapshot"
@@ -93,13 +94,13 @@ def test_the_snapshot_syncs_as_root_before_it_copies() -> None:
 
 
 def test_a_group_joined_is_another_units_or_the_journal() -> None:
-    owners = {unit.user for unit in UNITS if unit.state and unit.user}
+    owners = {unit.user for unit in known().units if unit.state and unit.user}
 
-    for unit in UNITS:
+    for unit in known().units:
         for group in unit.groups:
             assert group == JOURNAL or group in owners, (unit.name, group)
             assert group != unit.user, unit.name
 
 
 def test_the_agents_state_is_shared_with_no_other_unit() -> None:
-    assert all("briefing" not in unit.groups for unit in UNITS)
+    assert all("briefing" not in unit.groups for unit in known().units)

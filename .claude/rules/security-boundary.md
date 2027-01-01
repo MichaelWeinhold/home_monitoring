@@ -1,7 +1,7 @@
 ---
 paths:
-  - "src/briefing_agent/**"
   - "src/home_platform/**"
+  - "addons/*/src/**"
 ---
 
 # The trust boundaries
@@ -39,7 +39,7 @@ not the leak is fixed. → #116.
 ## The send gate
 
 `require_confirm_tap`, recipients computed from the thread, no send without a tap in
-Telegram. There is no human review gate, so the runtime send gate carries the weight
-alone. **Weakening it is the one change worth stopping to think about.**
+Telegram. No reviewer sees a send at run time, so the runtime send gate carries the
+weight alone. **Weakening it is the one change worth stopping to think about.**
 
 → `docs/SECURITY.md` for the threat model.

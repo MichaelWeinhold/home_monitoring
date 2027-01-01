@@ -16,4 +16,5 @@ permissions:
 
 jobs:
   kit:
-    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-dependencies.yml@035bb7ff42c9f618e91211753c80cf6bcedace8b # v0.3.2
+    if: github.event.pull_request.base.ref != 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: MichaelWeinhold/agent-kit/.github/workflows/pr-dependencies.yml@8ae0ea3c2b1c9d04521e61be85ccc59127948204 # v0.4.5

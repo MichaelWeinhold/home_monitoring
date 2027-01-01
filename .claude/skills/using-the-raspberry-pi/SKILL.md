@@ -99,8 +99,9 @@ Only the deploy path's verbs are passwordless, each pinned to an exact argument 
 ## Ask — everything else, on an explicit yes
 
 `apt`, `rm`, `useradd`, `mosquitto_passwd`, an editor, a redirect into `/etc`, a one-off
-`pip`. The monthly `apt upgrade` is `.claude/skills/upgrading-the-pi/SKILL.md`, and the
-operator's to type.
+`pip`. **The operator types each `sudo` among them**, with the password; one sent from
+this side is refused and alerts the phone. The monthly `apt upgrade` is
+`.claude/skills/upgrading-the-pi/SKILL.md`.
 
 1. **Name the command**, say what it changes and whether it is reversible, and wait for
    an answer. "May I work on the Pi" is not an ask. A yes covers one command.
@@ -120,8 +121,11 @@ claims it succeeded.
 The Pi holds `/etc/credstore`, every credential a unit reads, and a state database of mail
 refresh tokens encrypted with one of them.
 
-- **Size a file under `/etc/credstore` with `sudo wc -c` or `sudo ls -l`**, never read it.
-  **Ask `systemctl show` only for the properties the observe set names**, never bare and
+- **Read whether a credential reached its unit from `journalctl -u <unit>`**, never from
+  `/etc/credstore`: a start that lacks one logs `Couldn't read inherited credential
+  '<store>'`. No allowlist entry reads that directory, so `sudo ls` or `sudo wc -c` there
+  is refused and alerts the phone. → #937.
+- **Ask `systemctl show` only for the properties the observe set names**, never bare and
   never `env`; both print `Environment=` lines.
 - The preflight checks that `config.toml` exists **and that every unit user may read
   it** — `test -e` and `test -r`, never the contents.
@@ -166,7 +170,7 @@ systemctl is-active journal-archive.service
 ls /var/lib/home-platform-journal
 ```
 
-`check-config` prints the briefing time from `config.toml`, and `window unknown — …
+`check-config` prints `[sleep] awake_at` from `config.toml`, and `window unknown — …
 Permission denied`, since the schedule is `platform-ui`'s. → ADR 0008, D10. **Keep the
 list `ls` printed.**
 
@@ -177,16 +181,17 @@ under six minutes is refused, and the halt starts a second after the window open
 loopback route ADR 0005 D7 sanctions, with a login that names the session:
 
 ```bash
-curl -X POST -H "Tailscale-User-Login: <login>" \
-    --data "enabled=on&day=<weekday>&start=<HH:MM>&end=<HH:MM>" \
-    http://127.0.0.1:8080/config/power
+curl -s -X POST -H "Tailscale-User-Login: <login>" \
+    -H "Content-Type: application/json" \
+    --data '{"sleep":{"days":["<weekday>"],"start":"<HH:MM>","end":"<HH:MM>"}}' \
+    http://127.0.0.1:8080/api/settings/power
 ```
 
-`303` to `/config/power` is the answer. **Read the window back off the panel**, whose
-*Next* names the halt:
+`200` is the answer. A `422` names in `reason` why the window was refused, and nothing
+was saved. **Read the window back**; `next.at`, with `next.change` `sleep`, is the halt:
 
 ```bash
-curl -s -H "Tailscale-User-Login: <login>" http://127.0.0.1:8080/config/power
+curl -s -H "Tailscale-User-Login: <login>" http://127.0.0.1:8080/api/settings/power
 ```
 
 ⚠️ Nothing happens in a boot's first minute: the clock gate holds the enactor off until
@@ -209,7 +214,7 @@ the clock is synchronised. → ADR 0008, D8.
 | **Woke on time** | a new archive directory holding `halting until the window ends`, and a real boot time within ~15 s of its `wakes` value | **a pass** |
 | **Woke on time, `wlan0` did not reassociate** | the same, once anybody can read it | **also a pass.** ⚠️ A `ping` calls it a failure |
 | **Did not wake** | nothing readable until the board is powered on by hand; then the archive directory **is** there, and the boot time is the button press, well past `wakes` | the one unrecoverable state. ⚠️ The recovery is the power button, which is why `halt` is in no allowlist |
-| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover the briefing`, `the wake is less than 5 minutes away` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
+| **Did not halt** | no new archive directory. The live `journalctl -u pi-sleep.service` says `the clock is not synchronised`, `outside every sleep window`, `the window would cover a time in [sleep] awake_at`, `the wake is less than 5 minutes away` or `the wake alarm did not take` | the test did not run. Fix the schedule or the clock, and run it again |
 
 Tell rows two and three apart by the real boot time against the archived `wakes` value.
 
@@ -217,8 +222,12 @@ Tell rows two and three apart by the real boot time against the archived `wakes`
 again on its next matching night:
 
 ```bash
-curl -X POST -H "Tailscale-User-Login: <login>" --data "" http://127.0.0.1:8080/config/power
+curl -s -X POST -H "Tailscale-User-Login: <login>" \
+    -H "Content-Type: application/json" --data '{"sleep":null}' \
+    http://127.0.0.1:8080/api/settings/power
 ```
+
+`200` is the answer, with `schedule.sleep` `null`.
 
 ## When the Pi cannot be reached
 

@@ -1,0 +1,89 @@
+# Append to config.toml once [addons] enabled names "briefing". No secrets.
+
+# The daily briefing agent. Every table it reads is under [briefing] (ADR 0040, D7).
+
+[briefing]
+send_at = "06:45"
+# Also re-runnable on demand via /briefing in Telegram.
+include_weather = true
+
+[briefing.general]
+timezone = "Europe/Berlin"
+locale = "de-DE"
+
+[briefing.weather]
+# Open-Meteo: free, no API key, gives current temp, daily min/max and
+# precipitation probability — exactly the morning/day/rain question.
+provider = "open-meteo"
+latitude = 48.1372
+longitude = 11.5756
+
+[briefing.telegram]
+# Your numeric chat ID. Updates from any other chat are dropped.
+chat_id = 0
+
+# ── LLM routing ─────────────────────────────────────────────
+# Providers are tried in order. A provider is skipped when its daily budget
+# is spent, when it errors, or while its circuit breaker is open.
+# Usage counters reset at local midnight.
+#
+# A route declares the payload it carries: "personal" (the default) or
+# "nonpersonal". A personal route may name only providers whose terms are
+# "paid" or "self_hosted"; one naming an "unpaid" provider fails at load.
+# ADR 0020, D4.
+
+[briefing.llm]
+default_task = "triage"
+
+[[briefing.llm.route]]
+task = "triage"                    # cheap, high volume, structured output
+# No local model leads this route until one has been measured on the Pi.
+# Then it is a [briefing.llm.endpoint.<name>] below and one entry here. ADR 0020, D6.
+providers = [
+  "gemini:gemini-flash-latest",
+  "anthropic:claude-haiku-4-5",
+]
+
+[[briefing.llm.route]]
+task = "extract"                   # mail -> task candidates
+providers = [
+  "anthropic:claude-haiku-4-5",
+  "gemini:gemini-flash-latest",
+]
+
+[[briefing.llm.route]]
+task = "draft"                     # reply drafting — quality matters
+providers = [
+  "anthropic:claude-sonnet-5",
+  "gemini:gemini-pro-latest",
+]
+
+[[briefing.llm.route]]
+task = "compose"                   # briefing prose
+providers = ["anthropic:claude-haiku-4-5"]
+
+# Per-provider daily ceilings. Hitting one falls through to the next
+# provider in the route rather than failing the run. A requests_per_day is
+# this platform's own ceiling, never a mirror of the provider's: that limit
+# is not published and shows only in the provider's console. ADR 0020, D7.
+[briefing.llm.budget]
+"anthropic" = { eur_per_day = 0.50 }
+"gemini"    = { requests_per_day = 1000 }
+
+# What a provider's terms permit, where config rather than the adapter says
+# so: "unpaid", "paid" or "self_hosted". Unpaid terms train on what is sent.
+# Gemini is the paid tier here: the free tier is not a backend for mail, and
+# one key serves both, so only this line says which. ADR 0020, D4.
+[briefing.llm.terms]
+"gemini" = "paid"
+
+# A self-hosted model: any server speaking /v1/chat/completions with a JSON
+# schema. The name is yours and becomes the route prefix ("pi:qwen3:1.7b"),
+# the budget key and the breaker key; it may not be "anthropic" or "gemini".
+# A remote host is an outbound call over the tailnet. The base_url is https,
+# or plain http to loopback or the tailnet (100.64.0.0/10, *.ts.net); any
+# other plain-http host, a LAN address included, fails at load.
+# ADR 0020, D5 and D6.
+# [briefing.llm.endpoint.pi]
+# base_url = "http://localhost:8080/v1"
+# timeout_seconds = 120

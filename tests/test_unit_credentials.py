@@ -4,21 +4,21 @@ from pathlib import Path
 
 import pytest
 
-from briefing_agent.config import CREDENTIALS as AGENT
-from briefing_agent.config import UNIT as AGENT_UNIT
-from briefing_agent.config import Secrets
+from deployed import unit_file
+from home_platform.addons import known
 from home_platform.bus.settings import CREDENTIALS as BROKER
 from home_platform.metrics.sampler import UNIT as METRICS_UNIT
 from home_platform.notify.settings import CREDENTIALS as NOTIFIER
 from home_platform.notify.settings import UNIT as NOTIFIER_UNIT
-from home_platform.registry import BY_NAME, UNITS, Unit
+from home_platform.registry import Unit
 from home_platform.sentinel.watch import UNIT as SENTINEL_UNIT
 from home_platform.ui.server import UNIT as UI_UNIT
 from home_platform.updates.state import UNIT as UPDATES_UNIT
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-SHIPPED_SERVICES = tuple(unit for unit in UNITS if unit.shipped and unit.name.endswith(".service"))
+SHIPPED_SERVICES = tuple(
+    unit for unit in known().units if unit.shipped and unit.name.endswith(".service")
+)
 
 
 def directives(path: Path, key: str) -> list[str]:
@@ -32,7 +32,7 @@ def directives(path: Path, key: str) -> list[str]:
 
 @pytest.mark.parametrize("unit", SHIPPED_SERVICES, ids=lambda unit: unit.name)
 def test_a_unit_file_loads_exactly_the_credentials_the_registry_declares(unit: Unit) -> None:
-    path = DEPLOY / unit.name
+    path = unit_file(unit.name)
 
     assert directives(path, "EnvironmentFile") == []
     assert "--env-file" not in " ".join(directives(path, "ExecStart"))
@@ -42,7 +42,7 @@ def test_a_unit_file_loads_exactly_the_credentials_the_registry_declares(unit: U
 
 
 def test_every_credential_name_and_store_name_is_a_plain_slug() -> None:
-    for unit in UNITS:
+    for unit in known().units:
         for credential in unit.credentials:
             owner, _, name = credential.store.partition(".")
             assert NAME.match(credential.name), credential
@@ -50,13 +50,13 @@ def test_every_credential_name_and_store_name_is_a_plain_slug() -> None:
 
 
 def test_a_unit_declares_each_credential_once() -> None:
-    for unit in UNITS:
+    for unit in known().units:
         names = [credential.name for credential in unit.credentials]
         assert len(names) == len(set(names)), unit.name
 
 
 def test_a_store_name_granted_to_more_than_one_unit_is_a_platform_one() -> None:
-    granted = Counter(credential for unit in UNITS for credential in unit.credentials)
+    granted = Counter(credential for unit in known().units for credential in unit.credentials)
 
     assert {credential for credential, count in granted.items() if count > 1} == {
         credential for credential in granted if credential.shared
@@ -65,7 +65,7 @@ def test_a_store_name_granted_to_more_than_one_unit_is_a_platform_one() -> None:
 
 def test_a_store_name_means_the_same_credential_wherever_it_is_granted() -> None:
     seen: dict[str, tuple[str, bool]] = {}
-    for unit in UNITS:
+    for unit in known().units:
         for credential in unit.credentials:
             shape = (credential.name, credential.required)
             assert seen.setdefault(credential.store, shape) == shape, credential
@@ -74,7 +74,6 @@ def test_a_store_name_means_the_same_credential_wherever_it_is_granted() -> None
 @pytest.mark.parametrize(
     ("unit", "names"),
     [
-        (AGENT_UNIT, AGENT),
         (NOTIFIER_UNIT, (*(name for own in NOTIFIER.values() for name in own), *BROKER)),
         (UI_UNIT, tuple(BROKER)),
         (SENTINEL_UNIT, tuple(BROKER)),
@@ -85,8 +84,6 @@ def test_a_store_name_means_the_same_credential_wherever_it_is_granted() -> None
 def test_each_loader_asks_for_exactly_what_its_unit_declares(
     unit: str, names: tuple[str, ...]
 ) -> None:
-    assert sorted(names) == sorted(credential.name for credential in BY_NAME[unit].credentials)
-
-
-def test_every_agent_credential_is_a_field_of_its_secrets() -> None:
-    assert {name.replace("-", "_") for name in AGENT} <= Secrets.model_fields.keys()
+    assert sorted(names) == sorted(
+        credential.name for credential in known().by_name[unit].credentials
+    )

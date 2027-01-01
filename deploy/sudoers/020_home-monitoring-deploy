@@ -1,0 +1,170 @@
+Defaults:michi timestamp_type=tty
+
+Cmnd_Alias CORE_USER = /usr/sbin/groupadd --system home-platform, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-ui, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-notifier, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-sentinel, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-metrics, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-readings, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform platform-updates, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-wifi, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform pi-sleep, \
+    /usr/sbin/useradd --system --user-group --no-create-home \
+    --shell /usr/sbin/nologin --groups home-platform journal-archive, \
+    /usr/sbin/usermod --append --groups home-platform platform-ui, \
+    /usr/sbin/usermod --append --groups home-platform platform-notifier, \
+    /usr/sbin/usermod --append --groups home-platform platform-sentinel, \
+    /usr/sbin/usermod --append --groups home-platform platform-metrics, \
+    /usr/sbin/usermod --append --groups home-platform platform-readings, \
+    /usr/sbin/usermod --append --groups home-platform platform-updates, \
+    /usr/sbin/usermod --append --groups home-platform pi-wifi, \
+    /usr/sbin/usermod --append --groups home-platform pi-sleep, \
+    /usr/sbin/usermod --append --groups home-platform journal-archive
+Cmnd_Alias CORE_REPAIR = /usr/bin/chgrp home-platform /srv/home_monitoring, \
+    /usr/bin/chmod 750 /srv/home_monitoring, \
+    /usr/bin/chgrp home-platform /srv/home_monitoring/config.toml, \
+    /usr/bin/chmod g+r /srv/home_monitoring/config.toml
+Cmnd_Alias CORE_DIRS = /usr/bin/install -d -o journal-archive -g systemd-journal \
+    -m 2750 /var/lib/home-platform-journal, \
+    /usr/bin/chown -R journal-archive /var/lib/home-platform-journal
+Cmnd_Alias CORE_PYTHON = /usr/bin/install -d -o michi -g home-platform -m 750 \
+    /opt/uv /opt/uv/python
+Cmnd_Alias CORE_UNIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-ui.service \
+    /etc/systemd/system/platform-ui.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-notifier.service \
+    /etc/systemd/system/platform-notifier.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-sentinel.service \
+    /etc/systemd/system/platform-sentinel.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-metrics.service \
+    /etc/systemd/system/platform-metrics.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-readings.service \
+    /etc/systemd/system/platform-readings.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/pi-sleep.service \
+    /etc/systemd/system/pi-sleep.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/pi-wifi.service \
+    /etc/systemd/system/pi-wifi.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/pi-wifi.timer \
+    /etc/systemd/system/pi-wifi.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-updates.service \
+    /etc/systemd/system/platform-updates.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/platform-updates.timer \
+    /etc/systemd/system/platform-updates.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/journal-archive.service \
+    /etc/systemd/system/journal-archive.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/journal-snapshot.service \
+    /etc/systemd/system/journal-snapshot.service, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/journal-snapshot.timer \
+    /etc/systemd/system/journal-snapshot.timer, \
+    /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/home-monitoring.target \
+    /etc/systemd/system/home-monitoring.target
+Cmnd_Alias CORE_CTL = /usr/bin/systemctl daemon-reload, \
+    /usr/bin/systemctl enable platform-ui.service, \
+    /usr/bin/systemctl reenable platform-ui.service, \
+    /usr/bin/systemctl disable platform-ui.service, \
+    /usr/bin/systemctl start platform-ui.service, \
+    /usr/bin/systemctl stop platform-ui.service, \
+    /usr/bin/systemctl restart platform-ui.service, \
+    /usr/bin/systemctl enable platform-notifier.service, \
+    /usr/bin/systemctl reenable platform-notifier.service, \
+    /usr/bin/systemctl disable platform-notifier.service, \
+    /usr/bin/systemctl start platform-notifier.service, \
+    /usr/bin/systemctl stop platform-notifier.service, \
+    /usr/bin/systemctl restart platform-notifier.service, \
+    /usr/bin/systemctl enable platform-sentinel.service, \
+    /usr/bin/systemctl reenable platform-sentinel.service, \
+    /usr/bin/systemctl disable platform-sentinel.service, \
+    /usr/bin/systemctl start platform-sentinel.service, \
+    /usr/bin/systemctl stop platform-sentinel.service, \
+    /usr/bin/systemctl restart platform-sentinel.service, \
+    /usr/bin/systemctl enable platform-metrics.service, \
+    /usr/bin/systemctl reenable platform-metrics.service, \
+    /usr/bin/systemctl disable platform-metrics.service, \
+    /usr/bin/systemctl start platform-metrics.service, \
+    /usr/bin/systemctl stop platform-metrics.service, \
+    /usr/bin/systemctl restart platform-metrics.service, \
+    /usr/bin/systemctl enable platform-readings.service, \
+    /usr/bin/systemctl reenable platform-readings.service, \
+    /usr/bin/systemctl disable platform-readings.service, \
+    /usr/bin/systemctl start platform-readings.service, \
+    /usr/bin/systemctl stop platform-readings.service, \
+    /usr/bin/systemctl restart platform-readings.service, \
+    /usr/bin/systemctl reenable pi-sleep.service, \
+    /usr/bin/systemctl restart pi-sleep.service, \
+    /usr/bin/systemctl enable pi-wifi.timer, \
+    /usr/bin/systemctl reenable pi-wifi.timer, \
+    /usr/bin/systemctl disable pi-wifi.timer, \
+    /usr/bin/systemctl start pi-wifi.timer, \
+    /usr/bin/systemctl stop pi-wifi.timer, \
+    /usr/bin/systemctl restart pi-wifi.timer, \
+    /usr/bin/systemctl enable platform-updates.timer, \
+    /usr/bin/systemctl reenable platform-updates.timer, \
+    /usr/bin/systemctl disable platform-updates.timer, \
+    /usr/bin/systemctl start platform-updates.timer, \
+    /usr/bin/systemctl stop platform-updates.timer, \
+    /usr/bin/systemctl restart platform-updates.timer, \
+    /usr/bin/systemctl enable journal-archive.service, \
+    /usr/bin/systemctl reenable journal-archive.service, \
+    /usr/bin/systemctl disable journal-archive.service, \
+    /usr/bin/systemctl start journal-archive.service, \
+    /usr/bin/systemctl enable journal-snapshot.timer, \
+    /usr/bin/systemctl reenable journal-snapshot.timer, \
+    /usr/bin/systemctl disable journal-snapshot.timer, \
+    /usr/bin/systemctl start journal-snapshot.timer, \
+    /usr/bin/systemctl stop journal-snapshot.timer, \
+    /usr/bin/systemctl restart journal-snapshot.timer, \
+    /usr/bin/systemctl enable home-monitoring.target, \
+    /usr/bin/systemctl reenable home-monitoring.target, \
+    /usr/bin/systemctl disable home-monitoring.target, \
+    /usr/bin/systemctl start home-monitoring.target, \
+    /usr/bin/systemctl stop home-monitoring.target, \
+    /usr/bin/systemctl restart home-monitoring.target
+Cmnd_Alias CORE_POLKIT = /usr/bin/install -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/50-home-monitoring.rules \
+    /etc/polkit-1/rules.d/50-home-monitoring.rules
+Cmnd_Alias CORE_BROKER = /usr/bin/install -C -v -o root -g mosquitto -m 640 \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto.acl \
+    /etc/mosquitto/acl, \
+    /usr/bin/install -d -o root -g root -m 755 /etc/systemd/system/mosquitto.service.d, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto-hardening.conf \
+    /etc/systemd/system/mosquitto.service.d/hardening.conf, \
+    /usr/bin/install -C -v -o root -g root -m 644 \
+    /home/michi/.cache/home-monitoring-deploy/mosquitto-log.conf \
+    /etc/mosquitto/conf.d/log.conf, \
+    /usr/bin/systemctl reload mosquitto.service, \
+    /usr/bin/systemctl restart mosquitto.service
+Cmnd_Alias CORE_PROBE = /usr/bin/true, /usr/bin/test
+
+michi ALL=(root) NOPASSWD: CORE_USER, CORE_REPAIR, CORE_DIRS, \
+    CORE_PYTHON, CORE_UNIT, CORE_POLKIT, CORE_CTL, CORE_BROKER
+michi ALL=(platform-ui) NOPASSWD: CORE_PROBE
+michi ALL=(platform-notifier) NOPASSWD: CORE_PROBE
+michi ALL=(platform-sentinel) NOPASSWD: CORE_PROBE
+michi ALL=(platform-metrics) NOPASSWD: CORE_PROBE
+michi ALL=(platform-readings) NOPASSWD: CORE_PROBE
+michi ALL=(platform-updates) NOPASSWD: CORE_PROBE
+michi ALL=(pi-wifi) NOPASSWD: CORE_PROBE
+michi ALL=(pi-sleep) NOPASSWD: CORE_PROBE
+michi ALL=(journal-archive) NOPASSWD: CORE_PROBE

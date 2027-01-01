@@ -2,10 +2,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from home_platform.addons import Addon, compose
 from home_platform.bus.contracts import ServiceState, SystemStatus
 from home_platform.capabilities import CapabilityError
 from home_platform.profile import Profile
-from home_platform.registry import UNITS
+from home_platform.registry import CORE, Control, Outbound, Unit
 from home_platform.systemd import Observed
 from home_platform.ui.monitor import duration
 from home_platform.ui.units import Reading, Systemctl, reading, rows
@@ -21,8 +22,9 @@ def online(state: ServiceState = ServiceState.ONLINE) -> SystemStatus:
     return SystemStatus(state=state, at=AT)
 
 
-AGENT = UNITS[0]
-UI = UNITS[1]
+AGENT = Unit("sample.service", Control.FULL, Outbound.NONE)
+REGISTERED = compose(("sample",), {"sample": Addon("sample", (AGENT,))}).units
+UI = CORE.by_name["platform-ui.service"]
 
 
 @pytest.mark.parametrize(
@@ -53,22 +55,25 @@ def test_a_unit_that_never_speaks_the_bus_is_not_held_against_it() -> None:
 
 def test_the_table_has_one_row_per_registered_unit_and_matches_the_bus_by_name() -> None:
     table = rows(
-        {UI.name: seen()}, {"platform-ui": online(), "notifier": online(ServiceState.OFFLINE)}
+        REGISTERED,
+        {UI.name: seen()},
+        {"platform-ui": online(), "notifier": online(ServiceState.OFFLINE)},
     )
 
-    assert [row.unit for row in table] == list(UNITS)
-    assert table[1].status == online()
-    assert table[1].reading is Reading.RUNNING
-    assert table[0].reading is Reading.UNREAD
+    assert [row.unit for row in table] == list(REGISTERED)
+    found = {row.unit.name: row for row in table}
+    assert found[UI.name].status == online()
+    assert found[UI.name].reading is Reading.RUNNING
+    assert found[AGENT.name].reading is Reading.UNREAD
 
 
 def test_off_the_pi_every_row_is_unread_rather_than_guessed() -> None:
-    assert {row.reading for row in rows(None, {})} == {Reading.UNREAD}
+    assert {row.reading for row in rows(REGISTERED, None, {})} == {Reading.UNREAD}
 
 
 async def test_without_systemd_the_reader_raises_instead_of_reading_empty() -> None:
     with pytest.raises(CapabilityError):
-        await Systemctl(Profile.DEVELOPMENT).observe()
+        await Systemctl(Profile.DEVELOPMENT, REGISTERED).observe()
 
 
 @pytest.mark.parametrize(

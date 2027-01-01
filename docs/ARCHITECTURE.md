@@ -2,21 +2,42 @@
 
 ## The platform
 
-`home_monitoring` hosts two kinds of thing, and must make a third cheap to add:
+`home_monitoring` is a home-monitoring core that runs alone, and add-ons that extend it
+only when they are turned on. → ADR 0040.
 
-- **Agents** — long-running assistants. The daily briefing agent is the first, and
-  the only one with code today. Everything below describes it.
-- **Services** — the units running on the Pi. `home_platform.registry` declares
-  every one and what may be done to it, the dashboard shows each one's systemd and
-  bus state side by side, and its start, stop and restart buttons are audited and run
-  under the grant in `deploy/polkit/` (`docs/SECURITY.md`, *The polkit grant*).
-  → ADR 0010, #7.
+- **Core** — `home_platform`, in `src/`, the root distribution `home-monitoring`. It
+  holds the bus and the broker accounts, the sensor readings and their alerts, host
+  metrics, the journal and the boot ledger, update checks, sleep and Wi-Fi recovery, the
+  notifier and the UI. It also holds the plumbing every unit uses: profile,
+  capabilities, secrets, the registry and validation. It imports no add-on.
+- **Add-ons** — uv workspace members under `addons/<name>/`, each its own distribution.
+  A **service add-on** has units of its own: `briefing`, the daily briefing agent in
+  `briefing_agent`. A **library add-on** has none and runs inside the units of the
+  add-ons that declare it: `llm`, the model router in `home_llm`, and `giveaways`, the
+  giveaway-mail triage in `giveaway_agent`. An add-on imports core and the library
+  add-ons it declares, and never another service add-on.
 
-They are peers. Neither imports the other, and anything they come to share moves
-into a common module rather than into one of them. The briefing agent's ports are
-what let service health reach the briefing later without either side knowing about
-the other: `ReadingSource` publishing `Signal(kind="alert")` off five reading topics is an
-adapter, and adding it changed no stage of the pipeline.
+**The registry is core's rows plus the manifest of each enabled add-on.**
+`home_platform.registry` declares core's units. Each add-on exposes one `Addon` in the
+`home_monitoring.addons` entry point group, naming its units with their users,
+credentials and bus accounts, and `home_platform.addons` adds those of every add-on
+`[addons] enabled` names (ADR 0040, D4 and D5). The dashboard shows each unit's systemd
+and bus state side by side, and its start, stop and restart buttons are audited and run
+under the grant in `deploy/polkit/` and each enabled add-on's own rule
+(`docs/SECURITY.md`, *The polkit grant*). → ADR 0010, #7.
+
+**Each part validates only the tables it owns.** Core owns `[addons]`, `[broker]`,
+`[notifier]`, `[readings]` and `[sleep]`. An add-on owns the top-level table named after
+it and every table under it, such as `[briefing.telegram]`, and `check-config` refuses a
+table no part owns. Core reads no add-on's table: what the Pi stays awake for is core's
+`[sleep] awake_at`, which the briefing add-on checks its own `send_at` against (ADR 0040,
+D7 and D8).
+
+*The problem this shape solves* through *LLM routing* describe the briefing add-on and
+the `llm` add-on it calls. *Storage* and *Deployment* cover core and every add-on. The
+briefing agent's ports are what let service health reach the briefing later without
+core knowing about the agent: a new source is an adapter, and adding one changes no
+stage of the pipeline.
 
 ## The problem this shape solves
 
@@ -46,23 +67,27 @@ asyncio process handles the whole workload comfortably on a Pi.
 
 ## Ports
 
-Everything external sits behind a `typing.Protocol` in `ports/`. Adapters in
-`adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
-exception: the port, the router and every adapter are platform code in
-`home_platform.llm`, which ADR 0020 D1 placed beside the agents rather than inside
-one.
+Everything external to the briefing agent sits behind a `typing.Protocol` in
+`briefing_agent/ports/`. Adapters in `briefing_agent/adapters/` implement them. The pipeline imports only ports. `LLMProvider` is the
+exception: the port, the router and every adapter are the library add-on `home_llm`
+in `addons/llm/`, beside the agents rather than inside one (ADR 0020, D1; ADR 0040,
+D2).
 
 | Port | Method surface | Adapters at P5 | Later |
 |---|---|---|---|
-| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource`, `ReadingSource` | a service-status source (Pi health) |
-| `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | your system — see TASK_MODEL.md |
-| `LLMProvider` — in `home_platform.llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
+| `SignalSource` | `fetch(since) -> list[Signal]` | `GmailSource`, `GraphMailSource`, `GoogleCalendarSource` | a service-status source (Pi health) |
+| `TaskStore` | `create`, `list`, `update`, `complete`, `find_by_source_ref` | `SqliteTaskStore` | a task system of your own |
+| `LLMProvider` — in `home_llm` | `complete(messages, schema) -> LLMResult`, `estimate_cost` | `AnthropicProvider`, `GeminiProvider`, `SelfHostedProvider` — one OpenAI-shaped adapter for a self-hosted model | anything with an HTTP API |
 | `MailWriter` | `create_draft`, `send_draft` | `GmailWriter`, `GraphMailWriter` | |
 | `WeatherProvider` | `forecast(lat, lon) -> Forecast` | `OpenMeteoProvider` | |
 | `Notifier` | `send(message, buttons)` | `TelegramNotifier` | `BusNotifier` (publish to the platform notifier) |
 | `Channel` — in `home_platform.notify` | `send(service, notification, delivered)`, `answered()`, `close()` | `TelegramChannel` | a push service, mail (ADR 0035) |
 | `Conversation` | `poll() -> list[Command]`, `answer(...)` | `TelegramConversation` | |
 | `KnowledgeStore` | `search(query) -> list[Chunk]` | `NullKnowledgeStore` | `SqliteVecStore` |
+
+In code today are `Conversation` and `WeatherProvider` alone, the two the MVP runs. Every
+other port here is the design its phase in `docs/ROADMAP.md` builds; git keeps P0's
+(#965).
 
 `Notifier` and `Conversation` are separate on purpose, and the split has already paid
 off: `platform-notifier` is an outbound-only notifier that owns the credentials and
@@ -138,7 +163,7 @@ existing tasks, flagged as degraded.
 
 One process, one asyncio event loop, two concurrent tasks:
 
-- **Scheduler** (APScheduler) fires the pipeline at the configured time.
+- **A scheduler** fires the pipeline at the configured time.
 - **Telegram long-poll** consumes updates continuously.
 
 Long-polling matters beyond convenience: it means no inbound port, no webhook, no
@@ -156,19 +181,19 @@ Commands and callbacks:
 | Draft → *Send* | Runs the send gate (see SECURITY.md), then sends |
 | Draft → *Discard* | Deletes the mailbox draft |
 
-Every update is checked against `[telegram] chat_id` before parsing. Anything else is
+Every update is checked against `[briefing.telegram] chat_id` before parsing. Anything else is
 dropped without processing.
 
 ## LLM routing
 
 Your requirement was: local, Gemini, or Claude, switchable by config, possibly
 several in play depending on usage limits. The router implements exactly that, and it
-is platform code: `LLMRouter` and every adapter live in `home_platform.llm`, which
-ADR 0020 D1 decided.
+is a library add-on: `LLMRouter` and every adapter live in `home_llm`, in
+`addons/llm/` (ADR 0020, D1; ADR 0040, D2).
 
 ```
 LLMRouter.complete(task="draft", instructions, material, schema)
-  → read config [[llm.route]] where task == "draft"
+  → read config [[briefing.llm.route]] where task == "draft"
   → raise PayloadRefused if the material is over MAX_MATERIAL_CHARS
   → for each provider in order:
       skip if the entry has no configured provider
@@ -192,9 +217,9 @@ million input/output tokens, Sonnet 5 at $2/$10, a self-hosted model at zero.
 
 A budget is checked before a call and never during one, so one call's size limits bound
 what it can cost. Every hosted request carries `MAX_OUTPUT_TOKENS` (16,000, thinking
-included) in `home_platform.llm.port`, as `max_tokens` to Anthropic and
+included) in `home_llm.port`, as `max_tokens` to Anthropic and
 `maxOutputTokens` to Gemini. The untrusted material of one call is at most
-`MAX_MATERIAL_CHARS` (40,000 characters) in `home_platform.llm.fence`, each item and all
+`MAX_MATERIAL_CHARS` (40,000 characters) in `home_llm.fence`, each item and all
 of them together, and more is refused before dispatch, never truncated. That is about
 10k tokens of ordinary text, and at most 160k tokens, since no tokenizer spends more
 than one token per UTF-8 byte. The limit is an assumption until a stage measures what it
@@ -208,7 +233,7 @@ implies. The worst case of one call, with the instructions on top:
 | `gemini-flash-latest` | $1.50 / $7.50 | $0.36 |
 | `gemini-pro-latest` | $2 / $12 | $0.51 |
 
-A self-hosted model is a named `[llm.endpoint.<name>]` with a `base_url` and a
+A self-hosted model is a named `[briefing.llm.endpoint.<name>]` with a `base_url` and a
 `timeout_seconds`, and a route entry `<name>:<model>`. `SelfHostedProvider` speaks
 `/v1/chat/completions`, which `llama-server` and Ollama both serve, so a model on this
 Pi and one on another host over the tailnet differ by the URL alone. → ADR 0020, D5.
@@ -230,11 +255,11 @@ SQLite, WAL mode, `synchronous=NORMAL`. Each file sits in `layout(profile).state
 the unit that writes it. In production that is `/var/lib/<unit>/`, the unit's own
 `StateDirectory=` (ADR 0024, D5). In development every unit shares one directory under your own
 user account, since on a macOS or Linux development machine `/var` is either wrong or
-unwritable. See the profile section of the README.
+unwritable. See *Profiles* in [README.md](README.md).
 
 | File | Directory | Read as well by | What |
 |---|---|---|---|
-| `state.db` | `briefing-agent` | — | the tables below; an explicit `state_db` in `config.toml` overrides its path |
+| `state.db` | `briefing-agent` | — | the tables below, from P1 on; the MVP opens no database (#965) |
 | `platform-audit.db` | `platform-ui` | — | `home_platform.audit`, the append-only record of UI requests and their outcomes |
 | `notification-rules.json` | `platform-ui` | `platform-sentinel` | the alert rules the dashboard edits |
 | `sleep-schedule.json` | `platform-ui` | `pi-sleep` | the sleep window the dashboard edits |
@@ -280,7 +305,7 @@ favour of it. Without it `journalctl -p` and the UI's level filter see nothing b
 at all.
 
 Tables in `state.db`: `signals` (metadata and dedup keys, not full bodies), `tasks`,
-`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens` (encrypted), `llm_usage`,
+`drafts`, `waiting_on`, `sync_cursors`, `oauth_tokens`, `llm_usage`,
 `audit_log`.
 
 Write volume is measured, not guessed (ADR 0021, *Context*). `state.db` takes a few hundred
@@ -296,17 +321,20 @@ a `.service` file with a `__ROOT__` placeholder and an `install.sh` that substit
 real path, runs `uv sync`, and enables the unit. Every unit carries
 `Environment=HOME_PLATFORM_PROFILE=production`, and `install.sh` verifies that line is
 present and validates the configuration under that profile before installing anything — so
-the pre-install check exercises the same paths the running unit will. Five long-running
-services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
-`platform-sentinel.service` and `platform-metrics.service`, all
+the pre-install check exercises the same paths the running unit will. `install.sh` syncs
+core and the add-ons `[addons] enabled` names, and stages each enabled add-on's unit files
+from its `deploy/systemd/` beside core's (ADR 0040, D5). With the briefing add-on enabled,
+six long-running services, `briefing-agent.service`, `platform-ui.service`, `platform-notifier.service`,
+`platform-sentinel.service`, `platform-metrics.service` and `platform-readings.service`, all
 `After=network-online.target` and all `Type=notify`: the agent sends `READY=1` once
 Telegram answers, the UI once it listens, the notifier once the broker has accepted it and
 Telegram answers, the sentinel once the broker has accepted it and `journalctl` has
-started, and the metrics sampler once the broker has accepted it, through
+started, and the metrics sampler and the readings watch once the broker has accepted them, through
 `home_platform.readiness`, and `install.sh`'s `systemctl restart` waits for it rather than
 sampling `is-active` (ADR 0001 D6). The notifier is the only consumer of `home/notify/+`,
-so until it ran nothing published there reached anyone. `pi-sleep.service` is the sixth
-`Type=notify` unit, `After=time-sync.target` and needing no bus: a loop as `pi-sleep` that
+so until it ran nothing published there reached anyone. `pi-sleep.service` is the seventh
+`Type=notify` unit, needing no bus and ordered after no clock target, since its own clock
+gate keeps it off an unset clock (ADR 0008 D8): a loop as `pi-sleep` that
 ticks every minute, which its unit hands the RTC alarm and polkit lets halt the board (ADR
 0008 D2, ADR 0038 D2). Then three oneshots fired by timers: `pi-wifi.service`,
 every five minutes by `pi-wifi.timer` and as `pi-wifi`, which polkit
@@ -328,8 +356,8 @@ first and the archive replaces its copy (ADR 0011, D8). All of them are grouped 
 — ADR 0001 D3. Each is `PartOf=` the target, so one `systemctl stop` on it takes the stack
 down. The exception is `journal-archive.service`: a stop of the target would archive at
 that moment, and the real shutdown after it would then archive nothing.
-`platform-notifier.service`, `platform-sentinel.service` and `platform-metrics.service`
-order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
+`platform-notifier.service`, `platform-sentinel.service`, `platform-metrics.service` and
+`platform-readings.service` order themselves `After=mosquitto.service`; when the MQTT signal source lands, the agent
 will too.
 
 **The boot ledger is written by the journal unit that already runs at the two moments**,
@@ -398,13 +426,15 @@ is the RTC alarm, which `ProtectKernelTunables=` would otherwise make read-only,
 `ExecStartPre=+` lines make that alarm group `pi-sleep`, mode `0664`, on every start.
 
 **Every long-running unit and every timer-fired unit but the journal's runs as its own
-`nologin` system user, and that user's own group is its primary group.** The users are
-`briefing`, `platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
-`platform-updates`, `pi-wifi` and `pi-sleep`. A process
+`nologin` system user, and that user's own group is its primary group.** Core's users are
+`platform-ui`, `platform-notifier`, `platform-sentinel`, `platform-metrics`,
+`platform-readings`, `platform-updates`, `pi-wifi` and `pi-sleep`, and the briefing add-on's
+is `briefing`. A process
 can read another's `/proc/<pid>/environ` only when it runs as the same user, and a state
 directory can be entered only by its owner and its group, so a compromised UI no longer reads
-the agent's environment or `state.db` (ADR 0024, D5). `home_platform.registry` declares each
-unit's `user`, whether it has `state`, and the `groups` it joins.
+the agent's environment or its state directory (ADR 0024, D5). `home_platform.registry` for core, and
+each add-on's manifest for its own, declares each unit's `user`, whether it has `state`, and
+the `groups` it joins.
 `tests/test_unit_users.py` holds every unit file equal to that declaration.
 
 **The checkout belongs to group `home-platform`, and every unit user is a member of it.**
@@ -419,8 +449,8 @@ ADR 0011 D6.
 **Four units read the journal: the UI, the sentinel and the two journal units, and no
 others.** The UI's log view runs
 `journalctl` as a subprocess — never a shell — for the platform units only:
-`home_platform.journal.records.UNITS` is the registry's shipped `.service` units, and the
-registry is held equal to the files in `deploy/systemd/` by a test. The units go to
+`home_platform.journal.records.units()` is the shipped `.service` units of core and every
+installed add-on, and they are held equal to the files in `deploy/systemd/` by a test. The units go to
 `journalctl` as the field matches systemd 257's `-u` expands to, written as four groups
 by field, never as `-u`: the same records, and a search over the archive scans them in
 0.65 s instead of 0.83 s (#843). A page
@@ -530,9 +560,10 @@ and no write exists for it. Each body is JSON validated against the stored model
 the model is a refusal, not a field that gets ignored. On success the file is written and the
 answer is the section as stored; on refusal it is a `Failure` at 422, worded by
 `home_platform.validation.complaints`, so no `ValidationError` ever carries the submitted
-values into the page. The sleep window's overlap with
-`[briefing] send_at` is refused here **and again** in the enactor, which is the copy that
-counts — ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
+values into the page. The sleep window's overlap with a
+time in core's `[sleep] awake_at` is refused here **and again** in the enactor, which is the
+copy that counts; the briefing agent's `check-config` requires its `send_at` in that list —
+ADR 0008 D4. The notification rules are `home_platform.notify.rules`: a `Priority`
 floor and the set of rules allowed to fire, stored by name under `layout(profile).state` as
 `notification-rules.json`, where a missing or unparseable file means the working default
 rather than silence. No bus topic is added by either: the broker dies with the host, so a
@@ -560,7 +591,7 @@ settings sections under `settings/`, and a path with no file of its own is serve
 `<path>.html`, so `/logs` is `logs.html` and `/settings/power` is `settings/power.html`. The
 CSP hashes the boot script of every one of them. → ADR 41, D1; #837, #838, #839.
 
-**`uv` is a build-time tool, and `ExecStart` is `__ROOT__/.venv/bin/briefing-agent`.**
+**`uv` is a build-time tool, and `ExecStart` is the entry point in `__ROOT__/.venv/bin/`.**
 `install.sh` uses `uv` to sync the environment and to validate the configuration; the
 running unit calls the entry point directly, so no unit user needs `uv`, a `$HOME` or a
 package cache. **The deployment checkout therefore has to be readable by every unit
@@ -576,8 +607,7 @@ D3; `docs/manual-steps/platform-ui.md`.
 `install.sh` **provisions** rather than instructs: it creates the `home-platform` group and
 every unit user that is absent, puts the checkout's group and mode where they can read it, and
 creates the journal archive directory. systemd creates each state directory from the unit's
-`StateDirectory=`. `install.sh` stops if a file that has moved to another unit's directory is
-still in `/var/lib/briefing-agent`. It never touches `/etc/credstore`, which only the
+`StateDirectory=`. It never touches `/etc/credstore`, which only the
 operator writes (ADR 0024, D8). It refuses exactly
 one class of repair — widening a directory above the checkout, a home directory in
 particular — and names the directory that blocks it instead. A first install is therefore
@@ -626,7 +656,8 @@ delivered. → ADR 0015 D4 and D5.
 
 **A unit that restarts on its own is an alert of its own rule, not a lower floor.** systemd
 writes both `Watchdog timeout` and `Start request repeated too quickly` at `err`, below the
-`CRITICAL` floor, so the sentinel reads `NRestarts` of the five long-running units on its tick
+`CRITICAL` floor, so the sentinel reads `NRestarts` on its tick of the long-running units the
+registry marks `restarts`, core's and each enabled add-on's,
 instead, through `home_platform.systemd` — the same `systemctl show` reader the dashboard uses.
 A manual start resets the count, so any rise is a restart nobody asked for. It opens an episode
 for that unit and sends one `Notification`, and further restarts inside the episode are
@@ -701,8 +732,8 @@ it to `offline` when the broker loses the connection; `MqttBus` republishes the 
 status a service announced over that Will on every reconnect. `platform-notifier` does this
 today; anything added later gets it from `home_platform.presence`. A source
 subscribing to `ALL_SERVICE_STATUS` and mapping it to `Signal(kind="alert")` is the
-remaining work — `type = "service_status"` beside the readings source, which is why the
-discriminator names the input and not the transport (ADR 0014, D7) — those then flow through the same triage and briefing stages as email.
+remaining work — `type = "service_status"` — those then flow through the same triage and
+briefing stages as email.
 
 There is no log payload on the bus and there is not meant to be one: ADR 0001 D9 chose
 journald for logs, so `home/system/{service}/status` is the only topic under that
@@ -710,13 +741,15 @@ prefix. Every topic this platform has is in `src/home_platform/bus/contracts.py`
 is not there, it does not exist.
 
 **Sensor readings.** Five reading topics exist — temperature, humidity, power, energy and
-a door contact, one topic per quantity under `home/{room}/{device}/` — and
-`briefing_agent.adapters.bus.ReadingSource` consumes all five. It is architecture rule 6
-rather than a special case in the pipeline, and it is a `Signal` only on a **threshold
-crossing**: the source keeps the last band per sensor and quantity, a quantity with no
-threshold in `config.toml` produces nothing, and a door contact needs none because its two
-states are the event. Configuration names quantities and bounds, never a topic — the
-topics are in `contracts.py` and nowhere else. → ADR 0014, D7.
+a door contact, one topic per quantity under `home/{room}/{device}/` — and core's
+`platform-readings.service` reads all five, with no add-on enabled. It raises an alert on
+`home/notify/readings` only on a **threshold crossing**: `home_platform.readings.watch`
+keeps the last band per sensor and quantity, a crossing is a `warning` and a return to
+range is `info`, a quantity with no threshold in `[readings]` produces nothing, and a door
+contact needs none because its two states are the event. A crossing is under the
+`sensor_threshold` rule and a contact change under `sensor_contact`, which starts off so a
+door does not page the operator. Configuration names quantities and bounds, never a topic —
+the topics are in `contracts.py` and nowhere else. → ADR 0014, D7; ADR 0040, D10.
 
 If you want alerts to become GitHub issues, that is an `IssueSink` port with a `gh`
 adapter — additive, and it does not touch the pipeline.
@@ -724,8 +757,8 @@ adapter — additive, and it does not touch the pipeline.
 The service registry, log correlation, and starting and stopping units are platform
 work rather than agent work, decided in ADR 0010 under #7 and built. That decision did
 not settle whether the briefing consumes MQTT directly or reads from the platform's own
-store; `ReadingSource` settles it for a reading — it subscribes to the bus directly and
-keeps its own state — and the service-status source above inherits that answer.
+store; `platform-readings` settles it for a reading — it subscribes to the bus directly
+and keeps its own state — and the service-status source above inherits that answer.
 
 **Knowledge.** `KnowledgeStore.search()` is called from the drafting stage from
 P0 onward; the null adapter returns an empty list. Swapping in `sqlite-vec` (runs
